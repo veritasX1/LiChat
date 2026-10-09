@@ -195,6 +195,27 @@ class Pictures(Base):
         self.assertIsNone(bernd.picture("erika"))
 
 
+class Remove(Base):
+    def test_removed_member_reads_nothing_after(self):
+        """Test plan S2: Erika takes Erna out – Bernd and Erika go on, Erna learns it and gets nothing after."""
+        erika, bernd, erna = self.person("erika"), self.person("bernd"), self.person("erna")
+        cid = erika.start(["bernd", "erna"], title="Verein")
+        bernd.fetch(), erna.fetch()
+        erika.remove(cid, ["erna"])
+        self.assertEqual(sorted(erika.members(cid)), ["erika", "bernd"])
+        self.assertNotIn("erna", erika.chats[cid]["roster"])
+        self.assertEqual(erna.fetch(), [{"chat": cid, "removed": "erika"}])
+        bernd.fetch()
+        self.assertNotIn("erna", bernd.chats[cid]["roster"])
+        bernd.send(cid, "Jetzt ohne Erna")
+        self.assertEqual([n["text"] for n in erika.fetch()], ["Jetzt ohne Erna"])
+        self.assertEqual(erna.fetch(), [], "nichts mehr für Erna")
+        with self.assertRaises(LiChatError):
+            erna.send(cid, "Hallo?")
+        erna = self.reopen(erna)
+        self.assertEqual(erna.chats[cid]["removed"], "erika")   # history stays, the conversation is closed
+
+
 class Supply(Base):
     def test_last_resort_keeps_a_device_reachable(self):
         account_module.SUPPLY, before = 1, account_module.SUPPLY
