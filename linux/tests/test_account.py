@@ -388,6 +388,26 @@ class RepliesAndReactions(Base):
         self.assertNotIn(b"Kommst du", server_files)
 
 
+class DisplayNames(Base):
+    """Olaf 09.10.: „LiSoftware“ with capitals and a space – end to end; the user name stays the handle."""
+
+    def test_name_travels_end_to_end(self):
+        erika, bernd = self.person("erika"), self.person("bernd")
+        erika.set_name("Erika", "Müller-Lüdenscheidt")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        self.assertEqual(bernd.display("erika"), "Erika Müller-Lüdenscheidt")
+        self.assertEqual(bernd.title(cid), "Erika Müller-Lüdenscheidt")
+        bernd.set_name("Bernd", "")
+        erika.fetch()
+        self.assertEqual(erika.title(cid), "Bernd")
+        server_files = b"".join(p.read_bytes() for p in (self.root / "server").rglob("*") if p.is_file())
+        self.assertNotIn("Lüdenscheidt".encode(), server_files)
+        self.assertEqual(Account.suggest_username("Erika", "Mustermann"), "erika.mustermann")
+        self.assertEqual(Account.suggest_username("Jean-Marie", "Lefèvre"), "jean-marie.lefevre")
+        self.assertEqual(Account.suggest_username("Jürgen Groß"), "juergen.gross")
+
+
 class Remove(Base):
     def test_removed_member_reads_nothing_after(self):
         """Test plan S2: Erika takes Erna out – Bernd and Erika go on, Erna learns it and gets nothing after."""

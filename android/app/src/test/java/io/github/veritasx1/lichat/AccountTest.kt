@@ -323,5 +323,23 @@ a.react("$cid", asked["mid"], "👍")
         erika.react(cid, answer.getString("mid"), "❤️")
         assertTrue(cli("bernd", "abholen").contains("erika reagiert ❤️"))
     }
+
+    /** Olaf 09.10.: „LiSoftware“ with capitals and a space – end to end, phone and Ubuntu; the user name stays the handle. */
+    @Test
+    fun displayNames() {
+        val erika = person("erika")
+        assertTrue(cli("bernd", "register", url, invites.removeFirst(), "bernd").contains("Angemeldet"))
+        erika.setName("Erika", "Müller")
+        val cid = erika.start(listOf("bernd"))
+        cli("bernd", "abholen")
+        assertTrue(cli("bernd", "name", "Bernd", "Groß").contains("Bernd Groß"))
+        erika.fetch()
+        assertEquals("Bernd Groß", erika.display("bernd"))
+        assertEquals("Bernd Groß", erika.title(cid))
+        assertFalse(File(root, "server").walk().filter { it.isFile }.any { String(it.readBytes(), Charsets.UTF_8).contains("Müller") })
+        assertEquals("erika.mustermann", io.github.veritasx1.lichat.core.suggestUsername("Erika", "Mustermann"))
+        assertEquals("juergen.gross", io.github.veritasx1.lichat.core.suggestUsername("Jürgen Groß"))
+        assertEquals("jean-marie.lefevre", io.github.veritasx1.lichat.core.suggestUsername("Jean-Marie", "Lefèvre"))
+    }
 }
 
