@@ -229,4 +229,46 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals(listOf("Kommt das an?"), bernd.fetch().filter { it.kind == News.Kind.Text }.map { it.text })
         assertFalse(server.walk().filter { it.isFile }.any { String(it.readBytes(), Charsets.ISO_8859_1).contains("quittung") })
     }
+
+    /** Card d45b319a: add, rename, picture, leave, mute – end to end, a grey line for everyone; Ubuntu renames too. */
+    @Test
+    fun groupLife() {
+        val erika = person("erika"); val bernd = person("bernd"); val erna = person("erna")
+        val cid = erika.start(listOf("bernd"), "Grillen")
+        bernd.fetch()
+        erika.add(cid, listOf("erna"))
+        assertEquals(listOf(News.Kind.Joined), erna.fetch().filter { it.kind == News.Kind.Joined }.map { it.kind })
+        assertEquals("Grillen", erna.title(cid))
+        assertTrue(bernd.fetch().any { it.text == "erika hat erna hinzugefügt." })
+        erika.rename(cid, "Grillabend")
+        val picture = android.graphics.Bitmap.createBitmap(600, 600, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFE08A2B.toInt()) }
+        val raw = java.io.ByteArrayOutputStream().also { picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        erika.setGroupPicture(cid, io.github.veritasx1.lichat.core.Pictures.prepare(raw))
+        val lines = erna.fetch().map { it.text }
+        assertTrue(lines.toString(), "erika hat die Gruppe „Grillabend“ genannt." in lines && "erika hat das Gruppenbild geändert." in lines)
+        assertEquals("Grillabend", erna.title(cid))
+        assertNotNull(erna.groupPicture(cid))
+        assertFalse(File(root, "server").walk().filter { it.isFile }.any { String(it.readBytes(), Charsets.ISO_8859_1).contains("Grillabend") })
+        erna.leave(cid)
+        try { erna.send(cid, "noch da?"); throw AssertionError("nach dem Verlassen") } catch (e: LiChatException) { }
+        assertTrue(erika.fetch().any { it.text == "erna hat die Unterhaltung verlassen." })
+        bernd.fetch(); bernd.fetch()
+        assertEquals(listOf("erika", "bernd"), bernd.members(cid).sorted())
+        assertEquals(emptyList<News>(), erna.fetch())
+        erika.mute(cid, true)
+        assertTrue(Account(erika.folder, KeyVault.Plain.load(erika.folder)!!).muted(cid))
+    }
+
+    @Test
+    fun ubuntuRenamesThePhonesGroup() {
+        val erika = person("erika"); val erna = person("erna")
+        assertTrue(cli("bernd", "register", url, invites.removeFirst(), "bernd").contains("Angemeldet"))
+        val cid = erika.start(listOf("bernd", "erna"))
+        erna.fetch()
+        cli("bernd", "abholen")
+        assertTrue(cli("bernd", "umbenennen", cid.take(8), "Verein").contains("Gruppenname"))
+        assertTrue(erika.fetch().any { it.text == "bernd hat die Gruppe „Verein“ genannt." })
+        assertEquals("Verein", erika.title(cid))
+    }
 }
+
