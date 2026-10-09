@@ -667,6 +667,90 @@ class GroupLife(Base):
         self.assertTrue(self.reopen(erika).chats[cid]["stumm"])
 
 
+class MacPoints(Base):
+    """Michelle's look at Messages on the Mac (09.10.): pinned, unread marker, receipts per chat, blocking + filters,
+    „Zuletzt gelöscht“ – the settings follow on my other devices, deleting stays on the device."""
+
+    def test_unread_marker_and_mark_unread(self):
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        bernd.send(cid, "eins")
+        erika.fetch()
+        erika.mark_read(cid)
+        self.assertEqual(erika.unread(cid), 0)
+        bernd.send(cid, "zwei"); bernd.send(cid, "drei")
+        erika.fetch()
+        self.assertEqual(erika.unread(cid), 2)
+        first = erika.first_unread(cid)
+        self.assertEqual(next(m["text"] for m in erika.chats[cid]["messages"] if m.get("mid") == first), "zwei")
+        self.assertEqual(erika.filtered("ungelesen"), [cid])
+        erika.mark_read(cid)
+        self.assertEqual(erika.unread(cid), 0)
+        erika.mark_unread(cid)
+        self.assertEqual(erika.unread(cid), 1)
+        erika.mark_read(cid)
+        self.assertEqual(erika.unread(cid), 0)
+
+    def test_receipts_per_chat(self):
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        erika.send(cid, "Hallo")
+        bernd.fetch()
+        mine = erika.chats[cid]["messages"][-1]
+        # general off, but on for this chat – on both sides: blue ticks
+        erika.set_receipts_for(cid, True)
+        bernd.set_receipts_for(cid, True)
+        bernd.mark_read(cid)
+        erika.fetch()
+        self.assertEqual(erika.tick(cid, mine)[0], "gelesen")
+        erika.set_receipts_for(cid, False)
+        self.assertEqual(erika.tick(cid, mine)[0], "zugestellt")
+        erika.set_receipts_for(cid, None)            # like the general setting (off)
+        self.assertFalse(erika.receipts_for(cid))
+
+    def test_block(self):
+        erika, bernd, erna = self.person("erika"), self.person("bernd"), self.person("erna")
+        cid = bernd.start(["erika"])
+        erika.fetch()
+        erika.block("bernd")
+        bernd.send(cid, "Hallo?")
+        self.assertEqual([n for n in erika.fetch() if n.get("text")], [])
+        self.assertNotIn("Hallo?", [m.get("text") for m in erika.chats[cid]["messages"]])
+        erika.block("bernd", False)
+        bernd.send(cid, "Jetzt?")
+        self.assertEqual([n["text"] for n in erika.fetch() if n.get("text")], ["Jetzt?"])
+        # known / unknown: erna wrote first and erika never answered → unknown; bernd is answered → known
+        other = erna.start(["erika"])
+        erna.send(other, "Wer bist du?")
+        erika.fetch()
+        erika.send(cid, "Hi Bernd")
+        self.assertEqual(erika.filtered("bekannt"), [cid])
+        self.assertEqual(erika.filtered("unbekannt"), [other])
+
+    def test_recently_deleted(self):
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        erika.send(cid, "Weg damit")
+        erika.delete_message(cid, erika.chats[cid]["messages"][-1]["mid"])
+        self.assertEqual(erika.filtered("geloescht"), [cid])
+        erika.restore(cid, erika.chats[cid]["messages"][-1]["mid"])
+        self.assertEqual(erika.filtered("geloescht"), [])
+        erika.delete_chat(cid)
+        self.assertEqual(erika.filtered("alle"), [])
+        self.assertEqual(erika.filtered("geloescht"), [cid])
+        # a new message brings it back; what was there stays in „Zuletzt gelöscht“
+        bernd.send(cid, "Noch da?")
+        erika.fetch()
+        self.assertEqual(erika.filtered("alle"), [cid])
+        self.assertEqual([m["text"] for m in erika.chats[cid]["messages"] if not m.get("geloescht")], ["Noch da?"])
+        # after 30 days gone for good
+        erika.purge(now=time.time() + 31 * 86400)
+        self.assertEqual([m["text"] for m in erika.chats[cid]["messages"]], ["Noch da?"])
+
+
 class Devices(Base):
     """Card da5cbfcb: several devices per person – linked by a code, in every conversation, own messages everywhere."""
 
@@ -731,6 +815,10 @@ class Devices(Base):
         laptop.mute(cid, False)
         phone.fetch()
         self.assertFalse(phone.chats[cid].get("stumm"))
+        phone.pin(cid, True); phone.block("erna")
+        laptop.fetch()
+        self.assertEqual(laptop.pinned(), [cid])
+        self.assertIn("erna", laptop.blocked)
         self.assertIn("Erika Beispiel benutzt jetzt ein weiteres Gerät.", [n.get("system") for n in bernd.fetch()])
         # to both of Erika's devices
         bernd.send(cid, "Hallo an beide")
