@@ -27,7 +27,7 @@ fn messages_both_ways_and_key_change() {
     // Bernd renews his keys; Erika follows; both still talk and agree on the safety code.
     let before = erika.safety_code(&joined).unwrap();
     let commit = bernd.update_keys(&joined).unwrap();
-    assert_eq!(erika.receive(&commit).unwrap(), Received::Changed { conversation: joined.clone() });
+    assert_eq!(erika.receive(&commit).unwrap(), Received::Changed { conversation: joined.clone(), by: "bernd".into() });
     assert_ne!(erika.safety_code(&joined).unwrap(), before);
     assert_eq!(erika.safety_code(&joined).unwrap(), bernd.safety_code(&joined).unwrap());
     let after = erika.encrypt(&joined, b"Neue Schluessel").unwrap();
@@ -162,7 +162,7 @@ fn remove_a_member() {
 
     let commit = erika.remove_members(&cid, &["erna".to_string()]).unwrap();
     assert_eq!(erika.members(&cid).unwrap(), vec!["erika", "bernd"]);
-    assert_eq!(bernd.receive(&commit).unwrap(), Received::Changed { conversation: cid.clone() });
+    assert_eq!(bernd.receive(&commit).unwrap(), Received::Changed { conversation: cid.clone(), by: "erika".into() });
     assert_eq!(bernd.members(&cid).unwrap(), vec!["erika", "bernd"]);
     assert_eq!(erna.receive(&commit).unwrap(), Received::Removed { conversation: cid.clone(), by: "erika".into() });
     assert!(erna.conversations().is_empty());
