@@ -332,6 +332,31 @@ class Ticks(Base):
         self.assertNotIn(b"quittung", server_files)
         self.assertNotIn(b"gelesen", server_files)
 
+    def test_typing_off_by_default_mutual_and_fleeting(self):
+        """Card 884f7c8a: „… tippt“ only when both have it on, at most every 3 s, gone with the message, never stored."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        self.assertFalse(erika.typing(cid), "ab Werk aus: nichts geht hinaus")
+        erika.set_typing_indicator(True)
+        self.assertTrue(erika.typing(cid))
+        self.assertFalse(erika.typing(cid), "höchstens alle 3 s")
+        self.assertEqual(bernd.fetch(), [], "Bernd hat sie aus: er sieht nichts")
+        self.assertEqual(bernd.typing_now(cid), [])
+        bernd.set_typing_indicator(True)
+        erika._typed.clear()
+        erika.typing(cid)
+        self.assertEqual(bernd.fetch(), [{"chat": cid, "typing": "erika"}])
+        self.assertEqual(bernd.typing_now(cid), ["erika"])
+        erika.send(cid, "Fertig getippt")
+        bernd.fetch()
+        self.assertEqual(bernd.typing_now(cid), [], "die Nachricht beendet das Tippen")
+        bernd._typing[cid] = {"erika": 0}
+        self.assertEqual(bernd.typing_now(cid), [], "nach ein paar Sekunden vorbei")
+        self.assertEqual([m["text"] for m in bernd.chats[cid]["messages"]], ["Fertig getippt"])
+        server_files = b"".join(p.read_bytes() for p in (self.root / "server").rglob("*") if p.is_file())
+        self.assertNotIn(b"tippt", server_files)
+
     def test_group_needs_everyone(self):
         erika, bernd, erna = self.person("erika"), self.person("bernd"), self.person("erna")
         cid = erika.start(["bernd", "erna"])
