@@ -293,6 +293,47 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertTrue(cli("anna3", "abholen").contains("Ohne Tablet"))
     }
 
+    /** fe9f2029 + f9e3f055 + 43358d35: a one-time picture from Ubuntu (CLI), opened once on the phone, then gone – also on
+     *  the server; secret pictures keep their flag; the overview never lists one-time pictures. */
+    @Test
+    fun oncePictureSecretAndMedia() {
+        val erika = person("erika"); val erna = person("erna")
+        assertTrue(cli("bernd", "register", url, invites.removeFirst(), "bernd").contains("Angemeldet"))
+        val cid = erika.start(listOf("bernd", "erna"))
+        cli("bernd", "abholen"); erna.fetch()
+        val photo = File(root, "einmal.png")
+        ProcessBuilder("python3", "-c", "import sys; from PIL import Image; Image.new('RGB', (64, 48), (200, 60, 60)).save(sys.argv[1])", photo.absolutePath).start().waitFor()
+        assertTrue(cli("bernd", "datei", cid.take(8), photo.absolutePath, "--einmal").contains("Einmal-Ansicht"))
+        val news = erika.fetch().filter { it.attachment != null }
+        assertEquals("Foto · Einmal-Ansicht", news.single().text)
+        assertFalse(news.single().attachment!!.has("vorschau"))
+        val message = erika.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }
+        assertEquals("neu", erika.onceState(message))
+        assertEquals("abgelaufen", erika.onceState(message, System.currentTimeMillis() / 1000 + 15 * 86400))
+        val mid = message.getString("mid")
+        assertTrue(erika.openOnce(cid, mid).size > 100)
+        assertEquals("geoeffnet", erika.onceState(message))
+        try { erika.openOnce(cid, mid); throw AssertionError("nur einmal") } catch (e: LiChatException) { }
+        assertTrue(cli("bernd", "anhang", cid.take(8), "1", root.absolutePath).contains("nur auf dem Handy"))
+        erna.fetch()
+        erna.openOnce(cid, mid)
+        val id = message.getJSONObject("anhang").getString("id")
+        assertFalse("vom Server gelöscht", File(root, "server/anhaenge/$id").exists())
+        erika.reportScreenshot(cid, mid)
+        assertTrue(erna.fetch().any { it.text == "erika hat ein Bildschirmfoto vom Einmal-Bild gemacht." })
+        // secret + overview
+        erika.sendAttachment(cid, byteArrayOf(1, 2, 3), "geheim.jpg", "image/jpeg", "bild", preview = byteArrayOf(4, 5), secret = true)
+        erika.send(cid, "Plan auf https://example.org/plan.")
+        erika.sendAttachment(cid, byteArrayOf(9), "Plan.pdf", "application/pdf", "datei")
+        erna.fetch()
+        val media = erna.media(cid)
+        assertEquals(1, media.photos.size)
+        assertTrue(media.photos[0].getJSONObject("anhang").optBoolean("geheim"))
+        assertEquals(listOf("https://example.org/plan"), media.links.map { it.first })
+        assertEquals(listOf("Plan.pdf"), media.documents.map { it.getJSONObject("anhang").getString("name") })
+        try { erika.sendAttachment(cid, byteArrayOf(1), "a.pdf", "application/pdf", "datei", once = true); throw AssertionError("nur Fotos") } catch (e: LiChatException) { }
+    }
+
     /** Michelle's Mac points: unread marker + „als ungelesen“, receipts per chat, blocking + filters, „Zuletzt gelöscht“. */
     @Test
     fun macPoints() {
