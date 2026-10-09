@@ -916,6 +916,73 @@ class Devices(Base):
         self.assertFalse(phone.has_contact_picture("bernd"))
         self.assertEqual(phone.picture("bernd"), shared)
 
+    def test_once_picture_opened_once_then_gone_everywhere(self):
+        """fe9f2029: no preview, opened once on one of my devices, gone on the others and – once everyone opened it – on the server."""
+        erika, phone, erna = self.person("erika"), self.person("bernd"), self.person("erna")
+        cid = erika.start(["bernd", "erna"])
+        phone.fetch(); erna.fetch()
+        laptop = self.link(phone)
+        laptop.fetch(); erika.fetch(); erna.fetch()
+        photo = test_image(self.root / "einmal.jpg", size=(800, 600)).read_bytes()
+        erika.send_attachment(cid, photo, "IMG.jpg", "image/jpeg", "bild", once=True)
+        mine = erika.chats[cid]["messages"][-1]
+        self.assertEqual(erika.once_state(mine), "eigen")
+        self.assertFalse((erika.folder / "anhaenge" / mine["anhang"]["id"]).exists(), "auch beim Absender nichts behalten")
+        news = [n for n in phone.fetch() if n.get("anhang")]
+        self.assertEqual(news[0]["text"], "Foto · Einmal-Ansicht")
+        self.assertNotIn("vorschau", news[0]["anhang"])
+        laptop.fetch()
+        mid = mine["mid"]
+        got = phone.open_once(cid, mid)
+        self.assertNotIn(b"Testkamera", got)
+        self.assertGreater(len(got), 1000)
+        with self.assertRaises(LiChatError):
+            phone.open_once(cid, mid)
+        laptop.fetch()
+        self.assertEqual(laptop.once_state(laptop.chats[cid]["messages"][-1]), "geoeffnet", "auf dem Laptop auch weg")
+        with self.assertRaises(LiChatError):
+            laptop.open_once(cid, mid)
+        erika.fetch()
+        self.assertIn("bernd", erika.chats[cid]["messages"][-1].get("geoeffnet_von", {}))
+        server_file = self.root / "server" / "anhaenge" / mine["anhang"]["id"]
+        self.assertTrue(server_file.exists(), "Erna hat es noch nicht gesehen")
+        erna.fetch()
+        erna.open_once(cid, mid)
+        self.assertFalse(server_file.exists(), "alle haben es gesehen: vom Server gelöscht")
+        # a screenshot while it was open: a fixed line for everyone
+        erna.report_screenshot(cid, mid)
+        self.assertIn("Erna hat ein Bildschirmfoto vom Einmal-Bild gemacht.".replace("Erna", erna.display("erna")),
+                      [n.get("system") for n in erika.fetch()])
+        # unopened for 14 days: lapsed
+        erika.send_attachment(cid, photo, "IMG.jpg", "image/jpeg", "bild", once=True)
+        erna.fetch()
+        self.assertEqual(erna.once_state(erna.chats[cid]["messages"][-1], now=time.time() + 15 * 86400), "abgelaufen")
+        # only photos
+        with self.assertRaises(LiChatError):
+            erika.send_attachment(cid, b"%PDF", "a.pdf", "application/pdf", "datei", once=True)
+
+    def test_secret_picture_and_media_overview(self):
+        """f9e3f055 + 43358d35: the secret flag travels; the overview lists photos, links, documents and voice – never one-time pictures."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        photo = test_image(self.root / "geheim.jpg", size=(800, 600)).read_bytes()
+        erika.send_attachment(cid, photo, "IMG.jpg", "image/jpeg", "bild", secret=True)
+        erika.send_attachment(cid, photo, "IMG.jpg", "image/jpeg", "bild", once=True)
+        erika.send(cid, "Schau mal www.example.org und mail@example.org")
+        erika.send_attachment(cid, b"%PDF-1.4 test", "Plan.pdf", "application/pdf", "datei")
+        bernd.fetch()
+        media = bernd.media(cid)
+        self.assertEqual(len(media["fotos"]), 1)
+        self.assertTrue(media["fotos"][0]["anhang"].get("geheim"))
+        self.assertTrue(media["fotos"][0]["anhang"].get("vorschau"), "verpixelt wird erst hier")
+        self.assertEqual([l["url"] for l in media["links"]], ["https://www.example.org"])
+        self.assertEqual([m["anhang"]["name"] for m in media["dokumente"]], ["Plan.pdf"])
+        self.assertEqual(media["sprache"], [])
+        self.assertEqual(len(erika.media(cid)["fotos"]), 1, "gesendet zählt auch")
+        with self.assertRaises(LiChatError):
+            erika.send_attachment(cid, b"%PDF", "a.pdf", "application/pdf", "datei", secret=True)
+
     def test_the_server_cannot_slip_in_a_device(self):
         """A roster naming more devices than the person has in the MLS group is refused."""
         erika, bernd = self.person("erika"), self.person("bernd")
