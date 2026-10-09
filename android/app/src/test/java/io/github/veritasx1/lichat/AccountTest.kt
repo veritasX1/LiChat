@@ -278,6 +278,51 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertTrue(cli("anna3", "abholen").contains("Ohne Tablet"))
     }
 
+    /** Michelle's Mac points: unread marker + „als ungelesen“, receipts per chat, blocking + filters, „Zuletzt gelöscht“. */
+    @Test
+    fun macPoints() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = bernd.start(listOf("erika"))
+        bernd.send(cid, "eins")
+        erika.fetch(); erika.markRead(cid)
+        assertEquals(0, erika.unread(cid))
+        bernd.send(cid, "zwei"); bernd.send(cid, "drei")
+        erika.fetch()
+        assertEquals(2, erika.unread(cid))
+        assertEquals("zwei", erika.findMessage(cid, erika.firstUnread(cid)!!)!!.getString("text"))
+        assertEquals(listOf(cid), erika.filtered("ungelesen"))
+        erika.markRead(cid); erika.markUnread(cid)
+        assertEquals(1, erika.unread(cid))
+        erika.markRead(cid)
+        // receipts per chat (general off)
+        erika.setReceiptsFor(cid, true)
+        assertTrue(erika.receiptsFor(cid))
+        erika.setReceiptsFor(cid, null)
+        assertFalse(erika.receiptsFor(cid))
+        // blocked: nothing arrives
+        erika.block("bernd")
+        bernd.send(cid, "Hallo?")
+        assertTrue(erika.fetch().none { it.kind == News.Kind.Text })
+        erika.block("bernd", false)
+        // bernd wrote, erika never: unknown; after erika writes: known
+        assertEquals(listOf(cid), erika.filtered("unbekannt"))
+        erika.send(cid, "Hi")
+        assertEquals(listOf(cid), erika.filtered("bekannt"))
+        // pinned
+        erika.pin(cid, true)
+        assertEquals(listOf(cid), erika.pinned())
+        // „Zuletzt gelöscht“: a new message brings it back, the old ones stay deleted; 30 days later gone
+        erika.deleteChat(cid)
+        assertEquals(emptyList<String>(), erika.filtered("alle"))
+        assertEquals(listOf(cid), erika.filtered("geloescht"))
+        bernd.send(cid, "Noch da?")
+        erika.fetch()
+        assertEquals(listOf(cid), erika.filtered("alle"))
+        erika.purge(now = System.currentTimeMillis() / 1000 + 31L * 86400)
+        val left = erika.chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("text") } }
+        assertEquals(listOf("Noch da?"), left)
+    }
+
     /** Card d54175ed: „@name“ members only, „@alle“ everyone, a mention of me is flagged (notifies even when muted). */
     @Test
     fun mentions() {
