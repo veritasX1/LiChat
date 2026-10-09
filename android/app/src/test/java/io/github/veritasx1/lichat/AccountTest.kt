@@ -76,15 +76,15 @@ httpd.serve_forever()
         val erika = person("erika")
         val bernd = person("bernd")
         val cid = erika.start(listOf("bernd"))
-        assertEquals(listOf(News.Kind.Joined), bernd.fetch().map { it.kind })
+        assertEquals(listOf(News.Kind.Joined), bernd.fetch().filter { it.kind != News.Kind.Receipt }.map { it.kind })
         erika.send(cid, "Hallo Bernd!")
-        val news = bernd.fetch()
+        val news = bernd.fetch().filter { it.kind != News.Kind.Receipt }
         assertEquals(listOf("Hallo Bernd!"), news.filter { it.kind == News.Kind.Text }.map { it.text })
         assertTrue("Serverzeit fehlt", news.first { it.kind == News.Kind.Text }.received > 0)
         // Restart: everything from disk, with the same key.
         val again = Account(bernd.folder, KeyVault.Plain.load(bernd.folder)!!)
         again.send(cid, "Hallo Erika")
-        assertEquals(listOf("Hallo Erika"), erika.fetch().map { it.text })
+        assertEquals(listOf("Hallo Erika"), erika.fetch().filter { it.kind != News.Kind.Receipt }.map { it.text })
         assertEquals(erika.safetyCode(cid), again.safetyCode(cid))
         assertEquals(8, erika.safetyCode(cid).split(" ").size)
         // Nothing readable on disk.
@@ -112,8 +112,8 @@ httpd.serve_forever()
         bernd.fetch(); erna.fetch()
         assertEquals("Verein", bernd.title(cid))
         erika.remove(cid, listOf("erna"))
-        assertEquals(listOf(News.Kind.Removed), erna.fetch().map { it.kind })
-        assertEquals(listOf("erika hat erna aus der Unterhaltung entfernt."), bernd.fetch().map { it.text })
+        assertEquals(listOf(News.Kind.Removed), erna.fetch().filter { it.kind != News.Kind.Receipt }.map { it.kind })
+        assertEquals(listOf("erika hat erna aus der Unterhaltung entfernt."), bernd.fetch().filter { it.kind != News.Kind.Receipt }.map { it.text })
         try { erna.send(cid, "Hallo?"); throw AssertionError("Senden muss abgelehnt werden") } catch (e: LiChatException) { }
     }
 
@@ -126,7 +126,7 @@ httpd.serve_forever()
         var seconds = 0.0
         val listener = Thread {
             val started = System.nanoTime()
-            got = bernd.fetch(30)
+            got = bernd.fetch(30).filter { it.kind != News.Kind.Receipt }
             seconds = (System.nanoTime() - started) / 1e9
         }.apply { start() }
         Thread.sleep(500)
@@ -163,7 +163,7 @@ httpd.serve_forever()
         val raw = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
         val (jpeg, preview) = io.github.veritasx1.lichat.core.Pictures.photo(raw)
         erika.sendAttachment(cid, jpeg, "garten.jpg", "image/jpeg", "bild", preview = preview)
-        val news = bernd.fetch()
+        val news = bernd.fetch().filter { it.kind != News.Kind.Receipt }
         assertEquals(listOf("Datei: Plan.pdf", "Sprachnachricht", "Foto"), news.map { it.text })
         assertEquals(document.toList(), bernd.openAttachment(news[0].attachment!!).toList())
         assertEquals(3.4, news[1].attachment!!.getDouble("dauer"), 0.001)
@@ -197,5 +197,36 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals(out, 0, process.waitFor())
         val news = erika.fetch().filter { it.attachment != null }
         assertEquals("Kohle, Wuerstchen", String(erika.openAttachment(news.single().attachment!!)))
+    }
+
+    /** Card db70d358: ✓ sent, ✓✓ delivered, blue ✓✓ read – read receipts off by default and mutual; a failed send is marked. */
+    @Test
+    fun ticks() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd"))
+        bernd.fetch()
+        erika.send(cid, "Hallo")
+        val list = erika.chat(cid).getJSONArray("messages")
+        fun mine() = list.getJSONObject(list.length() - 1)
+        assertEquals("gesendet", erika.tick(cid, mine()).first)
+        bernd.fetch(); erika.fetch()
+        assertEquals("zugestellt", erika.tick(cid, mine()).first)
+        bernd.markRead(cid); erika.fetch()
+        assertEquals("zugestellt", erika.tick(cid, mine()).first)
+        bernd.readReceipts = true
+        bernd.markRead(cid); erika.fetch()
+        assertEquals("gegenseitig", "zugestellt", erika.tick(cid, mine()).first)
+        erika.readReceipts = true
+        assertEquals("gelesen", erika.tick(cid, mine()).first)
+        // Not sent: marked, and sent again with the same mid.
+        val server = File(root, "server")
+        erika.server.token = "falsch"
+        try { erika.send(cid, "Kommt das an?"); throw AssertionError("muss scheitern") } catch (e: LiChatException) { }
+        assertEquals("fehler", erika.tick(cid, mine()).first)
+        erika.server.token = erika.info.getString("token")
+        erika.retry(cid, mine().getString("mid"))
+        assertEquals("gesendet", erika.tick(cid, mine()).first)
+        assertEquals(listOf("Kommt das an?"), bernd.fetch().filter { it.kind == News.Kind.Text }.map { it.text })
+        assertFalse(server.walk().filter { it.isFile }.any { String(it.readBytes(), Charsets.ISO_8859_1).contains("quittung") })
     }
 }
