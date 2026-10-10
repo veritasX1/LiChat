@@ -560,6 +560,20 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals("„erika“ gibt es auf diesem Server nicht – meinst du erika.berg?", error)
     }
 
+    /** Card 979f9b22: begun text stays with its conversation, also after a restart; never sent anywhere. */
+    @Test
+    fun draftPerConversation() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val a = erika.start(listOf("bernd")); val b = erika.start(listOf("bernd"), "Grillabend")
+        erika.setDraft(a, "Kommst du mor"); erika.setDraft(b, "Wer bringt")
+        val again = Account(File(root, "erika"), KeyVault.Plain.load(File(root, "erika"))!!)
+        assertEquals("Kommst du mor", again.draft(a)); assertEquals("Wer bringt", again.draft(b))
+        again.setDraft(a, "")
+        assertEquals("", again.draft(a))
+        bernd.fetch()
+        assertTrue(bernd.visibleChats().none { bernd.chat(it).has("entwurf") })
+    }
+
     /** Michelle 4da136eb: someone taken out of a group stays in „known people“; an unknown name leaves the group as it was. */
     @Test
     fun addPeopleKnownAndUnknown() {
