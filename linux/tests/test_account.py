@@ -247,6 +247,41 @@ class Groups(Base):
         erika.fetch()
         self.assertEqual(erika.chats[cid]["messages"][-1]["reaktionen"], {"bernd": "👩‍👩‍👧‍👦"})
 
+    def test_upload_bubble_progress_retry_cancel(self):
+        """cf647f61: the bubble is there before the upload; a failed upload stays „Nicht gesendet“ and goes up again on a
+        retry (once at the other end); the progress reaches 100 %; a cancelled upload takes bubble and outbox bytes along."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        data = os.urandom(300_000)
+        outbox = lambda: [p for p in (erika.folder / "anhaenge").iterdir() if p.name.startswith(account_module.OUTBOX)]
+        token = erika.server.token
+        erika.server.token = "falsch"
+        with self.assertRaises(LiChatError):
+            erika.send_attachment(cid, data, "Plan.pdf", "application/pdf", "datei")
+        last = erika.chats[cid]["messages"][-1]
+        self.assertEqual(erika.tick(cid, last)[0], "fehler")
+        self.assertEqual(len(outbox()), 1)
+        erika.server.token = token
+        shares = []
+        erika.retry(cid, last["mid"], changed=lambda: shares.append(erika.uploads.get(last["mid"])))
+        last = erika.chats[cid]["messages"][-1]
+        self.assertEqual(erika.tick(cid, last)[0], "gesendet")
+        self.assertFalse(last["anhang"]["id"].startswith(account_module.OUTBOX))
+        self.assertEqual(outbox(), [])
+        self.assertIn(1.0, shares)
+        self.assertGreaterEqual(len([x for x in shares if x is not None]), 3)
+        got = [n for n in bernd.fetch() if n.get("anhang")]
+        self.assertEqual(len(got), 1)
+        self.assertEqual(bernd.open_attachment(got[0]["anhang"]), data)
+        before = len(erika.chats[cid]["messages"])
+        answer = erika.send_attachment(cid, data, "Zweiter.pdf", "application/pdf", "datei",
+                                      changed=lambda: [erika.cancel_upload(m) for m in list(erika.uploads)])
+        self.assertEqual(answer, {})
+        self.assertEqual(len(erika.chats[cid]["messages"]), before)
+        self.assertEqual(outbox(), [])
+        self.assertEqual([n for n in bernd.fetch() if n.get("anhang")], [])
+
     def test_typing_takes_as_long_as_the_text(self):
         """Olaf 09.10.: short quickly, long slowly, at most 3 minutes – and „…“ goes out on the way (both switched on)."""
         erika, bernd = self.person("erika"), self.person("bernd")
