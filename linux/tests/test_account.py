@@ -282,6 +282,21 @@ class Groups(Base):
         self.assertEqual(outbox(), [])
         self.assertEqual([n for n in bernd.fetch() if n.get("anhang")], [])
 
+    def test_caption_in_the_same_message(self):
+        """2fcc3eef: photo and text leave as one message; a retry keeps the caption."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        token = erika.server.token
+        erika.server.token = "falsch"
+        with self.assertRaises(LiChatError):
+            erika.send_attachment(cid, b"Kohle", "Liste.txt", "text/plain", "datei", caption=" Für Samstag ")
+        erika.server.token = token
+        erika.retry(cid, erika.chats[cid]["messages"][-1]["mid"])
+        got = [n for n in bernd.fetch() if n.get("anhang")]
+        self.assertEqual([n["text"] for n in got], ["Datei: Liste.txt: Für Samstag"])
+        self.assertEqual(bernd.chats[cid]["messages"][-1]["text"], "Für Samstag")
+
     def test_typing_takes_as_long_as_the_text(self):
         """Olaf 09.10.: short quickly, long slowly, at most 3 minutes – and „…“ goes out on the way (both switched on)."""
         erika, bernd = self.person("erika"), self.person("bernd")
