@@ -156,6 +156,29 @@ httpd.serve_forever()
     }
 
     /** Card 9780f3a0: attachments end to end – phone to phone, Ubuntu to phone, a changed file is refused. */
+    /** 32c97057: a sticker from a pack arrives as it was (animated WebP), names its pack, can be taken over. */
+    @Test
+    fun stickerBetweenTwo() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd"))
+        bernd.fetch()
+        val cases = JSONObject(listOf(File("../../docs/sticker-faelle.json"), File("../docs/sticker-faelle.json")).first { it.exists() }.readText())
+        val animated = cases.getJSONArray("saeubern").getJSONObject(1).getString("ein").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val pack = io.github.veritasx1.lichat.core.Sticker.parseFiles(listOf("a.webp" to animated), "Testpaket")
+        erika.stickers.addPack(io.github.veritasx1.lichat.core.StickerPack(pack.name, "", "signal", pack.stickers, "ab".repeat(16) to "cd".repeat(32)))
+        val sid = erika.stickers.index().getJSONArray("pakete").getJSONObject(0).getJSONArray("sticker").getJSONObject(0).getString("id")
+        erika.sendSticker(cid, sid)
+        val news = bernd.fetch().filter { it.attachment != null }
+        val info = news.single().attachment!!
+        assertEquals("sticker" to "image/webp", info.getString("art") to info.getString("mime"))
+        assertEquals("Testpaket", info.getJSONObject("paket").getString("name"))
+        assertEquals("ab".repeat(16), info.getJSONObject("paket").getJSONObject("signal").getString("id"))
+        assertEquals("Sticker", news.single().text)
+        assertTrue(io.github.veritasx1.lichat.core.Sticker.animated(bernd.openAttachment(info)))
+        val kept = bernd.keepSticker(info)
+        assertEquals(kept, bernd.stickers.index().getJSONArray("meine").getJSONObject(0).getString("id"))
+    }
+
     @Test
     fun attachmentsBothWays() {
         val erika = person("erika"); val bernd = person("bernd")

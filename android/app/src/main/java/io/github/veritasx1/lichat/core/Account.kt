@@ -27,7 +27,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 
 /** [suggestions]: free user names when the wanted one is taken (ebc3d629). */
-class LiChatException(message: String, val suggestions: List<String> = emptyList(), val detail: String? = null) : Exception(message)
+open class LiChatException(message: String, val suggestions: List<String> = emptyList(), val detail: String? = null) : Exception(message)
 
 /** The bubble's ring was tapped while the attachment went up (cf647f61): stop, the bubble goes. */
 class UploadCancelled : RuntimeException("Abgebrochen")
@@ -57,7 +57,7 @@ private val ATTACHMENT_MAGIC = "LICHATA1".toByteArray()
 private val HISTORY_MAGIC = "LICHATV1".toByteArray()
 private val DRAFT_MAGIC = "LICHATE1".toByteArray()      // photos waiting above the input (f0-04), sealed like the rest
 const val ATTACHMENT_MAX = 100 * 1024 * 1024 - 64
-val KINDS = setOf("bild", "video", "sprache", "datei")
+val KINDS = setOf("bild", "video", "sprache", "datei", "sticker")
 const val ONCE_DAYS = 14      // an unopened one-time picture lapses (fe9f2029; the server deletes it too)
 
 /** The info's overview (43358d35), newest first: one-time pictures never, secret ones carry „geheim“. */
@@ -170,7 +170,7 @@ fun describe(message: JSONObject): String {
     val info = message.optJSONObject("anhang") ?: return previewText(message.optString("text"))
     if (info.optBoolean("einmal")) return "Foto · Einmal-Ansicht"
     val label = when (info.optString("art")) {
-        "bild" -> "Foto"; "video" -> "Video"; "sprache" -> "Sprachnachricht"
+        "bild" -> "Foto"; "video" -> "Video"; "sprache" -> "Sprachnachricht"; "sticker" -> "Sticker"
         else -> "Datei: " + info.optString("name")
     }
     return message.optString("text").takeIf { it.isNotBlank() }?.let { "$label: ${previewText(it)}" } ?: label   // with its caption (2fcc3eef)
@@ -270,7 +270,7 @@ class Server(url: String, var token: String? = null) {
     }
 }
 
-private fun writePrivate(file: File, data: ByteArray) {
+internal fun writePrivate(file: File, data: ByteArray) {
     val tmp = File(file.parentFile, file.name + ".tmp")
     tmp.outputStream().use { it.write(data); it.fd.sync() }
     tmp.setReadable(false, false); tmp.setReadable(true, true)
@@ -278,7 +278,7 @@ private fun writePrivate(file: File, data: ByteArray) {
     if (!tmp.renameTo(file)) throw LiChatException("${file.name} nicht gespeichert")
 }
 
-private fun seal(key: ByteArray, magic: ByteArray, plain: ByteArray): ByteArray {
+internal fun seal(key: ByteArray, magic: ByteArray, plain: ByteArray): ByteArray {
     val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
@@ -286,7 +286,7 @@ private fun seal(key: ByteArray, magic: ByteArray, plain: ByteArray): ByteArray 
     return magic + nonce + cipher.doFinal(plain)
 }
 
-private fun unseal(key: ByteArray, magic: ByteArray, sealed: ByteArray): ByteArray {
+internal fun unseal(key: ByteArray, magic: ByteArray, sealed: ByteArray): ByteArray {
     if (sealed.size < magic.size + 28 || !sealed.copyOfRange(0, magic.size).contentEquals(magic)) throw LiChatException("Daten beschädigt")
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, sealed, magic.size, 12))
@@ -1258,7 +1258,8 @@ class Account(val folder: File, private val key: ByteArray) {
             val kind = info.optString("art").takeIf { it in KINDS } ?: "datei"
             val wave = info.optJSONArray("welle")?.let { w -> (0 until w.length()).map { w.optInt(it) } }
             return sendAttachment(toCid, data, info.optString("name", "Datei"), info.optString("mime", "application/octet-stream"), kind,
-                info.optDouble("dauer").takeIf { !it.isNaN() }, caption = message.optString("text"), wave = wave, changed = changed, forwarded = true)
+                info.optDouble("dauer").takeIf { !it.isNaN() }, caption = message.optString("text"), wave = wave, changed = changed, forwarded = true,
+                pack = if (kind == "sticker") info.optJSONObject("paket") else null)
         }
         return send(toCid, message.optString("text"), forwarded = true)
     }
@@ -1532,7 +1533,21 @@ class Account(val folder: File, private val key: ByteArray) {
     fun sendAttachment(cid: String, data: ByteArray, name: String, mime: String, kind: String, durationS: Double? = null,
                        preview: ByteArray? = null, once: Boolean = false, secret: Boolean = false, caption: String = "",
                        album: JSONObject? = null, defer: Boolean = false, wave: List<Int>? = null, changed: () -> Unit = onChange,
-                       forwarded: Boolean = false): JSONObject {
+                       forwarded: Boolean = false, pack: JSONObject? = null): JSONObject {
+        if (kind == "sticker") {
+            // 32c97057: transparency and animation stay – only metadata goes; no preview, it is small anyway
+            val (clean, cleanMime) = Sticker.clean(data)
+            return sendPlain(cid, clean, Sticker.fileName(cleanMime, Sticker.id(clean)), cleanMime, kind, changed = changed,
+                forwarded = forwarded, pack = pack)
+        }
+        return sendPlain(cid, data, name, mime, kind, durationS, preview, once, secret, caption, album, defer,
+            wave, changed, forwarded, null)
+    }
+
+    private fun sendPlain(cid: String, data: ByteArray, name: String, mime: String, kind: String, durationS: Double? = null,
+                          preview: ByteArray? = null, once: Boolean = false, secret: Boolean = false, caption: String = "",
+                          album: JSONObject? = null, defer: Boolean = false, wave: List<Int>? = null, changed: () -> Unit = onChange,
+                          forwarded: Boolean = false, pack: JSONObject? = null): JSONObject {
         if (kind !in KINDS) throw LiChatException("unbekannte Art von Anhang")
         if ((once || secret) && kind != "bild") throw LiChatException("Einmal-Ansicht und Verpixeln gibt es nur für Fotos")
         chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException("$it hat dich aus dem Gespräch entfernt") }
@@ -1556,6 +1571,11 @@ class Account(val folder: File, private val key: ByteArray) {
         if (once) info.put("einmal", true)            // no preview, nothing kept – the sender cannot open it either
         else preview?.let { info.put("vorschau", b64(it)) }
         if (secret) info.put("geheim", true)
+        if (kind == "sticker" && pack != null) {
+            val named = JSONObject().put("id", pack.optString("id").take(64)).put("name", pack.optString("name").take(80))
+            pack.optJSONObject("signal")?.let { named.put("signal", JSONObject().put("id", it.optString("id")).put("key", it.optString("key"))) }
+            info.put("paket", named)
+        }
         val at = System.currentTimeMillis() / 1000
         // The caption lives in the same message as the picture (2fcc3eef, like Messages) – one bubble, one delivery.
         val message = JSONObject().put("from", username).put("text", caption.trim()).put("at", at).put("anhang", info).put("mid", mid).put("status", "wartet")
@@ -1647,6 +1667,21 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     /** The plain bytes: from the local (still encrypted) copy or fetched again, checked against the announced SHA-256. */
+    /** The sticker shelves of this account (32c97057), sealed with the account key. */
+    val stickers: StickerStore by lazy { StickerStore(File(folder, "sticker"), key) }
+
+    /** A sticker from the shelves into the chat – its pack named, a Signal pack with its key (to take over). */
+    fun sendSticker(cid: String, sid: String, changed: () -> Unit = onChange): JSONObject {
+        val (entry, pack) = stickers.find(sid)
+        entry ?: throw LiChatException("Diesen Sticker gibt es nicht mehr")
+        val message = sendAttachment(cid, stickers.data(sid), "", entry.optString("mime"), "sticker", changed = changed, pack = pack)
+        stickers.used(sid)
+        return message
+    }
+
+    /** „Zu meinen Stickern“: a received sticker into my shelf – only on a tap, never by itself. */
+    fun keepSticker(info: JSONObject): String = stickers.keep(openAttachment(info), pack = info.optJSONObject("paket"))
+
     fun openAttachment(info: JSONObject): ByteArray {
         val id = info.getString("id")
         val local = File(File(folder, "anhaenge"), id)
@@ -2122,6 +2157,15 @@ class Account(val folder: File, private val key: ByteArray) {
                         info.put("name", info.optString("name", "Datei").take(200).replace('/', '_'))
                         for (flag in listOf("einmal", "geheim")) if (data.optBoolean(flag) && info.optString("art") == "bild") info.put(flag, true)
                         if (info.optBoolean("einmal")) info.remove("vorschau")
+                        // 32c97057: which pack a sticker is from – a Signal pack only with a well-formed id and key
+                        data.optJSONObject("paket")?.takeIf { info.optString("art") == "sticker" }?.let { p ->
+                            val named = JSONObject().put("id", p.optString("id").take(64)).put("name", p.optString("name").take(80))
+                            p.optJSONObject("signal")?.let { sig ->
+                                if (Regex("[0-9a-f]{32}").matches(sig.optString("id")) && Regex("[0-9a-f]{64}").matches(sig.optString("key")))
+                                    named.put("signal", JSONObject().put("id", sig.getString("id")).put("key", sig.getString("key")))
+                            }
+                            info.put("paket", named)
+                        }
                         val sent = data.optLong("at", System.currentTimeMillis() / 1000)
                         val message = JSONObject().put("from", sender).put("text", data.optString("text")).put("at", sent).put("anhang", info)
                         FLAGS.forEach { if (data.optBoolean(it)) message.put(it, true) }
