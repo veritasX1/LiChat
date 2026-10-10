@@ -36,6 +36,10 @@ PACK_MAX = 200
 KEEP = {"tag": 86400, "woche": 7 * 86400, "monat": 30 * 86400, "immer": None}
 KEEP_DEFAULT = "woche"
 SIGNAL_CDN = "https://cdn.signal.org/stickers"
+# Effects (Olaf 10.10., version 2): only the NAME travels – the receiver's own sensors make it move (tilt, shake, light);
+# no sensor value ever leaves the device. Like Apple: kontur, comic, aufgeblaeht, glaenzend; more: wackelpudding,
+# glitzer, leuchten.
+EFFECTS = ("kontur", "comic", "aufgeblaeht", "glaenzend", "wackelpudding", "glitzer", "leuchten")
 EXTENSIONS = {"image/webp": "webp", "image/png": "png", "application/x-tgsticker": "tgs", "video/webm": "webm",
               "image/gif": "gif"}
 
@@ -458,16 +462,21 @@ class StickerStore:
             self._save()
         return sid
 
-    def add_own(self, data):
-        """A sticker made from a photo → the Verlauf (goes after „behalten“ without use)."""
+    def add_own(self, data, effect=None):
+        """A sticker made from a photo → the Verlauf (goes after „behalten“ without use), with its effect if any."""
         data, mime = clean(data)
         sid = self._store(data)
         index = self.index()
         entry = next((s for s in index["verlauf"] if s["id"] == sid), None)
         if entry is None:
-            index["verlauf"].append({"id": sid, "mime": mime, "zuletzt": self.now(), "angeheftet": False})
+            entry = {"id": sid, "mime": mime, "zuletzt": self.now(), "angeheftet": False}
+            index["verlauf"].append(entry)
         else:
             entry["zuletzt"] = self.now()
+        if effect in EFFECTS:
+            entry["effekt"] = effect
+        else:
+            entry.pop("effekt", None)
         self._save()
         return sid
 

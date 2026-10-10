@@ -1286,7 +1286,8 @@ class Account:
             return self.send_attachment(to_cid, data, info.get("name") or "Datei", info.get("mime") or "application/octet-stream",
                                         kind, duration=info.get("dauer"), caption=message.get("text", ""), changed=changed,
                                         wave=info.get("welle"), forwarded=True,
-                                        pack=info.get("paket") if kind == "sticker" else None)
+                                        pack=info.get("paket") if kind == "sticker" else None,
+                                        effect=info.get("effekt") if kind == "sticker" else None)
         return self.send(to_cid, message.get("text", ""), changed=changed, forwarded=True)
 
     def pin_message(self, cid, mid):
@@ -1772,7 +1773,7 @@ class Account:
             return target.read_bytes()
 
     def send_attachment(self, cid, data, name, mime, kind, duration=None, preview=None, once=False, secret=False, changed=None,
-                        caption="", album=None, defer=False, wave=None, forwarded=False, pack=None):
+                        caption="", album=None, defer=False, wave=None, forwarded=False, pack=None, effect=None):
         """Encrypts [data] with its own key, uploads the encrypted bytes, then announces it end-to-end in the chat.
         [once]: a one-time picture (fe9f2029), [secret]: pixelated until tapped (f9e3f055) – both only for photos."""
         if kind not in KINDS:
@@ -1828,6 +1829,11 @@ class Account:
             info["einmal"] = True       # the sender cannot open it either (nothing kept here once it is up)
         if secret:
             info["geheim"] = True
+        if kind == "sticker" and effect:
+            from .sticker import EFFECTS as STICKER_EFFECTS
+            if effect not in STICKER_EFFECTS:
+                raise LiChatError("unbekannter Sticker-Effekt")
+            info["effekt"] = effect          # only the name – the receiver's sensors make it move
         if kind == "sticker" and pack:
             info["paket"] = {"id": str(pack.get("id", ""))[:64], "name": str(pack.get("name", ""))[:80]}
             if pack.get("signal"):
@@ -1858,19 +1864,26 @@ class Account:
             self._stickers = StickerStore(self.folder / "sticker", self.key)
         return self._stickers
 
-    def send_sticker(self, cid, sid, changed=None):
-        """A sticker from the shelves into the chat – its pack named, a Signal pack with its key (to take over)."""
+    def send_sticker(self, cid, sid, changed=None, effect=None):
+        """A sticker from the shelves into the chat – its pack named, a Signal pack with its key (to take over); an own
+        sticker with the effect it was made with, unless [effect] says another ("" = none)."""
         entry, pack = self.stickers.find(sid)
         if entry is None:
             raise LiChatError("Diesen Sticker gibt es nicht mehr")
         data = self.stickers.data(sid)
-        message = self.send_attachment(cid, data, "", entry["mime"], "sticker", changed=changed, pack=pack)
+        chosen = entry.get("effekt") if effect is None else (effect or None)
+        message = self.send_attachment(cid, data, "", entry["mime"], "sticker", changed=changed, pack=pack, effect=chosen)
         self.stickers.used(sid)
         return message
 
     def keep_sticker(self, info):
-        """„Zu meinen Stickern“: a received sticker into my shelf – only on a tap, never by itself."""
-        return self.stickers.keep(self.open_attachment(info), info.get("mime"), pack=info.get("paket"))
+        """„Zu meinen Stickern“: a received sticker into my shelf – only on a tap, never by itself (with its effect)."""
+        sid = self.stickers.keep(self.open_attachment(info), info.get("mime"), pack=info.get("paket"))
+        if info.get("effekt"):
+            entry, _pack = self.stickers.find(sid)
+            entry["effekt"] = info["effekt"]
+            self.stickers._save()
+        return sid
 
     def send_queued(self, cid, message, changed=None):
         """An attachment laid down with defer=True goes up now (an album: all bubbles first, then one after the other)."""
@@ -2370,6 +2383,10 @@ class Account:
                     info[flag] = True
             if info.get("einmal"):
                 info.pop("vorschau", None)
+            if info.get("art") == "sticker" and data.get("effekt"):
+                from .sticker import EFFECTS as STICKER_EFFECTS
+                if data.get("effekt") in STICKER_EFFECTS:
+                    info["effekt"] = data["effekt"]           # an unknown one is simply not shown
             pack = data.get("paket")
             if info.get("art") == "sticker" and isinstance(pack, dict):
                 # 32c97057: which pack a sticker is from – a Signal pack only with a well-formed id and key

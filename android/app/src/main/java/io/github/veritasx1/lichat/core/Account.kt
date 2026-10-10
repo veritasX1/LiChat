@@ -1259,7 +1259,8 @@ class Account(val folder: File, private val key: ByteArray) {
             val wave = info.optJSONArray("welle")?.let { w -> (0 until w.length()).map { w.optInt(it) } }
             return sendAttachment(toCid, data, info.optString("name", "Datei"), info.optString("mime", "application/octet-stream"), kind,
                 info.optDouble("dauer").takeIf { !it.isNaN() }, caption = message.optString("text"), wave = wave, changed = changed, forwarded = true,
-                pack = if (kind == "sticker") info.optJSONObject("paket") else null)
+                pack = if (kind == "sticker") info.optJSONObject("paket") else null,
+                effect = if (kind == "sticker") info.optString("effekt").takeIf { it in STICKER_EFFECTS } else null)
         }
         return send(toCid, message.optString("text"), forwarded = true)
     }
@@ -1533,12 +1534,13 @@ class Account(val folder: File, private val key: ByteArray) {
     fun sendAttachment(cid: String, data: ByteArray, name: String, mime: String, kind: String, durationS: Double? = null,
                        preview: ByteArray? = null, once: Boolean = false, secret: Boolean = false, caption: String = "",
                        album: JSONObject? = null, defer: Boolean = false, wave: List<Int>? = null, changed: () -> Unit = onChange,
-                       forwarded: Boolean = false, pack: JSONObject? = null): JSONObject {
+                       forwarded: Boolean = false, pack: JSONObject? = null, effect: String? = null): JSONObject {
         if (kind == "sticker") {
             // 32c97057: transparency and animation stay – only metadata goes; no preview, it is small anyway
+            if (effect != null && effect !in STICKER_EFFECTS) throw LiChatException("unbekannter Sticker-Effekt")
             val (clean, cleanMime) = Sticker.clean(data)
             return sendPlain(cid, clean, Sticker.fileName(cleanMime, Sticker.id(clean)), cleanMime, kind, changed = changed,
-                forwarded = forwarded, pack = pack)
+                forwarded = forwarded, pack = pack, effect = effect)
         }
         return sendPlain(cid, data, name, mime, kind, durationS, preview, once, secret, caption, album, defer,
             wave, changed, forwarded, null)
@@ -1547,7 +1549,7 @@ class Account(val folder: File, private val key: ByteArray) {
     private fun sendPlain(cid: String, data: ByteArray, name: String, mime: String, kind: String, durationS: Double? = null,
                           preview: ByteArray? = null, once: Boolean = false, secret: Boolean = false, caption: String = "",
                           album: JSONObject? = null, defer: Boolean = false, wave: List<Int>? = null, changed: () -> Unit = onChange,
-                          forwarded: Boolean = false, pack: JSONObject? = null): JSONObject {
+                          forwarded: Boolean = false, pack: JSONObject? = null, effect: String? = null): JSONObject {
         if (kind !in KINDS) throw LiChatException("unbekannte Art von Anhang")
         if ((once || secret) && kind != "bild") throw LiChatException("Einmal-Ansicht und Verpixeln gibt es nur für Fotos")
         chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException("$it hat dich aus dem Gespräch entfernt") }
@@ -1571,6 +1573,7 @@ class Account(val folder: File, private val key: ByteArray) {
         if (once) info.put("einmal", true)            // no preview, nothing kept – the sender cannot open it either
         else preview?.let { info.put("vorschau", b64(it)) }
         if (secret) info.put("geheim", true)
+        if (kind == "sticker" && effect != null) info.put("effekt", effect)     // only the name – the receiver's sensors make it move
         if (kind == "sticker" && pack != null) {
             val named = JSONObject().put("id", pack.optString("id").take(64)).put("name", pack.optString("name").take(80))
             pack.optJSONObject("signal")?.let { named.put("signal", JSONObject().put("id", it.optString("id")).put("key", it.optString("key"))) }
@@ -1671,16 +1674,20 @@ class Account(val folder: File, private val key: ByteArray) {
     val stickers: StickerStore by lazy { StickerStore(File(folder, "sticker"), key) }
 
     /** A sticker from the shelves into the chat – its pack named, a Signal pack with its key (to take over). */
-    fun sendSticker(cid: String, sid: String, changed: () -> Unit = onChange): JSONObject {
+    fun sendSticker(cid: String, sid: String, changed: () -> Unit = onChange, effect: String? = null): JSONObject {
         val (entry, pack) = stickers.find(sid)
         entry ?: throw LiChatException("Diesen Sticker gibt es nicht mehr")
-        val message = sendAttachment(cid, stickers.data(sid), "", entry.optString("mime"), "sticker", changed = changed, pack = pack)
+        // an own sticker keeps the effect it was made with, unless [effect] says another ("" = none)
+        val chosen = if (effect == null) entry.optString("effekt").takeIf { it in STICKER_EFFECTS } else effect.takeIf { it.isNotEmpty() }
+        val message = sendAttachment(cid, stickers.data(sid), "", entry.optString("mime"), "sticker", changed = changed, pack = pack, effect = chosen)
         stickers.used(sid)
         return message
     }
 
     /** „Zu meinen Stickern“: a received sticker into my shelf – only on a tap, never by itself. */
-    fun keepSticker(info: JSONObject): String = stickers.keep(openAttachment(info), pack = info.optJSONObject("paket"))
+    fun keepSticker(info: JSONObject): String = stickers.keep(openAttachment(info), pack = info.optJSONObject("paket")).also { sid ->
+        info.optString("effekt").takeIf { it in STICKER_EFFECTS }?.let { stickers.setEffect(sid, it) }
+    }
 
     fun openAttachment(info: JSONObject): ByteArray {
         val id = info.getString("id")
@@ -2157,6 +2164,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         info.put("name", info.optString("name", "Datei").take(200).replace('/', '_'))
                         for (flag in listOf("einmal", "geheim")) if (data.optBoolean(flag) && info.optString("art") == "bild") info.put(flag, true)
                         if (info.optBoolean("einmal")) info.remove("vorschau")
+                        if (info.optString("art") == "sticker" && data.optString("effekt") in STICKER_EFFECTS) info.put("effekt", data.getString("effekt"))
                         // 32c97057: which pack a sticker is from – a Signal pack only with a well-formed id and key
                         data.optJSONObject("paket")?.takeIf { info.optString("art") == "sticker" }?.let { p ->
                             val named = JSONObject().put("id", p.optString("id").take(64)).put("name", p.optString("name").take(80))

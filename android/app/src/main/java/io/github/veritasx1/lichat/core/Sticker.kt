@@ -34,6 +34,8 @@ private const val PACK_MAX = 200
 val STICKER_KEEP = linkedMapOf<String, Long?>("tag" to 86400L, "woche" to 7 * 86400L, "monat" to 30 * 86400L, "immer" to null)
 const val STICKER_KEEP_DEFAULT = "woche"
 const val SIGNAL_CDN = "https://cdn.signal.org/stickers"
+/** Effects (version 2): only the name travels – the receiver's own sensors make it move; no sensor value leaves the phone. */
+val STICKER_EFFECTS = listOf("kontur", "comic", "aufgeblaeht", "glaenzend", "wackelpudding", "glitzer", "leuchten")
 private val EXTENSIONS = mapOf("image/webp" to "webp", "image/png" to "png", "application/x-tgsticker" to "tgs",
     "video/webm" to "webm", "image/gif" to "gif")
 
@@ -538,14 +540,22 @@ class StickerStore(val folder: File, private val key: ByteArray, private val now
     }
 
     /** A sticker made from a photo → the Verlauf (goes after „behalten“ without use). */
-    fun addOwn(data: ByteArray): String {
+    fun addOwn(data: ByteArray, effect: String? = null): String {
         val (clean, mime) = Sticker.clean(data)
         val sid = store(clean)
         val entry = shelf("verlauf").objects().firstOrNull { it.getString("id") == sid }
-        if (entry == null) shelf("verlauf").put(JSONObject().put("id", sid).put("mime", mime).put("zuletzt", now()).put("angeheftet", false))
-        else entry.put("zuletzt", now())
+            ?: JSONObject().put("id", sid).put("mime", mime).put("angeheftet", false).also { shelf("verlauf").put(it) }
+        entry.put("zuletzt", now())
+        if (effect in STICKER_EFFECTS) entry.put("effekt", effect) else entry.remove("effekt")
         save()
         return sid
+    }
+
+    fun setEffect(sid: String, effect: String?) {
+        val (entry, _) = find(sid)
+        entry ?: return
+        if (effect in STICKER_EFFECTS) entry.put("effekt", effect) else entry.remove("effekt")
+        save()
     }
 
     fun used(sid: String) {

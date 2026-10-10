@@ -44,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -173,10 +175,14 @@ fun StickerBubble(info: JSONObject, load: ((JSONObject) -> ByteArray)?, uploadin
     val bytes by produceState<ByteArray?>(null, id) {
         if (load != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { load(info) }.getOrNull() }
     }
-    val label = "Sticker" + (info.optJSONObject("paket")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { " aus „$it“" } ?: "")
+    val label = "Sticker" + (info.optJSONObject("paket")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { " aus „$it“" } ?: "") +
+        (EFFECT_NAMES[info.optString("effekt")]?.takeIf { info.optString("effekt").isNotEmpty() }?.let { ", Effekt $it" } ?: "")
     Box(Modifier.size(160.dp).clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         val b = bytes
-        if (b != null) StickerView(b, info.optString("mime"), id, Modifier.fillMaxSize()) else StickerPlaceholder(Modifier.fillMaxSize())
+        val effect = info.optString("effekt").takeIf { it in EFFECT_NAMES && it.isNotEmpty() }
+        val still = remember(id, b, effect) { if (b != null && effect != null) BitmapFactory.decodeByteArray(b, 0, b.size) else null }
+        if (still != null && effect != null) EffectSticker(still, effect, Modifier.fillMaxSize())       // a still frame: the effect stops its motion, like Apple
+        else if (b != null) StickerView(b, info.optString("mime"), id, Modifier.fillMaxSize()) else StickerPlaceholder(Modifier.fillMaxSize())
         if (uploading != null) UploadRing(uploading, Color.White, Modifier.size(44.dp).clip(CircleShape).background(Color(0x99000000)), onCancel)
     }
 }
@@ -195,7 +201,9 @@ fun StickerActions(info: JSONObject, mine: Boolean, onKeep: () -> Unit, onTakePa
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFromPhoto: () -> Unit, onImportFiles: () -> Unit,
-                  onImportFolder: () -> Unit, onSignal: (String) -> Unit, onClose: () -> Unit, onChanged: () -> Unit) {
+                  onImportFolder: () -> Unit, onSignal: (String) -> Unit, onClose: () -> Unit, onChanged: () -> Unit,
+                  onSendWithEffect: (String, String) -> Unit = { sid, _ -> onSend(sid) }) {
+    var effectFor by remember { mutableStateOf<String?>(null) }
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
     val index = remember(version) { account.stickers.index() }
@@ -263,7 +271,10 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
                         .semantics { contentDescription = "Sticker ${shelf.indexOf(entry) + 1}" + (if (tab >= 2) " aus ${tabs[tab]}" else "") +
                             entry.optString("emoji").let { if (it.isNotEmpty()) ", $it" else "" } + (if (entry.optBoolean("angeheftet")) ", angeheftet" else "") +
                             ", tippen sendet, lange drücken zeigt ihn groß" }, contentAlignment = Alignment.Center) {
-                        if (bytes != null) StickerView(bytes, entry.optString("mime"), sid, Modifier.fillMaxSize(), animate = false)
+                        val effect = entry.optString("effekt").takeIf { it.isNotEmpty() && it in EFFECT_NAMES }
+                        val still = remember(sid, effect) { if (bytes != null && effect != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null }
+                        if (still != null && effect != null) EffectSticker(still, effect, Modifier.fillMaxSize(), live = false)
+                        else if (bytes != null) StickerView(bytes, entry.optString("mime"), sid, Modifier.fillMaxSize(), animate = false)
                         if (entry.optBoolean("angeheftet")) BasicText("★", style = style(13f, 600, colors.blue), modifier = Modifier.align(Alignment.TopEnd))
                     }
                 }
@@ -272,6 +283,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
         menuFor?.let { (sid, pid) ->
             val pinned = account.stickers.find(sid).first?.optBoolean("angeheftet") == true
             val choices = buildList {
+                add("Mit Effekt senden …")
                 if (tab == 0) add(if (pinned) "Lösen" else "Anheften (bleibt)")
                 add("Entfernen")
                 if (pid != null) add("Paket entfernen")
@@ -288,10 +300,16 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
                     "Anheften (bleibt)" -> account.stickers.pin(sid, true)
                     "Entfernen" -> account.stickers.remove(sid)
                     "Paket entfernen" -> pid?.let { account.stickers.removePack(it) }
+                    "Mit Effekt senden …" -> effectFor = sid
                 }
                 menuFor = null
                 onChanged()
             }, onCancel = { menuFor = null })
+        }
+        effectFor?.let { sid ->
+            val keys = EFFECT_NAMES.keys.toList()
+            ChoiceSheet(keys.map { EFFECT_NAMES.getValue(it) }, -1, onChoose = { n -> effectFor = null; onSendWithEffect(sid, keys[n]) },
+                onCancel = { effectFor = null })
         }
         if (linkOpen) Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable { linkOpen = false }, contentAlignment = Alignment.Center) {
             Column(Modifier.padding(32.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).clickable(enabled = false) {}.padding(16.dp)) {
@@ -346,7 +364,8 @@ fun StickerPackPreview(pack: StickerPack, onAdd: () -> Unit, onCancel: () -> Uni
 
 /** Your own sticker from a photo: square, circle, cut out (corner colour) or without a fake checkerboard. */
 @Composable
-fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (ByteArray) -> Unit) {
+fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (ByteArray, String) -> Unit) {
+    var effect by remember { mutableStateOf("") }
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
     val checker = remember(photo) { io.github.veritasx1.lichat.core.StickerPictures.hasCheckerboard(photo) }
@@ -364,7 +383,7 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
             BasicText("Eigener Sticker", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) {
                 TextButton("Fertig", colors.blue, 600, enabled = result != null) {
-                    result?.let { onDone(io.github.veritasx1.lichat.core.StickerPictures.webp(it)) }
+                    result?.let { onDone(io.github.veritasx1.lichat.core.StickerPictures.webp(it), effect) }
                 }
             }
         }
@@ -375,7 +394,19 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
         Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp).clip(RoundedCornerShape(18.dp)).background(back)
             .clickable { backdrop = (backdrop + 1) % 3 }.semantics { contentDescription = "Vorschau, tippen wechselt den Hintergrund" },
             contentAlignment = Alignment.Center) {
-            result?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(16.dp)) }
+            result?.let {
+                if (effect.isNotEmpty()) EffectSticker(it, effect, Modifier.fillMaxSize().padding(16.dp))
+                else Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(16.dp))
+            }
+        }
+        // effects like Apple's (and a few more) – only the name travels, the receiver's phone makes it move
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EFFECT_NAMES.forEach { (key, label) ->
+                BasicText(label, style = style(14f, if (key == effect) 600 else 400, if (key == effect) Color.White else colors.label), maxLines = 1,
+                    modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (key == effect) colors.blue else colors.cell)
+                        .clickable(role = Role.RadioButton) { effect = key }.padding(horizontal = 14.dp, vertical = 11.dp)
+                        .semantics { contentDescription = "Effekt $label" })
+            }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             shapes.forEach { (key, label) ->
@@ -385,5 +416,212 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
             }
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- effects (version 2)
+// Only the effect's NAME came with the sticker – these sensors here make it move. They run only while the sticker is on
+// screen (registered in a DisposableEffect), need no permission, send nothing anywhere; „Animationen entfernen“ stops all.
+
+val EFFECT_NAMES = linkedMapOf("" to "Original", "kontur" to "Kontur", "comic" to "Comic", "aufgeblaeht" to "Aufgebläht",
+    "glaenzend" to "Glänzend", "wackelpudding" to "Wackelpudding", "glitzer" to "Glitzer", "leuchten" to "Leuchten")
+
+/** Tilt of the phone, -1…1 on both axes (gravity), only while [on]. */
+@Composable
+private fun rememberTilt(on: Boolean): androidx.compose.runtime.State<androidx.compose.ui.geometry.Offset> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val tilt = remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    DisposableEffect(on) {
+        val manager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+        val sensor = manager?.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY) ?: manager?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val g = android.hardware.SensorManager.GRAVITY_EARTH
+                val next = androidx.compose.ui.geometry.Offset((-event.values[0] / g).coerceIn(-1f, 1f), (event.values[1] / g - 0.6f).coerceIn(-1f, 1f))
+                tilt.value = tilt.value + (next - tilt.value) * 0.25f            // a little smoothing
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        if (on && sensor != null) manager?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        onDispose { manager?.unregisterListener(listener) }
+    }
+    return tilt
+}
+
+/** Counts shakes (a jolt clearly above gravity), only while [on]. */
+@Composable
+private fun rememberShakes(on: Boolean): androidx.compose.runtime.State<Int> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shakes = remember { mutableIntStateOf(0) }
+    DisposableEffect(on) {
+        val manager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+        val sensor = manager?.getDefaultSensor(android.hardware.Sensor.TYPE_LINEAR_ACCELERATION) ?: manager?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+        var last = 0L
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val (x, y, z) = Triple(event.values[0], event.values[1], event.values[2])
+                var force = kotlin.math.sqrt(x * x + y * y + z * z)
+                if (event.sensor.type == android.hardware.Sensor.TYPE_ACCELEROMETER) force = kotlin.math.abs(force - android.hardware.SensorManager.GRAVITY_EARTH)
+                if (force > 9f && event.timestamp - last > 350_000_000L) { last = event.timestamp; shakes.intValue++ }
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        if (on && sensor != null) manager?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        onDispose { manager?.unregisterListener(listener) }
+    }
+    return shakes
+}
+
+/** Is it dark around the phone (light sensor below ~8 lux)? Only while [on]; without a light sensor: never. */
+@Composable
+private fun rememberDark(on: Boolean): androidx.compose.runtime.State<Boolean> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val dark = remember { mutableStateOf(false) }
+    DisposableEffect(on) {
+        val manager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+        val sensor = manager?.getDefaultSensor(android.hardware.Sensor.TYPE_LIGHT)
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) { dark.value = event.values[0] < 8f }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        if (on && sensor != null) manager?.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_NORMAL)
+        onDispose { manager?.unregisterListener(listener) }
+    }
+    return dark
+}
+
+/** The sticker's silhouette, grown by [radius] px, in [color] (for Kontur, Comic, Leuchten). */
+fun silhouette(source: android.graphics.Bitmap, radius: Int, color: Int, blur: Float = 0f): android.graphics.Bitmap {
+    val pad = radius + blur.toInt() + 2
+    val out = android.graphics.Bitmap.createBitmap(source.width + 2 * pad, source.height + 2 * pad, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(out)
+    val alpha = source.extractAlpha()
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        if (blur > 0f) maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+    val steps = 24
+    for (i in 0 until steps) {
+        val a = 2 * Math.PI * i / steps
+        canvas.drawBitmap(alpha, pad + (radius * kotlin.math.cos(a)).toFloat(), pad + (radius * kotlin.math.sin(a)).toFloat(), paint)
+    }
+    canvas.drawBitmap(alpha, pad.toFloat(), pad.toFloat(), paint)
+    return out
+}
+
+/** Comic look: colours in a few steps (like print), with a black and a white line around. */
+fun comic(source: android.graphics.Bitmap): android.graphics.Bitmap {
+    val px = IntArray(source.width * source.height).also { source.getPixels(it, 0, source.width, 0, 0, source.width, source.height) }
+    for (i in px.indices) {
+        val p = px[i]
+        fun q(v: Int) = ((v + 32) / 64 * 64).coerceAtMost(255)
+        px[i] = (p and 0xFF000000.toInt()) or (q((p shr 16) and 255) shl 16) or (q((p shr 8) and 255) shl 8) or q(p and 255)
+    }
+    val flat = android.graphics.Bitmap.createBitmap(px, source.width, source.height, android.graphics.Bitmap.Config.ARGB_8888)
+    val white = silhouette(source, source.width / 40 + 8, android.graphics.Color.WHITE)
+    val black = silhouette(source, source.width / 90 + 3, android.graphics.Color.BLACK)
+    val out = android.graphics.Bitmap.createBitmap(white.width, white.height, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(out)
+    canvas.drawBitmap(white, 0f, 0f, null)
+    canvas.drawBitmap(black, ((white.width - black.width) / 2).toFloat(), ((white.height - black.height) / 2).toFloat(), null)
+    canvas.drawBitmap(flat, ((white.width - flat.width) / 2).toFloat(), ((white.height - flat.height) / 2).toFloat(), null)
+    return out
+}
+
+/** A sticker with its effect. [live]: sensors on (in the conversation, in the maker) – off in the drawer and with reduced motion. */
+@Composable
+fun EffectSticker(still: android.graphics.Bitmap, effect: String, modifier: Modifier = Modifier, live: Boolean = true) {
+    val moving = live && !reduceMotion()
+    val tiltOn = moving && effect in setOf("aufgeblaeht", "glaenzend", "glitzer")
+    val tilt by rememberTilt(tiltOn)
+    val shakes by rememberShakes(moving && effect == "wackelpudding")
+    val dark by rememberDark(moving && effect == "leuchten")
+    val drawn = remember(still, effect) {
+        when (effect) {
+            "kontur", "aufgeblaeht", "glaenzend", "glitzer", "wackelpudding" -> {
+                // Apple puts a white outline around effect stickers – so do we
+                val line = silhouette(still, still.width / 40 + 6, android.graphics.Color.WHITE)
+                val out = android.graphics.Bitmap.createBitmap(line.width, line.height, android.graphics.Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(out).apply {
+                    drawBitmap(line, 0f, 0f, null)
+                    drawBitmap(still, ((line.width - still.width) / 2).toFloat(), ((line.height - still.height) / 2).toFloat(), null)
+                }
+                out
+            }
+            "comic" -> comic(still)
+            else -> still
+        }.asImageBitmap()
+    }
+    val glow = remember(still, effect) {
+        if (effect == "leuchten") silhouette(still, still.width / 50 + 4, 0xFF5AF0FF.toInt(), blur = still.width / 18f).asImageBitmap() else null
+    }
+    val glowing by androidx.compose.animation.core.animateFloatAsState(if (effect == "leuchten" && (dark || !moving)) 1f else 0f, label = "leuchten")
+    val wobble = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(shakes) {
+        if (shakes > 0) {
+            wobble.snapTo(1f)
+            wobble.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.18f, stiffness = 140f))
+        }
+    }
+    val sparkles = remember(still) {
+        val random = java.util.Random(still.width.toLong() * 31 + still.height)
+        val points = mutableListOf<Triple<Float, Float, Float>>()
+        repeat(400) {
+            if (points.size < 26) {
+                val x = random.nextInt(still.width); val y = random.nextInt(still.height)
+                if ((still.getPixel(x, y) ushr 24) > 200) points.add(Triple(x.toFloat() / still.width, y.toFloat() / still.height, random.nextFloat() * 6.28f))
+            }
+        }
+        points
+    }
+    Box(modifier.graphicsLayer {
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        if (effect == "wackelpudding") {
+            val w = wobble.value
+            scaleX = 1f + 0.12f * w; scaleY = 1f - 0.10f * w; rotationZ = 6f * w
+        }
+    }, contentAlignment = Alignment.Center) {
+        glow?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, alpha = glowing, modifier = Modifier.fillMaxSize()) }
+        Image(drawn, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().drawWithContent {
+            drawContent()
+            val t = tilt
+            when (effect) {
+                "glaenzend" -> {
+                    // holographic: a rainbow band that wanders with the tilt, only on the sticker itself
+                    val shift = (t.x + t.y) * size.width
+                    drawRect(androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(Color(0xFFFF5E9C), Color(0xFFFFD25E), Color(0xFF7CFF8C), Color(0xFF5ED8FF), Color(0xFFB57CFF), Color(0xFFFF5E9C)),
+                        start = androidx.compose.ui.geometry.Offset(-size.width + shift, 0f), end = androidx.compose.ui.geometry.Offset(size.width + shift, size.height),
+                        tileMode = androidx.compose.ui.graphics.TileMode.Mirror),
+                        alpha = 0.42f, blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                    drawRect(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width * (0.5f - t.x * 0.4f), size.height * (0.4f - t.y * 0.4f)), radius = size.minDimension * 0.45f),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                }
+                "aufgeblaeht" -> {
+                    // puffy: light from where the phone leans, shade on the other side
+                    val light = androidx.compose.ui.geometry.Offset(size.width * (0.5f - t.x * 0.35f), size.height * (0.32f - t.y * 0.35f))
+                    drawRect(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha = 0.6f), Color.White.copy(alpha = 0f)),
+                        center = light, radius = size.minDimension * 0.55f), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                    drawRect(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.28f)),
+                        center = light, radius = size.minDimension * 0.85f), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                }
+                "glitzer" -> {
+                    // the drawn picture has the white outline around it: map sticker pixels into it
+                    val box = kotlin.math.min(size.width / drawn.width, size.height / drawn.height)
+                    val left = (size.width - drawn.width * box) / 2 + (drawn.width - still.width) / 2f * box
+                    val top = (size.height - drawn.height * box) / 2 + (drawn.height - still.height) / 2f * box
+                    for ((x, y, phase) in sparkles) {
+                        val power = kotlin.math.sin(phase + t.x * 7f + t.y * 5f).coerceAtLeast(0f).let { it * it * it * it }
+                        if (power < 0.05f) continue
+                        val c = androidx.compose.ui.geometry.Offset(left + x * still.width * box, top + y * still.height * box)
+                        val r = size.minDimension * 0.035f * (0.5f + power)
+                        drawLine(Color.White.copy(alpha = power), c.copy(x = c.x - r), c.copy(x = c.x + r), strokeWidth = r / 4)
+                        drawLine(Color.White.copy(alpha = power), c.copy(y = c.y - r), c.copy(y = c.y + r), strokeWidth = r / 4)
+                        drawCircle(Color.White.copy(alpha = power), r / 4, c)
+                    }
+                }
+            }
+        })
     }
 }

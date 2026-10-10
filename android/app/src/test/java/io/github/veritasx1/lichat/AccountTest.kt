@@ -177,6 +177,14 @@ httpd.serve_forever()
         assertTrue(io.github.veritasx1.lichat.core.Sticker.animated(bernd.openAttachment(info)))
         val kept = bernd.keepSticker(info)
         assertEquals(kept, bernd.stickers.index().getJSONArray("meine").getJSONObject(0).getString("id"))
+        // version 2: an own sticker with an effect – only the name travels; an unknown one is refused
+        val still = cases.getJSONArray("saeubern").getJSONObject(0).getString("ein").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val own = erika.stickers.addOwn(still, "glaenzend")
+        erika.sendSticker(cid, own)
+        assertEquals("glaenzend", bernd.fetch().first { it.attachment != null }.attachment!!.getString("effekt"))
+        assertTrue(runCatching { erika.sendSticker(cid, own, effect = "feuerwerk") }.isFailure)
+        erika.sendSticker(cid, own, effect = "")
+        assertFalse(bernd.fetch().first { it.attachment != null }.attachment!!.has("effekt"))
     }
 
     @Test

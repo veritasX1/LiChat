@@ -4,6 +4,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
@@ -978,6 +981,20 @@ httpd.serve_forever()
         }
     }
 
+    /** Version 2: the effects as they look without sensors (tilt 0) – own test shape only. */
+    @Test
+    fun stickerEffects() {
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(testSticker(0xFFFF9500.toInt(), true), 0, testSticker(0xFFFF9500.toInt(), true).size)
+        shot("9d-sticker-effekte") {
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF2F2F7))) {
+                for (row in io.github.veritasx1.lichat.ui.EFFECT_NAMES.keys.filter { it.isNotEmpty() }.chunked(2)) androidx.compose.foundation.layout.Row {
+                    for (effect in row) io.github.veritasx1.lichat.ui.EffectSticker(bitmap, effect,
+                        androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(180f)).padding(androidx.compose.ui.unit.Dp(12f)), live = false)
+                }
+            }
+        }
+    }
+
     @Test
     fun stickerPackPreview() = shot("9b-sticker-paket") {
         io.github.veritasx1.lichat.ui.StickerPackPreview(testPack(), onAdd = {}, onCancel = {})
@@ -990,7 +1007,7 @@ httpd.serve_forever()
         for (y in 0 until 480) for (x in 0 until 640) photo.setPixel(x, y, if (((x / 16) + (y / 16)) % 2 == 0) 0xFFFFFFFF.toInt() else 0xFFCCCCCC.toInt())
         val canvas = android.graphics.Canvas(photo)
         canvas.drawCircle(320f, 240f, 150f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3B30.toInt() })
-        shot("9c-sticker-aus-foto") { io.github.veritasx1.lichat.ui.StickerMaker(photo, onCancel = {}, onDone = {}) }
+        shot("9c-sticker-aus-foto") { io.github.veritasx1.lichat.ui.StickerMaker(photo, onCancel = {}, onDone = { _, _ -> }) }
         compose.onNodeWithText("Das Bild hat ein falsches Karo", substring = true).assertExists()
         compose.onNodeWithText("Fertig").assertExists()
     }

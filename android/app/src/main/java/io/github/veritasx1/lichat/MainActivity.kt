@@ -844,12 +844,17 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             if (stickers) io.github.veritasx1.lichat.ui.StickerDrawer(acc, version, onSend = { sendSticker(it) },
                 onFromPhoto = { pickStickerPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onImportFiles = { pickStickerFiles.launch(arrayOf("*/*")) }, onImportFolder = { pickStickerFolder.launch(null) },
-                onSignal = { askSignal(it) }, onClose = { stickers = false }, onChanged = { Hub.changed() })
+                onSignal = { askSignal(it) }, onClose = { stickers = false }, onChanged = { Hub.changed() },
+                onSendWithEffect = { sid, effect ->
+                    val cid = chatId()
+                    stickers = false
+                    if (cid != null) uploadWork({ acc.sendSticker(cid, sid, effect = effect) }) { _, error -> problem = error; Hub.changed() }
+                })
             stickerPhoto?.let { bitmap ->
-                io.github.veritasx1.lichat.ui.StickerMaker(bitmap, onCancel = { stickerPhoto = null }) { webp ->
+                io.github.veritasx1.lichat.ui.StickerMaker(bitmap, onCancel = { stickerPhoto = null }) { webp, effect ->
                     stickerPhoto = null
                     val cid = chatId()
-                    uploadWork({ val sid = acc.stickers.addOwn(webp); if (cid != null) acc.sendSticker(cid, sid) }) { _, error -> problem = error; Hub.changed() }
+                    uploadWork({ val sid = acc.stickers.addOwn(webp, effect.ifEmpty { null }); if (cid != null) acc.sendSticker(cid, sid) }) { _, error -> problem = error; Hub.changed() }
                 }
             }
             stickerPack?.let { pack ->

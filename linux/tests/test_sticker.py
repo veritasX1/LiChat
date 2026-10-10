@@ -277,6 +277,16 @@ class BetweenTwo(unittest.TestCase):
             self.assertEqual(bernd.describe(bernd.chats[cid]["messages"][-1]), "Sticker")
             got = bernd.open_attachment(info)
             self.assertTrue(sticker.animated(got))                       # the animation is still there
+            # version 2: an own sticker with an effect – only its name travels; an unknown one is dropped
+            own = erika.stickers.add_own(bytes.fromhex(CASES["saeubern"][0]["ein"]), effect="glaenzend")
+            erika.send_sticker(cid, own)
+            shiny = [n for n in bernd.fetch() if n.get("anhang")][0]["anhang"]
+            self.assertEqual(shiny["effekt"], "glaenzend")
+            with self.assertRaises(Exception):
+                erika.send_sticker(cid, own, effect="feuerwerk")
+            erika.send_sticker(cid, own, effect="")
+            plain = [n for n in bernd.fetch() if n.get("anhang")][0]["anhang"]
+            self.assertNotIn("effekt", plain)
             kept = bernd.keep_sticker(info)
             self.assertEqual(bernd.stickers.index()["meine"][0]["id"], kept)
             self.assertEqual(bernd.stickers.index()["meine"][0]["paket"]["name"], "Testpaket")

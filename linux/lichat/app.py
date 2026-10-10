@@ -33,6 +33,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango  # 
 from .calc import suggestion  # noqa: E402
 from .formatting import formatted, preview_text  # noqa: E402
 from .recorder import Recorder  # noqa: E402
+from .sticker_view import StickerUI  # noqa: E402
 
 from .account import (ALBUM_MAX, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, Account, LiChatError,  # noqa: E402
                       complete_server, emoji_only, find_links, short, unb64)
@@ -452,7 +453,7 @@ class Worker:
         threading.Thread(target=run, daemon=True).start()
 
 
-class Window(Adw.ApplicationWindow):
+class Window(StickerUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -1095,6 +1096,7 @@ class Window(Adw.ApplicationWindow):
         options.append("Lautlos senden", "senden.lautlos")
         options.append("Später senden …", "senden.spaeter")
         self.input.extra.append_section(None, options)
+        self.sticker_setup(menu)          # 32c97057: keeping time in the settings, tidying, drop and paste
         if not getattr(self, "due_timer", 0):
             self.due_timer = GLib.timeout_add_seconds(15, self.send_due)
         if not self.settings["erklaert"]:
@@ -1897,6 +1899,7 @@ class Window(Adw.ApplicationWindow):
         self.to_entry.grab_focus()
 
     def show_notice(self, text):
+        self.notice.remove_css_class("lichat-notice-info")       # a problem is red again (show_info makes it grey)
         self.notice.set_label(text or "")
         self.notice.set_visible(bool(text))
 
@@ -2075,6 +2078,9 @@ class Window(Adw.ApplicationWindow):
             button = Gtk.Button(label=label, css_classes=["flat"] + (["lichat-destructive"] if destructive else []))
             button.connect("clicked", lambda *_: (popover.popdown(), action()))
             box.append(button)
+        if (message.get("anhang") or {}).get("art") == "sticker" and message.get("from") != self.account.username:
+            for label, action in self.sticker_actions(message["anhang"]):         # 32c97057: „Zu meinen Stickern“
+                item(label, action)
         if group and message.get("from") != self.account.username:
             item("Privat antworten", lambda: self.private_reply(cid, message))
         if self.account.can_forward(message):
@@ -2597,6 +2603,8 @@ class Window(Adw.ApplicationWindow):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.END if mine else Gtk.Align.START, margin_top=2)
         if info.get("einmal") and message is not None:
             return self.once_bubble(message, mine, box)
+        if kind == "sticker":
+            return self.with_upload(self.sticker_bubble(info, mine, message, box), message)     # 32c97057: no bubble
         hidden = info.get("geheim") and info.get("id") not in self.revealed
         button = Gtk.Button(css_classes=["lichat-attachment", "flat"], tooltip_text="Antippen zum Aufdecken" if hidden else info.get("name"))
         if kind in ("bild", "video") and info.get("vorschau") and hidden:
@@ -3008,6 +3016,7 @@ class Window(Adw.ApplicationWindow):
             entries.append(row)
         entry("Fotos", "image-x-generic-symbolic", "blue", lambda: self.choose_attachment(photos=True))
         if not self.composing:
+            entry("Sticker", "emoji-people-symbolic", "green", lambda: self.sticker_drawer(button))     # 32c97057
             entry("Audio", "audio-input-microphone-symbolic", "orange", self.record)
         entry("Dateien", "x-office-document-symbolic", "indigo", self.choose_attachment)
         self.plus_menu = popover          # for the GUI test
