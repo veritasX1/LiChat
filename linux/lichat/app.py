@@ -590,6 +590,8 @@ class Window(Adw.ApplicationWindow):
         page.add_css_class("lichat-setup")
         self.set_content(Adw.ToolbarView(content=page, top_bar_style=Adw.ToolbarStyle.FLAT))
         self.get_content().add_top_bar(Adw.HeaderBar(show_title=False, css_classes=["lichat-bar"]))
+        # bf77cf96: start in „Einladung“ – a pasted link brings the server along
+        self.f_invite.grab_focus()
 
     def show_link_setup(self):
         """A second device (card da5cbfcb), like Signal: this one shows a code, the existing device accepts it."""
@@ -748,8 +750,14 @@ class Window(Adw.ApplicationWindow):
             self.f_server.set_text(server)
         name = Account.suggest_username(self.f_name.get_text()) or Account.suggest_username(self.f_first.get_text(), self.f_last.get_text())
         first, last = self.f_first.get_text().strip(), self.f_last.get_text().strip()
-        if not (server and invite and name):
-            self.setup_note.set_label("Bitte alle drei Felder ausfüllen.")
+        if not server:
+            self.setup_note.set_label("Bitte die Server-Adresse aus deiner Einladung eintragen.")
+            self.f_server.grab_focus()
+            return
+        if not (invite and name):
+            self.setup_note.set_label("Bitte Einladung und Benutzername eintragen." if not invite and not name else
+                                      "Bitte die Einladung eintragen." if not invite else "Bitte einen Benutzernamen eintragen.")
+            (self.f_invite if not invite else self.f_name).grab_focus()
             return
         self.setup_button.set_sensitive(False)
         self.setup_note.set_label("")
