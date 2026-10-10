@@ -968,7 +968,7 @@ httpd.serve_forever()
         }
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Sticker 1, tippen sendet", substring = true)).assertExists()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Paket Testformen")).performClick()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Sticker 6 aus Testformen", substring = true)).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Sticker „5“ aus Testformen", substring = true)).assertExists()
         if (out != null) com.github.takahirom.roborazzi.captureScreenRoboImage("$out/9a-sticker-paket-reiter.png")
     }
 

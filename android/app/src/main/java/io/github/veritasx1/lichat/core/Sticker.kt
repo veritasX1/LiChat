@@ -33,6 +33,7 @@ private const val TGS_MAX = 2 * 1024 * 1024
 private const val PACK_MAX = 200
 val STICKER_KEEP = linkedMapOf<String, Long?>("tag" to 86400L, "woche" to 7 * 86400L, "monat" to 30 * 86400L, "immer" to null)
 const val STICKER_KEEP_DEFAULT = "woche"
+const val STICKER_RECENT_MAX = 30
 const val SIGNAL_CDN = "https://cdn.signal.org/stickers"
 /** Effects (version 2): only the name travels – the receiver's own sensors make it move; no sensor value leaves the phone. */
 val STICKER_EFFECTS = listOf("kontur", "comic", "aufgeblaeht", "glaenzend", "wackelpudding", "glitzer", "leuchten")
@@ -42,7 +43,7 @@ private val EXTENSIONS = mapOf("image/webp" to "webp", "image/png" to "png", "ap
 class StickerException(message: String) : LiChatException(message)
 
 /** One sticker before it is stored: its bytes (cleaned), type and emoji. */
-class StickerItem(val data: ByteArray, val mime: String, val emoji: String = "")
+class StickerItem(val data: ByteArray, val mime: String, val emoji: String = "", val name: String = "")
 
 /** A pack to add: from WhatsApp, files (Telegram) or Signal. */
 class StickerPack(val name: String, val author: String, val source: String, val stickers: List<StickerItem>,
@@ -157,10 +158,14 @@ object Sticker {
     // ------------------------------------------------------------------------------------------ import
 
     /** Stickers cleaned, saved pictures (also JPEG) made 512 px WebP (Olaf 10.10.); the rest is skipped. */
-    private fun items(files: List<Pair<String, ByteArray>>): List<StickerItem> = files.mapNotNull { (_, data) ->
+    private fun items(files: List<Pair<String, ByteArray>>): List<StickerItem> = files.mapNotNull { (file, data) ->
         runCatching { if (data.size <= 20 * STICKER_MAX) StickerPictures.asSticker(data) else clean(data) }.getOrNull()
-            ?.let { (clean, mime) -> StickerItem(clean, mime) }
+            ?.let { (clean, mime) -> StickerItem(clean, mime, "", labelOf(file)) }
     }
+
+    /** „pepe_happy-02.png“ → „pepe happy 02“ – a name screen readers can say (Michelle: only numbers before). */
+    fun labelOf(fileName: String): String =
+        fileName.substringAfterLast('/').substringBeforeLast('.').replace(Regex("[_\\-.]+"), " ").trim().take(60)
 
     /** [(name, bytes)] from a ZIP – sizes checked while unpacking (no zip bombs), folders flattened, hidden files out. */
     fun readZip(data: ByteArray, limit: Int = PACK_MAX): List<Pair<String, ByteArray>> {
@@ -203,7 +208,7 @@ object Sticker {
         files["title.txt"]?.let { name = String(it, Charsets.UTF_8).trim().ifEmpty { name } }
         files["author.txt"]?.let { author = String(it, Charsets.UTF_8).trim() }
         val stickers = files.keys.sorted().filterNot { it.startsWith("tray") || it.endsWith(".json") || it.endsWith(".txt") }.mapNotNull { file ->
-            runCatching { clean(files.getValue(file)) }.getOrNull()?.let { (clean, mime) -> StickerItem(clean, mime, emojis[file] ?: "") }
+            runCatching { clean(files.getValue(file)) }.getOrNull()?.let { (clean, mime) -> StickerItem(clean, mime, emojis[file] ?: "", labelOf(file)) }
         }
         if (stickers.isEmpty()) throw StickerException("Im Paket sind keine Sticker")
         return StickerPack(name.take(80), author.take(80), "whatsapp", stickers.take(PACK_MAX))
@@ -472,7 +477,7 @@ class StickerStore(val folder: File, private val key: ByteArray, private val now
         cached?.let { return it }
         val file = File(folder, "index.bin")
         val loaded = runCatching { if (file.exists()) JSONObject(String(unseal(key, INDEX_MAGIC, file.readBytes()))) else JSONObject() }.getOrDefault(JSONObject())
-        for (shelf in listOf("pakete", "meine", "verlauf")) if (!loaded.has(shelf)) loaded.put(shelf, JSONArray())
+        for (shelf in listOf("pakete", "meine", "verlauf", "benutzt")) if (!loaded.has(shelf)) loaded.put(shelf, JSONArray())
         if (!loaded.has("behalten")) loaded.put("behalten", STICKER_KEEP_DEFAULT)
         cached = loaded
         return loaded
@@ -499,10 +504,12 @@ class StickerStore(val folder: File, private val key: ByteArray, private val now
     private fun dropFile(sid: String) { if (!inUse(sid)) File(folder, "$sid.bin").delete() }
 
     fun addPack(pack: StickerPack): String {
-        val pid = pack.signal?.first ?: Sticker.id(pack.stickers.joinToString("") { Sticker.id(it.data) }.toByteArray())
+        // the same files under another name stay a pack of their own (Michelle: the first one was pushed out)
+        val pid = pack.signal?.first ?: Sticker.id((pack.name + "\u0000" + pack.stickers.joinToString("") { Sticker.id(it.data) }).toByteArray())
         val old = shelf("pakete").objects().filter { it.getString("id") == pid }
         val entry = JSONObject().put("id", pid).put("name", pack.name).put("autor", pack.author).put("quelle", pack.source)
-            .put("sticker", JSONArray(pack.stickers.map { JSONObject().put("id", store(it.data)).put("mime", it.mime).put("emoji", it.emoji) }))
+            .put("sticker", JSONArray(pack.stickers.map { item -> JSONObject().put("id", store(item.data)).put("mime", item.mime).put("emoji", item.emoji)
+                .apply { if (item.name.isNotEmpty()) put("name", item.name) } }))
         pack.signal?.let { (id, k) -> entry.put("signal", JSONObject().put("id", id).put("key", k)) }
         setShelf("pakete", shelf("pakete").objects().filter { it.getString("id") != pid } + entry)
         save()
@@ -558,8 +565,19 @@ class StickerStore(val folder: File, private val key: ByteArray, private val now
         save()
     }
 
+    /** Sent: an own sticker counts as used again; every sticker goes to the front of „Zuletzt“ (like iOS). */
     fun used(sid: String) {
-        shelf("verlauf").objects().firstOrNull { it.getString("id") == sid }?.let { it.put("zuletzt", now()); save() }
+        shelf("verlauf").objects().firstOrNull { it.getString("id") == sid }?.put("zuletzt", now())
+        val used = shelf("benutzt").let { a -> (0 until a.length()).map { a.getString(it) } }
+        index().put("benutzt", JSONArray((listOf(sid) + used.filter { it != sid }).take(STICKER_RECENT_MAX)))
+        save()
+    }
+
+    /** „Zuletzt“: what was sent lately (still there), then own stickers not yet sent – pinned ones first. */
+    fun recent(): List<JSONObject> {
+        val used = shelf("benutzt").let { a -> (0 until a.length()).map { a.getString(it) } }
+        val found = used.mapNotNull { find(it).first } + shelf("verlauf").objects().filter { it.getString("id") !in used }
+        return found.sortedBy { !it.optBoolean("angeheftet") }
     }
 
     fun pin(sid: String, on: Boolean = true) {
@@ -570,6 +588,8 @@ class StickerStore(val folder: File, private val key: ByteArray, private val now
     fun remove(sid: String) {
         setShelf("verlauf", shelf("verlauf").objects().filter { it.getString("id") != sid })
         setShelf("meine", shelf("meine").objects().filter { it.getString("id") != sid })
+        val used = shelf("benutzt").let { a -> (0 until a.length()).map { a.getString(it) } }
+        index().put("benutzt", JSONArray(used.filter { it != sid }))
         val packs = shelf("pakete").objects().onEach { p -> p.put("sticker", JSONArray(p.getJSONArray("sticker").objects().filter { it.getString("id") != sid })) }
         setShelf("pakete", packs.filter { it.getJSONArray("sticker").length() > 0 })
         save()

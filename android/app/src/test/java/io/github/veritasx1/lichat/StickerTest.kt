@@ -164,6 +164,17 @@ class StickerTest {
         again.remove(kept)
         again.remove(own)
         assertEquals(listOf("index.bin"), File(folder, "sticker").listFiles()!!.map { it.name })
+        // Michelle: same files under another name stay two packs; „Zuletzt“ has pack stickers; names for screen readers
+        val files = listOf("pepe_happy-02.webp" to webp(0), "b.webp" to webp(1))
+        val first = again.addPack(Sticker.parseFiles(files, "Olafs Sticker"))
+        val second = again.addPack(Sticker.parseFiles(files, "Kopie"))
+        assertTrue(first != second)
+        assertEquals(2, again.index().getJSONArray("pakete").length())
+        val entry = again.index().getJSONArray("pakete").getJSONObject(0).getJSONArray("sticker").getJSONObject(0)
+        assertEquals("pepe happy 02", entry.getString("name"))
+        val mineOwn = again.addOwn(webp(2))
+        again.used(entry.getString("id"))
+        assertEquals(listOf(entry.getString("id"), mineOwn), again.recent().map { it.getString("id") })
         folder.deleteRecursively()
     }
 }

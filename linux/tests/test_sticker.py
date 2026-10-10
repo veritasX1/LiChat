@@ -139,7 +139,7 @@ class Imports(unittest.TestCase):
         asked = []
         pack = sticker.fetch_signal_pack(pack_id, key, get=lambda url: (asked.append(url), served[url])[1])
         self.assertEqual(pack["name"], "Eigenes Testpaket")
-        self.assertEqual([e for _d, _m, e in pack["sticker"]], ["😀", "🎉"])
+        self.assertEqual([item[2] for item in pack["sticker"]], ["😀", "🎉"])
         self.assertEqual(pack["signal"], {"id": pack_id, "key": key})
         self.assertTrue(all(url.startswith("https://cdn.signal.org/") for url in asked))
 
@@ -200,6 +200,27 @@ class Store(unittest.TestCase):
         self.assertEqual(self.store.index()["pakete"], [])
         self.assertEqual([p.name for p in self.store.folder.iterdir()], ["index.bin"])
 
+    def test_same_files_other_name_stay_two_packs(self):
+        # Michelle: a second import of the same files under another name pushed the first one out
+        files = [("a.webp", webp((8, 8, 8, 255))), ("b.webp", webp((9, 9, 9, 255)))]
+        first = self.store.add_pack(sticker.parse_files(files, name="Olafs Sticker"))
+        second = self.store.add_pack(sticker.parse_files(files, name="Kopie"))
+        self.assertNotEqual(first, second)
+        self.assertEqual([p["name"] for p in self.store.index()["pakete"]], ["Olafs Sticker", "Kopie"])
+        self.assertEqual(self.store.add_pack(sticker.parse_files(files, name="Kopie")), second)     # same name again: replaced
+        self.assertEqual(len(self.store.index()["pakete"]), 2)
+
+    def test_recent_has_pack_stickers_and_names(self):
+        # Michelle: „Zuletzt“ stayed empty after sending a pack sticker; screen readers only heard numbers
+        self.store.add_pack(sticker.parse_files([("pepe_happy-02.webp", webp((1, 2, 3, 255)))], name="Pepe"))
+        entry = self.store.index()["pakete"][0]["sticker"][0]
+        self.assertEqual(entry["name"], "pepe happy 02")
+        own = self.store.add_own(webp((4, 5, 6, 255)))
+        self.store.used(entry["id"])
+        self.assertEqual([s["id"] for s in self.store.recent()], [entry["id"], own])
+        self.store.remove(entry["id"])
+        self.assertEqual([s["id"] for s in self.store.recent()], [own])
+
     def test_keep_received_once(self):
         data = webp((4, 4, 4, 255))
         self.assertEqual(self.store.keep(data, pack={"id": "x", "name": "Testpaket"}), self.store.keep(data))
@@ -232,7 +253,7 @@ class OwnFromPhoto(unittest.TestCase):
         exif[0x010F] = "Testkamera"
         Image.new("RGB", (900, 700), (200, 30, 30)).save(jpeg, "JPEG", exif=exif.tobytes())
         pack = sticker.parse_files([("bild.png", png.getvalue()), ("foto.jpg", jpeg.getvalue())], name="Gespeichert")
-        self.assertEqual([m for _d, m, _e in pack["sticker"]], ["image/webp", "image/webp"])
+        self.assertEqual([item[1] for item in pack["sticker"]], ["image/webp", "image/webp"])
         first = Image.open(io.BytesIO(pack["sticker"][0][0]))
         self.assertLessEqual(max(first.size), 512)
         self.assertEqual(first.convert("RGBA").getpixel((0, 0))[3], 0)               # transparency kept

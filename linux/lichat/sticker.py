@@ -35,6 +35,7 @@ TGS_MAX = 2 * 1024 * 1024           # unpacked Lottie JSON
 PACK_MAX = 200
 KEEP = {"tag": 86400, "woche": 7 * 86400, "monat": 30 * 86400, "immer": None}
 KEEP_DEFAULT = "woche"
+RECENT_MAX = 30
 SIGNAL_CDN = "https://cdn.signal.org/stickers"
 # Effects (Olaf 10.10., version 2): only the NAME travels – the receiver's own sensors make it move (tilt, shake, light);
 # no sensor value ever leaves the device. Like Apple: kontur, comic, aufgeblaeht, glaenzend; more: wackelpudding,
@@ -159,8 +160,14 @@ def _items(files):
             cleaned, mime = as_sticker_picture(data) if len(data) <= 20 * STICKER_MAX else clean(data)
         except StickerError:
             continue
-        found.append((cleaned, mime, ""))
+        found.append((cleaned, mime, "", label_of(name)))
     return found
+
+
+def label_of(file_name):
+    """„pepe_happy-02.png“ → „pepe happy 02“ – a name screen readers can say (Michelle: only numbers before)."""
+    stem = file_name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    return re.sub(r"[_\-.]+", " ", stem).strip()[:60]
 
 
 def read_zip(data, limit=PACK_MAX):
@@ -201,8 +208,8 @@ def parse_wastickers(data, fallback="WhatsApp-Paket"):
     for file_name in sorted(files):
         if file_name in tray or file_name.endswith((".json", ".txt")):
             continue
-        for cleaned, mime, _ in _items([(file_name, files[file_name])]):
-            stickers.append((cleaned, mime, emojis.get(file_name, "")))
+        for cleaned, mime, _, label in _items([(file_name, files[file_name])]):
+            stickers.append((cleaned, mime, emojis.get(file_name, ""), label))
     if not stickers:
         raise StickerError("Im Paket sind keine Sticker")
     return {"name": name[:80], "autor": author[:80], "quelle": "whatsapp", "sticker": stickers[:PACK_MAX]}
@@ -387,7 +394,7 @@ class StickerStore:
                 self._index = json.loads(self._open(INDEX_MAGIC, path.read_bytes())) if path.exists() else {}
             except Exception:
                 self._index = {}
-            for shelf in ("pakete", "meine", "verlauf"):
+            for shelf in ("pakete", "meine", "verlauf", "benutzt"):
                 self._index.setdefault(shelf, [])
             self._index.setdefault("behalten", KEEP_DEFAULT)
         return self._index
@@ -417,11 +424,13 @@ class StickerStore:
     def add_pack(self, pack):
         """pack from parse_wastickers / parse_files / fetch_signal_pack → its id. The same Signal pack again: replaced."""
         index = self.index()
-        pid = (pack.get("signal") or {}).get("id") or hashlib.sha256(
-            b"".join(sticker_id(d).encode() for d, _m, _e in pack["sticker"])).hexdigest()[:16]
+        # the same files under another name stay a pack of their own (Michelle: the first one was pushed out)
+        pid = (pack.get("signal") or {}).get("id") or hashlib.sha256(pack["name"].encode() + b"\0" + b"".join(
+            sticker_id(item[0]).encode() for item in pack["sticker"])).hexdigest()[:16]
         old = [p for p in index["pakete"] if p["id"] == pid]
         entry = {"id": pid, "name": pack["name"], "autor": pack.get("autor", ""), "quelle": pack.get("quelle", "datei"),
-                 "sticker": [{"id": self._store(d), "mime": m, "emoji": e} for d, m, e in pack["sticker"]]}
+                 "sticker": [dict({"id": self._store(item[0]), "mime": item[1], "emoji": item[2]},
+                                  **({"name": item[3]} if len(item) > 3 and item[3] else {})) for item in pack["sticker"]]}
         if pack.get("signal"):
             entry["signal"] = dict(pack["signal"])
         index["pakete"] = [p for p in index["pakete"] if p["id"] != pid] + [entry]
@@ -481,10 +490,24 @@ class StickerStore:
         return sid
 
     def used(self, sid):
-        entry = next((s for s in self.index()["verlauf"] if s["id"] == sid), None)
+        """Sent: an own sticker counts as used again; every sticker goes to the front of „Zuletzt“ (like iOS)."""
+        index = self.index()
+        entry = next((s for s in index["verlauf"] if s["id"] == sid), None)
         if entry:
             entry["zuletzt"] = self.now()
-            self._save()
+        index["benutzt"] = ([sid] + [s for s in index["benutzt"] if s != sid])[:RECENT_MAX]
+        self._save()
+
+    def recent(self):
+        """„Zuletzt“: what was sent lately (still there), then own stickers not yet sent – pinned ones first."""
+        index = self.index()
+        found = []
+        for sid in index["benutzt"]:
+            entry, _pack = self.find(sid)
+            if entry is not None:
+                found.append(entry)
+        found += [s for s in index["verlauf"] if s["id"] not in index["benutzt"]]
+        return sorted(found, key=lambda s: not s.get("angeheftet"))
 
     def pin(self, sid, on=True):
         entry = next((s for s in self.index()["verlauf"] if s["id"] == sid), None)
@@ -497,6 +520,7 @@ class StickerStore:
         index = self.index()
         index["verlauf"] = [s for s in index["verlauf"] if s["id"] != sid]
         index["meine"] = [s for s in index["meine"] if s["id"] != sid]
+        index["benutzt"] = [s for s in index["benutzt"] if s != sid]
         for pack in index["pakete"]:
             pack["sticker"] = [s for s in pack["sticker"] if s["id"] != sid]
         index["pakete"] = [p for p in index["pakete"] if p["sticker"]]

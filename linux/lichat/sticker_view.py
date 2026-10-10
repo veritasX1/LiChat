@@ -136,6 +136,27 @@ def folder_files(folder, limit=FOLDER_FILES):
     return found
 
 
+def folder_packs(folder, limit=FOLDER_FILES):
+    """Olaf/Michelle: a folder's own files are one pack (named like the folder), every subfolder another pack of its own
+    (named like the subfolder) – one level deep. [(name, [(file name, bytes)])], empty packs left out."""
+    folder = Path(folder)
+    groups = [(folder.name or "Sticker", sorted(p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")))]
+    groups += [(sub.name, sorted(p for p in sub.iterdir() if p.is_file() and not p.name.startswith(".")))
+               for sub in sorted(folder.iterdir()) if sub.is_dir() and not sub.name.startswith(".")]
+    packs, total = [], 0
+    for name, paths in groups:
+        files = []
+        for path in paths:
+            if path.stat().st_size <= max(core.STICKER_MAX * 20, 50 * 1024 * 1024 if path.suffix.lower() in (".zip", ".wastickers") else 0):
+                files.append((path.name, path.read_bytes()))
+                total += 1
+            if total >= limit:
+                break
+        if files:
+            packs.append((name, files))
+    return packs
+
+
 def telegram_link(text):
     return bool(TELEGRAM.search(text or ""))
 
@@ -145,9 +166,10 @@ def drawer_order(entries):
     return sorted(entries, key=lambda s: (not s.get("angeheftet"), -s.get("zuletzt", 0)))
 
 
-def spoken(emoji=""):
-    """What a screen reader says for a sticker."""
-    return f"Sticker {emoji}".strip()
+def spoken(emoji="", name="", pack=""):
+    """What a screen reader says for a sticker: its name (from the file) or emoji, and its pack (Michelle: only numbers)."""
+    words = "Sticker " + " ".join(w for w in (f"„{name}“" if name else "", emoji) if w)
+    return (words.strip() + (f" aus {pack}" if pack else "")).strip()
 
 
 def texture(frame):
@@ -418,7 +440,8 @@ class StickerUI:
     def drawer_pages(self):
         """[(key, title, [(entry, pack)])] – Zuletzt, Meine, then the packs in their order."""
         index = self.account.stickers.index()
-        pages = [("zuletzt", "Zuletzt", [(s, None) for s in drawer_order(index["verlauf"])]),
+        # „Zuletzt“: what was sent lately (any sticker), then own ones not yet sent – pinned first (Michelle: stayed empty)
+        pages = [("zuletzt", "Zuletzt", [(s, self.account.stickers.find(s["id"])[1]) for s in self.account.stickers.recent()]),
                  ("meine", "Meine", [(s, None) for s in reversed(index["meine"])])]
         for pack in index["pakete"]:
             pages.append(("paket:" + pack["id"], pack["name"] or "Paket", [(s, pack) for s in pack["sticker"]]))
@@ -495,8 +518,10 @@ class StickerUI:
             if entry.get("angeheftet"):
                 cell.add_overlay(Gtk.Label(label="★", css_classes=["lichat-sticker-pin"], halign=Gtk.Align.END,
                                            valign=Gtk.Align.START, can_target=False))
-            button = Gtk.Button(child=cell, css_classes=["flat", "lichat-sticker-cell"], tooltip_text=entry.get("emoji") or None)
-            button.update_property([Gtk.AccessibleProperty.LABEL], [spoken(entry.get("emoji", ""))])
+            button = Gtk.Button(child=cell, css_classes=["flat", "lichat-sticker-cell"],
+                                tooltip_text=entry.get("name") or entry.get("emoji") or None)
+            button.update_property([Gtk.AccessibleProperty.LABEL],
+                                   [spoken(entry.get("emoji", ""), entry.get("name", ""), (pack or {}).get("name", ""))])
             button.connect("clicked", lambda _b, s=sid: self.send_sticker(s))
             self.add_sticker_menu(button, entry, pack, verlauf=key == "zuletzt")
             grid.append(button)
@@ -767,11 +792,43 @@ class StickerUI:
 
     def import_folder(self, folder):
         def job():
-            try:
-                return core.parse_files(folder_files(folder), Path(folder).name or "Sticker")
-            except core.StickerError as error:
-                raise ValueError(str(error)) from None
-        wait(job, lambda pack, error: self.show_notice(error) if pack is None else self.pack_preview(pack))
+            packs = []
+            for name, files in folder_packs(folder):
+                try:
+                    packs.append(core.parse_files(files, name))
+                except core.StickerError:
+                    continue                      # a folder without pictures is no pack
+            if not packs:
+                raise ValueError("In diesem Ordner sind keine Bilder oder Sticker")
+            return packs
+
+        def done(packs, error):
+            if packs is None:
+                self.show_notice(error)
+            elif len(packs) == 1:
+                self.pack_preview(packs[0])
+            else:
+                self.packs_question(packs)
+        wait(job, done)
+
+    def packs_question(self, packs):
+        """Several packs from one folder (its subfolders): name them, add them all on one „Hinzufügen“."""
+        dialog = Adw.AlertDialog(heading=f"{len(packs)} Sticker-Pakete hinzufügen?",
+                                 body="\n".join(f"„{p['name']}“ – {len(p['sticker'])} Sticker" for p in packs))
+        dialog.add_response("cancel", "Abbrechen")
+        dialog.add_response("add", "Hinzufügen")
+        dialog.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("add")
+
+        def answered(_dialog, response):
+            if response != "add":
+                return
+            def job():
+                return [self.account.stickers.add_pack(p) for p in packs]
+            wait(job, lambda ids, error: self.show_notice(error) if ids is None else (
+                self.show_info(f"{len(ids)} Sticker-Pakete hinzugefügt"), self.reopen_drawer("paket:" + ids[0])))
+        dialog.connect("response", answered)
+        dialog.present(self)
 
     def import_files(self, paths):
         def job():
@@ -799,15 +856,15 @@ class StickerUI:
         area.append(name)
         thumbs = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, min_children_per_line=5,
                              homogeneous=True, column_spacing=4, row_spacing=4)
-        shown = pack["sticker"][:10]
-        for data, mime, emoji in shown:
+        shown = pack["sticker"]                 # all of them, like iOS (Michelle: not only the first few)
+        for _item in shown:
             thumbs.append(Gtk.Box(width_request=56, height_request=56))
         area.append(thumbs)
         if count > len(shown):
             area.append(Gtk.Label(label=f"und {count - len(shown)} weitere", css_classes=["lichat-sticker-empty"]))
 
         def job():
-            return [still_frame(data, mime, 112) for data, mime, _e in shown]
+            return [still_frame(item[0], item[1], 112) for item in shown]
 
         def done(result, _error):
             for n, frame in enumerate(result or []):

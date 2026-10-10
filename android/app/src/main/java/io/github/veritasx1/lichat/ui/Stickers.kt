@@ -215,8 +215,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
     var linkOpen by remember { mutableStateOf(false) }
     var link by remember { mutableStateOf("") }
     val shelf = when (tab) {
-        0 -> index.getJSONArray("verlauf").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-            .sortedWith(compareByDescending<JSONObject> { it.optBoolean("angeheftet") }.thenByDescending { it.optDouble("zuletzt") })
+        0 -> account.stickers.recent()          // what was sent lately (also from packs), then own ones – Michelle: it stayed empty
         1 -> index.getJSONArray("meine").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         else -> packs[tab - 2].getJSONArray("sticker").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
     }
@@ -258,7 +257,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
             }
             if (shelf.isEmpty()) {
                 BasicText(when (tab) {
-                    0 -> "Noch keine eigenen Sticker. „Aus Foto …“ macht einen aus einem deiner Bilder."
+                    0 -> "Noch nichts gesendet. Hier erscheinen die Sticker, die du zuletzt geschickt hast, und deine eigenen aus Fotos („Aus Foto …“)."
                     1 -> "Hier landen Sticker, die du aus einem Gespräch übernimmst (Sticker antippen → „Zu meinen Stickern“)."
                     else -> "Dieses Paket ist leer."
                 }, style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(32.dp))
@@ -268,7 +267,8 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
                     val bytes = remember(sid) { runCatching { account.stickers.data(sid) }.getOrNull() }
                     Box(Modifier.aspectRatio(1f).padding(6.dp).clip(RoundedCornerShape(12.dp))
                         .combinedClickable(onClick = { onSend(sid) }, onLongClick = { menuFor = sid to (if (tab >= 2) packs[tab - 2].getString("id") else null) })
-                        .semantics { contentDescription = "Sticker ${shelf.indexOf(entry) + 1}" + (if (tab >= 2) " aus ${tabs[tab]}" else "") +
+                        .semantics { contentDescription = "Sticker " + (entry.optString("name").takeIf { it.isNotEmpty() }?.let { "„$it“" } ?: "${shelf.indexOf(entry) + 1}") +
+                            (if (tab >= 2) " aus ${tabs[tab]}" else "") +
                             entry.optString("emoji").let { if (it.isNotEmpty()) ", $it" else "" } + (if (entry.optBoolean("angeheftet")) ", angeheftet" else "") +
                             ", tippen sendet, lange drücken zeigt ihn groß" }, contentAlignment = Alignment.Center) {
                         val effect = entry.optString("effekt").takeIf { it.isNotEmpty() && it in EFFECT_NAMES }
@@ -353,7 +353,7 @@ fun StickerPackPreview(pack: StickerPack, onAdd: () -> Unit, onCancel: () -> Uni
             style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp))
         LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f).padding(8.dp)) {
             items(pack.stickers.withIndex().toList()) { (i, item) ->
-                Box(Modifier.aspectRatio(1f).padding(6.dp).semantics { contentDescription = "Sticker ${i + 1} von ${pack.stickers.size}" +
+                Box(Modifier.aspectRatio(1f).padding(6.dp).semantics { contentDescription = "Sticker " + (item.name.takeIf { it.isNotEmpty() }?.let { "„$it“, " } ?: "") + "${i + 1} von ${pack.stickers.size}" +
                     item.emoji.let { if (it.isNotEmpty()) ", $it" else "" } }) {
                     StickerView(item.data, item.mime, "vorschau-$i-${item.data.size}", Modifier.fillMaxSize(), animate = false)
                 }
@@ -390,7 +390,8 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
         if (checker) BasicText("Das Bild hat ein falsches Karo statt Durchsichtigkeit – „Ohne Karo“ ist schon gewählt.",
             style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         // the result on a changing background, so you see what became transparent
-        val back = listOf(Color.White, Color(0xFF1C1C1E), Color(0xFF34C759))[backdrop]
+        // Michelle: on white the cut-out looked like white/the checkerboard – start dark, a tap changes it
+        val back = listOf(Color(0xFF3A3A3C), Color.White, Color(0xFF34C759))[backdrop]
         Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp).clip(RoundedCornerShape(18.dp)).background(back)
             .clickable { backdrop = (backdrop + 1) % 3 }.semantics { contentDescription = "Vorschau, tippen wechselt den Hintergrund" },
             contentAlignment = Alignment.Center) {
@@ -408,6 +409,8 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
                         .semantics { contentDescription = "Effekt $label" })
             }
         }
+        BasicText("Durchsichtiges zeigt den Hintergrund – tippen wechselt ihn.", style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             shapes.forEach { (key, label) ->
                 BasicText(label, style = style(14f, if (key == shape) 600 else 400, if (key == shape) Color.White else colors.label).copy(textAlign = TextAlign.Center),
