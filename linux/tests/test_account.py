@@ -347,6 +347,21 @@ class Groups(Base):
         erna.send(erna.chat_with("erika"), "Da bin ich!")
         self.assertIn("Da bin ich!", [n.get("text") for n in erika.fetch()])
 
+    def test_voice_wave_and_heard(self):
+        """1a682a79: a voice message's wave arrives as it was sent; forged values are dropped; heard is remembered."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        erika.send_attachment(cid, b"\x00" * 10, "Sprachnachricht.bin", "application/octet-stream", "datei")
+        info = dict(erika.chats[cid]["messages"][-1]["anhang"], art="sprache")
+        erika._deliver(cid, erika.chats[cid]["messages"][-1], {"t": "anhang", "at": 1, "mid": "a" * 16, **info, "welle": [3, 31, 12]})
+        erika._deliver(cid, erika.chats[cid]["messages"][-1], {"t": "anhang", "at": 2, "mid": "b" * 16, **info, "welle": [3, 99]})
+        got = [m for m in bernd.fetch() if m.get("anhang")]
+        self.assertEqual([m["anhang"].get("welle") for m in got], [None, [3, 31, 12], None])
+        bernd.mark_listened(cid, info["id"])
+        self.assertTrue(all(m.get("angehoert") for m in bernd.chats[cid]["messages"] if m.get("anhang")))
+        self.assertFalse(any(m.get("angehoert") for m in erika.chats[cid]["messages"]), "nur bei mir, niemandem gesagt")
+
     def test_typing_takes_as_long_as_the_text(self):
         """Olaf 09.10.: short quickly, long slowly, at most 3 minutes – and „…“ goes out on the way (both switched on)."""
         erika, bernd = self.person("erika"), self.person("bernd")
