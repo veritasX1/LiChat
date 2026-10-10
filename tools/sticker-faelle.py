@@ -83,6 +83,28 @@ def main():
             W, W, W, W, W]
     out = [(0x00FFFFFF if (p == W and not (1 <= i % 5 <= 3 and 1 <= i // 5 <= 3)) else p) for i, p in enumerate(grid)]
     cases["freistellen"] = {"breite": 5, "hoehe": 5, "toleranz": 40, "ein": grid, "aus": out}
+    # checkerboard (Olaf 10.10.): 48×40, cells of 8 that start 3 px in (cut cell at the edge), white/light grey, a
+    # white square motif with a dark outline on one side only – the flood bites into it, closing fills the bites.
+    width, height, cell, start = 48, 40, 8, 5
+    light, dark = 0xFFFFFFFF, 0xFFCCCCCC
+    karo = []
+    for y in range(height):
+        for x in range(width):
+            colour = light if (((x + start) // cell + (y + start) // cell) % 2 == 0) else dark
+            if 14 <= x < 34 and 10 <= y < 30:
+                colour = 0xFF202020 if x == 14 else 0xFFFFFFFF
+            karo.append(colour)
+    pattern = sticker.learn_checker(karo, width, height)
+    gone = sticker.checker_mask(karo, width, height, pattern)
+    image = Image.new("RGBA", (width, height))
+    image.putdata([((p >> 16) & 255, (p >> 8) & 255, p & 255, 255) for p in karo])
+    kept = sticker.remove_checkerboard(image, smooth=False).getchannel("A")
+    cases["karo"] = {"breite": width, "hoehe": height, "ein": karo, "zelle": pattern["zelle"], "versatz": pattern["versatz"],
+                     "hell": list(pattern["hell"]), "dunkel": list(pattern["dunkel"]), "erste_hell": pattern["erste_hell"],
+                     "weg": "".join(str(g) for g in gone), "behalten": "".join("1" if a else "0" for a in kept.tobytes()),
+                     "erkannt": sticker.has_checkerboard(karo, width, height)}
+    noise = [0xFF000000 | ((x * 37 + y * 91) % 256) << 16 | ((x * 13) % 256) << 8 | (y * 7) % 256 for y in range(40) for x in range(48)]
+    cases["kein_karo"] = {"breite": 48, "hoehe": 40, "ein": noise, "erkannt": sticker.has_checkerboard(noise, 48, 40)}
     cases["behalten"] = {"tag": 86400, "woche": 604800, "monat": 2592000, "immer": None, "standard": "woche"}
     (ROOT / "docs" / "sticker-faelle.json").write_text(json.dumps(cases, indent=1, ensure_ascii=False) + "\n")
     print("docs/sticker-faelle.json geschrieben")

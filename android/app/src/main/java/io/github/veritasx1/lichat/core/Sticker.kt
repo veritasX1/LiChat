@@ -329,6 +329,105 @@ object Sticker {
         } finally { connection.disconnect() }
     }
 
+    // ------------------------------------------------------------------------------------------ checkerboard (Olaf 10.10.)
+    // A fake checkerboard burnt into „transparent“ pictures from an image search: learn it at the edge, flood only through
+    // pixels with exactly the colour the checkerboard would have there, close the bites – the twin of sticker.py.
+
+    class Checker(val cell: Int, val offset: Int, val light: IntArray, val dark: IntArray, val firstLight: Boolean)
+
+    fun learnChecker(pixels: IntArray, width: Int, height: Int): Checker? {
+        if (width < 8 || height < 3) return null
+        val row = IntArray(width) { pixels[width + it] }
+        val light = row.map { (((it shr 16) and 255) + ((it shr 8) and 255) + (it and 255)) / 3.0 }
+        val middle = (light.max() + light.min()) / 2
+        val bits = light.map { it > middle }
+        val runs = mutableListOf<Int>()
+        var n = 1
+        for (i in 1 until bits.size) { if (bits[i] == bits[i - 1]) n++ else { runs.add(n); n = 1 } }
+        runs.add(n)
+        if (runs.size < 4) return null
+        val inner = runs.subList(1, runs.size - 1)
+        val cell = inner.distinct().maxWith(compareBy<Int>({ v -> inner.count { it == v } }, { -it }))
+        val offset = Math.floorMod(cell - runs[0], cell)
+        fun common(want: Boolean): IntArray {
+            val found = linkedMapOf<List<Int>, Int>()
+            for (x in 0 until width) if (bits[x] == want) {
+                val p = row[x]
+                val key = listOf(((p shr 16) and 255) / 8 * 8, ((p shr 8) and 255) / 8 * 8, (p and 255) / 8 * 8)
+                found[key] = (found[key] ?: 0) + 1
+            }
+            val best = found.entries.maxWith(compareBy<Map.Entry<List<Int>, Int>>({ it.value }, { it.key[0] }, { it.key[1] }, { it.key[2] })).key
+            return best.toIntArray()
+        }
+        return Checker(cell, offset, common(true), common(false), bits[0])
+    }
+
+    private fun fits(c: Checker, pixel: Int, x: Int, y: Int, tolerance: Int): Boolean {
+        val parity = ((x + c.offset) / c.cell + (y + c.offset) / c.cell) % 2
+        val e = if ((parity == 0) == c.firstLight) c.light else c.dark
+        return kotlin.math.abs(((pixel shr 16) and 255) - e[0]) + kotlin.math.abs(((pixel shr 8) and 255) - e[1]) +
+            kotlin.math.abs((pixel and 255) - e[2]) <= tolerance
+    }
+
+    fun hasCheckerboard(pixels: IntArray, width: Int, height: Int, tolerance: Int = 40): Boolean {
+        if ((pixels.indices step 97).any { ((pixels[it] ushr 24) and 255) < 250 }) return false
+        val c = learnChecker(pixels, width, height) ?: return false
+        if (c.cell !in 4..48) return false
+        for (colour in listOf(c.light, c.dark)) if (colour.min() < 140 || colour.max() - colour.min() > 24) return false
+        if (kotlin.math.abs(c.light.sum() - c.dark.sum()) / 3.0 !in 8.0..100.0) return false
+        val edge = (0 until width).map { it to 0 } + (0 until height).map { 0 to it }
+        return edge.count { (x, y) -> fits(c, pixels[y * width + x], x, y, tolerance) } >= 0.8 * edge.size
+    }
+
+    /** true = background (connected to the edge, has the checkerboard's colour at its place). */
+    fun checkerMask(pixels: IntArray, width: Int, height: Int, c: Checker, tolerance: Int = 40): BooleanArray {
+        val gone = BooleanArray(width * height)
+        val seen = BooleanArray(width * height)
+        val queue = ArrayDeque<Int>()
+        for (x in 0 until width) { queue.add(x); queue.add((height - 1) * width + x) }
+        for (y in 0 until height) { queue.add(y * width); queue.add(y * width + width - 1) }
+        while (queue.isNotEmpty()) {
+            val at = queue.removeFirst()
+            if (seen[at]) continue
+            seen[at] = true
+            val x = at % width; val y = at / width
+            if (!fits(c, pixels[at], x, y, tolerance)) continue
+            gone[at] = true
+            if (x + 1 < width) queue.add(at + 1)
+            if (x > 0) queue.add(at - 1)
+            if (y + 1 < height) queue.add(at + width)
+            if (y > 0) queue.add(at - width)
+        }
+        return gone
+    }
+
+    /** Square max (dilate) or min (erode) filter of size k, separable, window clipped at the edges – like Pillow's. */
+    private fun filter(mask: BooleanArray, width: Int, height: Int, k: Int, max: Boolean): BooleanArray {
+        val r = k / 2
+        val rows = BooleanArray(mask.size)
+        for (y in 0 until height) for (x in 0 until width) {
+            var v = !max
+            for (i in maxOf(0, x - r)..minOf(width - 1, x + r)) { val m = mask[y * width + i]; if (max && m) { v = true; break }; if (!max && !m) { v = false; break } }
+            rows[y * width + x] = v
+        }
+        val out = BooleanArray(mask.size)
+        for (y in 0 until height) for (x in 0 until width) {
+            var v = !max
+            for (j in maxOf(0, y - r)..minOf(height - 1, y + r)) { val m = rows[j * width + x]; if (max && m) { v = true; break }; if (!max && !m) { v = false; break } }
+            out[y * width + x] = v
+        }
+        return out
+    }
+
+    /** What stays (true) after removing the checkerboard and closing the bites – or null if there is no pattern. */
+    fun checkerKeep(pixels: IntArray, width: Int, height: Int, tolerance: Int = 40): BooleanArray? {
+        val c = learnChecker(pixels, width, height) ?: return null
+        val gone = checkerMask(pixels, width, height, c, tolerance)
+        val k = if (c.cell % 2 == 0) c.cell + 1 else c.cell + 2
+        val kept = BooleanArray(gone.size) { !gone[it] }
+        return filter(filter(kept, width, height, k, true), width, height, k, false)
+    }
+
     /** Edge-connected pixels close (per channel ≤ tolerance) to one of the four corner colours become transparent – the
      *  same rule as Ubuntu's sticker.remove_background. Pixels as ARGB ints. */
     fun removeBackground(pixels: IntArray, width: Int, height: Int, tolerance: Int = 40): IntArray {

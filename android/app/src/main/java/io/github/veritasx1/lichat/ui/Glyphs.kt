@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
 /** LiChat's symbols – the same drawings as LiMail (Li-Gestaltung), drawn in the manner of SF Symbols (regular weight, round ends) – no Apple artwork. */
-enum class Glyph { Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad }
+enum class Glyph { Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -235,6 +235,13 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
         Glyph.Document -> {  // a page with a folded corner
             line(14f to 3f, 6.5f to 3f, 5f to 4.5f, 5f to 19.5f, 6.5f to 21f, 17.5f to 21f, 19f to 19.5f, 19f to 8f, 14f to 3f)
             line(14f to 3f, 14f to 8f, 19f to 8f)
+        }
+        Glyph.Sticker -> {  // a sticker with a peeled corner and a smile (32c97057)
+            line(15f to 21f, 6.5f to 21f, 3f to 17.5f, 3f to 6.5f, 6.5f to 3f, 17.5f to 3f, 21f to 6.5f, 21f to 15f, 15f to 21f)
+            line(15f to 21f, 15f to 17f, 17f to 15f, 21f to 15f)
+            drawCircle(color, 1.1f * s, androidx.compose.ui.geometry.Offset(9f * s, 9.5f * s))
+            drawCircle(color, 1.1f * s, androidx.compose.ui.geometry.Offset(15f * s, 9.5f * s))
+            line(8.5f to 13.5f, 10.5f to 15.5f, 13f to 15.5f)
         }
         Glyph.ArrowUp -> {  // the send arrow
             val bold = Stroke(2.6f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)

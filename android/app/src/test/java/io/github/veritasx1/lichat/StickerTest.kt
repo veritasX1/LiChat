@@ -83,6 +83,25 @@ class StickerTest {
     }
 
     @Test
+    fun checkerboard() {
+        val c = cases.getJSONObject("karo")
+        val w = c.getInt("breite"); val h = c.getInt("hoehe")
+        val pixels = c.getJSONArray("ein").let { a -> IntArray(a.length()) { a.getLong(it).toInt() } }
+        val learned = Sticker.learnChecker(pixels, w, h)!!
+        assertEquals(c.getInt("zelle"), learned.cell)
+        assertEquals(c.getInt("versatz"), learned.offset)
+        assertEquals((0..2).map { c.getJSONArray("hell").getInt(it) }, learned.light.toList())
+        assertEquals((0..2).map { c.getJSONArray("dunkel").getInt(it) }, learned.dark.toList())
+        assertEquals(c.getBoolean("erste_hell"), learned.firstLight)
+        assertEquals(c.getString("weg"), Sticker.checkerMask(pixels, w, h, learned).joinToString("") { if (it) "1" else "0" })
+        assertEquals(c.getString("behalten"), Sticker.checkerKeep(pixels, w, h)!!.joinToString("") { if (it) "1" else "0" })
+        assertTrue(Sticker.hasCheckerboard(pixels, w, h))
+        val other = cases.getJSONObject("kein_karo")
+        val noise = other.getJSONArray("ein").let { a -> IntArray(a.length()) { a.getLong(it).toInt() } }
+        assertFalse(Sticker.hasCheckerboard(noise, other.getInt("breite"), other.getInt("hoehe")))
+    }
+
+    @Test
     fun keepTimes() {
         val k = cases.getJSONObject("behalten")
         for (name in listOf("tag", "woche", "monat")) assertEquals(k.getLong(name), STICKER_KEEP[name])

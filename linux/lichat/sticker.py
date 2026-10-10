@@ -147,11 +147,12 @@ def sticker_id(data):
 # ---------------------------------------------------------------------------------------------- import
 
 def _items(files):
-    """[(name, bytes)] → [(bytes, mime, emoji)] – only real stickers, cleaned; the rest is skipped."""
+    """[(name, bytes)] → [(bytes, mime, emoji)] – stickers cleaned, saved pictures (also JPEG) made 512 px WebP;
+    the rest is skipped."""
     found = []
     for name, data in files:
         try:
-            cleaned, mime = clean(data)
+            cleaned, mime = as_sticker_picture(data) if len(data) <= 20 * STICKER_MAX else clean(data)
         except StickerError:
             continue
         found.append((cleaned, mime, ""))
@@ -540,6 +541,11 @@ def from_photo(photo, shape="quadrat", box=None, tolerance=40):
         left, top = (image.width - side) // 2, (image.height - side) // 2
         box = (left, top, left + side, top + side)
     image = image.crop(tuple(int(v) for v in box))
+    if shape == "karo":
+        image = remove_checkerboard(image)
+        bbox = image.getchannel("A").getbbox()
+        if bbox:
+            image = image.crop(bbox)
     if shape == "freistellen":
         image = remove_background(image, tolerance)
         bbox = image.getchannel("A").getbbox()
@@ -588,6 +594,143 @@ def remove_background(image, tolerance=40):
             if 0 <= nx < width and 0 <= ny < height and not seen[ny * width + nx]:
                 queue.append((nx, ny))
     return image
+
+
+# ---------------------------------------------------------------------------------------------- checkerboard (Olaf 10.10.)
+# Pictures from an image search that claim to be transparent often have the grey-white checkerboard burnt in. Without AI:
+# learn the pattern at the edge (cell size, offset, the two colours), flood from the edge only through pixels that have
+# exactly the colour the checkerboard would have THERE, then close the bites with the cell size. White parts of the
+# motif stay (a plain flood fill eats them). Twin: Android's Sticker.learnChecker / checkerMask.
+
+def learn_checker(pixels, width, height):
+    """{"zelle", "versatz", "hell", "dunkel", "erste_hell"} from row 1 (pixels: ARGB ints, row by row) – or None."""
+    if width < 8 or height < 3:
+        return None
+    row = [pixels[width + x] for x in range(width)]
+    light = [(((p >> 16) & 255) + ((p >> 8) & 255) + (p & 255)) / 3 for p in row]
+    middle = (max(light) + min(light)) / 2
+    bits = [v > middle for v in light]
+    runs, n = [], 1
+    for a, b in zip(bits, bits[1:]):
+        if a == b:
+            n += 1
+        else:
+            runs.append(n)
+            n = 1
+    runs.append(n)
+    if len(runs) < 4:
+        return None
+    inner = runs[1:-1]
+    cell = max(set(inner), key=lambda v: (inner.count(v), -v))
+    offset = (cell - runs[0]) % cell
+
+    def common(want):
+        found = {}
+        for x, bright in enumerate(bits):
+            if bright == want:
+                p = row[x]
+                key = ((p >> 16) & 255) // 8 * 8, ((p >> 8) & 255) // 8 * 8, (p & 255) // 8 * 8
+                found[key] = found.get(key, 0) + 1
+        return max(found, key=lambda k: (found[k], k))
+    return {"zelle": cell, "versatz": offset, "hell": common(True), "dunkel": common(False), "erste_hell": bits[0]}
+
+
+def _expected(pattern, x, y):
+    cell, offset = pattern["zelle"], pattern["versatz"]
+    parity = ((x + offset) // cell + (y + offset) // cell) % 2
+    return pattern["hell"] if (parity == 0) == pattern["erste_hell"] else pattern["dunkel"]
+
+
+def _fits(pattern, pixel, x, y, tolerance):
+    e = _expected(pattern, x, y)
+    return abs(((pixel >> 16) & 255) - e[0]) + abs(((pixel >> 8) & 255) - e[1]) + abs((pixel & 255) - e[2]) <= tolerance
+
+
+def has_checkerboard(pixels, width, height, tolerance=40):
+    """Does the picture show a fake checkerboard at its edge (no real transparency, two light greys, a regular cell)?"""
+    if any((p >> 24) & 255 < 250 for p in pixels[::97]):
+        return False                                       # it is really transparent
+    pattern = learn_checker(pixels, width, height)
+    if not pattern or not 4 <= pattern["zelle"] <= 48:
+        return False
+    for colour in (pattern["hell"], pattern["dunkel"]):
+        if min(colour) < 140 or max(colour) - min(colour) > 24:
+            return False                                    # not grey/white
+    if not 8 <= abs(sum(pattern["hell"]) - sum(pattern["dunkel"])) / 3 <= 100:
+        return False
+    edge = [(x, 0) for x in range(width)] + [(0, y) for y in range(height)]
+    good = sum(_fits(pattern, pixels[y * width + x], x, y, tolerance) for x, y in edge)
+    return good >= 0.8 * len(edge)
+
+
+def checker_mask(pixels, width, height, pattern, tolerance=40):
+    """bytearray: 1 = background (connected to the edge, has the checkerboard's colour at its place)."""
+    from collections import deque
+    gone = bytearray(width * height)
+    seen = bytearray(width * height)
+    queue = deque()
+    for x in range(width):
+        queue.extend((x, (height - 1) * width + x))
+    for y in range(height):
+        queue.extend((y * width, y * width + width - 1))
+    while queue:
+        at = queue.popleft()
+        if seen[at]:
+            continue
+        seen[at] = 1
+        x, y = at % width, at // width
+        if not _fits(pattern, pixels[at], x, y, tolerance):
+            continue
+        gone[at] = 1
+        if x + 1 < width:
+            queue.append(at + 1)
+        if x > 0:
+            queue.append(at - 1)
+        if y + 1 < height:
+            queue.append(at + width)
+        if y > 0:
+            queue.append(at - width)
+    return gone
+
+
+def closing_size(cell):
+    return cell + 1 if cell % 2 == 0 else cell + 2
+
+
+def remove_checkerboard(image, tolerance=40, smooth=True):
+    """RGBA image with the fake checkerboard made transparent (bites closed, edge slightly smoothed)."""
+    from PIL import Image, ImageFilter
+    image = image.convert("RGBA")
+    width, height = image.size
+    pixels = [(a << 24) | (r << 16) | (g << 8) | b for r, g, b, a in image.getdata()]
+    pattern = learn_checker(pixels, width, height)
+    if not pattern:
+        return image
+    gone = checker_mask(pixels, width, height, pattern, tolerance)
+    kept = Image.frombytes("L", (width, height), bytes(0 if g else 255 for g in gone))
+    k = closing_size(pattern["zelle"])
+    kept = kept.filter(ImageFilter.MaxFilter(k)).filter(ImageFilter.MinFilter(k))
+    if smooth:
+        kept = kept.filter(ImageFilter.GaussianBlur(0.6))
+    image.putalpha(kept)
+    return image
+
+
+def as_sticker_picture(data):
+    """A saved picture (PNG, WebP, JPEG, still GIF …) as a sticker: at most 512 px, WebP with its transparency, no
+    metadata. Animated stickers and TGS/WebM are only cleaned (resizing would lose the animation)."""
+    if sniff(data) in ("application/x-tgsticker", "video/webm") or (sniff(data) and animated(data)):
+        return clean(data)
+    from PIL import Image, ImageOps
+    try:
+        image = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+    except Exception as error:
+        raise StickerError("Kein Bild") from error
+    image = image.convert("RGBA")
+    image.thumbnail((512, 512))
+    out = io.BytesIO()
+    image.save(out, "WEBP", lossless=True)
+    return clean(out.getvalue())
 
 
 def file_name(mime, sid):

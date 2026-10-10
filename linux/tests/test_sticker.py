@@ -75,6 +75,23 @@ class SameAsAndroid(unittest.TestCase):
         got = [(a << 24) | (r << 16) | (g << 8) | b for r, g, b, a in out.getdata()]
         self.assertEqual(got, case["aus"])
 
+    def test_checkerboard(self):
+        case = CASES["karo"]
+        w, h, pixels = case["breite"], case["hoehe"], case["ein"]
+        pattern = sticker.learn_checker(pixels, w, h)
+        self.assertEqual((pattern["zelle"], pattern["versatz"], list(pattern["hell"]), list(pattern["dunkel"]), pattern["erste_hell"]),
+                         (case["zelle"], case["versatz"], case["hell"], case["dunkel"], case["erste_hell"]))
+        self.assertEqual("".join(map(str, sticker.checker_mask(pixels, w, h, pattern))), case["weg"])
+        image = Image.new("RGBA", (w, h))
+        image.putdata([((p >> 16) & 255, (p >> 8) & 255, p & 255, 255) for p in pixels])
+        kept = sticker.remove_checkerboard(image, smooth=False).getchannel("A").tobytes()
+        self.assertEqual("".join("1" if a else "0" for a in kept), case["behalten"])
+        self.assertTrue(sticker.has_checkerboard(pixels, w, h))
+        self.assertEqual(case["erkannt"], True)
+        other = CASES["kein_karo"]
+        self.assertFalse(sticker.has_checkerboard(other["ein"], other["breite"], other["hoehe"]))
+        self.assertEqual(other["erkannt"], False)
+
     def test_keep_times(self):
         for name in ("tag", "woche", "monat", "immer"):
             self.assertEqual(sticker.KEEP[name], CASES["behalten"][name])
@@ -202,8 +219,27 @@ class OwnFromPhoto(unittest.TestCase):
         image.save(out, "JPEG", exif=exif.tobytes())
         return out.getvalue()
 
+    def test_saved_pictures_become_stickers(self):
+        # Olaf: saved PNGs (and JPEGs) as stickers – 512 px, WebP, transparency kept, no metadata
+        big = Image.new("RGBA", (1400, 900), (0, 0, 0, 0))
+        for x in range(500, 900):
+            for y in range(300, 600):
+                big.putpixel((x, y), (30, 160, 60, 255))
+        png = io.BytesIO()
+        big.save(png, "PNG")
+        jpeg = io.BytesIO()
+        exif = Image.Exif()
+        exif[0x010F] = "Testkamera"
+        Image.new("RGB", (900, 700), (200, 30, 30)).save(jpeg, "JPEG", exif=exif.tobytes())
+        pack = sticker.parse_files([("bild.png", png.getvalue()), ("foto.jpg", jpeg.getvalue())], name="Gespeichert")
+        self.assertEqual([m for _d, m, _e in pack["sticker"]], ["image/webp", "image/webp"])
+        first = Image.open(io.BytesIO(pack["sticker"][0][0]))
+        self.assertLessEqual(max(first.size), 512)
+        self.assertEqual(first.convert("RGBA").getpixel((0, 0))[3], 0)               # transparency kept
+        self.assertNotIn(b"Testkamera", pack["sticker"][1][0])
+
     def test_shapes(self):
-        for shape in ("quadrat", "kreis", "freistellen"):
+        for shape in ("quadrat", "kreis", "freistellen", "karo"):
             with self.subTest(shape):
                 data = sticker.from_photo(self.photo(), shape)
                 self.assertEqual(sticker.sniff(data), "image/webp")
@@ -211,7 +247,7 @@ class OwnFromPhoto(unittest.TestCase):
                 image = Image.open(io.BytesIO(data)).convert("RGBA")
                 self.assertEqual(image.size, (512, 512))
                 corner = image.getpixel((2, 2))[3]
-                self.assertEqual(corner, 255 if shape == "quadrat" else 0)
+                self.assertEqual(corner, 255 if shape in ("quadrat", "karo") else 0)
                 self.assertEqual(image.getpixel((256, 256))[3], 255)
 
 
