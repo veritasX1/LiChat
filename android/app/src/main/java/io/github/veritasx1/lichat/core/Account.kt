@@ -177,6 +177,12 @@ fun describe(message: JSONObject): String {
 }
 
 /** https only – except for a server on this phone (adb reverse in tests: 127.0.0.1 is the computer). */
+/** What someone types into the server field: „lichat.example.org“ becomes „https://lichat.example.org“ (bf77cf96). */
+fun completeServer(input: String): String {
+    val t = input.trim()
+    return if (t.isEmpty() || "://" in t) t else "https://$t"
+}
+
 fun checkServer(url: String): String {
     val uri = URI(url.trim())
     val local = uri.host in setOf("127.0.0.1", "localhost", "::1")

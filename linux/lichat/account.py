@@ -316,6 +316,12 @@ def write_private(path, data):
     os.replace(tmp, path)
 
 
+def complete_server(text):
+    """What someone types into the server field: „lichat.example.org“ becomes „https://lichat.example.org“ (bf77cf96)."""
+    t = (text or "").strip()
+    return t if not t or "://" in t else "https://" + t
+
+
 def check_server(url):
     """https only – except for a server on this computer (tests, trying it out)."""
     parsed = urllib.parse.urlparse(url)

@@ -1,0 +1,13 @@
+{
+  "zweck": "Karte bf77cf96: Was im Serverfeld getippt wird, wird so ergänzt – Android core/Account.kt completeServer und Ubuntu account.py complete_server prüfen gegen diese Datei.",
+  "faelle": [
+    {"ein": "", "aus": ""},
+    {"ein": "   ", "aus": ""},
+    {"ein": "chat.example.org", "aus": "https://chat.example.org"},
+    {"ein": "  chat.example.org/ ", "aus": "https://chat.example.org/"},
+    {"ein": "https://chat.example.org", "aus": "https://chat.example.org"},
+    {"ein": "http://localhost:8440", "aus": "http://localhost:8440"},
+    {"ein": "http://chat.example.org", "aus": "http://chat.example.org"},
+    {"ein": "chat.example.org:8443", "aus": "https://chat.example.org:8443"}
+  ]
+}

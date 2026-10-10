@@ -2376,13 +2376,16 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
 
 // ---------------------------------------------------------------------------------------------- sign in
 
+private const val SERVER_PLACEHOLDER = "https://…"
+
 @Composable
 fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, onLink: (String) -> Unit = {}, onLinkCancel: () -> Unit = {},
                 suggestions: List<String> = emptyList(), scannedInvite: Pair<String, String>? = null, onScanInvite: () -> Unit = {},
                 onSignIn: (String, String, String, String, String) -> Unit) {
     val colors = palette()
-    // Our own server as a default (Tante Erna types nothing) – any other one can be entered.
-    var server by remember { mutableStateOf("https://exampleserver.lisoftware.de") }
+    // Empty from the factory (Olaf 10.10., bf77cf96): the address comes with the invitation – no server is built in,
+    // and nothing goes out before „Anmelden“.
+    var server by remember { mutableStateOf("") }
     var linkMode by remember { mutableStateOf(false) }
     if (linkMode || linkCode != null) {
         // A second device (card da5cbfcb): this one shows a code, the existing device accepts it – like Signal.
@@ -2395,13 +2398,15 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, onLin
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText("Server", style = style(17f, 400, colors.label), modifier = Modifier.width(120.dp))
                         BasicTextField(server, { server = it }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri), textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.blue),
-                            modifier = Modifier.weight(1f).semantics { contentDescription = "Server" })
+                            modifier = Modifier.weight(1f).semantics { contentDescription = "Server" },
+                            decorationBox = { field -> Box { if (server.isEmpty()) BasicText(SERVER_PLACEHOLDER, style = style(17f, 400, colors.tertiary)); field() } })
                     }
                 }
+                BasicText("Dieselbe Adresse wie auf deinem anderen Gerät.", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 6.dp))
                 if (problem != null) BasicText(problem, style = style(13f, 400, colors.red).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(16.dp))
-                val ready = !busy && server.length > 8
+                val ready = !busy && io.github.veritasx1.lichat.core.completeServer(server).length > 8
                 Box(Modifier.padding(16.dp).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(if (ready) colors.blue else colors.fill)
-                    .clickable(enabled = ready, role = Role.Button) { onLink(server) }, contentAlignment = Alignment.Center) {
+                    .clickable(enabled = ready, role = Role.Button) { server = io.github.veritasx1.lichat.core.completeServer(server); onLink(server) }, contentAlignment = Alignment.Center) {
                     BasicText("Code anzeigen", style = style(17f, 600, if (ready) Color.White else colors.tertiary))
                 }
             } else {
@@ -2457,11 +2462,14 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, onLin
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     BasicText(label, style = style(17f, 400, colors.label), modifier = Modifier.width(120.dp))
                     BasicTextField(value, set, singleLine = true, keyboardOptions = when (label) { "Vorname", "Nachname" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words, autoCorrectEnabled = true); "Server" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri); "Einladung" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii); else -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false) }, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.blue),
-                        modifier = Modifier.weight(1f).semantics { contentDescription = label })
+                        modifier = Modifier.weight(1f).semantics { contentDescription = label },
+                        decorationBox = { field -> Box { if (label == "Server" && value.isEmpty()) BasicText(SERVER_PLACEHOLDER, style = style(17f, 400, colors.tertiary)); field() } })
                 }
                 if (i < shown.lastIndex) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             } }
         }
+        if (!fromCode) BasicText("Die Server-Adresse steht in deiner Einladung. Am einfachsten: „Einladung scannen“.",
+            style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 6.dp))
         BasicText("Der Benutzername ist deine Kennung zum Finden (klein, ohne Leerzeichen). Deinen Namen sehen nur deine Gesprächspartner.",
             style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 6.dp))
         if (problem != null) BasicText(problem, style = style(13f, 400, colors.red).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(16.dp))
@@ -2473,9 +2481,9 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, onLin
                     .clickable(role = Role.Button) { name = free; nameTouched = true; picked = free }.padding(horizontal = 12.dp, vertical = 7.dp))
             }
         }
-        val ready = !busy && server.length > 8 && invite.isNotBlank() && name.isNotBlank()
+        val ready = !busy && io.github.veritasx1.lichat.core.completeServer(server).length > 8 && invite.isNotBlank() && name.isNotBlank()
         Box(Modifier.padding(16.dp).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(if (ready) colors.blue else colors.fill)
-            .clickable(enabled = ready, role = Role.Button) { onSignIn(server, invite.trim(), name.trim(), first.trim(), last.trim()) }, contentAlignment = Alignment.Center) {
+            .clickable(enabled = ready, role = Role.Button) { server = io.github.veritasx1.lichat.core.completeServer(server); onSignIn(server, invite.trim(), name.trim(), first.trim(), last.trim()) }, contentAlignment = Alignment.Center) {
             BasicText(if (busy) "Anmelden …" else "Anmelden", style = style(17f, 600, if (ready) Color.White else colors.tertiary))
         }
         TextButton("Mit vorhandenem Gerät verbinden", colors.blue) { linkMode = true }

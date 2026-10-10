@@ -929,11 +929,15 @@ httpd.serve_forever()
     @Test
     fun setupSuggestions() {
         var sent = ""
-        shot("7d-name-vergeben") { SetupScreen(false, "„erika“ ist schon vergeben. Frei wären:", suggestions = listOf("erika.mueller", "erika.m", "anna2")) { _, _, n, _, _ -> sent = n } }
+        var to = ""
+        shot("7d-name-vergeben") { SetupScreen(false, "„erika“ ist schon vergeben. Frei wären:", suggestions = listOf("erika.mueller", "erika.m", "anna2")) { s, _, n, _, _ -> sent = n; to = s } }
         compose.onNodeWithText("erika.m").performClick()
+        // bf77cf96: no server from the factory – typed without https://, which is added
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Server")).performTextInput("chat.example.org")
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Einladung")).performTextInput("ABCD-EFGH")
         compose.onNodeWithText("Anmelden").performClick()
         org.junit.Assert.assertEquals("erika.m", sent)
+        org.junit.Assert.assertEquals("https://chat.example.org", to)
     }
 
     @Test

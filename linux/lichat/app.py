@@ -35,7 +35,7 @@ from .formatting import formatted, preview_text  # noqa: E402
 from .recorder import Recorder  # noqa: E402
 
 from .account import (ALBUM_MAX, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, Account, LiChatError,  # noqa: E402
-                      emoji_only, find_links, short, unb64)
+                      complete_server, emoji_only, find_links, short, unb64)
 
 APP_ID = "io.github.veritasx1.LiChat"
 HERE = Path(__file__).resolve().parent
@@ -533,8 +533,9 @@ class Window(Adw.ApplicationWindow):
         box.append(Gtk.Label(label="Bei LiChat anmelden", css_classes=["lichat-big"], margin_top=8))
         box.append(Gtk.Label(label="Mit der Einladung deines Servers. Alles, was du schreibst, ist Ende-zu-Ende verschlüsselt.",
                              wrap=True, justify=Gtk.Justification.CENTER, css_classes=["lichat-subtitle"], margin_bottom=8))
-        # Our own server as a default (Tante Erna types nothing) – any other one can be entered.
-        self.f_server = Gtk.Entry(text="https://exampleserver.lisoftware.de", placeholder_text="Server (https://…)", css_classes=["lichat-field"])
+        # Empty from the factory (Olaf 10.10., bf77cf96): the address comes with the invitation – no server is built in,
+        # and nothing goes out before „Anmelden“.
+        self.f_server = Gtk.Entry(placeholder_text="Server (https://…)", css_classes=["lichat-field"])
         self.f_invite = Gtk.Entry(placeholder_text="Einladung (Code oder Einladungs-Link)", css_classes=["lichat-field"])
 
         def invite_pasted(*_):
@@ -567,6 +568,9 @@ class Window(Adw.ApplicationWindow):
         for entry in (self.f_server, self.f_invite, self.f_first, self.f_last, self.f_name):
             box.append(entry)
             entry.connect("activate", lambda *_: self.sign_in())
+            if entry is self.f_invite:
+                box.append(Gtk.Label(label="Die Server-Adresse steht in deiner Einladung. Am einfachsten: den Einladungs-Link einfügen.",
+                                     wrap=True, max_width_chars=44, css_classes=["lichat-subtitle"], xalign=0))
         self.setup_note = Gtk.Label(css_classes=["lichat-notice"], wrap=True, justify=Gtk.Justification.CENTER,
                                     label=getattr(self, "problem", ""))
         box.append(Gtk.Label(label="Der Benutzername ist deine Kennung zum Finden (klein, ohne Leerzeichen). Deinen Namen sehen nur deine Gesprächspartner.",
@@ -595,9 +599,11 @@ class Window(Adw.ApplicationWindow):
         logo.set_halign(Gtk.Align.CENTER)
         box.append(logo)
         box.append(Gtk.Label(label="Mit vorhandenem Gerät verbinden", css_classes=["lichat-big"], margin_top=8))
-        server = Gtk.Entry(text=self.f_server.get_text() if hasattr(self, "f_server") else "https://exampleserver.lisoftware.de",
-                           css_classes=["lichat-field"])
+        server = Gtk.Entry(text=self.f_server.get_text() if hasattr(self, "f_server") else "",
+                           placeholder_text="Server (https://…)", css_classes=["lichat-field"])
         box.append(server)
+        box.append(Gtk.Label(label="Dieselbe Adresse wie auf deinem anderen Gerät.", wrap=True, max_width_chars=44,
+                             css_classes=["lichat-subtitle"], xalign=0))
         self.link_code = Gtk.Label(css_classes=["lichat-code"], visible=False)
         box.append(self.link_code)
         self.link_note = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=44, css_classes=["lichat-subtitle"])
@@ -667,7 +673,12 @@ class Window(Adw.ApplicationWindow):
         def start(*_):
             show.set_sensitive(False)
             self.link_note.set_label("")
-            url = server.get_text().strip()
+            url = complete_server(server.get_text())
+            if not url:
+                self.link_note.set_label("Bitte die Server-Adresse eintragen.")
+                show.set_sensitive(True)
+                return
+            server.set_text(url)
             self.worker.do(lambda: Account.link_open(url), opened)
         show.connect("clicked", start)
         page = Gtk.WindowHandle(child=box)
@@ -732,7 +743,9 @@ class Window(Adw.ApplicationWindow):
         self.devices_dialog = dialog
 
     def sign_in(self):
-        server, invite = self.f_server.get_text().strip(), self.f_invite.get_text().strip()
+        server, invite = complete_server(self.f_server.get_text()), self.f_invite.get_text().strip()
+        if server:
+            self.f_server.set_text(server)
         name = Account.suggest_username(self.f_name.get_text()) or Account.suggest_username(self.f_first.get_text(), self.f_last.get_text())
         first, last = self.f_first.get_text().strip(), self.f_last.get_text().strip()
         if not (server and invite and name):
