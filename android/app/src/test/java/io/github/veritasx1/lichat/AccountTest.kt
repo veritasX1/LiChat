@@ -560,6 +560,24 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals("„erika“ gibt es auf diesem Server nicht – meinst du erika.berg?", error)
     }
 
+    /** Michelle 4da136eb: someone taken out of a group stays in „known people“; an unknown name leaves the group as it was. */
+    @Test
+    fun addPeopleKnownAndUnknown() {
+        val erika = person("erika"); val bernd = person("bernd"); val erna = person("erna")
+        val cid = erika.start(listOf("bernd", "erna"), "Grillabend")
+        bernd.fetch(); erna.fetch()
+        erna.send(cid, "Hallo zusammen")
+        erika.fetch()
+        erika.remove(cid, listOf("erna"))
+        assertTrue("erna" in erika.knownPeople())
+        val before = erika.chat(cid).getJSONObject("roster").keys().asSequence().toSet()
+        val error = try { erika.add(cid, listOf("gibtsnicht")); null } catch (e: LiChatException) { e.message }
+        assertEquals("„gibtsnicht“ gibt es auf diesem Server nicht", error)
+        assertEquals(before, erika.chat(cid).getJSONObject("roster").keys().asSequence().toSet())
+        erika.add(cid, listOf("erna"))
+        assertTrue(erika.chat(cid).getJSONObject("roster").has("erna"))
+    }
+
     /** Michelle 1a682a79 (b): playing my own voice message leaves the dot of theirs alone. */
     @Test
     fun playingMineKeepsTheirsUnheard() {

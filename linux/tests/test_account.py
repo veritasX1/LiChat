@@ -371,6 +371,21 @@ class Groups(Base):
             otto.start(["erika"])
         self.assertEqual(str(caught.exception), "„erika“ gibt es auf diesem Server nicht – meinst du erika.berg?")
 
+    def test_add_people_known_and_unknown(self):
+        """Michelle 4da136eb: someone taken out stays known; an unknown name leaves the group as it was."""
+        erika, bernd, erna = self.person("erika"), self.person("bernd"), self.person("erna")
+        cid = erika.start(["bernd", "erna"], "Grillabend")
+        bernd.fetch(); erna.fetch()
+        erna.send(cid, "Hallo zusammen")
+        erika.fetch()
+        erika.remove(cid, ["erna"])
+        self.assertIn("erna", erika.known_people())
+        before = set(erika.chats[cid]["roster"])
+        with self.assertRaises(LiChatError) as caught:
+            erika.add(cid, ["gibtsnicht"])
+        self.assertEqual(str(caught.exception), "„gibtsnicht“ gibt es auf diesem Server nicht")
+        self.assertEqual(set(erika.chats[cid]["roster"]), before)
+
     def test_typing_takes_as_long_as_the_text(self):
         """Olaf 09.10.: short quickly, long slowly, at most 3 minutes – and „…“ goes out on the way (both switched on)."""
         erika, bernd = self.person("erika"), self.person("bernd")
