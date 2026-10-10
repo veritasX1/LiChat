@@ -102,6 +102,30 @@ class StickerTest {
     }
 
     @Test
+    fun archives() {
+        val list = cases.getJSONArray("archive")
+        for (i in 0 until list.length()) {
+            val case = list.getJSONObject(i)
+            val data = hex(case.getString("ein"))
+            assertEquals(case.getString("name"), case.getString("art"), Sticker.archiveKind(data))
+            val want = case.getJSONArray("pakete").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getInt(1) } } }
+            assertEquals(case.getString("name"), want, Sticker.parseArchive(data, case.getString("archivname")).map { it.name to it.stickers.size })
+        }
+        val kinds = cases.getJSONObject("archiv_art")
+        assertEquals("rar", Sticker.archiveKind(hex(kinds.getString("rar4"))))
+        assertEquals("rar", Sticker.archiveKind(hex(kinds.getString("rar5"))))
+        assertEquals("7z", Sticker.archiveKind(hex(kinds.getString("7z"))))
+        assertNull(Sticker.archiveKind(hex(kinds.getString("tgs_ist_kein_archiv"))))
+        assertTrue(runCatching { Sticker.readArchive(hex(kinds.getString("rar5"))) }.exceptionOrNull()?.message?.contains("noch nicht") == true)
+        val names = cases.getJSONArray("sichere_namen")
+        for (i in 0 until names.length()) assertEquals(names.getJSONArray(i).getString(1), Sticker.safeName(names.getJSONArray(i).getString(0)))
+        // a bomb: 12 MB of zeros packed to a few KB
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { z -> z.putNextEntry(ZipEntry("leer.webp")); z.write(ByteArray(12 * 1024 * 1024)); z.closeEntry() }
+        assertTrue(runCatching { Sticker.readArchive(out.toByteArray()) }.exceptionOrNull() is StickerException)
+    }
+
+    @Test
     fun keepTimes() {
         val k = cases.getJSONObject("behalten")
         for (name in listOf("tag", "woche", "monat")) assertEquals(k.getLong(name), STICKER_KEEP[name])

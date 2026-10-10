@@ -92,6 +92,17 @@ class SameAsAndroid(unittest.TestCase):
         self.assertFalse(sticker.has_checkerboard(other["ein"], other["breite"], other["hoehe"]))
         self.assertEqual(other["erkannt"], False)
 
+    def test_archives_same_as_android(self):
+        for case in CASES["archive"]:
+            data = bytes.fromhex(case["ein"])
+            self.assertEqual(sticker.archive_kind(data), case["art"])
+            self.assertEqual([[p["name"], len(p["sticker"])] for p in sticker.parse_archive(data, case["archivname"])], case["pakete"])
+        kinds = CASES["archiv_art"]
+        self.assertEqual([sticker.archive_kind(bytes.fromhex(kinds[k])) for k in ("rar4", "rar5", "7z", "tgs_ist_kein_archiv")],
+                         ["rar", "rar", "7z", None])
+        for bad, good in CASES["sichere_namen"]:
+            self.assertEqual(sticker._safe_name(bad), good)
+
     def test_keep_times(self):
         for name in ("tag", "woche", "monat", "immer"):
             self.assertEqual(sticker.KEEP[name], CASES["behalten"][name])
@@ -127,6 +138,53 @@ class Imports(unittest.TestCase):
         self.assertEqual(len(pack["sticker"]), 3)
         with self.assertRaises(sticker.StickerError):
             sticker.parse_files([("x.txt", b"nichts")])
+
+    def test_archives_folders_become_packs(self):
+        # Olaf: .zip/.rar/.7z/.tar.gz – the archive's own files one pack, every folder another (Michelle: Unterordner)
+        data = self.zipped({"a.webp": webp((1, 0, 0, 255)), "pepe/happy.webp": webp((0, 1, 0, 255)),
+                            "pepe/sad.webp": webp((0, 0, 1, 255)), "../../boese.webp": webp((2, 2, 2, 255)),
+                            "__MACOSX/pepe/._happy.webp": b"x", "pepe/notiz.txt": b"kein Bild"})
+        packs = sticker.parse_archive(data, "Olafs Archiv")
+        self.assertEqual([(p["name"], len(p["sticker"])) for p in packs], [("Olafs Archiv", 2), ("pepe", 2)])
+        self.assertEqual(sticker._safe_name("../../etc/passwd"), "etc/passwd")
+        self.assertEqual(sticker._safe_name("C:\\temp\\x.png"), "temp/x.png")
+
+    def test_tar_gz_and_7z(self):
+        import shutil
+        import subprocess
+        import tarfile
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "Tiere"
+            (folder / "Katzen").mkdir(parents=True)
+            (folder / "eins.webp").write_bytes(webp((5, 5, 5, 255)))
+            (folder / "Katzen" / "zwei.webp").write_bytes(webp((6, 6, 6, 255)))
+            out = io.BytesIO()
+            with tarfile.open(fileobj=out, mode="w:gz") as archive:
+                archive.add(folder, arcname="Tiere")
+            self.assertEqual(sticker.archive_kind(out.getvalue()), "tar.gz")
+            self.assertEqual([(p["name"], len(p["sticker"])) for p in sticker.parse_archive(out.getvalue(), "Tiere")],
+                             [("Tiere", 1), ("Katzen", 1)])
+            if shutil.which("7z"):
+                target = Path(tmp) / "tiere.7z"
+                subprocess.run(["7z", "a", "-bd", str(target), str(folder)], check=True, capture_output=True)
+                packs = sticker.parse_archive(target.read_bytes(), "tiere")
+                self.assertEqual(sorted(len(p["sticker"]) for p in packs), [1, 1])
+                locked = Path(tmp) / "geheim.7z"
+                subprocess.run(["7z", "a", "-bd", "-pTestpasswort", "-mhe=on", str(locked), str(folder)], check=True, capture_output=True)
+                with self.assertRaises(sticker.StickerError):
+                    sticker.parse_archive(locked.read_bytes())
+                locked_zip = Path(tmp) / "geheim.zip"
+                subprocess.run(["7z", "a", "-bd", "-tzip", "-pTestpasswort", str(locked_zip), str(folder)], check=True, capture_output=True)
+                with self.assertRaisesRegex(sticker.StickerError, "verschlüsselt"):
+                    sticker.read_archive(locked_zip.read_bytes())
+
+    def test_archive_bomb_refused(self):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("leer.webp", b"\0" * (12 * 1024 * 1024))       # 12 MB that pack to a few KB
+        bomb = out.getvalue()
+        with self.assertRaises(sticker.ArchiveError):
+            sticker.read_archive(bomb)
 
     def test_signal_pack_with_our_own_test_pack(self):
         key = "42" * 32

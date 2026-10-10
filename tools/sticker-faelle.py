@@ -42,6 +42,12 @@ def apng_with_text():
     return out.getvalue()
 
 
+def webp_small(color):
+    out = io.BytesIO()
+    Image.new("RGBA", (16, 16), color).save(out, "WEBP", lossless=True)
+    return out.getvalue()
+
+
 def tgs():
     lottie = {"v": "5.5.2", "fr": 60, "ip": 0, "op": 60, "w": 512, "h": 512, "tgs": 1, "layers": [],
               "meta": {"g": "Testgenerator", "a": "Testautor"}}
@@ -105,6 +111,34 @@ def main():
                      "erkannt": sticker.has_checkerboard(karo, width, height)}
     noise = [0xFF000000 | ((x * 37 + y * 91) % 256) << 16 | ((x * 13) % 256) << 8 | (y * 7) % 256 for y in range(40) for x in range(48)]
     cases["kein_karo"] = {"breite": 48, "hoehe": 40, "ein": noise, "erkannt": sticker.has_checkerboard(noise, 48, 40)}
+    # archives (Olaf 10.10.): the archive's own files one pack, every folder another; bad names only group, never paths
+    import tarfile
+    import zipfile as zf
+    small = {"a.webp": webp_small((1, 0, 0, 255)), "pepe/happy.webp": webp_small((0, 1, 0, 255)),
+             "pepe/sad.webp": webp_small((0, 0, 1, 255)), "../../boese.webp": webp_small((2, 2, 2, 255)),
+             "__MACOSX/pepe/._happy.webp": b"x", "pepe/notiz.txt": b"kein Bild"}
+    out = io.BytesIO()
+    with zf.ZipFile(out, "w", zf.ZIP_DEFLATED) as archive:
+        for name, data in small.items():
+            archive.writestr(name, data)
+    zipped = out.getvalue()
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as archive:
+        for name, data in (("Tiere/eins.webp", small["a.webp"]), ("Tiere/Katzen/zwei.webp", small["pepe/sad.webp"])):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    tgz = out.getvalue()
+    cases["archive"] = [
+        {"name": "zip_ordner", "ein": zipped.hex(), "art": "zip", "archivname": "Olafs Archiv",
+         "pakete": [[p["name"], len(p["sticker"])] for p in sticker.parse_archive(zipped, "Olafs Archiv")]},
+        {"name": "tar_gz", "ein": tgz.hex(), "art": "tar.gz", "archivname": "Tiere",
+         "pakete": [[p["name"], len(p["sticker"])] for p in sticker.parse_archive(tgz, "Tiere")]},
+    ]
+    cases["archiv_art"] = {"rar4": "526172211a0700cf", "rar5": "526172211a07010000", "7z": "377abcaf271c0004",
+                           "tgs_ist_kein_archiv": tgs().hex()}
+    cases["sichere_namen"] = [["../../etc/passwd", "etc/passwd"], ["C:\\temp\\x.png", "temp/x.png"], ["/abs/a.webp", "abs/a.webp"],
+                              ["pepe/./happy.webp", "pepe/happy.webp"]]
     cases["behalten"] = {"tag": 86400, "woche": 604800, "monat": 2592000, "immer": None, "standard": "woche"}
     (ROOT / "docs" / "sticker-faelle.json").write_text(json.dumps(cases, indent=1, ensure_ascii=False) + "\n")
     print("docs/sticker-faelle.json geschrieben")

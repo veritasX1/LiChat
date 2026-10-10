@@ -442,15 +442,17 @@ def main():
     (saved / "mehr" / "tiefer").mkdir()
     (saved / "mehr" / "tiefer" / "vier.webp").write_bytes(webp((10, 10, 10, 255)))
     (saved / "notiz.txt").write_text("kein Sticker")
-    window.pack_dialog = None
+    # its own files one pack, the subfolder „mehr“ another (Michelle: Unterordner = eigene Pakete), deeper ones not
+    window.packs_dialog = None
     window.import_folder(saved)
-    until(lambda: getattr(window, "pack_dialog", None) is not None)
-    dialog, name = window.pack_dialog
-    assert name.get_text() == "Gespeicherte Sticker" and dialog.get_body() == "3 Sticker", dialog.get_body()
-    dialog.emit("response", "hinzufuegen")
+    until(lambda: getattr(window, "packs_dialog", None) is not None)
+    dialog = window.packs_dialog
+    assert dialog.get_heading() == "2 Sticker-Pakete hinzufügen?", dialog.get_heading()
+    assert "„Gespeicherte Sticker“ – 2 Sticker" in dialog.get_body() and "„mehr“ – 1 Sticker" in dialog.get_body(), dialog.get_body()
+    dialog.emit("response", "add")
     dialog.force_close()
-    settle(0.3)
-    assert [p["name"] for p in erika.stickers.index()["pakete"]][-1] == "Gespeicherte Sticker"
+    settle(0.5)
+    assert [p["name"] for p in erika.stickers.index()["pakete"]][-2:] == ["Gespeicherte Sticker", "mehr"]
     tools = [w.get_label() for w in walk(window.sticker_drawer_popover.get_child()) if isinstance(w, Gtk.Button)
              and w.has_css_class("lichat-sticker-action")]
     assert tools == ["Aus Foto …", "Paket importieren …", "Ordner …", "Signal-Link …"], tools

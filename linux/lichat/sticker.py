@@ -170,6 +170,191 @@ def label_of(file_name):
     return re.sub(r"[_\-.]+", " ", stem).strip()[:60]
 
 
+# ---------------------------------------------------------------------------------------------- archives (Olaf 10.10.)
+# Packs as ZIP, .wastickers, tar(.gz) – and on Ubuntu RAR4/RAR5/7z through the system's libarchive (BSD licence). Only
+# read, never written to disk (no zip slip possible: names are only used to group), with limits against archive bombs;
+# encrypted archives are refused with a note. Every folder inside becomes a pack of its own.
+ARCHIVE_FILES = 600
+ARCHIVE_TOTAL = 150 * 1024 * 1024
+ARCHIVE_FILE = 25 * 1024 * 1024
+ARCHIVE_RATIO = 200
+
+
+class ArchiveError(StickerError):
+    pass
+
+
+def archive_kind(data):
+    if data[:4] == b"PK\x03\x04" or data[:4] == b"PK\x05\x06":
+        return "zip"
+    if data[:7] == b"Rar!\x1a\x07\x00" or data[:8] == b"Rar!\x1a\x07\x01\x00":
+        return "rar"
+    if data[:6] == b"7z\xbc\xaf\x27\x1c":
+        return "7z"
+    if len(data) > 262 and data[257:262] == b"ustar":
+        return "tar"
+    if data[:2] == b"\x1f\x8b":
+        try:
+            head = gzip.GzipFile(fileobj=io.BytesIO(data)).read(512)
+        except OSError:
+            return None
+        return "tar.gz" if len(head) > 262 and head[257:262] == b"ustar" else None     # else: a TGS sticker
+    return None
+
+
+def _check(entries, packed_size):
+    total = sum(len(d) for _n, d in entries)
+    if len(entries) > ARCHIVE_FILES or total > ARCHIVE_TOTAL:
+        raise ArchiveError("Das Archiv ist zu groß für ein Sticker-Paket")
+    if packed_size and total > ARCHIVE_RATIO * packed_size and total > 10 * 1024 * 1024:
+        raise ArchiveError("Das Archiv packt sich verdächtig stark aus – nicht übernommen")
+    return entries
+
+
+def _safe_name(name):
+    """A path inside an archive as folder parts only – „..“, absolute and drive parts dropped."""
+    parts = [p for p in re.split(r"[\\/]+", name) if p and p not in (".", "..") and not p.endswith(":")]
+    return "/".join(parts)
+
+
+def read_archive(data):
+    """[(path inside, bytes)] of the files in an archive – or ArchiveError (unknown, encrypted, too big)."""
+    kind = archive_kind(data)
+    if kind == "zip":
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(data))
+        except zipfile.BadZipFile as error:
+            raise ArchiveError("Das ZIP-Archiv ist beschädigt") from error
+        infos = [i for i in archive.infolist() if not i.is_dir()]
+        if any(i.flag_bits & 0x1 for i in infos):
+            raise ArchiveError("Das Archiv ist verschlüsselt – bitte ohne Passwort packen")
+        if len(infos) > ARCHIVE_FILES or sum(i.file_size for i in infos) > ARCHIVE_TOTAL or any(i.file_size > ARCHIVE_FILE for i in infos):
+            raise ArchiveError("Das Archiv ist zu groß für ein Sticker-Paket")
+        return _check([(_safe_name(i.filename), archive.read(i)) for i in infos], len(data))
+    if kind in ("tar", "tar.gz"):
+        import tarfile
+        entries = []
+        try:
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
+                for member in archive:
+                    if not member.isfile():
+                        continue                         # links, devices – never
+                    if member.size > ARCHIVE_FILE or len(entries) >= ARCHIVE_FILES:
+                        raise ArchiveError("Das Archiv ist zu groß für ein Sticker-Paket")
+                    entries.append((_safe_name(member.name), archive.extractfile(member).read()))
+        except tarfile.TarError as error:
+            raise ArchiveError("Das Archiv ist beschädigt") from error
+        return _check(entries, len(data))
+    if kind in ("rar", "7z"):
+        return _check(_libarchive(data), len(data))
+    raise ArchiveError("Unbekanntes Archiv (ZIP, RAR, 7z oder tar.gz)")
+
+
+def _libarchive(data):
+    """RAR4/RAR5/7z read with the system's libarchive (ctypes, nothing to install on Ubuntu)."""
+    import ctypes
+    import ctypes.util
+    path = ctypes.util.find_library("archive") or "libarchive.so.13"
+    try:
+        lib = ctypes.CDLL(path)
+    except OSError as error:
+        raise ArchiveError("RAR und 7z brauchen libarchive (Paket libarchive13)") from error
+    lib.archive_read_new.restype = ctypes.c_void_p
+    lib.archive_read_support_format_all.argtypes = [ctypes.c_void_p]
+    lib.archive_read_support_filter_all.argtypes = [ctypes.c_void_p]
+    lib.archive_read_open_memory.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+    lib.archive_read_next_header.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    lib.archive_entry_pathname_utf8.argtypes = [ctypes.c_void_p]
+    lib.archive_entry_pathname_utf8.restype = ctypes.c_char_p
+    lib.archive_entry_pathname.argtypes = [ctypes.c_void_p]
+    lib.archive_entry_pathname.restype = ctypes.c_char_p
+    lib.archive_entry_size.argtypes = [ctypes.c_void_p]
+    lib.archive_entry_size.restype = ctypes.c_int64
+    lib.archive_entry_filetype.argtypes = [ctypes.c_void_p]
+    lib.archive_entry_filetype.restype = ctypes.c_uint
+    lib.archive_entry_is_encrypted.argtypes = [ctypes.c_void_p]
+    lib.archive_read_has_encrypted_entries.argtypes = [ctypes.c_void_p]
+    lib.archive_read_data.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+    lib.archive_read_data.restype = ctypes.c_ssize_t
+    lib.archive_read_free.argtypes = [ctypes.c_void_p]
+    lib.archive_error_string.argtypes = [ctypes.c_void_p]
+    lib.archive_error_string.restype = ctypes.c_char_p
+    handle = lib.archive_read_new()
+    buffer = ctypes.create_string_buffer(data, len(data))
+    entries = []
+    try:
+        lib.archive_read_support_filter_all(handle)
+        lib.archive_read_support_format_all(handle)
+        if lib.archive_read_open_memory(handle, buffer, len(data)) != 0:
+            raise ArchiveError("Das Archiv lässt sich nicht öffnen")
+        entry = ctypes.c_void_p()
+        chunk = ctypes.create_string_buffer(64 * 1024)
+        while True:
+            status = lib.archive_read_next_header(handle, ctypes.byref(entry))
+            if status == 1:                              # ARCHIVE_EOF
+                break
+            if status < -20:                             # ARCHIVE_FAILED / FATAL
+                raise ArchiveError("Das Archiv ist beschädigt")
+            if lib.archive_entry_is_encrypted(entry):
+                raise ArchiveError("Das Archiv ist verschlüsselt – bitte ohne Passwort packen")
+            if lib.archive_entry_filetype(entry) != 0o100000:   # regular files only
+                continue
+            if lib.archive_entry_size(entry) > ARCHIVE_FILE or len(entries) >= ARCHIVE_FILES:
+                raise ArchiveError("Das Archiv ist zu groß für ein Sticker-Paket")
+            raw = lib.archive_entry_pathname_utf8(entry) or lib.archive_entry_pathname(entry) or b""
+            name = raw.decode("utf-8", "replace")
+            out = bytearray()
+            while True:
+                n = lib.archive_read_data(handle, chunk, len(chunk))
+                if n < 0:
+                    message = lib.archive_error_string(handle) or b""
+                    if b"ncrypt" in message or b"assword" in message:
+                        raise ArchiveError("Das Archiv ist verschlüsselt – bitte ohne Passwort packen")
+                    raise ArchiveError("Das Archiv ist beschädigt")
+                if n == 0:
+                    break
+                out += chunk.raw[:n]
+                if len(out) > ARCHIVE_FILE:
+                    raise ArchiveError("Das Archiv ist zu groß für ein Sticker-Paket")
+            entries.append((_safe_name(name), bytes(out)))
+    finally:
+        lib.archive_read_free(handle)
+    return entries
+
+
+def parse_archive(data, name="Sticker"):
+    """An archive → its packs: the files directly inside are one pack (named like the archive), every folder another
+    one (named like the folder); a folder with title.txt/contents.json is read like a WhatsApp pack."""
+    groups = {}
+    for path, content in read_archive(data):
+        base = path.rsplit("/", 1)[-1]
+        if not base or base.startswith(".") or "__MACOSX" in path:
+            continue
+        folder = path.rsplit("/", 1)[0] if "/" in path else ""
+        groups.setdefault(folder, []).append((base, content))
+    if len(groups) == 1 and "" not in groups:            # one folder around everything: that is the pack
+        groups = {"": next(iter(groups.values()))}
+    packs = []
+    for folder in sorted(groups):
+        files = groups[folder]
+        label = folder.rsplit("/", 1)[-1] if folder else name
+        names = {n for n, _d in files}
+        try:
+            if "contents.json" in names or "title.txt" in names:
+                out = io.BytesIO()
+                with zipfile.ZipFile(out, "w") as again:
+                    for n, d in files:
+                        again.writestr(n, d)
+                packs.append(parse_wastickers(out.getvalue(), label))
+            else:
+                packs.append(parse_files(files, label, "datei"))
+        except StickerError:
+            continue
+    if not packs:
+        raise StickerError("Im Archiv sind keine Bilder oder Sticker")
+    return packs
+
+
 def read_zip(data, limit=PACK_MAX):
     """[(name, bytes)] from a ZIP – sizes checked before unpacking (no zip bombs), folders flattened, hidden files out."""
     try:
@@ -219,7 +404,10 @@ def parse_files(files, name="Sticker", source="datei"):
     """Single sticker files or ZIPs of them (Telegram exports .webp/.tgs/.webm) → like parse_wastickers."""
     flat = []
     for file_name, data in files:
-        flat += read_zip(data) if data[:4] == b"PK\x03\x04" else [(file_name, data)]
+        if archive_kind(data):
+            flat += [(p.rsplit("/", 1)[-1], d) for p, d in read_archive(data)]
+        else:
+            flat.append((file_name, data))
     stickers = _items(flat)
     if not stickers:
         raise StickerError("Keine Sticker gefunden (WebP, PNG, APNG, TGS oder WebM)")

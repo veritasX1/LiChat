@@ -6,6 +6,7 @@ Moving stickers (animated WebP, APNG, GIF) run here frame by frame from Pillow a
 Gtk.MediaFile (muted, in a loop); with GNOME's animations off only the first frame. TGS (Lottie) cannot be drawn on
 Ubuntu – a calm stand-in says so. Network only for a Signal pack, and only after a question that names the server."""
 
+import gzip
 import io
 import re
 import subprocess
@@ -27,7 +28,8 @@ TELEGRAM = re.compile(r"(?:t\.me|telegram\.me|telegram\.dog)/addstickers/", re.I
 KEEP_LABELS = (("tag", "1 Tag"), ("woche", "1 Woche"), ("monat", "1 Monat"), ("immer", "Immer"))
 SHAPES = (("quadrat", "Quadrat"), ("kreis", "Kreis"), ("freistellen", "Freistellen"), ("karo", "Karo entfernen"))
 FOLDER_FILES = 400      # at most this many files are read from a chosen folder
-IMPORT_PATTERNS = ("*.wastickers", "*.zip", "*.webp", "*.png", "*.tgs", "*.webm", "*.gif")
+IMPORT_PATTERNS = ("*.wastickers", "*.zip", "*.rar", "*.7z", "*.tar.gz", "*.tgz", "*.tar", "*.webp", "*.png", "*.jpg",
+                   "*.jpeg", "*.tgs", "*.webm", "*.gif")
 SIGNAL_QUESTION = "Lädt das Paket einmal von Signal (cdn.signal.org). Danach bleibt alles auf diesem Gerät."
 
 
@@ -46,6 +48,50 @@ def frames(data, box=SIZE * 2, still=False, limit=FRAMES_MAX):
         frame.thumbnail((box, box))
         out.append((frame.tobytes(), frame.width, frame.height, max(20, int(image.info.get("duration") or 100))))
     return out
+
+
+def tgs_frames(data, box=SIZE * 2, still=False, limit=180):
+    """A TGS (Lottie) sticker as frames through the system's rlottie (package librlottie0-1, LGPL) – or None when it
+    is not installed; then the calm stand-in stays. Frames as (RGBA, w, h, ms) like frames()."""
+    import ctypes
+    import ctypes.util
+    path = ctypes.util.find_library("rlottie") or "librlottie.so.0-1"
+    try:
+        lib = ctypes.CDLL(path)
+    except OSError:
+        return None
+    lib.lottie_animation_from_data.restype = ctypes.c_void_p
+    lib.lottie_animation_from_data.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
+    lib.lottie_animation_get_totalframe.restype = ctypes.c_size_t
+    lib.lottie_animation_get_totalframe.argtypes = [ctypes.c_void_p]
+    lib.lottie_animation_get_framerate.restype = ctypes.c_double
+    lib.lottie_animation_get_framerate.argtypes = [ctypes.c_void_p]
+    lib.lottie_animation_render.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t,
+                                            ctypes.c_size_t, ctypes.c_size_t]
+    lib.lottie_animation_destroy.argtypes = [ctypes.c_void_p]
+    try:
+        json_text = gzip.decompress(data)
+    except OSError:
+        return None
+    animation = lib.lottie_animation_from_data(json_text, f"tgs-{core.sticker_id(data)}".encode(), b"")
+    if not animation:
+        return None
+    from PIL import Image
+    try:
+        total = max(1, lib.lottie_animation_get_totalframe(animation))
+        rate = lib.lottie_animation_get_framerate(animation) or 30.0
+        step = max(1, total // limit)
+        numbers = [0] if still else range(0, total, step)
+        buffer = (ctypes.c_uint32 * (box * box))()
+        out = []
+        for number in numbers:
+            lib.lottie_animation_render(animation, number, buffer, box, box, box * 4)
+            # rlottie draws premultiplied ARGB32 (BGRA in memory) – Pillow turns it into plain RGBA
+            image = Image.frombuffer("RGBA", (box, box), bytes(buffer), "raw", "BGRa", 0, 1)
+            out.append((image.tobytes(), box, box, max(16, int(1000 * step / rate))))
+        return out
+    finally:
+        lib.lottie_animation_destroy(animation)
 
 
 def webm_still(data, box=SIZE * 2):
@@ -71,7 +117,8 @@ def still_frame(data, mime, box=THUMB * 2):
             png = webm_still(data, box)
             return frames(png, box, still=True)[0] if png else None
         if mime == "application/x-tgsticker":
-            return None
+            drawn = tgs_frames(data, box, still=True)
+            return drawn[0] if drawn else None
         return frames(data, box, still=True)[0]
     except Exception:           # a broken picture: the stand-in instead
         return None
@@ -90,18 +137,27 @@ def dropped(name, data):
     return None
 
 
+def read_packs(files):
+    """[(name, bytes)] from „Paket importieren …“ → [packs]. An archive (ZIP, .wastickers, RAR, 7z, tar.gz – Olaf
+    10.10.) gives one pack per folder inside, named after the archive or the folder; loose pictures one pack."""
+    packs, loose = [], []
+    for name, data in files:
+        stem = Path(name).name.split(".")[0] or "Sticker"
+        if core.archive_kind(data):
+            if name.lower().endswith(".wastickers"):
+                packs.append(core.parse_wastickers(data, fallback=stem))
+            else:
+                packs += core.parse_archive(data, stem)
+        else:
+            loose.append((name, data))
+    if loose:
+        packs.append(core.parse_files(loose, Path(loose[0][0]).stem if len(loose) == 1 else "Importierte Sticker"))
+    return packs
+
+
 def read_pack(files):
-    """[(name, bytes)] from „Paket importieren …“ → a pack (sticker.parse_*), named after the file when nothing else
-    names it. A ZIP with title.txt/contents.json is a WhatsApp pack, any other ZIP or loose files a Telegram export."""
-    if len(files) == 1:
-        name, data = files[0]
-        stem = Path(name).stem or "Sticker"
-        if data[:4] == b"PK\x03\x04":
-            inside = {n for n, _ in core.read_zip(data)}
-            if name.lower().endswith(".wastickers") or inside & {"contents.json", "title.txt", "author.txt"}:
-                return core.parse_wastickers(data, fallback=stem)
-        return core.parse_files(files, stem)
-    return core.parse_files(files, "Importierte Sticker")
+    """The first pack of read_packs (for single-pack callers)."""
+    return read_packs(files)[0]
 
 
 def photo_shapes():
@@ -294,7 +350,8 @@ class StickerUI:
                 except Exception:
                     pass
                 if mime == "application/x-tgsticker":
-                    return ("tgs", emoji)
+                    drawn = tgs_frames(data, still=still)            # with rlottie installed it moves here too
+                    return ("frames", emoji, drawn) if drawn else ("tgs", emoji)
                 if mime == "video/webm":
                     path = folder / f"{key[:8]}-sticker.webm"
                     import os
@@ -829,6 +886,8 @@ class StickerUI:
                 self.show_info(f"{len(ids)} Sticker-Pakete hinzugefügt"), self.reopen_drawer("paket:" + ids[0])))
         dialog.connect("response", answered)
         dialog.present(self)
+        self.packs_dialog = dialog                 # for the GUI test
+        return dialog
 
     def import_files(self, paths):
         def job():
@@ -838,10 +897,11 @@ class StickerUI:
                     raise ValueError(f"{path.name} ist zu groß für ein Sticker-Paket")
                 files.append((path.name, path.read_bytes()))
             try:
-                return read_pack(files)
+                return read_packs(files)
             except core.StickerError as error:
                 raise ValueError(str(error)) from None
-        wait(job, lambda pack, error: self.show_notice(error) if pack is None else self.pack_preview(pack))
+        wait(job, lambda packs, error: self.show_notice(error) if packs is None else
+             self.pack_preview(packs[0]) if len(packs) == 1 else self.packs_question(packs))
 
     def pack_preview(self, pack):
         """Before anything is kept: name, how many, the first pictures – „Hinzufügen“ installs it."""

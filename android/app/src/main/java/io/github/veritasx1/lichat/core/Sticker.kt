@@ -167,6 +167,111 @@ object Sticker {
     fun labelOf(fileName: String): String =
         fileName.substringAfterLast('/').substringBeforeLast('.').replace(Regex("[_\\-.]+"), " ").trim().take(60)
 
+    // ------------------------------------------------------------------------------------------ archives (Olaf 10.10.)
+    // ZIP, .wastickers and tar(.gz) here; RAR and 7z only on Ubuntu for now (no free RAR5 reader for Android without
+    // building libarchive into the core). Only read, never written to disk – names only group (no zip slip) –, with
+    // limits against archive bombs; encrypted archives refused with a note. Every folder inside becomes a pack.
+    private const val ARCHIVE_FILES = 600
+    private const val ARCHIVE_TOTAL = 150L * 1024 * 1024
+    private const val ARCHIVE_FILE = 25 * 1024 * 1024
+    private const val ARCHIVE_RATIO = 200
+
+    fun archiveKind(data: ByteArray): String? = when {
+        data.size >= 4 && data[0] == 'P'.code.toByte() && data[1] == 'K'.code.toByte() && (data[2] == 3.toByte() || data[2] == 5.toByte()) -> "zip"
+        data.size >= 7 && String(data, 0, 6, Charsets.ISO_8859_1) == "Rar!\u001a\u0007" -> "rar"
+        data.size >= 6 && data.copyOfRange(0, 6).contentEquals(byteArrayOf(0x37, 0x7a, 0xbc.toByte(), 0xaf.toByte(), 0x27, 0x1c)) -> "7z"
+        data.size > 262 && String(data, 257, 5, Charsets.ISO_8859_1) == "ustar" -> "tar"
+        data.size >= 2 && data[0] == 0x1f.toByte() && data[1] == 0x8b.toByte() -> runCatching {
+            val head = GZIPInputStream(ByteArrayInputStream(data)).use { input -> ByteArray(512).also { b -> var n = 0; while (n < 512) { val k = input.read(b, n, 512 - n); if (k < 0) break; n += k } } }
+            if (String(head, 257, 5, Charsets.ISO_8859_1) == "ustar") "tar.gz" else null
+        }.getOrNull()
+        else -> null
+    }
+
+    /** A path inside an archive as folder parts only – „..“, absolute and drive parts dropped. */
+    fun safeName(name: String): String = name.split('/', '\\').filter { it.isNotEmpty() && it != "." && it != ".." && !it.endsWith(":") }.joinToString("/")
+
+    private fun checked(entries: List<Pair<String, ByteArray>>, packed: Int): List<Pair<String, ByteArray>> {
+        val total = entries.sumOf { it.second.size.toLong() }
+        if (entries.size > ARCHIVE_FILES || total > ARCHIVE_TOTAL) throw StickerException("Das Archiv ist zu groß für ein Sticker-Paket")
+        if (packed > 0 && total > ARCHIVE_RATIO.toLong() * packed && total > 10L * 1024 * 1024) throw StickerException("Das Archiv packt sich verdächtig stark aus – nicht übernommen")
+        return entries
+    }
+
+    private fun readTar(input: java.io.InputStream): List<Pair<String, ByteArray>> {
+        val entries = mutableListOf<Pair<String, ByteArray>>()
+        val header = ByteArray(512)
+        fun full(buffer: ByteArray): Boolean { var n = 0; while (n < buffer.size) { val k = input.read(buffer, n, buffer.size - n); if (k < 0) return false; n += k }; return true }
+        while (full(header)) {
+            if (header.all { it == 0.toByte() }) break
+            fun text(from: Int, length: Int) = String(header, from, length, Charsets.UTF_8).substringBefore('\u0000').trim()
+            val size = text(124, 12).ifEmpty { "0" }.toLong(8)
+            val type = header[156].toInt().toChar()
+            val prefix = if (String(header, 257, 5, Charsets.ISO_8859_1) == "ustar") text(345, 155) else ""
+            val name = (if (prefix.isNotEmpty()) "$prefix/" else "") + text(0, 100)
+            if (size < 0 || size > ARCHIVE_FILE) throw StickerException("Das Archiv ist zu groß für ein Sticker-Paket")
+            val body = ByteArray(size.toInt())
+            if (!full(body)) throw StickerException("Das Archiv ist beschädigt")
+            val pad = ((512 - size % 512) % 512).toInt()
+            if (pad > 0) full(ByteArray(pad))
+            if (type == '0' || type == '\u0000') {                // regular files only – links, devices never
+                entries.add(safeName(name) to body)
+                if (entries.size > ARCHIVE_FILES) throw StickerException("Das Archiv ist zu groß für ein Sticker-Paket")
+            }
+        }
+        return entries
+    }
+
+    /** [(path inside, bytes)] of the files in an archive – or StickerException (unknown, encrypted, too big). */
+    fun readArchive(data: ByteArray): List<Pair<String, ByteArray>> = when (archiveKind(data)) {
+        "zip" -> {
+            val entries = mutableListOf<Pair<String, ByteArray>>()
+            try {
+                ZipInputStream(ByteArrayInputStream(data)).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        if (entry.isDirectory) continue
+                        val out = ByteArrayOutputStream(); val buffer = ByteArray(32 * 1024)
+                        while (true) { val n = zip.read(buffer); if (n < 0) break; out.write(buffer, 0, n); if (out.size() > ARCHIVE_FILE) throw StickerException("Das Archiv ist zu groß für ein Sticker-Paket") }
+                        entries.add(safeName(entry.name) to out.toByteArray())
+                        if (entries.size > ARCHIVE_FILES) throw StickerException("Das Archiv ist zu groß für ein Sticker-Paket")
+                    }
+                }
+            } catch (e: java.util.zip.ZipException) {
+                throw StickerException(if ((e.message ?: "").contains("encrypt", true)) "Das Archiv ist verschlüsselt – bitte ohne Passwort packen" else "Das ZIP-Archiv ist beschädigt")
+            }
+            checked(entries, data.size)
+        }
+        "tar" -> checked(readTar(ByteArrayInputStream(data)), data.size)
+        "tar.gz" -> checked(GZIPInputStream(ByteArrayInputStream(data)).use { readTar(it) }, data.size)
+        "rar", "7z" -> throw StickerException("RAR- und 7z-Pakete gehen auf dem Handy noch nicht – bitte als ZIP (am Computer gehen sie schon)")
+        else -> throw StickerException("Unbekanntes Archiv (ZIP oder tar.gz)")
+    }
+
+    /** An archive → its packs: its own files one pack (named like the archive), every folder another (named like it). */
+    fun parseArchive(data: ByteArray, name: String = "Sticker"): List<StickerPack> {
+        var groups = linkedMapOf<String, MutableList<Pair<String, ByteArray>>>()
+        for ((path, content) in readArchive(data)) {
+            val base = path.substringAfterLast('/')
+            if (base.isEmpty() || base.startsWith(".") || path.contains("__MACOSX")) continue
+            groups.getOrPut(if ('/' in path) path.substringBeforeLast('/') else "") { mutableListOf() }.add(base to content)
+        }
+        if (groups.size == 1 && "" !in groups) groups = linkedMapOf("" to groups.values.first())     // one folder around all
+        val packs = groups.keys.sorted().mapNotNull { folder ->
+            val files = groups.getValue(folder)
+            val label = if (folder.isEmpty()) name else folder.substringAfterLast('/')
+            runCatching {
+                if (files.any { it.first == "contents.json" || it.first == "title.txt" }) {
+                    val out = ByteArrayOutputStream()
+                    java.util.zip.ZipOutputStream(out).use { z -> files.forEach { (n, d) -> z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(d); z.closeEntry() } }
+                    parseWastickers(out.toByteArray(), label)
+                } else parseFiles(files, label, "datei")
+            }.getOrNull()
+        }
+        if (packs.isEmpty()) throw StickerException("Im Archiv sind keine Bilder oder Sticker")
+        return packs
+    }
+
     /** [(name, bytes)] from a ZIP – sizes checked while unpacking (no zip bombs), folders flattened, hidden files out. */
     fun readZip(data: ByteArray, limit: Int = PACK_MAX): List<Pair<String, ByteArray>> {
         val files = mutableListOf<Pair<String, ByteArray>>()
@@ -217,7 +322,7 @@ object Sticker {
     /** Single sticker files or ZIPs of them (Telegram exports .webp/.tgs/.webm). */
     fun parseFiles(files: List<Pair<String, ByteArray>>, name: String = "Sticker", source: String = "datei"): StickerPack {
         val flat = files.flatMap { (file, data) ->
-            if (data.size >= 4 && data[0] == 'P'.code.toByte() && data[1] == 'K'.code.toByte() && data[2] == 3.toByte()) readZip(data) else listOf(file to data)
+            if (archiveKind(data) != null) readArchive(data).map { it.first.substringAfterLast('/') to it.second } else listOf(file to data)
         }
         val stickers = items(flat)
         if (stickers.isEmpty()) throw StickerException("Keine Sticker gefunden (WebP, PNG, APNG, TGS oder WebM)")
