@@ -18,6 +18,9 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -1336,6 +1339,13 @@ data class Staged(val uri: android.net.Uri, val bytes: ByteArray?, val once: Boo
                   val markedUp: Boolean = false, val asFile: Boolean = false, val name: String = "Foto.jpg", val mime: String = "image/jpeg")
 
 /** What the conversation can do with attachments (card 9780f3a0) – the activity does the work (pickers, recorder, files). */
+/** 32c97057: stickers and pictures from the keyboard (Gboard, FUTO …) arrive here instead of being refused. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.stickerReceiver(take: (android.net.Uri) -> Unit): Modifier = contentReceiver { content ->
+    if (!content.hasMediaType(androidx.compose.foundation.content.MediaType.Image)) return@contentReceiver content
+    content.consume { item: android.content.ClipData.Item -> item.uri?.let { take(it); true } ?: false }
+}
+
 class AttachmentActions(
     val plus: (() -> Unit)? = null,
     val micStart: (() -> Unit)? = null,
@@ -1382,6 +1392,8 @@ class AttachmentActions(
     val uploading: (String) -> Float? = { null },
     /** The ring tapped: stop sending that attachment (its mid). */
     val cancelUpload: (String) -> Unit = {},
+    /** A sticker or picture the keyboard hands over (32c97057). */
+    val keyboardSticker: ((android.net.Uri) -> Unit)? = null,
 )
 
 /** Secret pictures (f9e3f055) tapped open while the app runs – everywhere else they stay pixelated. */
@@ -1742,7 +1754,8 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
             Column {
             if (actions.staged.isNotEmpty()) StagedRow()
             BasicTextField(field, { field = it; if (it.text.isNotEmpty()) actions.typing() }, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, autoCorrectEnabled = true), textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.blue),
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 40.dp, top = 8.dp, bottom = 8.dp).semantics { contentDescription = "Nachricht" },
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 40.dp, top = 8.dp, bottom = 8.dp).semantics { contentDescription = "Nachricht" }
+                    .let { m -> actions.keyboardSticker?.let { take -> m.stickerReceiver(take) } ?: m },
                 decorationBox = { inner -> Box { if (text.isEmpty()) BasicText(if (actions.staged.isEmpty()) "LiChat" else "Text zum Foto", style = style(17f, 400, colors.tertiary)); inner() } })
             }
             if (text.isNotBlank() || actions.staged.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(28.dp).clip(CircleShape).background(colors.blue)
@@ -1811,6 +1824,10 @@ fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { load(info) }.getOrNull() }
     }
     val label = when (kind) { "bild" -> "Foto"; "video" -> "Video"; "sprache" -> "Sprachnachricht"; else -> "Datei ${info.optString("name")}" }
+    if (kind == "sticker") {       // 32c97057: no bubble, cut out, animated
+        StickerBubble(info, load, uploading, onCancel, onOpen)
+        return
+    }
     if ((kind == "bild" || kind == "video") && preview != null) {
         val width = 220.dp
         val height = width * (preview.height.toFloat() / preview.width.coerceAtLeast(1)).coerceIn(0.4f, 1.6f)
@@ -1870,7 +1887,7 @@ fun PhotoViewer(bytes: ByteArray, onClose: () -> Unit) {
 /** The ⊕ choices, as an action sheet from the bottom with „Abbrechen“ (iOS 18). */
 @Composable
 fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Unit, onCamera: (() -> Unit)? = null,
-                    onAudio: (() -> Unit)? = null) {
+                    onAudio: (() -> Unit)? = null, onSticker: (() -> Unit)? = null) {
     // f0-01/30a02f81, like Messages since iOS 17: the chat fades behind, above the input a list of round coloured symbols
     // with their names, left-aligned – no „Abbrechen“, a tap beside it or „zurück“ closes it.
     val colors = palette()
@@ -1890,6 +1907,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
             }
             onCamera?.let { entry("Kamera", Glyph.Camera, Color(0xFF8E8E93), it) }
             entry("Fotos", Glyph.Photo, Color(0xFF0A84FF), onPhotos)
+            onSticker?.let { entry("Sticker", Glyph.Sticker, Color(0xFFFF2D55), it) }
             onAudio?.let { entry("Audio", Glyph.Mic, Color(0xFFFF9500), it) }
             entry("Dateien", Glyph.Document, Color(0xFF5856D6), onFile)
         }
@@ -2282,6 +2300,23 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
         var adding by remember { mutableStateOf(false) }
         var code by remember { mutableStateOf("") }
         var confirm by remember { mutableStateOf<String?>(null) }
+        // 32c97057: own stickers from photos go after this time without use (pinned ones and packs stay)
+        val keepNames = listOf("tag" to "1 Tag", "woche" to "1 Woche", "monat" to "1 Monat", "immer" to "Immer")
+        var stickerKeep by remember { mutableStateOf(runCatching { account.stickers.index().optString("behalten", "woche") }.getOrDefault("woche")) }
+        var choosingKeep by remember { mutableStateOf(false) }
+        Section("STICKER", footer = "Eigene Sticker aus Fotos verschwinden nach dieser Zeit ohne Benutzung – angeheftete (★) und Pakete bleiben, bis du sie entfernst.") {
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { choosingKeep = true }.padding(16.dp)
+                .semantics { contentDescription = "Eigene Sticker behalten: " + (keepNames.toMap()[stickerKeep] ?: "1 Woche") },
+                verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Eigene Sticker behalten", style = style(17f, 400, colors.label), modifier = Modifier.weight(1f))
+                BasicText(keepNames.toMap()[stickerKeep] ?: "1 Woche", style = style(17f, 400, colors.secondary))
+            }
+        }
+        if (choosingKeep) ChoiceSheet(keepNames.map { it.second }, keepNames.indexOfFirst { it.first == stickerKeep }, onChoose = { n ->
+            choosingKeep = false
+            stickerKeep = keepNames[n].first
+            runCatching { account.stickers.setKeep(stickerKeep) }
+        }, onCancel = { choosingKeep = false })
         Section("GERÄTE", footer = "Auf dem neuen Gerät „Mit vorhandenem Gerät verbinden“ wählen – es zeigt einen Code. Es liest alles, was ab dann " +
             "kommt; ältere Nachrichten bleiben auf deinen bisherigen Geräten. Gerätenamen bleiben auf dem Gerät, der Server kennt sie nicht.") {
             devices.orEmpty().forEachIndexed { i, d ->

@@ -13,7 +13,7 @@ object Pictures {
     const val PX = 512
     const val PHOTO_PX = 2048
 
-    private fun upright(source: ByteArray, longest: Int): Bitmap {
+    internal fun upright(source: ByteArray, longest: Int): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
         if (bounds.outWidth <= 0) throw LiChatException("Kein Bild")

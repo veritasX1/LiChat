@@ -89,6 +89,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("com.airbnb.android:lottie:6.6.0")          // TGS stickers (Lottie) – 32c97057
     // QR codes to link a device (Olaf 09.10.): ZXing draws and reads them, CameraX for the camera – all on the phone (as LiCal).
     implementation("com.google.zxing:core:3.5.3")
     val cameraxVersion = "1.4.0"

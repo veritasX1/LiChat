@@ -1,0 +1,389 @@
+package io.github.veritasx1.lichat.ui
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.core.StickerPack
+import org.json.JSONObject
+
+/*
+ * Stickers on Android (card 32c97057) – like Messages on iOS 18: no bubble, cut out, animated; a drawer with what you
+ * used lately, what you kept and your packs; your own from a photo; packs from files (WhatsApp, Telegram, saved
+ * pictures) or a Signal link (network only after a question that names the server).
+ */
+
+private val stillCache = android.util.LruCache<String, ImageBitmap>(120)
+
+/** Is „Animationen entfernen“ on? Then a sticker shows its first frame only. */
+@Composable
+fun reduceMotion(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember {
+        runCatching { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+            .getOrDefault(false)
+    }
+}
+
+/** First frame as a picture (for the drawer, and when motion is reduced) – null for TGS/WebM. */
+fun stickerStill(key: String, bytes: ByteArray): ImageBitmap? {
+    stillCache.get(key)?.let { return it }
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return null
+    stillCache.put(key, bitmap)
+    return bitmap
+}
+
+/** A sticker as it is: WebP/PNG/APNG/GIF animated (Android 9+), TGS via Lottie, WebM as a silent loop. */
+@Composable
+fun StickerView(bytes: ByteArray, mime: String, key: String, modifier: Modifier = Modifier, animate: Boolean = true) {
+    val still = !animate || reduceMotion()
+    when (mime) {
+        "application/x-tgsticker" -> {
+            val json = remember(key) {
+                runCatching { String(java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes(), Charsets.UTF_8) }.getOrNull()
+            }
+            if (json == null) { StickerPlaceholder(modifier); return }
+            androidx.compose.ui.viewinterop.AndroidView({ c ->
+                com.airbnb.lottie.LottieAnimationView(c).apply {
+                    setAnimationFromJson(json, "sticker-$key")
+                    repeatCount = com.airbnb.lottie.LottieDrawable.INFINITE
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                }
+            }, modifier, update = { view -> if (still) { view.pauseAnimation(); view.progress = 0f } else if (!view.isAnimating) view.playAnimation() })
+        }
+        "video/webm" -> WebmSticker(bytes, still, modifier)
+        else -> {
+            val drawable = remember(key) {
+                if (android.os.Build.VERSION.SDK_INT >= 28)
+                    runCatching { android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) }.getOrNull()
+                else null
+            }
+            if (drawable != null) androidx.compose.ui.viewinterop.AndroidView({ c ->
+                android.widget.ImageView(c).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
+            }, modifier, update = { view ->
+                view.setImageDrawable(drawable)
+                (drawable as? android.graphics.drawable.AnimatedImageDrawable)?.let { if (still) it.stop() else it.start() }
+            })
+            else stickerStill(key, bytes)?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier) }
+                ?: StickerPlaceholder(modifier)
+        }
+    }
+}
+
+@Composable
+private fun StickerPlaceholder(modifier: Modifier) {
+    val colors = palette()
+    Box(modifier.clip(RoundedCornerShape(18.dp)).background(colors.fill), contentAlignment = Alignment.Center) {
+        GlyphIcon(Glyph.Sticker, colors.secondary, 40.dp)
+    }
+}
+
+/** A WebM sticker: MediaPlayer from memory onto a TextureView, silent, looping – nothing plain on disk. */
+@Composable
+private fun WebmSticker(bytes: ByteArray, still: Boolean, modifier: Modifier) {
+    val player = remember(bytes) { android.media.MediaPlayer() }
+    DisposableEffect(player) { onDispose { runCatching { player.release() } } }
+    androidx.compose.ui.viewinterop.AndroidView({ c ->
+        android.view.TextureView(c).apply {
+            isOpaque = false
+            surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(texture: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                    runCatching {
+                        player.setDataSource(object : android.media.MediaDataSource() {
+                            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                                if (position >= bytes.size) return -1
+                                val n = minOf(size, bytes.size - position.toInt())
+                                System.arraycopy(bytes, position.toInt(), buffer, offset, n)
+                                return n
+                            }
+                            override fun getSize() = bytes.size.toLong()
+                            override fun close() {}
+                        })
+                        player.setSurface(android.view.Surface(texture))
+                        player.setVolume(0f, 0f)
+                        player.isLooping = !still
+                        player.setOnPreparedListener { if (!still) it.start() else it.seekTo(0) }
+                        player.prepareAsync()
+                    }
+                }
+                override fun onSurfaceTextureSizeChanged(texture: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+                override fun onSurfaceTextureDestroyed(texture: android.graphics.SurfaceTexture) = true
+                override fun onSurfaceTextureUpdated(texture: android.graphics.SurfaceTexture) {}
+            }
+        }
+    }, modifier)
+}
+
+/** In the conversation: no bubble, 160 dp, a tap offers „Zu meinen Stickern“. */
+@Composable
+fun StickerBubble(info: JSONObject, load: ((JSONObject) -> ByteArray)?, uploading: Float?, onCancel: () -> Unit, onOpen: () -> Unit) {
+    val id = info.optString("id")
+    val bytes by produceState<ByteArray?>(null, id) {
+        if (load != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { load(info) }.getOrNull() }
+    }
+    val label = "Sticker" + (info.optJSONObject("paket")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { " aus „$it“" } ?: "")
+    Box(Modifier.size(160.dp).clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        val b = bytes
+        if (b != null) StickerView(b, info.optString("mime"), id, Modifier.fillMaxSize()) else StickerPlaceholder(Modifier.fillMaxSize())
+        if (uploading != null) UploadRing(uploading, Color.White, Modifier.size(44.dp).clip(CircleShape).background(Color(0x99000000)), onCancel)
+    }
+}
+
+/** What to do with a received sticker: keep it, take over its Signal pack (asks first – network), or nothing. */
+@Composable
+fun StickerActions(info: JSONObject, mine: Boolean, onKeep: () -> Unit, onTakePack: (() -> Unit)?, onClose: () -> Unit) {
+    val choices = buildList {
+        add("Zu meinen Stickern")
+        if (onTakePack != null) add("Paket „${info.optJSONObject("paket")?.optString("name") ?: "Sticker"}“ übernehmen …")
+    }
+    ChoiceSheet(choices, -1, onChoose = { i -> onClose(); if (i == 0) onKeep() else onTakePack?.invoke() }, onCancel = onClose)
+}
+
+/** The sticker drawer above the input (⊕ → Sticker). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFromPhoto: () -> Unit, onImportFiles: () -> Unit,
+                  onImportFolder: () -> Unit, onSignal: (String) -> Unit, onClose: () -> Unit, onChanged: () -> Unit) {
+    val colors = palette()
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    val index = remember(version) { account.stickers.index() }
+    val packs = (0 until index.getJSONArray("pakete").length()).map { index.getJSONArray("pakete").getJSONObject(it) }
+    val tabs = listOf("Zuletzt", "Meine") + packs.map { it.optString("name").ifEmpty { "Paket" } }
+    var tab by remember { mutableIntStateOf(0) }
+    if (tab >= tabs.size) tab = 0
+    var menuFor by remember { mutableStateOf<Pair<String, String?>?>(null) }   // sticker id, pack id
+    var linkOpen by remember { mutableStateOf(false) }
+    var link by remember { mutableStateOf("") }
+    val shelf = when (tab) {
+        0 -> index.getJSONArray("verlauf").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+            .sortedWith(compareByDescending<JSONObject> { it.optBoolean("angeheftet") }.thenByDescending { it.optDouble("zuletzt") })
+        1 -> index.getJSONArray("meine").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        else -> packs[tab - 2].getJSONArray("sticker").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+    }
+    Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(onClick = onClose).semantics { contentDescription = "Sticker schließen" },
+        contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).background(colors.grouped)
+            .clickable(enabled = false) {}.windowInsetsPadding(WindowInsets.navigationBars)) {
+            Box(Modifier.fillMaxWidth().height(52.dp)) {
+                BasicText("Sticker", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.blue, 600, onClick = onClose) }
+            }
+            // like iOS 18: „Zuletzt“ and „Meine“ as words, each pack as a round symbol (its first sticker)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEachIndexed { i, label ->
+                    if (i < 2) BasicText(label, style = style(15f, if (i == tab) 600 else 400, if (i == tab) Color.White else colors.label), maxLines = 1,
+                        modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (i == tab) colors.blue else colors.cell)
+                            .clickable(role = Role.Tab) { tab = i }.padding(horizontal = 14.dp, vertical = 11.dp))
+                    else {
+                        val first = packs[i - 2].getJSONArray("sticker").optJSONObject(0)
+                        val bytes = remember(first?.optString("id")) { first?.let { runCatching { account.stickers.data(it.getString("id")) }.getOrNull() } }
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(if (i == tab) colors.blue.copy(alpha = 0.25f) else colors.cell)
+                            .border(if (i == tab) 2.dp else 0.dp, if (i == tab) colors.blue else Color.Transparent, CircleShape)
+                            .clickable(role = Role.Tab) { tab = i }.semantics { contentDescription = "Paket $label" }, contentAlignment = Alignment.Center) {
+                            if (bytes != null && first != null) StickerView(bytes, first.optString("mime"), first.getString("id"), Modifier.size(34.dp), animate = false)
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @Composable
+                fun chip(label: String, onClick: () -> Unit) = BasicText(label, style = style(14f, 400, colors.blue), maxLines = 1,
+                    modifier = Modifier.clip(CircleShape).border(1.dp, colors.blue, CircleShape).clickable(role = Role.Button, onClick = onClick)
+                        .padding(horizontal = 12.dp, vertical = 6.dp))
+                chip("Aus Foto …", onFromPhoto)
+                chip("Dateien …", onImportFiles)
+                chip("Ordner …", onImportFolder)
+                chip("Signal-Link …") { linkOpen = true }
+            }
+            if (shelf.isEmpty()) {
+                BasicText(when (tab) {
+                    0 -> "Noch keine eigenen Sticker. „Aus Foto …“ macht einen aus einem deiner Bilder."
+                    1 -> "Hier landen Sticker, die du aus einem Gespräch übernimmst (Sticker antippen → „Zu meinen Stickern“)."
+                    else -> "Dieses Paket ist leer."
+                }, style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(32.dp))
+            } else LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                items(shelf, key = { it.getString("id") }) { entry ->
+                    val sid = entry.getString("id")
+                    val bytes = remember(sid) { runCatching { account.stickers.data(sid) }.getOrNull() }
+                    Box(Modifier.aspectRatio(1f).padding(6.dp).clip(RoundedCornerShape(12.dp))
+                        .combinedClickable(onClick = { onSend(sid) }, onLongClick = { menuFor = sid to (if (tab >= 2) packs[tab - 2].getString("id") else null) })
+                        .semantics { contentDescription = "Sticker ${shelf.indexOf(entry) + 1}" + (if (tab >= 2) " aus ${tabs[tab]}" else "") +
+                            entry.optString("emoji").let { if (it.isNotEmpty()) ", $it" else "" } + (if (entry.optBoolean("angeheftet")) ", angeheftet" else "") +
+                            ", tippen sendet, lange drücken zeigt ihn groß" }, contentAlignment = Alignment.Center) {
+                        if (bytes != null) StickerView(bytes, entry.optString("mime"), sid, Modifier.fillMaxSize(), animate = false)
+                        if (entry.optBoolean("angeheftet")) BasicText("★", style = style(13f, 600, colors.blue), modifier = Modifier.align(Alignment.TopEnd))
+                    }
+                }
+            }
+        }
+        menuFor?.let { (sid, pid) ->
+            val pinned = account.stickers.find(sid).first?.optBoolean("angeheftet") == true
+            val choices = buildList {
+                if (tab == 0) add(if (pinned) "Lösen" else "Anheften (bleibt)")
+                add("Entfernen")
+                if (pid != null) add("Paket entfernen")
+            }
+            // the sticker big above its actions (long press, like iOS)
+            val big = remember(sid) { runCatching { account.stickers.data(sid) }.getOrNull() }
+            Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.TopCenter) {
+                if (big != null) StickerView(big, account.stickers.find(sid).first?.optString("mime") ?: "image/webp", sid,
+                    Modifier.padding(top = 96.dp).size(220.dp))
+            }
+            ChoiceSheet(choices, -1, destructive = choices.indexOf("Entfernen"), onChoose = { i ->
+                when (choices[i]) {
+                    "Lösen" -> account.stickers.pin(sid, false)
+                    "Anheften (bleibt)" -> account.stickers.pin(sid, true)
+                    "Entfernen" -> account.stickers.remove(sid)
+                    "Paket entfernen" -> pid?.let { account.stickers.removePack(it) }
+                }
+                menuFor = null
+                onChanged()
+            }, onCancel = { menuFor = null })
+        }
+        if (linkOpen) Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable { linkOpen = false }, contentAlignment = Alignment.Center) {
+            Column(Modifier.padding(32.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).clickable(enabled = false) {}.padding(16.dp)) {
+                BasicText("Signal-Sticker-Link", style = style(17f, 600, colors.label))
+                BasicText("Einen Link wie signal.art/addstickers/#pack_id=… einfügen.", style = style(13f, 400, colors.secondary),
+                    modifier = Modifier.padding(vertical = 8.dp))
+                BasicTextField(link, { link = it }, singleLine = true, textStyle = style(15f, 400, colors.label), cursorBrush = SolidColor(colors.blue),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.fill).padding(10.dp)
+                        .semantics { contentDescription = "Signal-Link" })
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton("Abbrechen", colors.blue) { linkOpen = false }
+                    TextButton("Weiter", colors.blue, 600, enabled = link.isNotBlank()) { linkOpen = false; onSignal(link.trim()); link = "" }
+                }
+            }
+        }
+    }
+}
+
+/** Before a Signal pack is loaded: say where it comes from (Kompass: network only when asked). */
+@Composable
+fun SignalQuestion(onYes: () -> Unit, onNo: () -> Unit) {
+    ChoiceSheet(listOf("Einmal von Signal laden (cdn.signal.org)"), -1, onChoose = { onYes() }, onCancel = onNo)
+}
+
+/** Before a pack is added: its name, how many, the first ones. */
+@Composable
+fun StickerPackPreview(pack: StickerPack, onAdd: () -> Unit, onCancel: () -> Unit) {
+    val colors = palette()
+    androidx.activity.compose.BackHandler(onBack = onCancel)
+    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
+        Box(Modifier.fillMaxWidth().height(52.dp)) {
+            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.blue, onClick = onCancel) }
+            BasicText("Sticker-Paket", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Hinzufügen", colors.blue, 600, onClick = onAdd) }
+        }
+        BasicText(pack.name, style = style(22f, 700, colors.label), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
+        BasicText(listOfNotNull("${pack.stickers.size} Sticker", pack.author.takeIf { it.isNotEmpty() }?.let { "von $it" },
+            when (pack.source) { "whatsapp" -> "aus WhatsApp"; "signal" -> "aus Signal"; "telegram" -> "aus Telegram"; else -> null }).joinToString(" · "),
+            style = style(15f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        BasicText("Pakete sind für den eigenen Gebrauch. Sie bleiben, bis du sie entfernst – nur auf diesem Gerät, verschlüsselt.",
+            style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp))
+        LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f).padding(8.dp)) {
+            items(pack.stickers.withIndex().toList()) { (i, item) ->
+                Box(Modifier.aspectRatio(1f).padding(6.dp).semantics { contentDescription = "Sticker ${i + 1} von ${pack.stickers.size}" +
+                    item.emoji.let { if (it.isNotEmpty()) ", $it" else "" } }) {
+                    StickerView(item.data, item.mime, "vorschau-$i-${item.data.size}", Modifier.fillMaxSize(), animate = false)
+                }
+            }
+        }
+    }
+}
+
+/** Your own sticker from a photo: square, circle, cut out (corner colour) or without a fake checkerboard. */
+@Composable
+fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (ByteArray) -> Unit) {
+    val colors = palette()
+    androidx.activity.compose.BackHandler(onBack = onCancel)
+    val checker = remember(photo) { io.github.veritasx1.lichat.core.StickerPictures.hasCheckerboard(photo) }
+    val shapes = listOf("quadrat" to "Quadrat", "kreis" to "Kreis", "freistellen" to "Freistellen", "karo" to "Ohne Karo")
+    var shape by remember { mutableStateOf(if (checker) "karo" else "quadrat") }
+    var backdrop by remember { mutableIntStateOf(0) }
+    val result by produceState<android.graphics.Bitmap?>(null, shape) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { io.github.veritasx1.lichat.core.StickerPictures.fromPhoto(photo, shape) }.getOrNull()
+        }
+    }
+    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
+        Box(Modifier.fillMaxWidth().height(52.dp)) {
+            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.blue, onClick = onCancel) }
+            BasicText("Eigener Sticker", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) {
+                TextButton("Fertig", colors.blue, 600, enabled = result != null) {
+                    result?.let { onDone(io.github.veritasx1.lichat.core.StickerPictures.webp(it)) }
+                }
+            }
+        }
+        if (checker) BasicText("Das Bild hat ein falsches Karo statt Durchsichtigkeit – „Ohne Karo“ ist schon gewählt.",
+            style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        // the result on a changing background, so you see what became transparent
+        val back = listOf(Color.White, Color(0xFF1C1C1E), Color(0xFF34C759))[backdrop]
+        Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp).clip(RoundedCornerShape(18.dp)).background(back)
+            .clickable { backdrop = (backdrop + 1) % 3 }.semantics { contentDescription = "Vorschau, tippen wechselt den Hintergrund" },
+            contentAlignment = Alignment.Center) {
+            result?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(16.dp)) }
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            shapes.forEach { (key, label) ->
+                BasicText(label, style = style(14f, if (key == shape) 600 else 400, if (key == shape) Color.White else colors.label).copy(textAlign = TextAlign.Center),
+                    maxLines = 1, modifier = Modifier.weight(1f).clip(CircleShape).background(if (key == shape) colors.blue else colors.cell)
+                        .clickable(role = Role.RadioButton) { shape = key }.padding(vertical = 9.dp))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+    }
+}

@@ -942,6 +942,59 @@ httpd.serve_forever()
         org.junit.Assert.assertEquals(false to true, result)
     }
 
+    /** 32c97057: own test stickers only – coloured shapes made here, never pictures from the net. */
+    private fun testSticker(color: Int, round: Boolean): ByteArray {
+        val bitmap = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        if (round) canvas.drawCircle(256f, 256f, 220f, paint) else canvas.drawRoundRect(60f, 60f, 452f, 452f, 80f, 80f, paint)
+        return io.github.veritasx1.lichat.core.StickerPictures.webp(bitmap)
+    }
+
+    private fun testPack(): io.github.veritasx1.lichat.core.StickerPack = io.github.veritasx1.lichat.core.Sticker.parseFiles(
+        listOf(0xFFFF9500, 0xFF34C759, 0xFF0A84FF, 0xFFFF2D55, 0xFFAF52DE, 0xFFFFCC00).mapIndexed { i, c -> "$i.webp" to testSticker(c.toInt(), i % 2 == 0) },
+        "Testformen", "datei")
+
+    @Test
+    fun stickerDrawer() {
+        erika.stickers.addPack(testPack())
+        erika.stickers.addOwn(testSticker(0xFF5856D6.toInt(), true))
+        shot("9a-sticker-schublade") {
+            io.github.veritasx1.lichat.ui.StickerDrawer(erika, 0, onSend = {}, onFromPhoto = {}, onImportFiles = {}, onImportFolder = {},
+                onSignal = {}, onClose = {}, onChanged = {})
+        }
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Sticker 1, tippen sendet", substring = true)).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Paket Testformen")).performClick()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Sticker 6 aus Testformen", substring = true)).assertExists()
+        if (out != null) com.github.takahirom.roborazzi.captureScreenRoboImage("$out/9a-sticker-paket-reiter.png")
+    }
+
+    @Test
+    fun stickerDrawerDark() {
+        erika.stickers.addPack(testPack())
+        shot("9a-sticker-schublade-dunkel", dark = true) {
+            io.github.veritasx1.lichat.ui.StickerDrawer(erika, 0, onSend = {}, onFromPhoto = {}, onImportFiles = {}, onImportFolder = {},
+                onSignal = {}, onClose = {}, onChanged = {})
+        }
+    }
+
+    @Test
+    fun stickerPackPreview() = shot("9b-sticker-paket") {
+        io.github.veritasx1.lichat.ui.StickerPackPreview(testPack(), onAdd = {}, onCancel = {})
+    }
+
+    @Test
+    fun stickerMaker() {
+        // a test photo with a burnt-in fake checkerboard (made here) – „Karo entfernen“ is chosen by itself
+        val photo = android.graphics.Bitmap.createBitmap(640, 480, android.graphics.Bitmap.Config.ARGB_8888)
+        for (y in 0 until 480) for (x in 0 until 640) photo.setPixel(x, y, if (((x / 16) + (y / 16)) % 2 == 0) 0xFFFFFFFF.toInt() else 0xFFCCCCCC.toInt())
+        val canvas = android.graphics.Canvas(photo)
+        canvas.drawCircle(320f, 240f, 150f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3B30.toInt() })
+        shot("9c-sticker-aus-foto") { io.github.veritasx1.lichat.ui.StickerMaker(photo, onCancel = {}, onDone = {}) }
+        compose.onNodeWithText("Das Bild hat ein falsches Karo", substring = true).assertExists()
+        compose.onNodeWithText("Fertig").assertExists()
+    }
+
     @Test
     fun setup() = shot("7-anmelden") { SetupScreen(false, null) { _, _, _, _, _ -> } }
 

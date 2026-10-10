@@ -48,6 +48,29 @@
                 <data android:scheme="lichat" android:host="einladung" />
             </intent-filter>
         </activity>
+        <!-- 32c97057: share pictures or a sticker pack into LiChat as stickers („Als Sticker zu LiChat“) -->
+        <activity-alias
+            android:name=".StickerImport"
+            android:exported="true"
+            android:label="Als Sticker zu LiChat"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-wastickers" />
+            </intent-filter>
+            <!-- a Signal sticker link (only if Signal itself does not take it) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="signal.art" android:pathPrefix="/addstickers" />
+                <data android:scheme="sgnl" android:host="addstickers" />
+            </intent-filter>
+        </activity-alias>
         <service
             android:name=".LiChatService"
             android:exported="false"

@@ -375,6 +375,104 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             staged.add(stageOf(uri, asFile = true))
         else sendFile(uri, true)
     }
+    // 32c97057: stickers – the drawer, your own from a photo, a pack before it is added, a Signal question, a tapped sticker
+    var stickers by remember { mutableStateOf(false) }
+    var stickerPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var stickerPack by remember { mutableStateOf<io.github.veritasx1.lichat.core.StickerPack?>(null) }
+    var signalAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var stickerTapped by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    fun readFiles(uris: List<Uri>): List<Pair<String, ByteArray>> = uris.take(300).mapNotNull { uri ->
+        val resolver = context.contentResolver
+        val name = runCatching { resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: "sticker"
+        runCatching { resolver.openInputStream(uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buffer); if (n < 0) break; out.write(buffer, 0, n); if (out.size() > 30 * 1024 * 1024) return@use null }
+            out.toByteArray() } }.getOrNull()?.let { name to it }
+    }
+    fun packFrom(files: List<Pair<String, ByteArray>>, name: String): io.github.veritasx1.lichat.core.StickerPack {
+        val single = files.singleOrNull()
+        if (single != null && (single.first.lowercase().endsWith(".wastickers") || runCatching {
+                io.github.veritasx1.lichat.core.Sticker.readZip(single.second).any { it.first == "title.txt" || it.first == "contents.json" } }.getOrDefault(false)))
+            return io.github.veritasx1.lichat.core.Sticker.parseWastickers(single.second, single.first.substringBeforeLast('.'))
+        return io.github.veritasx1.lichat.core.Sticker.parseFiles(files, name, "datei")
+    }
+    val pickStickerPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val bytes = uri?.let { readFiles(listOf(it)).firstOrNull()?.second } ?: return@rememberLauncherForActivityResult
+        work({ Pictures.forMarkup(bytes) }) { bitmap, error -> stickerPhoto = bitmap; problem = error }
+    }
+    val pickStickerFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        work({ val files = readFiles(uris); packFrom(files, if (files.size == 1) files[0].first.substringBeforeLast('.') else "Meine Bilder") }) { pack, error ->
+            stickerPack = pack; problem = error }
+    }
+    val pickStickerFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        tree ?: return@rememberLauncherForActivityResult
+        work({
+            val folder = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+            val uris = mutableListOf<Uri>()
+            context.contentResolver.query(folder, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { c ->
+                while (c.moveToNext()) if (c.getString(1) != android.provider.DocumentsContract.Document.MIME_TYPE_DIR)
+                    uris.add(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)))
+            }
+            val name = android.provider.DocumentsContract.getTreeDocumentId(tree).substringAfterLast(':').substringAfterLast('/').ifEmpty { "Ordner" }
+            io.github.veritasx1.lichat.core.Sticker.parseFiles(readFiles(uris), name, "datei")
+        }) { pack, error -> stickerPack = pack; problem = error }
+    }
+    fun sendSticker(sid: String) {
+        val acc = account ?: return
+        val cid = chatId() ?: return
+        stickers = false
+        uploadWork({ acc.sendSticker(cid, sid) }) { _, error -> problem = error; Hub.changed() }
+    }
+    fun askSignal(text: String) {
+        val found = io.github.veritasx1.lichat.core.Sticker.signalLink(text)
+        when {
+            found != null -> signalAsk = found
+            text.contains("t.me/addstickers") -> problem = "Telegram-Pakete bitte als Dateien importieren – ein Link bräuchte Telegrams Bot-Dienst."
+            else -> problem = "Das ist kein Signal-Sticker-Link."
+        }
+    }
+    fun keyboardSticker(uri: Uri) {
+        val acc = account ?: return
+        val cid = chatId() ?: return
+        val bytes = readFiles(listOf(uri)).firstOrNull()?.second ?: return
+        uploadWork({
+            val (data, mime) = if (io.github.veritasx1.lichat.core.Sticker.sniff(bytes) != null && bytes.size <= io.github.veritasx1.lichat.core.STICKER_MAX)
+                io.github.veritasx1.lichat.core.Sticker.clean(bytes) else io.github.veritasx1.lichat.core.StickerPictures.asSticker(bytes)
+            acc.sendAttachment(cid, data, "", mime, "sticker")
+        }) { _, error -> problem = error; Hub.changed() }
+    }
+    LaunchedEffect(account) {
+        // own stickers unused too long go (pinned ones stay) – once at start, like the server tidies hourly
+        account?.let { acc -> work({ acc.stickers.tidy() }) { _, _ -> } }
+        // a Signal sticker link opened with LiChat (signal.art/addstickers …)
+        val intent = (context as? android.app.Activity)?.intent
+        intent?.data?.toString()?.let { io.github.veritasx1.lichat.core.Sticker.signalLink(it) }?.let { signalAsk = it }
+        // pictures or a pack shared „Als Sticker zu LiChat“: shown first, added only on „Hinzufügen“
+        if (intent?.component?.className?.endsWith(".StickerImport") == true && intent.action in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
+            @Suppress("DEPRECATION")
+            val uris = if (intent.action == Intent.ACTION_SEND) listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            if (uris.isNotEmpty()) work({ val files = readFiles(uris); packFrom(files, if (files.size == 1) files[0].first.substringBeforeLast('.') else "Geteilte Bilder") }) { pack, error ->
+                stickerPack = pack; problem = error }
+        }
+        // A drop folder for adb (testing, setting up a phone): Android/data/<app>/files/sticker-import – each subfolder or
+        // .wastickers/.zip there becomes a pack at start, then the file goes. Only the app and adb can write there.
+        account?.let { acc -> work({
+            val drop = context.getExternalFilesDir("sticker-import") ?: return@work emptyList<String>()
+            drop.listFiles().orEmpty().sortedBy { it.name }.mapNotNull { entry ->
+                val pack = runCatching {
+                    if (entry.isDirectory) io.github.veritasx1.lichat.core.Sticker.parseFiles(
+                        entry.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }.map { it.name to it.readBytes() }, entry.name, "datei")
+                    else packFrom(listOf(entry.name to entry.readBytes()), entry.name.substringBeforeLast('.'))
+                }.getOrNull()
+                entry.deleteRecursively()
+                pack?.let { acc.stickers.addPack(it); it.name }
+            }
+        }) { names, _ -> if (!names.isNullOrEmpty()) { problem = "Sticker-Paket hinzugefügt: ${names.joinToString(", ")}"; Hub.changed() } } }
+    }
     fun startRecording() {
         if (media.startRecording()) {
             recording = 0
@@ -431,6 +529,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         if (granted) startRecording() else problem = "LiChat darf das Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
     }
     val actions = AttachmentActions(
+        keyboardSticker = { uri -> keyboardSticker(uri) },
         load = { info -> account?.openAttachment(info) ?: throw LiChatException("kein Konto") },
         uploading = { mid -> account?.uploads?.get(mid) },
         speed = voiceSpeed,
@@ -471,7 +570,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             val acc = account
             if (acc != null) {
                 // The same voice message again: pause / go on from the same place (864041bf)
-                if (info.optString("art") == "sprache" && playing == info.optString("id")) {
+                if (info.optString("art") == "sticker") stickerTapped = info      // 32c97057: keep it, take over its pack
+                else if (info.optString("art") == "sprache" && playing == info.optString("id")) {
                     if (media.isPlaying) { media.pause(); paused = true } else { media.resume(); paused = false }
                 }
                 else waitWork({ acc.openAttachment(info) }) { bytes, error ->     // a download holds up nothing either
@@ -738,7 +838,39 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             onPhotos = { sheet = false; pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             onFile = { sheet = false; pickFile.launch(arrayOf("*/*")) }, onCancel = { sheet = false },
             onCamera = { sheet = false; startCamera() },
-            onAudio = { sheet = false; actions.micStart?.invoke() })
+            onAudio = { sheet = false; actions.micStart?.invoke() },
+            onSticker = { sheet = false; stickers = true })
+        account?.let { acc ->
+            if (stickers) io.github.veritasx1.lichat.ui.StickerDrawer(acc, version, onSend = { sendSticker(it) },
+                onFromPhoto = { pickStickerPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onImportFiles = { pickStickerFiles.launch(arrayOf("*/*")) }, onImportFolder = { pickStickerFolder.launch(null) },
+                onSignal = { askSignal(it) }, onClose = { stickers = false }, onChanged = { Hub.changed() })
+            stickerPhoto?.let { bitmap ->
+                io.github.veritasx1.lichat.ui.StickerMaker(bitmap, onCancel = { stickerPhoto = null }) { webp ->
+                    stickerPhoto = null
+                    val cid = chatId()
+                    uploadWork({ val sid = acc.stickers.addOwn(webp); if (cid != null) acc.sendSticker(cid, sid) }) { _, error -> problem = error; Hub.changed() }
+                }
+            }
+            stickerPack?.let { pack ->
+                io.github.veritasx1.lichat.ui.StickerPackPreview(pack, onAdd = {
+                    stickerPack = null
+                    work({ acc.stickers.addPack(pack) }) { _, error -> problem = error; Hub.changed(); if (error == null) stickers = true }
+                }, onCancel = { stickerPack = null })
+            }
+            signalAsk?.let { (id, key) ->
+                io.github.veritasx1.lichat.ui.SignalQuestion(onYes = {
+                    signalAsk = null
+                    waitWork({ io.github.veritasx1.lichat.core.Sticker.fetchSignalPack(id, key) }) { pack, error -> stickerPack = pack; problem = error }
+                }, onNo = { signalAsk = null })
+            }
+            stickerTapped?.let { info ->
+                val signal = info.optJSONObject("paket")?.optJSONObject("signal")
+                io.github.veritasx1.lichat.ui.StickerActions(info, false, onKeep = {
+                    work({ acc.keepSticker(info) }) { _, error -> problem = error; Hub.changed() }
+                }, onTakePack = signal?.let { s -> { signalAsk = s.getString("id") to s.getString("key") } }, onClose = { stickerTapped = null })
+            }
+        }
         photo?.let { bytes -> BackHandler { photo = null }; PhotoViewer(bytes) { photo = null } }
         stagedOpen?.let { index -> staged.getOrNull(index)?.let { item ->
             if (markingUp && item.bytes != null) io.github.veritasx1.lichat.ui.MarkupEditor(item.bytes, onCancel = { markingUp = false }) { marked ->

@@ -154,8 +154,10 @@ object Sticker {
 
     // ------------------------------------------------------------------------------------------ import
 
+    /** Stickers cleaned, saved pictures (also JPEG) made 512 px WebP (Olaf 10.10.); the rest is skipped. */
     private fun items(files: List<Pair<String, ByteArray>>): List<StickerItem> = files.mapNotNull { (_, data) ->
-        runCatching { clean(data) }.getOrNull()?.let { (clean, mime) -> StickerItem(clean, mime) }
+        runCatching { if (data.size <= 20 * STICKER_MAX) StickerPictures.asSticker(data) else clean(data) }.getOrNull()
+            ?.let { (clean, mime) -> StickerItem(clean, mime) }
     }
 
     /** [(name, bytes)] from a ZIP – sizes checked while unpacking (no zip bombs), folders flattened, hidden files out. */
