@@ -550,6 +550,16 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertTrue((0 until clipped.length()).all { clipped.getInt(it) == 31 })
     }
 
+    /** Olaf 10.10.: „Server: unbekannt (404)“ when writing to „erika“ (she is erika.berg) – now a plain sentence with a guess. */
+    @Test
+    fun unknownNameIsSaidPlainly() {
+        File(root, "aw").let { Account.register(it, url, invites.removeFirst(), "erika.berg", KeyVault.Plain.create(it)) }
+        val otto = person("otto")
+        otto.chatWith("erika.berg")
+        val error = try { otto.start(listOf("erika")); null } catch (e: LiChatException) { e.message }
+        assertEquals("„erika“ gibt es auf diesem Server nicht – meinst du erika.berg?", error)
+    }
+
     /** Michelle 1a682a79 (b): playing my own voice message leaves the dot of theirs alone. */
     @Test
     fun playingMineKeepsTheirsUnheard() {

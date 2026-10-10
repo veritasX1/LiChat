@@ -362,6 +362,15 @@ class Groups(Base):
         self.assertTrue(all(m.get("angehoert") for m in bernd.chats[cid]["messages"] if m.get("anhang")))
         self.assertFalse(any(m.get("angehoert") for m in erika.chats[cid]["messages"]), "nur bei mir, niemandem gesagt")
 
+    def test_unknown_name_is_said_plainly(self):
+        """Olaf 10.10.: „Server: unbekannt (404)“ for „erika“ (she is erika.berg) – now a plain sentence with a guess."""
+        self.person("erika.berg")
+        otto = self.person("otto")
+        otto.chat_with("erika.berg")
+        with self.assertRaises(LiChatError) as caught:
+            otto.start(["erika"])
+        self.assertEqual(str(caught.exception), "„erika“ gibt es auf diesem Server nicht – meinst du erika.berg?")
+
     def test_typing_takes_as_long_as_the_text(self):
         """Olaf 09.10.: short quickly, long slowly, at most 3 minutes – and „…“ goes out on the way (both switched on)."""
         erika, bernd = self.person("erika"), self.person("bernd")
