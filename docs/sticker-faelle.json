@@ -1,0 +1,147 @@
+{
+ "zweck": "Karte 32c97057: Sticker – beide Zwillinge prüfen gegen diese Datei (Werte hex).",
+ "saeubern": [
+  {
+   "name": "webp_exif_xmp",
+   "ein": "524946468200000057454250565038580a0000001c0000000f00000f00005650384c0f0000002f0fc003100710fd8f020622a2ff010045584946260000004d4d002a000000080001010f00020000000b0000001a00000000546573746b616d6572610000584d50201e0000003c783a786d706d6574613e546573746f72743c2f783a786d706d6574613e",
+   "mime": "image/webp",
+   "aus_sha256": "87fbeac296a2f233090803327309c7de8f1c87f96d61a648314c2d57299e992c",
+   "animiert": false
+  },
+  {
+   "name": "webp_animiert",
+   "ein": "524946468400000057454250565038580a000000120000000f00000f0000414e494d06000000000000000000414e4d46280000000000000000000f00000f0000640000025650384c0f0000002f0fc003000710fd8ffe0722a2ff0100414e4d46280000000000000000000f00000f0000640000025650384c0f0000002f0fc003100710d1ff020622a2ff0100",
+   "mime": "image/webp",
+   "aus_sha256": "efce5c19f4155a4c96a2b5b48e4aeb02c13c07a5fda69542e943d198ffeb7d48",
+   "animiert": true
+  },
+  {
+   "name": "apng_text",
+   "ein": "89504e470d0a1a0a0000000d4948445200000008000000080806000000c40fbe8b0000001174455874417574686f720054657374706572736f6e440d4c3a000000086163544c0000000200000000f38d93700000001a6663544c00000000000000080000000800000000000000000001000a0000f24eba620000001649444154789c6364f8cff09f010f60c227397c140000115c020edc0bd3700000001a6663544c00000001000000080000000800000000000000000001000a0000693d50b6000000136664415400000002789c636018050c0c0c0c00010800015eba40310000000049454e44ae426082",
+   "mime": "image/png",
+   "aus_sha256": "ffdf519b445cd6b6cc6d88989f731fb7da4203f41905fad8c4cde46b3fd4e5c2",
+   "animiert": true
+  }
+ ],
+ "tgs": {
+  "ein": "1f8b08000000000002ff3dcdbb0a80300c85e15791cc52ac50079fc34d1c32c42a78a356458aefeec9a0dbf79f214974529d9133ce949467d407645540e30629d6ed9b2ec0d9121a7e45bfc3169af896a0d176a85922c389bcde6f648f5e16091cd7a07ff85bf9d0e5795e6344406989000000",
+  "ohne": "meta",
+  "behaelt": [
+   "layers",
+   "fr",
+   "w"
+  ]
+ },
+ "kein_sticker": [
+  "255044462d312e37206b65696e20537469636b6572",
+  "89504e470d0a1a0a00"
+ ],
+ "signal": {
+  "pack_key": "1111111111111111111111111111111111111111111111111111111111111111",
+  "blob": "222222222222222222222222222222223d0e7f8050766e7d62e1604897e8622c56cbafbd71853467f6807efb7ed878fd76cfc0cb86549de2cf5991d285ae1048f41f1666c02d97db6ce236caed3238b8",
+  "klartext": "5369676e616c2d54657374737469636b6572",
+  "manifest": "0a095465737470616b6574120a54657374706572736f6e220808001204f09f9880220808011204f09f8e89",
+  "manifest_name": "Testpaket",
+  "manifest_autor": "Testperson",
+  "manifest_sticker": [
+   [
+    0,
+    "😀"
+   ],
+   [
+    1,
+    "🎉"
+   ]
+  ]
+ },
+ "signal_links": [
+  {
+   "ein": "https://signal.art/addstickers/#pack_id=abababababababababababababababab&pack_key=cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+   "aus": [
+    "abababababababababababababababab",
+    "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+   ]
+  },
+  {
+   "ein": "sgnl://addstickers/?pack_key=CDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCD&pack_id=ABABABABABABABABABABABABABABABAB",
+   "aus": [
+    "abababababababababababababababab",
+    "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+   ]
+  },
+  {
+   "ein": "https://example.org/#pack_id=abababababababababababababababab&pack_key=cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+   "aus": null
+  },
+  {
+   "ein": "https://signal.art/addstickers/#pack_id=zz",
+   "aus": null
+  }
+ ],
+ "freistellen": {
+  "breite": 5,
+  "hoehe": 5,
+  "toleranz": 40,
+  "ein": [
+   4294967295,
+   4294967295,
+   4294967295,
+   4294967295,
+   4294967295,
+   4294967295,
+   4294901760,
+   4294901760,
+   4294901760,
+   4294967295,
+   4294967295,
+   4294901760,
+   4294967295,
+   4294901760,
+   4294967295,
+   4294967295,
+   4294901760,
+   4294901760,
+   4294901760,
+   4294967295,
+   4294967295,
+   4294967295,
+   4294967295,
+   4294967295,
+   4294967295
+  ],
+  "aus": [
+   16777215,
+   16777215,
+   16777215,
+   16777215,
+   16777215,
+   16777215,
+   4294901760,
+   4294901760,
+   4294901760,
+   16777215,
+   16777215,
+   4294901760,
+   4294967295,
+   4294901760,
+   16777215,
+   16777215,
+   4294901760,
+   4294901760,
+   4294901760,
+   16777215,
+   16777215,
+   16777215,
+   16777215,
+   16777215,
+   16777215
+  ]
+ },
+ "behalten": {
+  "tag": 86400,
+  "woche": 604800,
+  "monat": 2592000,
+  "immer": null,
+  "standard": "woche"
+ }
+}

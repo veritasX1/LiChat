@@ -19,9 +19,11 @@ On disk, in the profile folder (files 600, folder 700):
 
 Attachments (card 9780f3a0): each file gets its own random key (AES-256-GCM, LICHATA1); the server keeps only the
 encrypted bytes under a random id. The MLS message carries id, key, SHA-256, name, type and kind:
-    {"t": "anhang", "id", "schluessel", "sha256", "name", "mime", "groesse", "art": bild|video|sprache|datei,
+    {"t": "anhang", "id", "schluessel", "sha256", "name", "mime", "groesse", "art": bild|video|sprache|datei|sticker,
      "dauer"?, "vorschau"? (small JPEG, also without EXIF)}
 Photos leave without EXIF and at most 2048 px, like Messages sends them.
+Stickers (32c97057) go as they are – WebP, PNG/APNG, TGS, WebM – only without metadata (sticker.py); "paket": {"id",
+"name"} names the pack, "signal": {"id", "key"} lets the other side take over a Signal pack (only if they ask for it).
     "einmal": true   one-time picture (fe9f2029): no preview, opened once on one of my devices, then gone everywhere –
                      here, on my other devices ({"t": "einmal_geoeffnet", "mid"} into the chat) and on the server
                      (POST /v1/anhaenge/<id>/gesehen); unopened it lapses after 14 days. {"t": "bildschirmfoto", "mid"}
@@ -95,7 +97,7 @@ TEXT_EFFECTS = {"gross", "klein", "schuetteln", "nicken", "zittern"}
 FLAGS = ("lautlos", "weitergeleitet", "schutz")
 WAVE_MAX = 100             # bars in a voice message's wave at most (1a682a79)
 PHOTO_PX = 2048
-KINDS = ("bild", "video", "sprache", "datei")
+KINDS = ("bild", "video", "sprache", "datei", "sticker")
 ONCE_DAYS = 14             # an unopened one-time picture lapses (the server deletes it too)
 TYPING_EVERY = 3     # s between two „tippt“ of mine
 TYPING_FRESH = 6     # s a „tippt“ stays shown after it arrived
@@ -1283,7 +1285,8 @@ class Account:
             kind = info.get("art") if info.get("art") in KINDS else "datei"
             return self.send_attachment(to_cid, data, info.get("name") or "Datei", info.get("mime") or "application/octet-stream",
                                         kind, duration=info.get("dauer"), caption=message.get("text", ""), changed=changed,
-                                        wave=info.get("welle"), forwarded=True)
+                                        wave=info.get("welle"), forwarded=True,
+                                        pack=info.get("paket") if kind == "sticker" else None)
         return self.send(to_cid, message.get("text", ""), changed=changed, forwarded=True)
 
     def pin_message(self, cid, mid):
@@ -1769,14 +1772,19 @@ class Account:
             return target.read_bytes()
 
     def send_attachment(self, cid, data, name, mime, kind, duration=None, preview=None, once=False, secret=False, changed=None,
-                        caption="", album=None, defer=False, wave=None, forwarded=False):
+                        caption="", album=None, defer=False, wave=None, forwarded=False, pack=None):
         """Encrypts [data] with its own key, uploads the encrypted bytes, then announces it end-to-end in the chat.
         [once]: a one-time picture (fe9f2029), [secret]: pixelated until tapped (f9e3f055) – both only for photos."""
         if kind not in KINDS:
             raise LiChatError("unbekannte Art von Anhang")
         if self.chats[cid].get("removed"):
             raise LiChatError(f"{self.chats[cid]['removed']} hat dich aus dem Gespräch entfernt")
-        if kind in ("bild", "datei") and (mime == "image/gif" or data[:6] in (b"GIF87a", b"GIF89a")):
+        if kind == "sticker":
+            # 32c97057: transparency and animation stay – only metadata goes; no preview, it is small anyway
+            from .sticker import clean, file_name, sticker_id
+            data, mime = clean(data)
+            name, preview = file_name(mime, sticker_id(data)), None
+        elif kind in ("bild", "datei") and (mime == "image/gif" or data[:6] in (b"GIF87a", b"GIF89a")):
             # A GIF stays a GIF – animated, looping (Michelle 999f37be): only comments, XMP and other extra blocks go.
             data, mime, kind = gif_without_metadata(data), "image/gif", "bild"
             name = (name.rsplit(".", 1)[0] or "Bild") + ".gif"
@@ -1820,6 +1828,10 @@ class Account:
             info["einmal"] = True       # the sender cannot open it either (nothing kept here once it is up)
         if secret:
             info["geheim"] = True
+        if kind == "sticker" and pack:
+            info["paket"] = {"id": str(pack.get("id", ""))[:64], "name": str(pack.get("name", ""))[:80]}
+            if pack.get("signal"):
+                info["paket"]["signal"] = {"id": pack["signal"]["id"], "key": pack["signal"]["key"]}
         at = int(time.time())
         # The caption lives in the same message as the picture (2fcc3eef, like Messages) – one bubble, one delivery.
         message = {"from": self.username, "text": str(caption or "").strip(), "at": at, "anhang": info, "mid": mid, "status": "wartet"}
@@ -1837,6 +1849,28 @@ class Account:
         if changed:
             changed()
         return self._upload(cid, message, changed)
+
+    @property
+    def stickers(self):
+        """The sticker shelves of this account (32c97057), sealed with the account key."""
+        if getattr(self, "_stickers", None) is None:
+            from .sticker import StickerStore
+            self._stickers = StickerStore(self.folder / "sticker", self.key)
+        return self._stickers
+
+    def send_sticker(self, cid, sid, changed=None):
+        """A sticker from the shelves into the chat – its pack named, a Signal pack with its key (to take over)."""
+        entry, pack = self.stickers.find(sid)
+        if entry is None:
+            raise LiChatError("Diesen Sticker gibt es nicht mehr")
+        data = self.stickers.data(sid)
+        message = self.send_attachment(cid, data, "", entry["mime"], "sticker", changed=changed, pack=pack)
+        self.stickers.used(sid)
+        return message
+
+    def keep_sticker(self, info):
+        """„Zu meinen Stickern“: a received sticker into my shelf – only on a tap, never by itself."""
+        return self.stickers.keep(self.open_attachment(info), info.get("mime"), pack=info.get("paket"))
 
     def send_queued(self, cid, message, changed=None):
         """An attachment laid down with defer=True goes up now (an album: all bubbles first, then one after the other)."""
@@ -2009,7 +2043,7 @@ class Account:
             return preview_text(message.get("text", ""))
         if info.get("einmal"):
             return "Foto · Einmal-Ansicht"
-        label = {"bild": "Foto", "video": "Video", "sprache": "Sprachnachricht"}.get(info.get("art"), "Datei: " + info.get("name", ""))
+        label = {"bild": "Foto", "video": "Video", "sprache": "Sprachnachricht", "sticker": "Sticker"}.get(info.get("art"), "Datei: " + info.get("name", ""))
         from .formatting import preview_text
         caption = preview_text((message.get("text") or "").strip())
         return f"{label}: {caption}" if caption else label        # with its caption (2fcc3eef)
@@ -2336,6 +2370,15 @@ class Account:
                     info[flag] = True
             if info.get("einmal"):
                 info.pop("vorschau", None)
+            pack = data.get("paket")
+            if info.get("art") == "sticker" and isinstance(pack, dict):
+                # 32c97057: which pack a sticker is from – a Signal pack only with a well-formed id and key
+                clean_pack = {"id": str(pack.get("id", ""))[:64], "name": str(pack.get("name", ""))[:80]}
+                signal = pack.get("signal")
+                if isinstance(signal, dict) and re.fullmatch(r"[0-9a-f]{32}", str(signal.get("id"))) \
+                        and re.fullmatch(r"[0-9a-f]{64}", str(signal.get("key"))):
+                    clean_pack["signal"] = {"id": signal["id"], "key": signal["key"]}
+                info["paket"] = clean_pack
             try:
                 good = (re.fullmatch(r"[0-9a-f]{32}", str(info.get("id"))) and len(unb64(info.get("schluessel", ""))) == 32
                         and re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256"))) and info.get("art") in KINDS

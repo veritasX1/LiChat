@@ -1,0 +1,594 @@
+"""Stickers (card 32c97057, Olaf 10.10.): send them as they are, keep packs and your own, import from WhatsApp, Telegram
+and Signal – the twin of Android's core/Sticker.kt, both checked against docs/sticker-faelle.json.
+
+Formats: WebP (still or animated), PNG/APNG, TGS (Lottie, gzip JSON), WebM – unchanged except their metadata
+(WebP: EXIF/XMP chunks, PNG: text/time chunks, TGS: the top-level "meta"). WebM goes as it is (no tags are read).
+
+On the device only, sealed with the account key like the chats (AES-256-GCM): sticker/index.bin (LICHATS1) and one
+file per sticker (LICHATS2). Three shelves:
+    pakete   installed packs – stay until the sticker or the whole pack is removed
+    meine    stickers taken over from a chat („Zu meinen Stickern“) – stay until removed
+    verlauf  your own stickers from photos – go after „behalten“ without use (1 day, 1 week = default, 1 month, always),
+             a pinned one (★) stays
+Network only for a Signal pack, and only when asked: fetch_signal_pack() loads it once from cdn.signal.org."""
+
+import gzip
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import time
+import zipfile
+
+from cryptography.hazmat.primitives import padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+INDEX_MAGIC = b"LICHATS1"
+FILE_MAGIC = b"LICHATS2"
+STICKER_MAX = 1024 * 1024           # 1 MB – Telegram allows 256 KB for video stickers, WhatsApp 500 KB for animated ones
+TGS_MAX = 2 * 1024 * 1024           # unpacked Lottie JSON
+PACK_MAX = 200
+KEEP = {"tag": 86400, "woche": 7 * 86400, "monat": 30 * 86400, "immer": None}
+KEEP_DEFAULT = "woche"
+SIGNAL_CDN = "https://cdn.signal.org/stickers"
+EXTENSIONS = {"image/webp": "webp", "image/png": "png", "application/x-tgsticker": "tgs", "video/webm": "webm",
+              "image/gif": "gif"}
+
+
+class StickerError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------------------------- formats
+
+def sniff(data):
+    """The sticker's type from its first bytes (never from a file name): mime or None."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:2] == b"\x1f\x8b":
+        return "application/x-tgsticker"
+    if data[:4] == b"\x1a\x45\xdf\xa3":
+        return "video/webm"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return None
+
+
+def animated(data):
+    mime = sniff(data)
+    if mime == "image/webp":
+        return b"ANIM" in data[12:4096]
+    if mime == "image/png":
+        return b"acTL" in data[:4096]
+    return mime in ("application/x-tgsticker", "video/webm", "image/gif")
+
+
+def _webp_clean(data):
+    out, pos = bytearray(), 12
+    while pos + 8 <= len(data):
+        tag, size = data[pos:pos + 4], int.from_bytes(data[pos + 4:pos + 8], "little")
+        chunk = data[pos:pos + 8 + size + (size & 1)]
+        if len(chunk) < 8 + size:
+            raise StickerError("WebP unvollständig")
+        if tag == b"VP8X":
+            chunk = bytearray(chunk)
+            chunk[8] &= ~(0x08 | 0x04) & 0xFF          # no EXIF, no XMP
+            chunk = bytes(chunk)
+        if tag not in (b"EXIF", b"XMP "):
+            out += chunk
+        pos += 8 + size + (size & 1)
+    if bytes(out[:4]) not in (b"VP8 ", b"VP8L", b"VP8X"):
+        raise StickerError("WebP ohne Bild")
+    return b"RIFF" + (len(out) + 4).to_bytes(4, "little") + b"WEBP" + bytes(out)
+
+
+def _png_clean(data):
+    out, pos = bytearray(data[:8]), 8
+    while pos + 12 <= len(data):
+        size = int.from_bytes(data[pos:pos + 4], "big")
+        tag = data[pos + 4:pos + 8]
+        if pos + 12 + size > len(data):
+            raise StickerError("PNG unvollständig")
+        if tag not in (b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME", b"dSIG"):
+            out += data[pos:pos + 12 + size]
+        pos += 12 + size
+        if tag == b"IEND":
+            break
+    if out[12:16] != b"IHDR" or not out.endswith(b"IEND\xaeB`\x82"):
+        raise StickerError("PNG unvollständig")
+    return bytes(out)
+
+
+def _tgs_clean(data):
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as f:
+            plain = f.read(TGS_MAX + 1)
+    except OSError as error:
+        raise StickerError("TGS kaputt") from error
+    if len(plain) > TGS_MAX:
+        raise StickerError("TGS zu groß")
+    try:
+        lottie = json.loads(plain)
+    except ValueError as error:
+        raise StickerError("TGS kaputt") from error
+    if not isinstance(lottie, dict) or "layers" not in lottie:
+        raise StickerError("Kein Lottie-Sticker")
+    lottie.pop("meta", None)
+    return gzip.compress(json.dumps(lottie, separators=(",", ":"), ensure_ascii=False).encode(), mtime=0)
+
+
+def clean(data):
+    """(bytes without metadata, mime) – or StickerError for anything that is no sticker."""
+    if len(data) > STICKER_MAX:
+        raise StickerError("Sticker zu groß (höchstens 1 MB)")
+    mime = sniff(data)
+    if mime == "image/webp":
+        return _webp_clean(data), mime
+    if mime == "image/png":
+        return _png_clean(data), mime
+    if mime == "application/x-tgsticker":
+        return _tgs_clean(data), mime
+    if mime in ("video/webm", "image/gif"):
+        return data, mime
+    raise StickerError("Kein Sticker (WebP, PNG, APNG, TGS oder WebM)")
+
+
+def sticker_id(data):
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+# ---------------------------------------------------------------------------------------------- import
+
+def _items(files):
+    """[(name, bytes)] → [(bytes, mime, emoji)] – only real stickers, cleaned; the rest is skipped."""
+    found = []
+    for name, data in files:
+        try:
+            cleaned, mime = clean(data)
+        except StickerError:
+            continue
+        found.append((cleaned, mime, ""))
+    return found
+
+
+def read_zip(data, limit=PACK_MAX):
+    """[(name, bytes)] from a ZIP – sizes checked before unpacking (no zip bombs), folders flattened, hidden files out."""
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as error:
+        raise StickerError("Kein Sticker-Paket (ZIP)") from error
+    files = []
+    for entry in archive.infolist():
+        base = entry.filename.rsplit("/", 1)[-1]
+        if entry.is_dir() or not base or base.startswith(".") or entry.file_size > max(STICKER_MAX, 256 * 1024):
+            continue
+        files.append((base, archive.read(entry)))
+        if len(files) > limit + 10:
+            break
+    return files
+
+
+def parse_wastickers(data, fallback="WhatsApp-Paket"):
+    """A WhatsApp pack (.wastickers / ZIP): title.txt + author.txt + WebPs, or a contents.json like WhatsApp's sample
+    app. → {"name", "autor", "quelle": "whatsapp", "sticker": [(bytes, mime, emoji)]}"""
+    files = dict(read_zip(data))
+    name, author, emojis = fallback, "", {}
+    if "contents.json" in files:
+        try:
+            pack = json.loads(files["contents.json"])["sticker_packs"][0]
+            name, author = pack.get("name") or name, pack.get("publisher") or ""
+            emojis = {s.get("image_file"): "".join(s.get("emojis") or [])[:8] for s in pack.get("stickers", [])}
+        except (ValueError, KeyError, IndexError, TypeError):
+            pass
+    if "title.txt" in files:
+        name = files["title.txt"].decode("utf-8", "replace").strip() or name
+    if "author.txt" in files:
+        author = files["author.txt"].decode("utf-8", "replace").strip()
+    tray = {"tray.png", "tray.webp"} | {n for n in files if n.startswith("tray")}
+    stickers = []
+    for file_name in sorted(files):
+        if file_name in tray or file_name.endswith((".json", ".txt")):
+            continue
+        for cleaned, mime, _ in _items([(file_name, files[file_name])]):
+            stickers.append((cleaned, mime, emojis.get(file_name, "")))
+    if not stickers:
+        raise StickerError("Im Paket sind keine Sticker")
+    return {"name": name[:80], "autor": author[:80], "quelle": "whatsapp", "sticker": stickers[:PACK_MAX]}
+
+
+def parse_files(files, name="Sticker", source="datei"):
+    """Single sticker files or ZIPs of them (Telegram exports .webp/.tgs/.webm) → like parse_wastickers."""
+    flat = []
+    for file_name, data in files:
+        flat += read_zip(data) if data[:4] == b"PK\x03\x04" else [(file_name, data)]
+    stickers = _items(flat)
+    if not stickers:
+        raise StickerError("Keine Sticker gefunden (WebP, PNG, APNG, TGS oder WebM)")
+    return {"name": name[:80], "autor": "", "quelle": source, "sticker": stickers[:PACK_MAX]}
+
+
+# Signal: https://signal.art/addstickers/#pack_id=<32 hex>&pack_key=<64 hex>
+def signal_link(text):
+    """(pack_id, pack_key) from a Signal sticker link – or None. Order of the two parts does not matter."""
+    text = (text or "").strip()
+    ids = re.search(r"pack_id=([0-9a-fA-F]{32})", text)
+    keys = re.search(r"pack_key=([0-9a-fA-F]{64})", text)
+    if ("signal.art/addstickers" in text or "sgnl://addstickers" in text) and ids and keys:
+        return ids.group(1).lower(), keys.group(1).lower()
+    return None
+
+
+def _signal_keys(pack_key):
+    derived = HKDF(algorithm=SHA256(), length=64, salt=b"\0" * 32, info=b"Sticker Pack").derive(bytes.fromhex(pack_key))
+    return derived[:32], derived[32:]
+
+
+def signal_decrypt(blob, pack_key):
+    """IV(16) | AES-256-CBC | HMAC-SHA256(32) with keys from HKDF(pack_key, "Sticker Pack") – as Signal does it."""
+    aes, mac = _signal_keys(pack_key)
+    if len(blob) < 16 + 16 + 32:
+        raise StickerError("Signal-Paket kaputt")
+    body, tag = blob[:-32], blob[-32:]
+    if not hmac.compare_digest(hmac.new(mac, body, hashlib.sha256).digest(), tag):
+        raise StickerError("Signal-Paket: Schlüssel passt nicht")
+    decryptor = Cipher(algorithms.AES(aes), modes.CBC(body[:16])).decryptor()
+    padded = decryptor.update(body[16:]) + decryptor.finalize()
+    unpadder = padding.PKCS7(128).unpadder()
+    return unpadder.update(padded) + unpadder.finalize()
+
+
+def signal_encrypt(plain, pack_key, iv=None):
+    """Only for tests and our own test packs."""
+    aes, mac = _signal_keys(pack_key)
+    iv = iv or os.urandom(16)
+    padder = padding.PKCS7(128).padder()
+    data = padder.update(plain) + padder.finalize()
+    encryptor = Cipher(algorithms.AES(aes), modes.CBC(iv)).encryptor()
+    body = iv + encryptor.update(data) + encryptor.finalize()
+    return body + hmac.new(mac, body, hashlib.sha256).digest()
+
+
+def _varint(data, pos):
+    value, shift = 0, 0
+    while True:
+        if pos >= len(data):
+            raise StickerError("Signal-Paket kaputt")
+        byte = data[pos]
+        pos += 1
+        value |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return value, pos
+        shift += 7
+
+
+def _fields(data):
+    pos = 0
+    while pos < len(data):
+        key, pos = _varint(data, pos)
+        number, wire = key >> 3, key & 7
+        if wire == 0:
+            value, pos = _varint(data, pos)
+        elif wire == 2:
+            length, pos = _varint(data, pos)
+            value, pos = data[pos:pos + length], pos + length
+        elif wire == 5:
+            value, pos = data[pos:pos + 4], pos + 4
+        elif wire == 1:
+            value, pos = data[pos:pos + 8], pos + 8
+        else:
+            raise StickerError("Signal-Paket kaputt")
+        yield number, value
+
+
+def parse_signal_manifest(data):
+    """Pack {title=1, author=2, cover=3, stickers=4 {id=1, emoji=2, contentType=3}} → {"name", "autor", "sticker": [(id, emoji)]}"""
+    pack = {"name": "Signal-Paket", "autor": "", "sticker": []}
+    for number, value in _fields(data):
+        if number == 1:
+            pack["name"] = value.decode("utf-8", "replace")[:80]
+        elif number == 2:
+            pack["autor"] = value.decode("utf-8", "replace")[:80]
+        elif number == 4:
+            sticker = {"id": 0, "emoji": ""}
+            for inner, item in _fields(value):
+                if inner == 1:
+                    sticker["id"] = item
+                elif inner == 2:
+                    sticker["emoji"] = item.decode("utf-8", "replace")[:8]
+            pack["sticker"].append((sticker["id"], sticker["emoji"]))
+    return pack
+
+
+def signal_manifest(title, author, stickers):
+    """Only for tests: the manifest protobuf for [(id, emoji)]."""
+    def field(number, payload):
+        key = bytes([(number << 3) | 2])
+        return key + _encode_varint(len(payload)) + payload
+    out = field(1, title.encode()) + field(2, author.encode())
+    for number, emoji in stickers:
+        inner = bytes([0x08]) + _encode_varint(number) + field(2, emoji.encode())
+        out += field(4, inner)
+    return out
+
+
+def _encode_varint(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def fetch_signal_pack(pack_id, pack_key, get=None):
+    """Load a Signal pack ONCE from Signal's CDN – call only after the person said yes (the question names the server).
+    [get](url) → bytes may be swapped for tests. → like parse_wastickers, plus "signal": {"id", "key"}."""
+    if get is None:
+        import urllib.request
+
+        def get(url):
+            request = urllib.request.Request(url, headers={"User-Agent": "LiChat"})
+            with urllib.request.urlopen(request, timeout=20) as answer:
+                return answer.read(STICKER_MAX * 2)
+    manifest = parse_signal_manifest(signal_decrypt(get(f"{SIGNAL_CDN}/{pack_id}/manifest.proto"), pack_key))
+    stickers = []
+    for number, emoji in manifest["sticker"][:PACK_MAX]:
+        try:
+            data, mime = clean(signal_decrypt(get(f"{SIGNAL_CDN}/{pack_id}/full/{number}"), pack_key))
+        except StickerError:
+            continue
+        stickers.append((data, mime, emoji))
+    if not stickers:
+        raise StickerError("Im Signal-Paket sind keine Sticker")
+    return {"name": manifest["name"], "autor": manifest["autor"], "quelle": "signal", "sticker": stickers,
+            "signal": {"id": pack_id, "key": pack_key}}
+
+
+# ---------------------------------------------------------------------------------------------- the store
+
+class StickerStore:
+    def __init__(self, folder, key, now=time.time):
+        self.folder, self.key, self.now = folder, key, now
+        self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._index = None
+
+    # sealed files
+    def _seal(self, magic, plain):
+        nonce = os.urandom(12)
+        return magic + nonce + AESGCM(self.key).encrypt(nonce, plain, magic)
+
+    def _open(self, magic, sealed):
+        if sealed[:len(magic)] != magic:
+            raise StickerError("Sticker-Ablage kaputt")
+        body = sealed[len(magic):]
+        return AESGCM(self.key).decrypt(body[:12], body[12:], magic)
+
+    def _write(self, name, data):
+        from .account import write_private
+        write_private(self.folder / name, data)
+
+    def index(self):
+        if self._index is None:
+            path = self.folder / "index.bin"
+            try:
+                self._index = json.loads(self._open(INDEX_MAGIC, path.read_bytes())) if path.exists() else {}
+            except Exception:
+                self._index = {}
+            for shelf in ("pakete", "meine", "verlauf"):
+                self._index.setdefault(shelf, [])
+            self._index.setdefault("behalten", KEEP_DEFAULT)
+        return self._index
+
+    def _save(self):
+        self._write("index.bin", self._seal(INDEX_MAGIC, json.dumps(self.index(), ensure_ascii=False).encode()))
+
+    def _store(self, data):
+        sid = sticker_id(data)
+        if not (self.folder / (sid + ".bin")).exists():
+            self._write(sid + ".bin", self._seal(FILE_MAGIC, data))
+        return sid
+
+    def data(self, sid):
+        return self._open(FILE_MAGIC, (self.folder / (sid + ".bin")).read_bytes())
+
+    def _in_use(self, sid):
+        index = self.index()
+        return any(s["id"] == sid for p in index["pakete"] for s in p["sticker"]) or \
+            any(s["id"] == sid for s in index["meine"] + index["verlauf"])
+
+    def _drop_file(self, sid):
+        if not self._in_use(sid):
+            (self.folder / (sid + ".bin")).unlink(missing_ok=True)
+
+    # packs
+    def add_pack(self, pack):
+        """pack from parse_wastickers / parse_files / fetch_signal_pack → its id. The same Signal pack again: replaced."""
+        index = self.index()
+        pid = (pack.get("signal") or {}).get("id") or hashlib.sha256(
+            b"".join(sticker_id(d).encode() for d, _m, _e in pack["sticker"])).hexdigest()[:16]
+        old = [p for p in index["pakete"] if p["id"] == pid]
+        entry = {"id": pid, "name": pack["name"], "autor": pack.get("autor", ""), "quelle": pack.get("quelle", "datei"),
+                 "sticker": [{"id": self._store(d), "mime": m, "emoji": e} for d, m, e in pack["sticker"]]}
+        if pack.get("signal"):
+            entry["signal"] = dict(pack["signal"])
+        index["pakete"] = [p for p in index["pakete"] if p["id"] != pid] + [entry]
+        self._save()
+        for p in old:
+            for s in p["sticker"]:
+                self._drop_file(s["id"])
+        return pid
+
+    def remove_pack(self, pid):
+        index = self.index()
+        gone = [p for p in index["pakete"] if p["id"] == pid]
+        index["pakete"] = [p for p in index["pakete"] if p["id"] != pid]
+        self._save()
+        for p in gone:
+            for s in p["sticker"]:
+                self._drop_file(s["id"])
+
+    def move_pack(self, pid, to):
+        index = self.index()
+        pack = next((p for p in index["pakete"] if p["id"] == pid), None)
+        if pack:
+            index["pakete"].remove(pack)
+            index["pakete"].insert(max(0, min(to, len(index["pakete"]))), pack)
+            self._save()
+
+    # single stickers
+    def keep(self, data, mime=None, emoji="", pack=None):
+        """„Zu meinen Stickern“ – a received sticker, for good (until removed)."""
+        data, mime = clean(data)
+        sid = self._store(data)
+        index = self.index()
+        if not any(s["id"] == sid for s in index["meine"]):
+            entry = {"id": sid, "mime": mime, "emoji": emoji}
+            if pack:
+                entry["paket"] = {k: pack[k] for k in ("id", "name") if k in pack}
+            index["meine"].append(entry)
+            self._save()
+        return sid
+
+    def add_own(self, data):
+        """A sticker made from a photo → the Verlauf (goes after „behalten“ without use)."""
+        data, mime = clean(data)
+        sid = self._store(data)
+        index = self.index()
+        entry = next((s for s in index["verlauf"] if s["id"] == sid), None)
+        if entry is None:
+            index["verlauf"].append({"id": sid, "mime": mime, "zuletzt": self.now(), "angeheftet": False})
+        else:
+            entry["zuletzt"] = self.now()
+        self._save()
+        return sid
+
+    def used(self, sid):
+        entry = next((s for s in self.index()["verlauf"] if s["id"] == sid), None)
+        if entry:
+            entry["zuletzt"] = self.now()
+            self._save()
+
+    def pin(self, sid, on=True):
+        entry = next((s for s in self.index()["verlauf"] if s["id"] == sid), None)
+        if entry:
+            entry["angeheftet"] = bool(on)
+            self._save()
+
+    def remove(self, sid):
+        """One sticker – from the Verlauf, from „Meine“, or out of its pack."""
+        index = self.index()
+        index["verlauf"] = [s for s in index["verlauf"] if s["id"] != sid]
+        index["meine"] = [s for s in index["meine"] if s["id"] != sid]
+        for pack in index["pakete"]:
+            pack["sticker"] = [s for s in pack["sticker"] if s["id"] != sid]
+        index["pakete"] = [p for p in index["pakete"] if p["sticker"]]
+        self._save()
+        self._drop_file(sid)
+
+    def find(self, sid):
+        """(entry, pack or None)."""
+        index = self.index()
+        for pack in index["pakete"]:
+            for s in pack["sticker"]:
+                if s["id"] == sid:
+                    return s, pack
+        for s in index["meine"] + index["verlauf"]:
+            if s["id"] == sid:
+                return s, None
+        return None, None
+
+    # keeping time
+    def set_keep(self, value):
+        if value not in KEEP:
+            raise StickerError("unbekannte Dauer")
+        self.index()["behalten"] = value
+        self._save()
+        self.tidy()
+
+    def tidy(self):
+        """Own stickers unused longer than „behalten“ go (pinned ones stay). How many went."""
+        index = self.index()
+        limit = KEEP.get(index.get("behalten"), KEEP[KEEP_DEFAULT])
+        if limit is None:
+            return 0
+        now = self.now()
+        gone = [s for s in index["verlauf"] if not s.get("angeheftet") and now - s.get("zuletzt", 0) > limit]
+        if gone:
+            index["verlauf"] = [s for s in index["verlauf"] if s not in gone]
+            self._save()
+            for s in gone:
+                self._drop_file(s["id"])
+        return len(gone)
+
+
+def from_photo(photo, shape="quadrat", box=None, tolerance=40):
+    """Your own sticker from a photo (no AI): cut to a square or a circle, or „freistellen“ – the background that touches
+    the edge and looks like the corners becomes transparent. [box] = (x0, y0, x1, y1) in the photo, else the middle
+    square. → WebP 512×512 with transparency, without EXIF."""
+    from PIL import Image, ImageDraw, ImageOps
+    image = ImageOps.exif_transpose(Image.open(io.BytesIO(photo))).convert("RGBA")
+    if box is None:
+        side = min(image.size)
+        left, top = (image.width - side) // 2, (image.height - side) // 2
+        box = (left, top, left + side, top + side)
+    image = image.crop(tuple(int(v) for v in box))
+    if shape == "freistellen":
+        image = remove_background(image, tolerance)
+        bbox = image.getchannel("A").getbbox()
+        if bbox:
+            image = image.crop(bbox)
+    image.thumbnail((512, 512))
+    canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    canvas.paste(image, ((512 - image.width) // 2, (512 - image.height) // 2))
+    if shape == "kreis":
+        mask = Image.new("L", (512, 512), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, 511, 511), fill=255)
+        alpha = canvas.getchannel("A")
+        canvas.putalpha(Image.composite(alpha, mask, mask))
+    out = io.BytesIO()
+    canvas.save(out, "WEBP", lossless=True)
+    return out.getvalue()
+
+
+def remove_background(image, tolerance=40):
+    """Edge-connected pixels close (per channel ≤ tolerance) to one of the four corner colours become transparent –
+    the same rule as Android's StickerMaker.removeBackground."""
+    from collections import deque
+    width, height = image.size
+    pixels = image.load()
+    corners = {pixels[0, 0][:3], pixels[width - 1, 0][:3], pixels[0, height - 1][:3], pixels[width - 1, height - 1][:3]}
+
+    def near(color):
+        return any(all(abs(a - b) <= tolerance for a, b in zip(color[:3], c)) for c in corners)
+    seen = bytearray(width * height)
+    queue = deque()
+    for x in range(width):
+        queue.extend(((x, 0), (x, height - 1)))
+    for y in range(height):
+        queue.extend(((0, y), (width - 1, y)))
+    while queue:
+        x, y = queue.popleft()
+        at = y * width + x
+        if seen[at]:
+            continue
+        seen[at] = 1
+        color = pixels[x, y]
+        if not near(color):
+            continue
+        pixels[x, y] = (color[0], color[1], color[2], 0)
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < width and 0 <= ny < height and not seen[ny * width + nx]:
+                queue.append((nx, ny))
+    return image
+
+
+def file_name(mime, sid):
+    return f"sticker-{sid[:8]}.{EXTENSIONS.get(mime, 'bin')}"
