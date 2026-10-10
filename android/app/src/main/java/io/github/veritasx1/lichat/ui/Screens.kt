@@ -64,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1465,21 +1467,24 @@ fun OnceViewer(bytes: ByteArray, secret: Boolean, onScreenshot: () -> Unit, onCl
 /** Before a photo leaves (fe9f2029, f9e3f055): normal, as a one-time picture, pixelated – or both. */
 @Composable
 fun PhotoSendSheet(bytes: ByteArray?, onCancel: () -> Unit, onMarkup: (() -> Unit)? = null, startOnce: Boolean = false, startSecret: Boolean = false,
-                   confirm: String = "Senden", onSend: (once: Boolean, secret: Boolean) -> Unit) {
+                   confirm: String = "Senden", backKeeps: Boolean = false, onSend: (once: Boolean, secret: Boolean) -> Unit) {
     val colors = palette()
     var once by remember { mutableStateOf(startOnce) }
     var secret by remember { mutableStateOf(startSecret) }
     val bitmap = remember(bytes) { bytes?.let { FullImages.decode(it, 600) } }
-    androidx.activity.compose.BackHandler(onBack = onCancel)
+    // 5c3cd71a: for a staged photo, back (gesture or key) is „Fertig“ – what was switched stays
+    androidx.activity.compose.BackHandler { if (backKeeps) onSend(once, secret) else onCancel() }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(52.dp).zIndex(1f)) {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.blue, onClick = onCancel) }
             BasicText("Foto", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton(confirm, colors.blue, 600) { onSend(once, secret) } }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+        // 5c3cd71a: a tall picture (a screenshot) fits into the space between – it used to grow over „Abbrechen“/„Fertig“.
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(16.dp), contentAlignment = Alignment.Center) {
             if (bitmap != null) Image(if (secret) pixelated(bitmap) else bitmap, contentDescription = "Foto", contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().aspectRatio(bitmap.width / bitmap.height.coerceAtLeast(1).toFloat()).clip(RoundedCornerShape(12.dp)))
+                modifier = Modifier.aspectRatio(bitmap.width / bitmap.height.coerceAtLeast(1).toFloat(), matchHeightConstraintsFirst = true)
+                    .clip(RoundedCornerShape(12.dp)))
         }
         // 4fb76dfd: draw on it before it leaves, like Apple's „Markieren“
         if (onMarkup != null && bytes != null) BasicText("Markieren", style = style(17f, 400, colors.blue).copy(textAlign = TextAlign.Center),

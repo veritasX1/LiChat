@@ -922,6 +922,26 @@ httpd.serve_forever()
         org.junit.Assert.assertTrue(on)
     }
 
+    /** 5c3cd71a: a tall screenshot as a staged photo – „Abbrechen“/„Fertig“ stay above it and work, back keeps the switches. */
+    @Test
+    fun tallPhotoSheetKeepsItsBar() {
+        val bitmap = android.graphics.Bitmap.createBitmap(300, 2400, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(90, 140, 220)) }
+        val bytes = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        var result: Pair<Boolean, Boolean>? = null
+        var back: androidx.activity.OnBackPressedDispatcher? = null
+        shot("3h-hohes-foto") { back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher; io.github.veritasx1.lichat.ui.PhotoSendSheet(bytes, onCancel = {}, onMarkup = {}, confirm = "Fertig", backKeeps = true) { o, p -> result = o to p } }
+        val bar = compose.onNodeWithText("Fertig").fetchSemanticsNode().boundsInRoot
+        val picture = compose.onNode(androidx.compose.ui.test.hasContentDescription("Foto")).fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("Foto ragt über die Kopfzeile: $picture / $bar", picture.top >= bar.bottom)
+        compose.onNodeWithText("Verpixeln").performClick()
+        compose.onNodeWithText("Fertig").performClick()
+        org.junit.Assert.assertEquals(false to true, result)
+        result = null
+        compose.runOnUiThread { back!!.onBackPressed() }
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(false to true, result)
+    }
+
     @Test
     fun setup() = shot("7-anmelden") { SetupScreen(false, null) { _, _, _, _, _ -> } }
 

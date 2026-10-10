@@ -746,7 +746,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 staged[index] = item.copy(bytes = marked, markedUp = true)
             }
             else io.github.veritasx1.lichat.ui.PhotoSendSheet(item.bytes, onCancel = { stagedOpen = null },
-                onMarkup = { markingUp = true }, startOnce = item.once, startSecret = item.secret, confirm = "Fertig") { once, secret ->
+                onMarkup = { markingUp = true }, startOnce = item.once, startSecret = item.secret, confirm = "Fertig", backKeeps = true) { once, secret ->
                 staged[index] = item.copy(once = once, secret = secret)
                 stagedOpen = null
             }
