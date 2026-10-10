@@ -1471,7 +1471,7 @@ fun PhotoSendSheet(bytes: ByteArray?, onCancel: () -> Unit, onMarkup: (() -> Uni
     val colors = palette()
     var once by remember { mutableStateOf(startOnce) }
     var secret by remember { mutableStateOf(startSecret) }
-    val bitmap = remember(bytes) { bytes?.let { FullImages.decode(it, 600) } }
+    val bitmap = remember(bytes) { bytes?.let { FullImages.decode(it, 2048) } }   // 5c3cd71a: sharp on a phone screen (600 looked blurry)
     // 5c3cd71a: for a staged photo, back (gesture or key) is „Fertig“ – what was switched stays
     androidx.activity.compose.BackHandler { if (backKeeps) onSend(once, secret) else onCancel() }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
