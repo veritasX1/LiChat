@@ -335,6 +335,18 @@ class Groups(Base):
         self.assertEqual(erika.chat_with("bernd"), cid)
         self.assertEqual(erika.known_people(), ["bernd"])
 
+    def test_invite_by_qr_code(self):
+        """Olaf 10.10.: someone already here invites; the link carries server and code; the new person learns who invited."""
+        erika = self.person("erika")
+        code, link = erika.new_invite()
+        parsed = Account.parse_link(link)
+        self.assertEqual((parsed["art"], parsed["code"]), ("einladung", code))
+        erna = Account.register(self.root / "geraete" / "erna", self.url, parsed["code"], "tante.erna")
+        self.assertEqual(erna.invited_by, "erika")
+        erna.add_contact("erika")
+        erna.send(erna.chat_with("erika"), "Da bin ich!")
+        self.assertIn("Da bin ich!", [n.get("text") for n in erika.fetch()])
+
     def test_typing_takes_as_long_as_the_text(self):
         """Olaf 09.10.: short quickly, long slowly, at most 3 minutes – and „…“ goes out on the way (both switched on)."""
         erika, bernd = self.person("erika"), self.person("bernd")
