@@ -763,6 +763,23 @@ class Ticks(Base):
         self.assertEqual([n for n in bernd.fetch() if n.get("anhang")][0]["anhang"]["name"], "Plan.pdf")
 
 
+class Drafts(Base):
+    def test_draft_reply_and_mark(self):
+        """f003/f004: the answer begun waits with the draft over a restart; text or answer mark it as „Entwurf“."""
+        erika, _bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        self.assertFalse(erika.has_draft(cid))
+        erika.set_draft_reply(cid, "abc123")
+        self.assertTrue(erika.has_draft(cid))
+        self.assertEqual(Account(erika.folder).draft_reply(cid), "abc123")
+        erika.set_draft_reply(cid, None)
+        erika.set_draft(cid, "Bringst du")
+        self.assertTrue(erika.has_draft(cid))
+        erika.set_draft(cid, "")
+        self.assertFalse(erika.has_draft(cid))
+        self.assertIsNone(erika.draft_reply(cid))
+
+
 class RepliesAndReactions(Base):
     """Olaf 09.10.: swipe to answer, long press for an emoji – end to end."""
 
