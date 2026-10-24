@@ -1,5 +1,7 @@
 package io.github.veritasx1.lichat.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import li.material.liZoomFlaeche
 import li.material.liAbdunkeln
 import li.material.liBlattFlaeche
@@ -97,8 +99,11 @@ fun StickerView(bytes: ByteArray, mime: String, key: String, modifier: Modifier 
     val still = !animate || reduceMotion()
     when (mime) {
         "application/x-tgsticker" -> {
-            val json = remember(key) {
-                runCatching { String(java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes(), Charsets.UTF_8) }.getOrNull()
+            // entpackt im Hintergrund, nie beim Zeichnen (card 14ef7de1: Chat öffnen ruckelte, 99 % = 300–350 ms)
+            val json by produceState<String?>(null, key) {
+                value = withContext(Dispatchers.Default) {
+                    runCatching { String(java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes(), Charsets.UTF_8) }.getOrNull()
+                }
             }
             if (json == null) { StickerPlaceholder(modifier); return }
             androidx.compose.ui.viewinterop.AndroidView({ c ->
@@ -111,10 +116,16 @@ fun StickerView(bytes: ByteArray, mime: String, key: String, modifier: Modifier 
         }
         "video/webm" -> WebmSticker(bytes, still, modifier)
         else -> {
-            val drawable = remember(key) {
-                if (android.os.Build.VERSION.SDK_INT >= 28)
-                    runCatching { android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) }.getOrNull()
-                else null
+            // dekodiert im Hintergrund (card 14ef7de1); bis dahin der gleich große Platzhalter, das Layout springt nicht
+            val drawable by produceState<android.graphics.drawable.Drawable?>(null, key) {
+                value = withContext(Dispatchers.Default) {
+                    if (android.os.Build.VERSION.SDK_INT >= 28)
+                        runCatching { android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) }.getOrNull()
+                    else null
+                }
+            }
+            val stillBild by produceState(stillCache.get(key), key) {
+                if (value == null && android.os.Build.VERSION.SDK_INT < 28) value = withContext(Dispatchers.Default) { stickerStill(key, bytes) }
             }
             if (drawable != null) androidx.compose.ui.viewinterop.AndroidView({ c ->
                 android.widget.ImageView(c).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
@@ -122,7 +133,7 @@ fun StickerView(bytes: ByteArray, mime: String, key: String, modifier: Modifier 
                 view.setImageDrawable(drawable)
                 (drawable as? android.graphics.drawable.AnimatedImageDrawable)?.let { if (still) it.stop() else it.start() }
             })
-            else stickerStill(key, bytes)?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier) }
+            else stillBild?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier) }
                 ?: StickerPlaceholder(modifier)
         }
     }
@@ -184,9 +195,13 @@ fun StickerBubble(info: JSONObject, load: ((JSONObject) -> ByteArray)?, uploadin
     Box(Modifier.size(160.dp).clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         val b = bytes
         val effect = info.optString("effekt").takeIf { it in EFFECT_NAMES && it.isNotEmpty() }
-        val still = remember(id, b, effect) { if (b != null && effect != null) BitmapFactory.decodeByteArray(b, 0, b.size) else null }
-        if (still != null && effect != null) EffectSticker(still, effect, Modifier.fillMaxSize())       // a still frame: the effect stops its motion, like Apple
-        else if (b != null) StickerView(b, info.optString("mime"), id, Modifier.fillMaxSize()) else StickerPlaceholder(Modifier.fillMaxSize())
+        val still by produceState<android.graphics.Bitmap?>(null, id, b, effect) {
+            value = if (b != null && effect != null) withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size) } else null
+        }
+        val standbild = still
+        if (effect != null && b != null) {   // a still frame: the effect stops its motion, like Apple
+            if (standbild != null) EffectSticker(standbild, effect, Modifier.fillMaxSize()) else StickerPlaceholder(Modifier.fillMaxSize())
+        } else if (b != null) StickerView(b, info.optString("mime"), id, Modifier.fillMaxSize()) else StickerPlaceholder(Modifier.fillMaxSize())
         if (uploading != null) UploadRing(uploading, Color.White, Modifier.size(44.dp).clip(CircleShape).background(Color(0x99000000)), onCancel)
     }
 }
