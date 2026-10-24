@@ -652,7 +652,8 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             onSendWith = onSendWith?.takeIf { editing == null }?.let { with -> { text, silent, later, effect -> with(text, replyTo?.optString("mid"), silent, later, effect); replyTo = null } }) }
         else Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
     }
-    menuFor?.let { m ->
+    // Like iOS 27 (card f97a1bd3): the reactions and the menu grow out of the pressed bubble, the backdrop fades.
+    li.material.LiErscheinen(menuFor, li.material.LiAuftrittArt.MENUE) { m ->
         val mine = m.optString("from") == account.username
         MessageMenu(m, account, mine, bounds[m.optString("mid")], { Reacted(m, account) { Bubble(m, mine, maxLines = 6) } }, onReact = { emoji -> onReact(m.optString("mid"), emoji); menuFor = null },
             onReply = { replyTo = m; menuFor = null }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.optString("text"))); menuFor = null },
@@ -1096,7 +1097,7 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var picking by remember { mutableStateOf(false) }
     // Darker than before (Michelle 20eb5cc5): the lifted bubble stands out clearly.
-    Box(Modifier.fillMaxSize().background(Color(0x99000000))
+    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x99000000))
         .clickable(onClick = onClose).semantics { contentDescription = "Menü schließen" }) {
         if (picking) {
             // „+“ (Olaf 20eb5cc5): our own emoji picker at the bottom – categories, recently used, search.
@@ -1106,7 +1107,7 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
             return@Box
         }
         androidx.compose.ui.layout.Layout(content = {
-            Row(Modifier.clip(RoundedCornerShape(24.dp)).background(colors.cell).clickable(enabled = false) {}.padding(horizontal = 6.dp, vertical = 4.dp),
+            Row(Modifier.liMenueFlaeche().clip(RoundedCornerShape(24.dp)).background(colors.cell).clickable(enabled = false) {}.padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 val shown = if (chosen.isNotEmpty() && chosen !in TAPBACKS) TAPBACKS + chosen else TAPBACKS
                 shown.forEach { emoji ->
@@ -1122,7 +1123,7 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
                         }
             // its own node: read on its own, not merged into the full-screen backdrop that closes the menu
             Box(Modifier.semantics(mergeDescendants = true) {}) { bubble() }
-            Column(Modifier.widthIn(min = 200.dp, max = 260.dp).heightIn(max = 420.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell)
+            Column(Modifier.liMenueFlaeche().widthIn(min = 200.dp, max = 260.dp).heightIn(max = 420.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell)
                 .clickable(enabled = false) {}.verticalScroll(rememberScrollState())) {
                 @Composable
                 fun row(label: String, color: Color = colors.label, action: () -> Unit) {
@@ -1673,14 +1674,14 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
     @Composable
     fun Over(content: @Composable () -> Unit) = androidx.compose.ui.window.Dialog(onDismissRequest = { sendMenu = false; laterMenu = false; effectMenu = false },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) { content() }
-    if (sendMenu) Over { ChoiceSheet(listOf("Mit Effekt senden …", "Lautlos senden", "Später senden …"), -1, onChoose = { choice ->
+    li.material.LiErscheinen(sendMenu) { Over { ChoiceSheet(listOf("Mit Effekt senden …", "Lautlos senden", "Später senden …"), -1, onChoose = { choice ->
         sendMenu = false
         when (choice) { 0 -> effectMenu = true; 1 -> sendWith(true, null); else -> laterMenu = true }
-    }, onCancel = { sendMenu = false }) }
+    }, onCancel = { sendMenu = false }) } }
     // f012–f014, like holding the arrow on the iPhone: Blase | Bildschirm | Text with a preview of the message (Michelle)
-    if (effectMenu) Over { EffectSheet(text.trim(), onSend = { kind -> effectMenu = false; sendWith(false, null, kind) },
-        onCancel = { effectMenu = false }) }
-    if (laterMenu) {
+    li.material.LiErscheinen(effectMenu) { Over { EffectSheet(text.trim(), onSend = { kind -> effectMenu = false; sendWith(false, null, kind) },
+        onCancel = { effectMenu = false }) } }
+    li.material.LiErscheinen(laterMenu) {
         val choices = laterChoices()
         Over { ChoiceSheet(choices.map { it.first } + "Eigene Zeit …", -1, onChoose = { k ->
             laterMenu = false

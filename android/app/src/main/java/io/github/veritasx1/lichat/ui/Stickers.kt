@@ -1,5 +1,6 @@
 package io.github.veritasx1.lichat.ui
 
+import li.material.liZoomFlaeche
 import li.material.liAbdunkeln
 import li.material.liBlattFlaeche
 import li.material.liDialogFlaeche
@@ -283,7 +284,8 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
                 }
             }
         }
-        menuFor?.let { (sid, pid) ->
+        // Held down (card f97a1bd3): the sticker zooms out of where it was pressed, the actions rise from the bottom.
+        li.material.LiErscheinen(menuFor, li.material.LiAuftrittArt.ZOOM) { (sid, pid) ->
             val pinned = account.stickers.find(sid).first?.optBoolean("angeheftet") == true
             val choices = buildList {
                 add("Mit Effekt senden …")
@@ -293,9 +295,9 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
             }
             // the sticker big above its actions (long press, like iOS)
             val big = remember(sid) { runCatching { account.stickers.data(sid) }.getOrNull() }
-            Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x99000000)), contentAlignment = Alignment.TopCenter) {
                 if (big != null) StickerView(big, account.stickers.find(sid).first?.optString("mime") ?: "image/webp", sid,
-                    Modifier.padding(top = 96.dp).size(220.dp))
+                    Modifier.padding(top = 96.dp).size(220.dp).liZoomFlaeche())
             }
             ChoiceSheet(choices, -1, destructive = choices.indexOf("Entfernen"), onChoose = { i ->
                 when (choices[i]) {
@@ -309,7 +311,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
                 onChanged()
             }, onCancel = { menuFor = null })
         }
-        effectFor?.let { sid ->
+        li.material.LiErscheinen(effectFor) { sid ->
             val keys = EFFECT_NAMES.keys.toList()
             ChoiceSheet(keys.map { EFFECT_NAMES.getValue(it) }, -1, onChoose = { n -> effectFor = null; onSendWithEffect(sid, keys[n]) },
                 onCancel = { effectFor = null })
