@@ -1,5 +1,8 @@
 package io.github.veritasx1.lichat.ui
 
+import li.material.liAbdunkeln
+import li.material.liBlattFlaeche
+import li.material.liDialogFlaeche
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Path
@@ -298,9 +301,9 @@ fun MarkupEditor(bytes: ByteArray, onCancel: () -> Unit, onDone: (ByteArray) -> 
                 }.padding(horizontal = 12.dp, vertical = 8.dp))
         }
     }
-    typingAt?.let { at ->
-        Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-            Column(Modifier.padding(24.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).padding(16.dp)) {
+    li.material.LiErscheinen(typingAt, li.material.LiAuftrittArt.DIALOG) { at ->
+        Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x99000000)), contentAlignment = Alignment.Center) {
+            Column(Modifier.liDialogFlaeche().padding(24.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).padding(16.dp)) {
                 BasicTextField(typed, { typed = it }, singleLine = true, textStyle = style(20f, 600, colors.label), cursorBrush = SolidColor(colors.blue),
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Text" },
                     decorationBox = { inner -> Box { if (typed.isEmpty()) BasicText("Text", style = style(20f, 400, colors.tertiary)); inner() } })
@@ -314,9 +317,9 @@ fun MarkupEditor(bytes: ByteArray, onCancel: () -> Unit, onDone: (ByteArray) -> 
             }
         }
     }
-    stickerAt?.let { at ->
-        Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable { stickerAt = null }, contentAlignment = Alignment.BottomCenter) {
-            EmojiPicker(onPick = { emoji -> push(Mark.Sticker(emoji, at, unit * 22)); stickerAt = null }, modifier = Modifier.fillMaxWidth().height(320.dp))
+    li.material.LiErscheinen(stickerAt) { at ->
+        Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)).clickable { stickerAt = null }, contentAlignment = Alignment.BottomCenter) {
+            EmojiPicker(onPick = { emoji -> push(Mark.Sticker(emoji, at, unit * 22)); stickerAt = null }, modifier = Modifier.liBlattFlaeche().fillMaxWidth().height(320.dp))
         }
     }
 }

@@ -1,5 +1,10 @@
 package io.github.veritasx1.lichat.ui
 
+import li.material.liZoomFlaeche
+import li.material.liAbdunkeln
+import li.material.liBlattFlaeche
+import li.material.liDialogFlaeche
+import li.material.liMenueFlaeche
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -295,8 +300,8 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
             }
         }
     }
-    if (choosingFilter) ChoiceSheet(FILTERS.map { it.second }, FILTERS.indexOfFirst { it.first == filter },
-        onChoose = { filter = FILTERS[it].first; choosingFilter = false }, onCancel = { choosingFilter = false })
+    li.material.LiErscheinen(choosingFilter) { ChoiceSheet(FILTERS.map { it.second }, FILTERS.indexOfFirst { it.first == filter },
+        onChoose = { filter = FILTERS[it].first; choosingFilter = false }, onCancel = { choosingFilter = false }) }
     rowMenu?.let { cid ->
         // Long press on a conversation, like iOS: anheften, (un)gelesen, Hinweise, löschen – in „Zuletzt gelöscht“ wiederherstellen.
         val chat = account.chat(cid)
@@ -318,8 +323,8 @@ val FILTERS = listOf("alle" to "Alle Nachrichten", "bekannt" to "Bekannte Absend
 fun ChoiceSheet(choices: List<String>, chosen: Int, destructive: Int = -1, onChoose: (Int) -> Unit, onCancel: () -> Unit) {
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
-    Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(onClick = onCancel), contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(8.dp)) {
+    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)).clickable(onClick = onCancel), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.liBlattFlaeche().windowInsetsPadding(WindowInsets.navigationBars).padding(8.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.cell)) {
                 choices.forEachIndexed { i, label ->
                     if (i > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
@@ -1878,7 +1883,7 @@ fun sizeText(size: Long): String = when {
 @Composable
 fun PhotoViewer(bytes: ByteArray, onClose: () -> Unit) {
     val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
-    Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose).semantics { contentDescription = "Foto, tippen zum Schließen" },
+    Box(Modifier.liZoomFlaeche().fillMaxSize().background(Color.Black).clickable(onClick = onClose).semantics { contentDescription = "Foto, tippen zum Schließen" },
         contentAlignment = Alignment.Center) {
         if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
     }
@@ -1892,10 +1897,10 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
     // with their names, left-aligned – no „Abbrechen“, a tap beside it or „zurück“ closes it.
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
-    Box(Modifier.fillMaxSize().background(if (colors.dark) Color(0x99000000) else Color(0xA6FFFFFF))
+    Box(Modifier.fillMaxSize().liAbdunkeln(if (colors.dark) Color(0x99000000) else Color(0xA6FFFFFF))
         .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onCancel)
         .semantics { contentDescription = "Anhang-Menü schließen" }, contentAlignment = Alignment.BottomStart) {
-        Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(start = 20.dp, bottom = 76.dp),
+        Column(Modifier.liMenueFlaeche().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(start = 20.dp, bottom = 76.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             @Composable
             fun entry(label: String, glyph: Glyph, tint: Color, onClick: () -> Unit) {
@@ -2288,8 +2293,8 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                 }
             }
         }
-        if (choosingLock) ChoiceSheet(LOCK_TIMES.map { it.second }, LOCK_TIMES.indexOfFirst { it.first == lockAfter },
-            onChoose = { onLockAfter(LOCK_TIMES[it].first); choosingLock = false }, onCancel = { choosingLock = false })
+        li.material.LiErscheinen(choosingLock) { ChoiceSheet(LOCK_TIMES.map { it.second }, LOCK_TIMES.indexOfFirst { it.first == lockAfter },
+            onChoose = { onLockAfter(LOCK_TIMES[it].first); choosingLock = false }, onCancel = { choosingLock = false }) }
         Section("NACHRICHTEN", footer = "Wenn eingeschaltet, sehen andere, dass du ihre Nachrichten gelesen hast oder gerade schreibst – und " +
             "du siehst es bei ihnen (blaue Haken, „•••“). Ausgeschaltet gilt beides nicht. „Zugestellt“ gibt es immer.") {
             SwitchRow("Lesebestätigungen senden", receipts, onReceipts)
@@ -2312,11 +2317,11 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                 BasicText(keepNames.toMap()[stickerKeep] ?: "1 Woche", style = style(17f, 400, colors.secondary))
             }
         }
-        if (choosingKeep) ChoiceSheet(keepNames.map { it.second }, keepNames.indexOfFirst { it.first == stickerKeep }, onChoose = { n ->
+        li.material.LiErscheinen(choosingKeep) { ChoiceSheet(keepNames.map { it.second }, keepNames.indexOfFirst { it.first == stickerKeep }, onChoose = { n ->
             choosingKeep = false
             stickerKeep = keepNames[n].first
             runCatching { account.stickers.setKeep(stickerKeep) }
-        }, onCancel = { choosingKeep = false })
+        }, onCancel = { choosingKeep = false }) }
         Section("GERÄTE", footer = "Auf dem neuen Gerät „Mit vorhandenem Gerät verbinden“ wählen – es zeigt einen Code. Es liest alles, was ab dann " +
             "kommt; ältere Nachrichten bleiben auf deinen bisherigen Geräten. Gerätenamen bleiben auf dem Gerät, der Server kennt sie nicht.") {
             devices.orEmpty().forEachIndexed { i, d ->
@@ -2537,8 +2542,8 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, onLin
 @Composable
 fun Explain(onContinue: () -> Unit, onLater: () -> Unit) {
     val colors = palette()
-    Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
-        Column(Modifier.padding(36.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)), contentAlignment = Alignment.Center) {
+        Column(Modifier.liDialogFlaeche().padding(36.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText("Nachrichten sofort bekommen", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp))
             BasicText("LiChat hält selbst eine Verbindung zu deinem Server, auch wenn die App geschlossen ist. Kein anderer Dienst erfährt davon. " +
                 "Dafür fragt Android gleich zweimal: ob LiChat Mitteilungen zeigen darf und ob es vom Akkusparen ausgenommen wird. " +

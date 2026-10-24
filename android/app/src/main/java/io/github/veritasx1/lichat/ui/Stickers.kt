@@ -1,5 +1,8 @@
 package io.github.veritasx1.lichat.ui
 
+import li.material.liAbdunkeln
+import li.material.liBlattFlaeche
+import li.material.liDialogFlaeche
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -219,9 +222,9 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
         1 -> index.getJSONArray("meine").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         else -> packs[tab - 2].getJSONArray("sticker").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
     }
-    Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(onClick = onClose).semantics { contentDescription = "Sticker schließen" },
+    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)).clickable(onClick = onClose).semantics { contentDescription = "Sticker schließen" },
         contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).background(colors.grouped)
+        Column(Modifier.liBlattFlaeche().fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).background(colors.grouped)
             .clickable(enabled = false) {}.windowInsetsPadding(WindowInsets.navigationBars)) {
             Box(Modifier.fillMaxWidth().height(52.dp)) {
                 BasicText("Sticker", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
@@ -311,8 +314,8 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
             ChoiceSheet(keys.map { EFFECT_NAMES.getValue(it) }, -1, onChoose = { n -> effectFor = null; onSendWithEffect(sid, keys[n]) },
                 onCancel = { effectFor = null })
         }
-        if (linkOpen) Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable { linkOpen = false }, contentAlignment = Alignment.Center) {
-            Column(Modifier.padding(32.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).clickable(enabled = false) {}.padding(16.dp)) {
+        li.material.LiErscheinen(linkOpen, li.material.LiAuftrittArt.DIALOG) { Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)).clickable { linkOpen = false }, contentAlignment = Alignment.Center) {
+            Column(Modifier.liDialogFlaeche().padding(32.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).clickable(enabled = false) {}.padding(16.dp)) {
                 BasicText("Signal-Sticker-Link", style = style(17f, 600, colors.label))
                 BasicText("Einen Link wie signal.art/addstickers/#pack_id=… einfügen.", style = style(13f, 400, colors.secondary),
                     modifier = Modifier.padding(vertical = 8.dp))
@@ -324,7 +327,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
                     TextButton("Weiter", colors.blue, 600, enabled = link.isNotBlank()) { linkOpen = false; onSignal(link.trim()); link = "" }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -339,7 +342,7 @@ fun SignalQuestion(onYes: () -> Unit, onNo: () -> Unit) {
 fun StickerPackPreview(pack: StickerPack, onAdd: () -> Unit, onCancel: () -> Unit) {
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
-    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
+    Column(Modifier.liBlattFlaeche().fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
         Box(Modifier.fillMaxWidth().height(52.dp)) {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.blue, onClick = onCancel) }
             BasicText("Sticker-Paket", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
@@ -377,7 +380,7 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
             runCatching { io.github.veritasx1.lichat.core.StickerPictures.fromPhoto(photo, shape) }.getOrNull()
         }
     }
-    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
+    Column(Modifier.liBlattFlaeche().fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
         Box(Modifier.fillMaxWidth().height(52.dp)) {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.blue, onClick = onCancel) }
             BasicText("Eigener Sticker", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))

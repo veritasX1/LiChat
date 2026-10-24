@@ -5,17 +5,14 @@ import org.junit.Test
 
 /** Card a35a239e: every page change goes in the direction it leads, like iOS (template LiNotes). */
 class NavigationTest {
+    /** The stack the pages slide on (card f97a1bd3): back walks it down; „Neue Nachricht“ is a sheet over the list. */
     @Test
-    fun directions() {
-        assertEquals(Move.Forward, move(Page.List, Page.Chat("a")))
-        assertEquals(Move.Forward, move(Page.Chat("a"), Page.Info("a")))
-        assertEquals(Move.Back, move(Page.Info("a"), Page.Chat("a")))
-        assertEquals(Move.Back, move(Page.Chat("a"), Page.List))
-        assertEquals(Move.Forward, move(Page.List, Page.Settings))
-        assertEquals(Move.SheetUp, move(Page.List, Page.New))
-        assertEquals(Move.SheetDown, move(Page.New, Page.List))
-        assertEquals("aus „Neue Nachricht“ ins neue Gespräch: das Blatt geht nach unten", Move.SheetDown, move(Page.New, Page.Chat("a")))
-        assertEquals("Animationen entfernen: nur Überblenden", Move.Fade, move(Page.List, Page.Chat("a"), reduceMotion = true))
+    fun stackFromThePage() {
+        assertEquals(listOf(Page.List), stack(Page.List))
+        assertEquals(listOf(Page.List, Page.Chat("a")), stack(Page.Chat("a")))
+        assertEquals(listOf(Page.List, Page.Chat("a"), Page.Info("a")), stack(Page.Info("a")))
+        assertEquals(listOf(Page.List, Page.Settings), stack(Page.Settings))
+        assertEquals(listOf(Page.List), stack(Page.New))
     }
 
     @Test

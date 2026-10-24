@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.veritasx1.lichat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.1"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -57,6 +57,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // Bewegungen aller Li-Apps (card f97a1bd3): LiMaterial als gemeinsamer Quellordner (~/LiMaterial/README.md)
+    sourceSets["main"].java.srcDirs(
+        "../../../LiMaterial/kern/src",
+        "../../../LiMaterial/compose/src",
+    )
 
     buildFeatures {
         compose = true

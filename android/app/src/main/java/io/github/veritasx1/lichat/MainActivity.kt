@@ -648,7 +648,9 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var devices by remember { mutableStateOf<List<Account.OwnDevice>?>(null) }
     var linking by remember { mutableStateOf<String?>(null) }
 
-    CompositionLocalProvider(LocalPalette provides remember(dark) { Palette(dark) }) {
+    // Pressing answers at once like iOS (card f97a1bd3): small buttons dim, rows turn grey (systemGray4), both fade back.
+    CompositionLocalProvider(LocalPalette provides remember(dark) { Palette(dark) }, androidx.compose.foundation.LocalIndication provides
+        remember(dark) { li.material.LiDruckAnzeige(androidx.compose.ui.graphics.Color(if (dark) 0xFF3A3A3C else 0xFFD1D1D6), dark) }) {
         val acc = account
         if (acc == null) {
             SetupScreen(busy, problem, linkCode, suggestions = nameSuggestions, scannedInvite = scannedInvite,
@@ -853,14 +855,14 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             }
         } }
         }
-        if (sheet) AttachmentSheet(
+        li.material.LiErscheinen(sheet, li.material.LiAuftrittArt.MENUE) { AttachmentSheet(
             onPhotos = { sheet = false; pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             onFile = { sheet = false; pickFile.launch(arrayOf("*/*")) }, onCancel = { sheet = false },
             onCamera = { sheet = false; startCamera() },
             onAudio = { sheet = false; actions.micStart?.invoke() },
-            onSticker = { sheet = false; stickers = true })
+            onSticker = { sheet = false; stickers = true }) }
         account?.let { acc ->
-            if (stickers) io.github.veritasx1.lichat.ui.StickerDrawer(acc, version, onSend = { sendSticker(it) },
+            li.material.LiErscheinen(stickers) { io.github.veritasx1.lichat.ui.StickerDrawer(acc, version, onSend = { sendSticker(it) },
                 onFromPhoto = { pickStickerPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onImportFiles = { pickStickerFiles.launch(arrayOf("*/*")) }, onImportFolder = { pickStickerFolder.launch(null) },
                 onSignal = { askSignal(it) }, onClose = { stickers = false }, onChanged = { Hub.changed() },
@@ -868,7 +870,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     val cid = chatId()
                     stickers = false
                     if (cid != null) uploadWork({ acc.sendSticker(cid, sid, effect = effect) }) { _, error -> problem = error; Hub.changed() }
-                })
+                }) }
             stickerPhoto?.let { bitmap ->
                 io.github.veritasx1.lichat.ui.StickerMaker(bitmap, onCancel = { stickerPhoto = null }) { webp, effect ->
                     stickerPhoto = null
@@ -876,31 +878,31 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     uploadWork({ val sid = acc.stickers.addOwn(webp, effect.ifEmpty { null }); if (cid != null) acc.sendSticker(cid, sid) }) { _, error -> problem = error; Hub.changed() }
                 }
             }
-            if (stickerPacks.isNotEmpty()) io.github.veritasx1.lichat.ui.ChoiceSheet(
-                listOf("${stickerPacks.size} Pakete hinzufügen: " + stickerPacks.joinToString(", ") { "${it.name} (${it.stickers.size})" }), -1,
+            li.material.LiErscheinen(stickerPacks.takeIf { it.isNotEmpty() }) { shown -> io.github.veritasx1.lichat.ui.ChoiceSheet(
+                listOf("${shown.size} Pakete hinzufügen: " + shown.joinToString(", ") { "${it.name} (${it.stickers.size})" }), -1,
                 onChoose = { val packs = stickerPacks; stickerPacks = emptyList()
                     work({ packs.map { acc.stickers.addPack(it) } }) { _, error -> problem = error; Hub.changed(); if (error == null) stickers = true } },
-                onCancel = { stickerPacks = emptyList() })
-            stickerPack?.let { pack ->
+                onCancel = { stickerPacks = emptyList() }) }
+            li.material.LiErscheinen(stickerPack) { pack ->
                 io.github.veritasx1.lichat.ui.StickerPackPreview(pack, onAdd = {
                     stickerPack = null
                     work({ acc.stickers.addPack(pack) }) { _, error -> problem = error; Hub.changed(); if (error == null) stickers = true }
                 }, onCancel = { stickerPack = null })
             }
-            signalAsk?.let { (id, key) ->
+            li.material.LiErscheinen(signalAsk) { (id, key) ->
                 io.github.veritasx1.lichat.ui.SignalQuestion(onYes = {
                     signalAsk = null
                     waitWork({ io.github.veritasx1.lichat.core.Sticker.fetchSignalPack(id, key) }) { pack, error -> stickerPack = pack; problem = error }
                 }, onNo = { signalAsk = null })
             }
-            stickerTapped?.let { info ->
+            li.material.LiErscheinen(stickerTapped) { info ->
                 val signal = info.optJSONObject("paket")?.optJSONObject("signal")
                 io.github.veritasx1.lichat.ui.StickerActions(info, false, onKeep = {
                     work({ acc.keepSticker(info) }) { _, error -> problem = error; Hub.changed() }
                 }, onTakePack = signal?.let { s -> { signalAsk = s.getString("id") to s.getString("key") } }, onClose = { stickerTapped = null })
             }
         }
-        photo?.let { bytes -> BackHandler { photo = null }; PhotoViewer(bytes) { photo = null } }
+        li.material.LiErscheinen(photo, li.material.LiAuftrittArt.ZOOM) { bytes -> BackHandler { photo = null }; PhotoViewer(bytes) { photo = null } }   // zooms out of the tapped photo (card f97a1bd3)
         stagedOpen?.let { index -> staged.getOrNull(index)?.let { item ->
             if (markingUp && item.bytes != null) io.github.veritasx1.lichat.ui.MarkupEditor(item.bytes, onCancel = { markingUp = false }) { marked ->
                 markingUp = false
@@ -947,10 +949,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 onPin = { account?.let { acc -> work({ acc.newPin() }) { p, error -> problem = error; if (p != null) myCode = link to p } } },
                 onClose = { myCode = null })
         }
-        if (explaining) Explain(onContinue = {
+        li.material.LiErscheinen(explaining, li.material.LiAuftrittArt.DIALOG) { Explain(onContinue = {
             explaining = false
             Settings.setExplained(context)
             if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else askBattery()
-        }, onLater = { explaining = false; Settings.setExplained(context) })
+        }, onLater = { explaining = false; Settings.setExplained(context) }) }
     }
 }
