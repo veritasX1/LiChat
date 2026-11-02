@@ -1131,6 +1131,51 @@ class Devices(Base):
         self.assertIn("Eine Nachricht konnte nicht entschlüsselt werden.", [n.get("system") for n in news])
         self.assertEqual(bernd.chats[cid]["messages"][-1]["text"], "Eine Nachricht konnte nicht entschlüsselt werden.")
 
+    def test_a_device_that_split_off_is_taken_in_again(self):
+        """Michelle 02.11.: one device kept a commit of its own that nobody else took (two devices changed the group at
+        once) – from then on everything in the conversation was „konnte nicht entschlüsselt werden“. Another member takes
+        the person in again: one commit, nobody sees „entfernt“, the device reads and is read again."""
+        from lichat.account import MLS, b64
+        erika, bernd, erna = self.person("erika"), self.person("bernd"), self.person("erna")
+        cid = erika.start(["bernd", "erna"], title="Team")
+        bernd.fetch(), erna.fetch()
+        with erna.lock:                    # erna's own branch: a key change only she merged, never delivered
+            erna.device.update_keys(bytes.fromhex(cid))
+            erna.save()
+        with bernd.lock:                   # …while bernd's key change is the one everyone else took
+            commit = bernd.device.update_keys(bytes.fromhex(cid))
+            bernd.save()
+        bernd.server.call("POST", "/v1/messages", {"to": bernd.targets(cid), "blob": b64(MLS + bytes(commit))})
+        erika.fetch()
+        erika.send(cid, "Hört ihr mich?")
+        self.assertEqual({n.get("system") for n in erna.fetch()}, {Account.UNREADABLE})
+        bernd.fetch()
+        self.assertEqual(erika.take_in_again(cid, "erna", [erna.device_id[:8]]), [erna.device_id])
+        self.assertEqual(erika.chats[cid]["messages"][-1]["text"], "Du hast erna neu aufgenommen.")
+        news = bernd.fetch()
+        self.assertNotIn("entfernt", " ".join(str(n.get("system", "")) for n in news))
+        self.assertEqual(sorted(bernd.members(cid)), ["erika", "bernd", "erna"])
+        self.assertIn(Account.TAKEN_IN_AGAIN, [n.get("system") for n in erna.fetch()])
+        self.assertNotIn("removed", erna.chats[cid])
+        bernd.send(cid, "Jetzt wieder?")
+        self.assertEqual([n.get("text") for n in erna.fetch() if n.get("text")], ["Jetzt wieder?"])
+        erna.send(cid, "Ja, alles lesbar")
+        for other in (erika, bernd):
+            self.assertIn("Ja, alles lesbar", [n.get("text") for n in other.fetch()])
+        self.assertIn("Hört ihr mich?", [m.get("text") for m in erika.chats[cid]["messages"]])
+        with self.assertRaises(LiChatError):
+            erika.take_in_again(cid, "erika")
+        with self.assertRaises(LiChatError):
+            erika.take_in_again(cid, "niemand")
+        with self.assertRaises(LiChatError):
+            erika.take_in_again(cid, "erna", ["ffff"])
+        self.assertEqual(erika.take_in_again(cid, "bernd"), [bernd.device_id])     # none named: all of theirs here
+        self.assertIn(Account.TAKEN_IN_AGAIN, [n.get("system") for n in bernd.fetch()])
+        erna.fetch()
+        erika.send(cid, "Alle wieder da")
+        for other in (bernd, erna):
+            self.assertIn("Alle wieder da", [n.get("text") for n in other.fetch()])
+
     def test_second_device(self):
         phone, bernd = self.person("erika"), self.person("bernd")
         phone.set_name("Erika", "Beispiel")

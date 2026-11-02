@@ -268,3 +268,58 @@ fn an_unreadable_packet_still_names_its_conversation() {
     assert_eq!(Device::conversation_of(&packet).unwrap(), started.conversation);
     assert!(Device::conversation_of(b"Unsinn").is_err());
 }
+
+/// Michelle 02.11.: two devices committed in the same epoch; the one whose commit lost stayed on its own branch and read
+/// nothing after it. Another member takes it out and in again – the welcome must replace the stale group, but only forward
+/// and only from someone who was already in it.
+#[test]
+fn a_split_off_device_is_taken_in_again() {
+    let mut erika = Device::new("erika").unwrap();
+    let mut mia = Device::new("mia").unwrap();
+    let mut mia2 = Device::new("mia").unwrap();
+    let xaver = Device::new("xaver").unwrap();
+    let mut packages = mia.key_packages(1).unwrap();
+    packages.extend(mia2.key_packages(1).unwrap());
+    let started = erika.start_conversation(&packages).unwrap();
+    let cid = started.conversation.clone();
+    mia.join(&started.welcome).unwrap();
+    mia2.join(&started.welcome).unwrap();
+    let old_welcome = started.welcome.clone();
+    // both of Mia's devices add Xaver at once; Erika and mia2 follow mia2's commit, mia keeps its own
+    let _lost = mia.add_members(&cid, &xaver.key_packages(1).unwrap()).unwrap();
+    let won = mia2.add_members(&cid, &xaver.key_packages(1).unwrap()).unwrap();
+    erika.receive(&won.conversation).unwrap();
+    assert!(mia.receive(&won.conversation).is_err());
+    assert!(mia.receive(&erika.encrypt(&cid, b"weg").unwrap()).is_err());
+    // a replayed old welcome may not turn the clock back
+    assert!(mia.join(&old_welcome).is_err());
+    // Erika takes only the split-off device in again: its leaf out, a fresh key package of it in – one commit
+    let key = vec![mia.identity_key()];
+    assert!(erika.take_in_again(&cid, &key, &xaver.key_packages(1).unwrap()).is_err());   // another device's key: refused
+    let zora = Device::new("zora").unwrap();
+    assert!(erika.take_in_again(&cid, &[zora.identity_key()], &zora.key_packages(1).unwrap()).is_err());   // not in it
+    let again = erika.take_in_again(&cid, &key, &mia.key_packages(1).unwrap()).unwrap();
+    mia2.receive(&again.conversation).unwrap();           // mia2 was fine: an ordinary commit, it stays as it is
+    assert_eq!(mia.join(&again.welcome).unwrap(), cid);
+    assert_eq!(erika.device_keys(&cid, "mia").unwrap().len(), 2);
+    let hello = erika.encrypt(&cid, b"wieder da").unwrap();
+    assert!(matches!(mia.receive(&hello).unwrap(), Received::Message { payload, .. } if payload == b"wieder da"));
+    let back = mia.encrypt(&cid, b"ich lese wieder").unwrap();
+    for device in [&mut erika, &mut mia2] {
+        assert!(matches!(device.receive(&back).unwrap(), Received::Message { payload, .. } if payload == b"ich lese wieder"));
+    }
+}
+
+/// A welcome into another conversation leaves the ones this device holds untouched.
+#[test]
+fn a_welcome_elsewhere_leaves_a_conversation_alone() {
+    let mut erika = Device::new("erika").unwrap();
+    let mut mia = Device::new("mia").unwrap();
+    let started = erika.start_conversation(&mia.key_packages(1).unwrap()).unwrap();
+    let cid = started.conversation.clone();
+    mia.join(&started.welcome).unwrap();
+    let mut eve = Device::new("eve").unwrap();
+    let other = eve.start_conversation(&mia.key_packages(1).unwrap()).unwrap();
+    assert_ne!(mia.join(&other.welcome).unwrap(), cid);
+    assert!(mia.receive(&erika.encrypt(&cid, b"noch da").unwrap()).is_ok());
+}

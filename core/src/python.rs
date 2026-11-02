@@ -115,6 +115,12 @@ impl Device {
         Ok((PyBytes::new(py, &added.conversation), PyBytes::new(py, &added.welcome)))
     }
 
+    /// -> (commit for everyone else, welcome for those devices)
+    fn take_in_again<'py>(&mut self, py: Python<'py>, conversation: &[u8], signature_keys: Vec<Vec<u8>>, key_packages: Vec<Vec<u8>>) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+        let swapped = self.inner.take_in_again(conversation, &signature_keys, &key_packages).map_err(err)?;
+        Ok((PyBytes::new(py, &swapped.conversation), PyBytes::new(py, &swapped.welcome)))
+    }
+
     fn remove_members<'py>(&mut self, py: Python<'py>, conversation: &[u8], identities: Vec<String>) -> PyResult<Bound<'py, PyBytes>> {
         Ok(PyBytes::new(py, &self.inner.remove_members(conversation, &identities).map_err(err)?))
     }

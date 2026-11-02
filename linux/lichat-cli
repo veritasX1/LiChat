@@ -17,6 +17,7 @@
     lichat-cli [--profil NAME] code <gespräch>              # Sicherheitscode zum Vergleichen
     lichat-cli [--profil NAME] entfernen <gespräch> <person …>  # aus dem Gespräch nehmen
     lichat-cli [--profil NAME] hinzufuegen <gespräch> <person …> # in eine Gruppe aufnehmen
+    lichat-cli [--profil NAME] neu-aufnehmen <gespräch> <person> [gerät …]   # kommt bei ihr/ihm nur „konnte nicht entschlüsselt werden“ an
     lichat-cli [--profil NAME] umbenennen <gespräch> <name …>   # Gruppenname (nur Ende-zu-Ende)
     lichat-cli [--profil NAME] verlassen <gespräch>
     lichat-cli [--profil NAME] datei <gespräch> <pfad> [--einmal] [--geheim] [--text T]   # Datei/Foto/Video schicken (ohne Metadaten); Fotos auch als Einmal-Bild / verpixelt; --text: Bildunterschrift
@@ -136,6 +137,7 @@ def main(argv):
                 news = []
             if news or command == "abholen" or (limit and time.time() >= limit):
                 break
+        hinted = set()
         for item in news:
             chat = short(bytes.fromhex(item["chat"])) if item.get("chat") else "–"
             if item.get("synced"):
@@ -145,6 +147,10 @@ def main(argv):
                     print(f"[{chat}] neues Gespräch")
             elif item.get("system"):
                 print(f"[{chat}] {item['system']}")
+                if item["system"] == account.UNREADABLE and chat not in hinted:
+                    hinted.add(chat)
+                    print(f"[{chat}]   Bleibt das so, nimmt dich ein anderes Mitglied wieder auf: "
+                          f"lichat-cli neu-aufnehmen {chat} {account.username} {account.device_id[:8]}")
             elif item.get("removed"):
                 print(f"[{chat}] {item['removed']} hat dich aus dem Gespräch entfernt")
             elif "reaction" in item:
@@ -268,6 +274,11 @@ def main(argv):
             raise LiChatError("hinzufuegen <gespräch> <person …>")
         account.add(account.chat(args[0]), args[1:])
         print(f"{', '.join(args[1:])} hinzugefügt")
+    elif command == "neu-aufnehmen":
+        if len(args) < 2:
+            raise LiChatError("neu-aufnehmen <gespräch> <person> [gerät …]")
+        devices = account.take_in_again(account.chat(args[0]), args[1], args[2:])
+        print(f"{args[1]} neu aufgenommen (Gerät {', '.join(d[:8] for d in devices)}) – liest ab jetzt wieder mit")
     elif command == "umbenennen":
         account.rename(account.chat(args[0]), " ".join(args[1:]))
         print("Gruppenname gesetzt")

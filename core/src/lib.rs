@@ -196,10 +196,29 @@ impl Device {
         let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
             return Err(Error::Malformed("kein Welcome".into()));
         };
-        let group = StagedWelcome::new_from_welcome(&self.provider, &Self::join_config(), welcome, None)
-            .map_err(mls)?
-            .into_group(&self.provider)
-            .map_err(mls)?;
+        let processed = ProcessedWelcome::new_from_welcome(&self.provider, &Self::join_config(), welcome).map_err(mls)?;
+        let id = processed.unverified_group_info().group_id().as_slice().to_vec();
+        // Taken in again into a conversation this device already holds (Michelle 02.11.: its state had split off after two
+        // devices committed at once – everything after it was unreadable, and „GroupAlreadyExists“ kept the repair out).
+        // Allowed only forward (a newer epoch: no replayed old welcome turns the clock back) and only from someone who was
+        // already in it (the server cannot hand this device a group of its own under a known conversation).
+        let mut earlier: Option<Vec<Vec<u8>>> = None;
+        if let Some(old) = self.conversations.get_mut(&id) {
+            if processed.unverified_group_info().epoch() <= old.epoch() {
+                return Err(Error::Mls("GroupAlreadyExists".into()));
+            }
+            earlier = Some(old.members().map(|m| m.signature_key).collect());
+            old.delete(self.provider.storage()).map_err(mls)?;
+            self.conversations.remove(&id);
+        }
+        let staged = processed.into_staged_welcome(&self.provider, None).map_err(mls)?;
+        if let Some(keys) = earlier {
+            let sender = staged.welcome_sender().map_err(mls)?.signature_key().as_slice().to_vec();
+            if !keys.contains(&sender) {
+                return Err(Error::Mls("Wiederaufnahme von jemandem, der nicht im Gespräch war".into()));
+            }
+        }
+        let group = staged.into_group(&self.provider).map_err(mls)?;
         let conversation = group.group_id().as_slice().to_vec();
         self.conversations.insert(conversation.clone(), group);
         Ok(conversation)
@@ -233,6 +252,38 @@ impl Device {
         let (commit, welcome, _info) = group.add_members(&self.provider, &self.signer, &checked).map_err(mls)?;
         group.merge_pending_commit(&self.provider).map_err(mls)?;
         Ok(Started { conversation: commit.tls_serialize_detached().map_err(mls)?, welcome: welcome.tls_serialize_detached().map_err(mls)? })
+    }
+
+    /// Takes these devices (by signature key) out and fresh key packages of the same devices in – one commit (Michelle
+    /// 02.11.: a device whose state split off reads nothing until someone does this). Only the named devices: one that is
+    /// fine and still runs an older core would refuse the welcome. The commit goes to everyone else, the welcome to the
+    /// devices; their stale group is replaced on join. Nobody sees „removed“ in between.
+    pub fn take_in_again(&mut self, conversation: &[u8], signature_keys: &[Vec<u8>], key_packages: &[Vec<u8>]) -> Result<Started, Error> {
+        let mut checked = Vec::new();
+        for bytes in key_packages {
+            let incoming = KeyPackageIn::tls_deserialize_exact(bytes).map_err(|e| Error::Malformed(format!("{e:?}")))?;
+            let package = incoming.validate(self.provider.crypto(), ProtocolVersion::Mls10).map_err(|e| Error::InvalidKeyPackage(format!("{e:?}")))?;
+            if !signature_keys.iter().any(|k| k.as_slice() == package.leaf_node().signature_key().as_slice()) {
+                return Err(Error::InvalidKeyPackage("Key-Package eines anderen Geräts".into()));
+            }
+            checked.push(package);
+        }
+        let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
+        let own = group.own_leaf_index();
+        let leaves: Vec<LeafNodeIndex> = group
+            .members()
+            .filter(|m| m.index != own && signature_keys.iter().any(|k| *k == m.signature_key))
+            .map(|m| m.index)
+            .collect();
+        if leaves.is_empty() || checked.is_empty() {
+            return Err(Error::Malformed("kein solches Gerät im Gespräch".into()));
+        }
+        let swapped = group.swap_members(&self.provider, &self.signer, &leaves, &checked).map_err(mls)?;
+        group.merge_pending_commit(&self.provider).map_err(mls)?;
+        Ok(Started {
+            conversation: swapped.commit.tls_serialize_detached().map_err(mls)?,
+            welcome: swapped.welcome.tls_serialize_detached().map_err(mls)?,
+        })
     }
 
     /// Removes these people (every device of theirs) from the conversation; the commit goes to everyone who was in it,

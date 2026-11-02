@@ -131,6 +131,11 @@ impl Device {
         self.with(|d| d.add_members(&conversation, &key_packages)).map(|s| Started { conversation: s.conversation, welcome: s.welcome })
     }
 
+    /// -> Started { conversation: the commit for everyone else, welcome: for those devices }
+    pub fn take_in_again(&self, conversation: Vec<u8>, signature_keys: Vec<Vec<u8>>, key_packages: Vec<Vec<u8>>) -> Result<Started, CoreError> {
+        self.with(|d| d.take_in_again(&conversation, &signature_keys, &key_packages)).map(|s| Started { conversation: s.conversation, welcome: s.welcome })
+    }
+
     pub fn remove_members(&self, conversation: Vec<u8>, identities: Vec<String>) -> Result<Vec<u8>, CoreError> {
         self.with(|d| d.remove_members(&conversation, &identities))
     }

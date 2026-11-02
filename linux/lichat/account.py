@@ -884,6 +884,72 @@ class Account:
         for packet in packets:
             self.server.call("POST", "/v1/messages", {"to": everyone, "blob": b64(MLS + bytes(packet))})
 
+    TAKEN_IN_AGAIN = "Wieder ins Gespräch aufgenommen – neue Nachrichten sind ab hier lesbar."
+
+    def take_in_again(self, cid, username, devices=None):
+        """A member whose device reads nothing here any more – its state split off when two devices changed the group at
+        the same moment (Michelle 02.11.: „konnte nicht entschlüsselt werden“ for days). Those devices out and in again in
+        one commit, each with a fresh key package; the welcome replaces the stale group on their side (core: only forward,
+        only from someone who was in it). Nobody sees „entfernt“ in between. [devices]: ids or their beginnings – only
+        these (a device that is fine and runs an older LiChat would refuse the welcome); none named: all of theirs here.
+        Returns the devices taken in again."""
+        chat = self.chats[cid]
+        if chat.get("removed"):
+            raise LiChatError("Du bist nicht mehr in diesem Gespräch")
+        username = str(username).strip().lower()
+        if username == self.username:
+            raise LiChatError("Dich selbst nimmt ein anderes Mitglied wieder auf")
+        if username not in self.members(cid):
+            raise LiChatError(f"{username} ist nicht in diesem Gespräch")
+        conversation = bytes.fromhex(cid)
+        listed = self.directory(username)
+        here = {bytes(k) for k in self.device.device_keys(conversation, username)}
+        if devices:
+            chosen = []
+            for start in devices:
+                found = [d for d in listed if d.startswith(str(start).strip().lower())]
+                if len(found) != 1:
+                    raise LiChatError(f"Gerät „{start}“ von {username} {'nicht gefunden' if not found else 'nicht eindeutig'}")
+                if listed[found[0]] not in here:
+                    raise LiChatError(f"Gerät {found[0][:8]} von {username} ist in diesem Gespräch nicht dabei")
+                chosen.append(found[0])
+        else:
+            chosen = [d for d in listed if listed[d] in here]
+        chosen = sorted(set(chosen))
+        if not chosen:
+            raise LiChatError(f"Kein Gerät von {username} ist in diesem Gespräch")
+        packages = []
+        for device in chosen:
+            claimed = self.server.call("POST", f"/v1/key-packages/{urllib.parse.quote(username)}", {"device": device})["key_packages"]
+            match = [unb64(i["key_package"]) for i in claimed if i["device"] == device]
+            if not match:
+                raise LiChatError(f"Gerät {device[:8]} von {username} hat gerade keinen Schlüssel frei")
+            owner, key = lichat_core.Device.key_package_owner(match[0])
+            if owner != username or listed[device] != bytes(key):
+                raise LiChatError(f"Key-Package passt nicht zu {username} – nichts geändert")
+            packages.append(match[0])
+        with self.lock:
+            rest = sorted(set(self.targets(cid)) - set(chosen))
+            commit, welcome = self.device.take_in_again(conversation, [listed[d] for d in chosen], packages)
+            chat["roster"][username] = sorted(set(chat["roster"].get(username, [])) | set(chosen))
+            self._system(chat, f"Du hast {username} neu aufgenommen.")
+            payloads = [{"t": "roster", "devices": chat["roster"], "title": chat.get("title", "")}]
+            if chat.get("bild"):
+                payloads.append({"t": "gruppenbild", "bild": chat["bild"]})
+            if self.profiles["me"]:
+                payloads.append({"t": "profile", "bild": self.profiles["me"]})
+            if self.profiles.get("name"):
+                payloads.append({"t": "name", **self.profiles["name"]})
+            packets = [self.device.encrypt(conversation, self._payload(p)) for p in payloads]
+            self.save()
+            everyone = self.targets(cid)
+        if rest:
+            self.server.call("POST", "/v1/messages", {"to": rest, "blob": b64(MLS + bytes(commit))})
+        self.server.call("POST", "/v1/messages", {"to": chosen, "blob": b64(WELCOME + bytes(welcome))})
+        for packet in packets:
+            self.server.call("POST", "/v1/messages", {"to": everyone, "blob": b64(MLS + bytes(packet))})
+        return chosen
+
     def _group_message(self, cid, payload, line=None):
         chat = self.chats[cid]
         if chat.get("removed"):
@@ -2096,9 +2162,15 @@ class Account:
                 try:
                     if tag == WELCOME:
                         cid = bytes(self.device.join(body)).hex()
-                        self.chats.setdefault(cid, {"title": "", "roster": {}, "messages": []})
-                        joined += 1
-                        news.append({"chat": cid, "joined": True})
+                        if cid in self.chats:
+                            # taken in again (take_in_again, Michelle 02.11.): the same conversation, readable from here on
+                            self.chats[cid].pop("removed", None)
+                            line = self._system(self.chats[cid], self.TAKEN_IN_AGAIN)
+                            news.append({"chat": cid, "system": line["text"]})
+                        else:
+                            self.chats[cid] = {"title": "", "roster": {}, "messages": []}
+                            joined += 1
+                            news.append({"chat": cid, "joined": True})
                     elif tag == MLS:
                         news.extend(self._take(self.device.receive(body)))
                     else:
