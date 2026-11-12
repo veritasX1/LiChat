@@ -57,6 +57,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+// Built on Mike (JDK 21) as well: Kotlin's target pinned to Java's, or the two disagree.
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+android {
 
     // Bewegungen aller Li-Apps (card f97a1bd3): LiMaterial als gemeinsamer Quellordner (~/LiMaterial/README.md)
     sourceSets["main"].java.srcDirs(
