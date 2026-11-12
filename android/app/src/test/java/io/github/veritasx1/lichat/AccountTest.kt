@@ -203,6 +203,13 @@ httpd.serve_forever()
         val news = bernd.fetch().filter { it.kind != News.Kind.Receipt }
         assertEquals(listOf("Datei: Plan.pdf", "Sprachnachricht", "Foto"), news.map { it.text })
         assertEquals(document.toList(), bernd.openAttachment(news[0].attachment!!).toList())
+        // Olaf 12.11. (Erika, a 67 MB APK): the same through files, piece by piece – fetched anew and from the kept copy.
+        File(bernd.folder, "anhaenge/" + news[0].attachment!!.getString("id")).delete()
+        val out = File(bernd.folder, "geoeffnet-test/Plan.pdf")
+        bernd.openAttachmentTo(news[0].attachment!!, out)
+        assertEquals(document.toList(), out.readBytes().toList())
+        out.delete(); bernd.openAttachmentTo(news[0].attachment!!, out)
+        assertEquals(document.toList(), out.readBytes().toList())
         assertEquals(3.4, news[1].attachment!!.getDouble("dauer"), 0.001)
         val photo = bernd.openAttachment(news[2].attachment!!)
         val decoded = android.graphics.BitmapFactory.decodeByteArray(photo, 0, photo.size)
@@ -212,6 +219,9 @@ httpd.serve_forever()
         File(bernd.folder, "anhaenge/" + news[0].attachment!!.getString("id")).delete()
         path.writeBytes(path.readBytes().also { it[30] = (it[30].toInt() xor 1).toByte() })
         try { bernd.openAttachment(news[0].attachment!!); throw AssertionError("verändert muss scheitern") } catch (e: LiChatException) { }
+        File(bernd.folder, "anhaenge/" + news[0].attachment!!.getString("id")).delete()
+        try { bernd.openAttachmentTo(news[0].attachment!!, File(bernd.folder, "x/Plan.pdf")); throw AssertionError("verändert muss scheitern") } catch (e: LiChatException) { }
+        assertFalse(File(bernd.folder, "x/Plan.pdf").exists())
     }
 
     @Test

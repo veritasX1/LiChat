@@ -209,13 +209,29 @@ class Media(private val context: Context) {
         File(File(context.cacheDir, "geoeffnet"), "wiedergabe.m4a").delete()
     }
 
+    /** Where an opened file goes – only LiChat's cache. */
+    fun fileFor(info: JSONObject): File = File(File(context.cacheDir, "geoeffnet").apply { mkdirs() },
+        info.optString("name", "anhang").replace('/', '_').ifBlank { "anhang" })
+
     /** A video or a file opened in the app that can show it; the plain copy only in LiChat's cache. Null, or a problem. */
     fun view(bytes: ByteArray, info: JSONObject): String? {
-        val folder = File(context.cacheDir, "geoeffnet").apply { mkdirs() }
-        val file = File(folder, info.optString("name", "anhang").replace('/', '_').ifBlank { "anhang" })
+        val file = fileFor(info)
         file.writeBytes(bytes)
+        return viewFile(file, info)
+    }
+
+    /** Olaf 12.11.: an APK opens Android's installer (LiChat may hand it over: REQUEST_INSTALL_PACKAGES – Android asks once
+     *  whether LiChat may install apps). */
+    fun viewFile(file: File, info: JSONObject): String? {
+        val apk = file.name.endsWith(".apk", ignoreCase = true)
+        val mime = if (apk) "application/vnd.android.package-archive" else info.optString("mime", "application/octet-stream")
         val uri = FileProvider.getUriForFile(context, context.packageName + ".dateien", file)
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, info.optString("mime", "application/octet-stream"))
+        if (apk) {
+            val install = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            return runCatching { context.startActivity(install); null }.getOrElse { "Die Installation ließ sich nicht starten" }
+        }
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching { context.startActivity(Intent.createChooser(intent, info.optString("name")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); null }
             .getOrElse { "Keine App zum Öffnen gefunden" }

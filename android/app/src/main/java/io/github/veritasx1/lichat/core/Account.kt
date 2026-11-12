@@ -264,6 +264,27 @@ class Server(url: String, var token: String? = null) {
         }
     }
 
+    /** A big attachment straight into a file (Olaf 12.11.: Erika could not open a 67 MB file – the bytes were held in memory
+     *  several times over). Written as "….tmp" and renamed, readable only by LiChat. */
+    fun download(path: String, to: File) {
+        val connection = (URI(url + path).toURL().openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000; readTimeout = 120_000
+            token?.let { setRequestProperty("Authorization", "Bearer $it") }
+        }
+        val tmp = File(to.parentFile, to.name + ".tmp")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw LiChatException("Server: Fehler ($code)")
+            connection.inputStream.use { input -> tmp.outputStream().use { out -> input.copyTo(out, 256 * 1024); out.fd.sync() } }
+            tmp.setReadable(false, false); tmp.setReadable(true, true)
+            if (!tmp.renameTo(to)) throw LiChatException("${to.name} nicht gespeichert")
+        } catch (e: java.io.IOException) {
+            throw unreachable(e)
+        } finally {
+            tmp.delete(); connection.disconnect()
+        }
+    }
+
     /** Ends a waiting fetch at once – the network changed, a new connection is better than a dead one. */
     fun interrupt() {
         open?.disconnect()
@@ -1699,6 +1720,37 @@ class Account(val folder: File, private val key: ByteArray) {
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(unb64(info.getString("schluessel")), "AES"), GCMParameterSpec(128, sealed, 0, 12))
         cipher.updateAAD(ATTACHMENT_MAGIC)
         return cipher.doFinal(sealed, 12, sealed.size - 12)
+    }
+
+    /** Olaf 12.11.2026 („erika kann nichts aus LiChat herunterladen“, a 67 MB APK): the attachment through files – the sealed
+     *  copy is fetched into a file, checked and decrypted piece by piece into [out]; never the whole file in memory. */
+    fun openAttachmentTo(info: JSONObject, out: File) {
+        val id = info.getString("id")
+        val local = File(File(folder, "anhaenge").apply { mkdirs() }, id)
+        if (!local.exists()) server.download("/v1/anhaenge/$id", local)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(256 * 1024)
+        local.inputStream().use { input -> while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) } }
+        if (digest.digest().hex() != info.getString("sha256")) { local.delete(); throw LiChatException("Anhang beschädigt oder verändert") }
+        val iv = ByteArray(12)
+        local.inputStream().use { if (it.read(iv) != 12) throw LiChatException("Anhang beschädigt oder verändert") }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(unb64(info.getString("schluessel")), "AES"), GCMParameterSpec(128, iv))
+        cipher.updateAAD(ATTACHMENT_MAGIC)
+        out.parentFile?.mkdirs()
+        val tmp = File(out.parentFile, out.name + ".tmp")
+        try {
+            local.inputStream().use { input ->
+                input.skip(12)
+                tmp.outputStream().use { o ->
+                    while (true) { val n = input.read(buffer); if (n < 0) break; cipher.update(buffer, 0, n)?.let { o.write(it) } }
+                    o.write(cipher.doFinal())
+                }
+            }
+            if (!tmp.renameTo(out)) throw LiChatException("${out.name} nicht gespeichert")
+        } catch (e: javax.crypto.AEADBadTagException) {
+            throw LiChatException("Anhang beschädigt oder verändert")
+        } finally { tmp.delete() }
     }
 
     /** A one-time picture: "eigen" (I sent it), "neu", "geoeffnet" or "abgelaufen" (14 days unopened); else null. */

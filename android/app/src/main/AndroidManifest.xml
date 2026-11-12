@@ -3,6 +3,8 @@
 
     <!-- Only our own server – no push service, no third party (Olaf 09.10.). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Olaf 12.11.2026: an APK sent in LiChat (LiDio for Erika) opens Android's installer – without this, Android refuses. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- The standing connection: a foreground service of the type for messengers, started again after a restart. -->

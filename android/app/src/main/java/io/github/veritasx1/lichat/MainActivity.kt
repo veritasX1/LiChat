@@ -593,6 +593,12 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 else if (info.optString("art") == "sprache" && playing == info.optString("id")) {
                     if (media.isPlaying) { media.pause(); paused = true } else { media.resume(); paused = false }
                 }
+                // Olaf 12.11. (Erika, a 67 MB APK): files that are neither pictures nor voice go through a file, never all in memory.
+                else if (info.optString("art") != "bild" && info.optString("art") != "sprache")
+                    waitWork({ media.fileFor(info).also { acc.openAttachmentTo(info, it) } }) { file, error ->
+                        problem = error
+                        if (file != null) media.viewFile(file, info)?.let { problem = it }
+                    }
                 else waitWork({ acc.openAttachment(info) }) { bytes, error ->     // a download holds up nothing either
                     problem = error
                     if (bytes != null) when (info.optString("art")) {
@@ -773,9 +779,9 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                             // f056: into another app – text as text, an attachment as its file (only LiChat's cache, shared once)
                             waitWork({
                                 m.optJSONObject("anhang")?.let { info ->
-                                    val bytes = acc.openAttachment(info)
                                     val file = java.io.File(java.io.File(context.cacheDir, "geoeffnet").apply { mkdirs() },
-                                        info.optString("name", "anhang").replace('/', '_').ifBlank { "anhang" }).apply { writeBytes(bytes) }
+                                        info.optString("name", "anhang").replace('/', '_').ifBlank { "anhang" })
+                                    acc.openAttachmentTo(info, file)
                                     androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.dateien", file) to info.optString("mime", "application/octet-stream")
                                 }
                             }) { found, error ->
