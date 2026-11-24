@@ -466,6 +466,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.current = None        # the chosen conversation (hex id)
         self.composing = False     # „Neue Nachricht“: the An: line instead of a transcript
         self.seen = {}             # chat → number of messages already looked at (the blue dot)
+        self.notified = None       # chats with a notification up (None: not known yet – after a start all read ones go)
+        self.dock_count = None     # what the dock was last told (8db81f59)
         self.full_images = {}      # attachment id → the photo itself (sharp in the bubble, ed0686a1)
         self.loading_images = set()
         self.revealed = set()      # secret pictures tapped open – covered again after 10 s or on leaving the chat (f9e3f055)
@@ -1179,7 +1181,37 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.fill_list()
         self.show_conversation()
 
+    def update_dock(self):
+        """Karte 8db81f59: the dock shows the unread messages (com.canonical.Unity.LauncherEntry – Olaf's dock counts
+        nothing else), and a chat's notification goes once the chat is read – also when that happened on the phone."""
+        app = self.get_application()
+        if app is None or self.account is None or app.get_application_id() != APP_ID:
+            return False
+        if self.notified is None:
+            self.notified = set(self.account.chats)
+        try:
+            total = 0
+            for cid in list(self.account.chats):
+                n = self.account.unread(cid)
+                if n == 0:
+                    if cid in self.notified:
+                        app.withdraw_notification(f"lichat-{cid}")
+                        self.notified.discard(cid)
+                elif cid in self.account.filtered("alle"):
+                    total += n
+        except (KeyError, RuntimeError):
+            return False    # chats changing on the worker – the next fill comes
+        if total != self.dock_count:
+            conn = app.get_dbus_connection()
+            if conn is not None:
+                props = {"count": GLib.Variant("x", total), "count-visible": GLib.Variant("b", total > 0)}
+                conn.emit_signal(None, "/io/github/veritasx1/LiChat/dock", "com.canonical.Unity.LauncherEntry", "Update",
+                                 GLib.Variant("(sa{sv})", ("application://" + APP_ID + ".desktop", props)))
+                self.dock_count = total
+        return False
+
     def fill_list(self):
+        GLib.idle_add(self.update_dock)
         wanted = self.search.get_text().strip().lower() if hasattr(self, "search") else ""
         if hasattr(self, "pins"):
             self.fill_pins()
@@ -1511,7 +1543,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
             self.get_application().withdraw_notification(f"lichat-{cid}")     # read: its notification goes (2e35e6a3)
         if self.is_active() and self.get_visible():
             account = self.account
-            self.worker.do(lambda: account.mark_read(cid))
+            self.worker.do(lambda: account.mark_read(cid), lambda *_: self.update_dock())
         if chat.get("removed"):
             # Taken out of the group: the history stays readable, nothing more can be written.
             self.bubbles.append(Gtk.Label(label=f"{chat['removed']} hat dich aus dem Gespräch entfernt.", css_classes=["lichat-stamp"]))
@@ -2007,6 +2039,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
             note.set_priority(Gio.NotificationPriority.LOW)        # f021: sent „lautlos“ – no sound
         self.last_notification = note
         self.get_application().send_notification(f"lichat-{item['chat']}", note)
+        if self.notified is not None:
+            self.notified.add(item["chat"])
 
     def open_chat(self, cid):
         if cid in self.account.chats:
