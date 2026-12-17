@@ -3,6 +3,8 @@
 # Never while Gradle runs (the ThinkPad manages one big build at a time).
 set -e
 cd "$(dirname "$0")/../core"
+# no home paths in the library (panic locations): ~/.cargo and the repo show up as /build
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$HOME/Android/Sdk/ndk/28.2.13676358}"
 nice cargo ndk -t arm64-v8a -P 26 build -j 3 --release --features mobile
 nice cargo build -j 3 --release --features mobile
