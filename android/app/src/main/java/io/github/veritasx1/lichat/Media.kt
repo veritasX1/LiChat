@@ -46,7 +46,7 @@ class Media(private val context: Context) {
                     album = album, defer = defer)
             }
             !asFile && mime.startsWith("image/") -> {
-                val (jpeg, preview) = Pictures.photo(bytes)
+                val (jpeg, preview) = Pictures.photo(bytes, hoch = io.github.veritasx1.lichat.Settings.highQuality(context))
                 account.sendAttachment(cid, jpeg, name.substringBeforeLast('.') + ".jpg", "image/jpeg", "bild", preview = preview, once = once, secret = secret, caption = caption,
                     album = album, defer = defer)
             }

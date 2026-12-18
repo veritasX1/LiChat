@@ -75,6 +75,9 @@ object Settings {
     fun lock(context: Context) = prefs(context).getBoolean("sperre", false)
     fun setLock(context: Context, on: Boolean) = prefs(context).edit().putBoolean("sperre", on).apply()
     /** Seconds in the background before it locks again: 0, 60, 900 or 3600. */
+    /** 8abf9eea: photos in high quality (4096 px) instead of 2048 px – on by default, like iOS Messages. */
+    fun highQuality(context: Context) = prefs(context).getBoolean("fotos_hoch", true)
+    fun setHighQuality(context: Context, on: Boolean) = prefs(context).edit().putBoolean("fotos_hoch", on).apply()
     fun lockAfter(context: Context) = prefs(context).getInt("sperre_nach", 0)
     fun setLockAfter(context: Context, seconds: Int) = prefs(context).edit().putInt("sperre_nach", seconds).apply()
     /** A lock needs a screen lock on the phone (PIN, pattern, password) – else there is nothing to unlock with. */

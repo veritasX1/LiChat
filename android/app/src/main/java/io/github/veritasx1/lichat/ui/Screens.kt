@@ -2227,6 +2227,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    typing: Boolean = false, onTyping: (Boolean) -> Unit = {},
                    devices: List<Account.OwnDevice>? = null, linking: String? = null, onAddDevice: (String) -> Unit = {},
                    onRemoveDevice: (String) -> Unit = {}, onScanDevice: () -> Unit = {},
+                   highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
                    lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {}) {
     val colors = palette()
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars).verticalScroll(rememberScrollState())) {
@@ -2291,6 +2292,11 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             SwitchRow("Lesebestätigungen senden", receipts, onReceipts)
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             SwitchRow("Tipp-Anzeige senden", typing, onTyping)
+        }
+        // 8abf9eea: like iOS Messages (full quality unless „Bildmodus mit niedriger Qualität“) and Telegram/WhatsApp HD
+        Section("FOTOS", footer = "Hohe Qualität sendet Fotos bis 4096 Pixel, sonst bis 2048 Pixel (spart Daten). Ort, Kamera und Aufnahmezeit " +
+            "werden immer entfernt. Das unveränderte Original geht über „Datei“.") {
+            SwitchRow("Fotos in hoher Qualität senden", highQuality, onHighQuality)
         }
         // Several devices per person (card da5cbfcb): the list, „Gerät hinzufügen“ with the new device's code, sign out others.
         var adding by remember { mutableStateOf(false) }

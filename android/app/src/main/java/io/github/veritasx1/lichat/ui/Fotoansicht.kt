@@ -93,10 +93,12 @@ class Foto(val info: JSONObject? = null, val bytes: ByteArray? = null, val von: 
     val schluessel: String = info?.optString("id") ?: bytes.hashCode().toString()
 }
 
-/** The photos of a conversation for the viewer, oldest first – without one-time pictures (they keep their own sealed view). */
-fun fotosAus(messages: List<JSONObject>, name: (String) -> String): List<Foto> = messages.mapNotNull { m ->
+/** The photos of a conversation for the viewer, oldest first – without one-time pictures (they keep their own sealed view)
+ *  and without pixelated ones other than the tapped [geoeffnet] (a swipe must not uncover them). */
+fun fotosAus(messages: List<JSONObject>, geoeffnet: String = "", name: (String) -> String): List<Foto> = messages.mapNotNull { m ->
     val info = m.optJSONObject("anhang") ?: return@mapNotNull null
     if (info.optString("art") != "bild" || info.optBoolean("einmal") || m.optBoolean("einmal")) return@mapNotNull null
+    if (info.optBoolean("geheim") && info.optString("id") != geoeffnet) return@mapNotNull null
     Foto(info, von = name(m.optString("from")), zeit = m.optLong("at"))
 }.sortedBy { it.zeit }
 

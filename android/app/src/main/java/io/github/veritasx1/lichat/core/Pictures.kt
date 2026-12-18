@@ -44,10 +44,15 @@ object Pictures {
     fun withoutMetadata(source: ByteArray): ByteArray = jpeg(upright(source, Int.MAX_VALUE / 4), 95)
 
     /** A photo as it leaves (card 9780f3a0): upright, at most 2048 px, JPEG without EXIF – and a small preview (320 px). */
-    fun photo(source: ByteArray): Pair<ByteArray, ByteArray> {
-        val image = fit(upright(source, PHOTO_PX), PHOTO_PX)
-        return jpeg(image, 85) to jpeg(fit(image, 320), 70)
+    fun photo(source: ByteArray, hoch: Boolean = false): Pair<ByteArray, ByteArray> {
+        val px = if (hoch) HOCH_PX else PHOTO_PX
+        val image = fit(upright(source, px), px)
+        return jpeg(image, if (hoch) 92 else 85) to jpeg(fit(image, 320), 70)
     }
+
+    /** 8abf9eea „Originalqualität“ (Telegram/WhatsApp HD): up to 4096 px, JPEG 92 – still upright and without EXIF.
+     *  The untouched original goes as „Datei“. */
+    const val HOCH_PX = 4096
 
     /** The preview of a video: a frame from its first second, 320 px (MediaMetadataRetriever reads the file). */
     fun videoPreview(file: java.io.File): ByteArray? = runCatching {

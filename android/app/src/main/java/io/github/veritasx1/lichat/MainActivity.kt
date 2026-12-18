@@ -228,6 +228,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var preview by remember { mutableStateOf(Settings.preview(context)) }
     var lockOn by remember { mutableStateOf(Settings.lock(context)) }
     var lockAfter by remember { mutableStateOf(Settings.lockAfter(context)) }
+    var hochQualitaet by remember { mutableStateOf(Settings.highQuality(context)) }
     val locked by AppLock.locked
     var unrestricted by remember { mutableStateOf(runCatching { Settings.unrestricted(context) }.getOrDefault(true)) }
     var explaining by remember { mutableStateOf(false) }
@@ -352,7 +353,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 val part = album?.takeIf { !item.once && !item.secret }?.invoke(plain.indexOf(item) + 1)
                 if (item.markedUp && item.bytes != null) {
                     // the marked-up picture: a new JPEG, then the same way as every photo (upright, 2048 px, preview)
-                    val (jpeg, preview) = Pictures.photo(item.bytes)
+                    val (jpeg, preview) = Pictures.photo(item.bytes, hoch = Settings.highQuality(context))
                     acc.sendAttachment(cid, jpeg, "Foto.jpg", "image/jpeg", "bild", preview = preview, once = item.once, secret = item.secret,
                         caption = text, album = part, defer = true)
                 } else if (item.bytes != null)
@@ -598,7 +599,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 else if (info.optString("art") == "bild") {
                     val cid = chatId()
                     val alle = cid?.let { c -> runCatching { acc.chat(c).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrNull() }
-                        ?.let { io.github.veritasx1.lichat.ui.fotosAus(it) { from -> acc.display(from) } }.orEmpty()
+                        ?.let { io.github.veritasx1.lichat.ui.fotosAus(it, info.optString("id")) { from -> if (from == acc.username) "Du" else acc.display(from) } }.orEmpty()
                     val stelle = alle.indexOfFirst { it.info?.optString("id") == info.optString("id") }
                     photo = if (stelle >= 0) alle to stelle else listOf(io.github.veritasx1.lichat.ui.Foto(info)) to 0
                 }
@@ -849,6 +850,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             Page.Settings -> {
                 SettingsScreen(acc, preview, unrestricted, onPreview = { preview = it; Settings.setPreview(context, it) },
                     lock = lockOn, lockAfter = lockAfter, lockPossible = Settings.lockPossible(context),
+                    highQuality = hochQualitaet, onHighQuality = { on -> hochQualitaet = on; Settings.setHighQuality(context, on) },
                     onLock = { on -> lockOn = on; Settings.setLock(context, on); (context as? MainActivity)?.applyOverview() },
                     onLockAfter = { seconds -> lockAfter = seconds; Settings.setLockAfter(context, seconds) },
                     onPicture = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
