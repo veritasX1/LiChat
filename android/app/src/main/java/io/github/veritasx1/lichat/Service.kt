@@ -311,6 +311,11 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             runCatching { LiChatService.start(context) }
+            // 9f07ed48: „LiChat wurde aktualisiert“ after our own update
+            if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) runCatching {
+                li.aktualisierung.LiUpdate.nachAktualisierung(context, Notifications.appName(context), R.drawable.ic_stat_lichat,
+                    Intent(context, MainActivity::class.java))
+            }
         }
     }
 }

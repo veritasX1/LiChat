@@ -200,6 +200,7 @@ class MainActivity : ComponentActivity() {
     private fun aktualisieren(intent: Intent?) {
         if (intent?.action != li.aktualisierung.LiUpdate.AKTION || BuildConfig.UPDATE_QUELLE.isEmpty()) return
         intent.action = null
+        setIntent(Intent(this, MainActivity::class.java))   // a rotation must not start it again
         android.widget.Toast.makeText(this, "Update wird geladen …", android.widget.Toast.LENGTH_SHORT).show()
         Thread({
             val ergebnis = runCatching { li.aktualisierung.LiUpdate.installierenAusMitteilung(this, BuildConfig.UPDATE_QUELLE) }
@@ -213,6 +214,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Hub.visible = true
+        // 9f07ed48: back from „Unbekannte Apps installieren“ with the permission given – the update goes on by itself
+        if (BuildConfig.UPDATE_QUELLE.isNotEmpty() && li.aktualisierung.LiUpdate.wartet(this))
+            aktualisieren(Intent(li.aktualisierung.LiUpdate.AKTION))
     }
 
     override fun onPause() {
