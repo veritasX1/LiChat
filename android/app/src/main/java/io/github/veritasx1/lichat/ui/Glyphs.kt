@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
 /** LiChat's symbols – the same drawings as LiMail (Li-Gestaltung), drawn in the manner of SF Symbols (regular weight, round ends) – no Apple artwork. */
-enum class Glyph { Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker }
+enum class Glyph { Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -220,6 +220,10 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
         Glyph.Share -> {  // Apple's share: an open box, an arrow out of it
             line(8.5f to 9.5f, 6f to 9.5f, 6f to 21f, 18f to 21f, 18f to 9.5f, 15.5f to 9.5f)
             line(12f to 14f, 12f to 2.5f); line(8f to 6.5f, 12f to 2.5f, 16f to 6.5f)
+        }
+        Glyph.Save -> {  // Apple's square.and.arrow.down: the open box, the arrow into it (8abf9eea Sichern)
+            line(8.5f to 9.5f, 6f to 9.5f, 6f to 21f, 18f to 21f, 18f to 9.5f, 15.5f to 9.5f)
+            line(12f to 2.5f, 12f to 15f); line(8f to 11f, 12f to 15f, 16f to 11f)
         }
         Glyph.Plus -> { line(12f to 5f, 12f to 19f); line(5f to 12f, 19f to 12f) }
         Glyph.Mic -> {  // microphone: capsule, cup, stand

@@ -1880,16 +1880,6 @@ fun sizeText(size: Long): String = when {
     else -> "%.1f MB".format(Locale.GERMANY, size / 1048576.0)
 }
 
-/** A photo full-screen inside LiChat (no gallery app gets the plain picture); a tap closes it. */
-@Composable
-fun PhotoViewer(bytes: ByteArray, onClose: () -> Unit) {
-    val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
-    Box(Modifier.liZoomFlaeche().fillMaxSize().background(Color.Black).clickable(onClick = onClose).semantics { contentDescription = "Foto, tippen zum Schließen" },
-        contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-    }
-}
-
 /** The ⊕ choices, as an action sheet from the bottom with „Abbrechen“ (iOS 18). */
 @Composable
 fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Unit, onCamera: (() -> Unit)? = null,

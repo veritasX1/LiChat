@@ -232,7 +232,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var unrestricted by remember { mutableStateOf(runCatching { Settings.unrestricted(context) }.getOrDefault(true)) }
     var explaining by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
-    var photo by remember { mutableStateOf<ByteArray?>(null) }
+    var photo by remember { mutableStateOf<Pair<List<io.github.veritasx1.lichat.ui.Foto>, Int>?>(null) }   // 8abf9eea: the chat's photos, the tapped one
     var recording by remember { mutableStateOf<Int?>(null) }
     // f0-12: a recording kept to hear first (bytes, seconds, wave) and whether it plays now – only in memory
     var recorded by remember { mutableStateOf<Triple<ByteArray, Double, List<Int>>?>(null) }
@@ -594,7 +594,15 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     if (media.isPlaying) { media.pause(); paused = true } else { media.resume(); paused = false }
                 }
                 // Olaf 12.11. (Erika, a 67 MB APK): files that are neither pictures nor voice go through a file, never all in memory.
-                else if (info.optString("art") != "bild" && info.optString("art") != "sprache")
+                // 8abf9eea: a photo opens the viewer at once (it loads itself, the preview shows meanwhile), with all the chat's photos
+                else if (info.optString("art") == "bild") {
+                    val cid = chatId()
+                    val alle = cid?.let { c -> runCatching { acc.chat(c).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrNull() }
+                        ?.let { io.github.veritasx1.lichat.ui.fotosAus(it) { from -> acc.display(from) } }.orEmpty()
+                    val stelle = alle.indexOfFirst { it.info?.optString("id") == info.optString("id") }
+                    photo = if (stelle >= 0) alle to stelle else listOf(io.github.veritasx1.lichat.ui.Foto(info)) to 0
+                }
+                else if (info.optString("art") != "sprache")
                     waitWork({ media.fileFor(info).also { acc.openAttachmentTo(info, it) } }) { file, error ->
                         problem = error
                         if (file != null) media.viewFile(file, info)?.let { problem = it }
@@ -602,7 +610,6 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 else waitWork({ acc.openAttachment(info) }) { bytes, error ->     // a download holds up nothing either
                     problem = error
                     if (bytes != null) when (info.optString("art")) {
-                        "bild" -> photo = bytes
                         "sprache" -> {
                             playing = info.optString("id"); paused = false; media.play(bytes) { playing = null; paused = false }
                             val length = media.progress()?.second?.takeIf { it > 0 }?.let { it / 1000.0 }
@@ -908,7 +915,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 }, onTakePack = signal?.let { s -> { signalAsk = s.getString("id") to s.getString("key") } }, onClose = { stickerTapped = null })
             }
         }
-        li.material.LiErscheinen(photo, li.material.LiAuftrittArt.ZOOM) { bytes -> BackHandler { photo = null }; PhotoViewer(bytes) { photo = null } }   // zooms out of the tapped photo (card f97a1bd3)
+        li.material.LiErscheinen(photo, li.material.LiAuftrittArt.ZOOM) { (fotos, start) -> BackHandler { photo = null }
+            io.github.veritasx1.lichat.ui.Fotoansicht(fotos, start, laden = { i -> account?.openAttachment(i) ?: throw LiChatException("kein Konto") }) { photo = null } }   // zooms out of the tapped photo (card f97a1bd3)
         stagedOpen?.let { index -> staged.getOrNull(index)?.let { item ->
             if (markingUp && item.bytes != null) io.github.veritasx1.lichat.ui.MarkupEditor(item.bytes, onCancel = { markingUp = false }) { marked ->
                 markingUp = false
