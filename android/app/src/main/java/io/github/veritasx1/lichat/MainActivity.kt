@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -48,6 +49,7 @@ import io.github.veritasx1.lichat.ui.LocalPalette
 import io.github.veritasx1.lichat.ui.NewMessage
 import io.github.veritasx1.lichat.ui.Palette
 import io.github.veritasx1.lichat.ui.SettingsScreen
+import io.github.veritasx1.lichat.ui.UPDATE_SUCHT
 import io.github.veritasx1.lichat.ui.SetupScreen
 import java.util.concurrent.Executors
 import org.json.JSONObject
@@ -239,6 +241,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     val version by Hub.changes.collectAsState()
     val serverProblem by Hub.problem.collectAsState()
     var problem by remember { mutableStateOf<String?>(null) }
+    var updateHinweis by remember { mutableStateOf<String?>(null) }
     val connected by Hub.connected.collectAsState()
     // Back online: a „no connection“ line is out of date – what failed is sent again by the service (8e7a493b, 72c8a716).
     LaunchedEffect(connected) { if (connected && problem in UNREACHABLE) problem = null }
@@ -874,11 +877,16 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     highQuality = hochQualitaet, onHighQuality = { on -> hochQualitaet = on; Settings.setHighQuality(context, on) },
                     updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() }, version = BuildConfig.VERSION_NAME,
                     onUpdates = { on -> updatesAn = on; Settings.setUpdates(context, on) },
+                    updateStatus = updateHinweis,
                     onUpdateNow = {
+                        updateHinweis = UPDATE_SUCHT
                         waitWork({ li.aktualisierung.LiUpdate.pruefen(context, BuildConfig.UPDATE_QUELLE) }) { stand, error ->
-                            if (error != null) problem = "Keine Verbindung zu lisoftware.de"
-                            else if (stand == null) problem = "LiChat ${BuildConfig.VERSION_NAME} ist aktuell."
-                            else context.startActivity(Intent(context, MainActivity::class.java).setAction(li.aktualisierung.LiUpdate.AKTION)
+                            updateHinweis = when {
+                                error != null -> "Keine Verbindung zu lisoftware.de"
+                                stand == null -> "LiChat ${BuildConfig.VERSION_NAME} ist aktuell."
+                                else -> "LiChat ${stand.version} ist verfügbar."
+                            }
+                            if (error == null && stand != null) context.startActivity(Intent(context, MainActivity::class.java).setAction(li.aktualisierung.LiUpdate.AKTION)
                                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
                         }
                     },
@@ -898,6 +906,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     onRemoveDevice = { id -> work({ acc.removeMyDevice(id); acc.myDevices() }) { list, error -> problem = error; list?.let { devices = it } } },
                     onScanDevice = { startScan("koppeln") })
                 LaunchedEffect(Unit) { work({ acc.myDevices() }) { list, _ -> devices = list ?: emptyList() } }
+                DisposableEffect(Unit) { onDispose { updateHinweis = null } }
             }
         } }
         }

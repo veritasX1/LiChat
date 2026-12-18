@@ -2220,6 +2220,8 @@ fun Section(header: String?, footer: String? = null, content: @Composable () -> 
 
 // ---------------------------------------------------------------------------------------------- settings
 
+const val UPDATE_SUCHT = "Suche nach Update …"
+
 @Composable
 fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, onPreview: (Boolean) -> Unit, onPicture: () -> Unit,
                    onUnrestrict: () -> Unit, onBack: () -> Unit, notifying: Boolean = true, onNotifications: () -> Unit = {},
@@ -2228,7 +2230,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    devices: List<Account.OwnDevice>? = null, linking: String? = null, onAddDevice: (String) -> Unit = {},
                    onRemoveDevice: (String) -> Unit = {}, onScanDevice: () -> Unit = {},
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
-                   updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, version: String = "",
+                   updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, version: String = "", updateStatus: String? = null,
                    lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {}) {
     val colors = palette()
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars).verticalScroll(rememberScrollState())) {
@@ -2304,8 +2306,12 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             "Gerätedaten. Vor der Installation prüft LiChat Prüfsumme und Signatur.") {
             SwitchRow("Automatisch nach Updates suchen", updates, onUpdates)
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
-            BasicText("Jetzt nach Update suchen", style = style(17f, 400, colors.blue),
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onUpdateNow).padding(16.dp))
+            // 62d4acfe: the answer shows right here (like iOS „Softwareupdate“), not later in a chat
+            val suchtGerade = updateStatus == UPDATE_SUCHT
+            Column(Modifier.fillMaxWidth().clickable(enabled = !suchtGerade, role = Role.Button, onClick = onUpdateNow).padding(16.dp)) {
+                BasicText("Jetzt nach Update suchen", style = style(17f, 400, if (suchtGerade) colors.secondary else colors.blue))
+                if (updateStatus != null) BasicText(updateStatus, style = style(13f, 400, colors.secondary), modifier = Modifier.padding(top = 4.dp))
+            }
         }
         // Several devices per person (card da5cbfcb): the list, „Gerät hinzufügen“ with the new device's code, sign out others.
         var adding by remember { mutableStateOf(false) }
