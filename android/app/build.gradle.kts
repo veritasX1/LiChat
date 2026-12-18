@@ -21,8 +21,10 @@ android {
         applicationId = "io.github.veritasx1.lichat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.0.6"
+        versionCode = 9
+        versionName = "1.0.7"
+        // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
+        buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -46,6 +48,7 @@ android {
         }
         release {
             manifestPlaceholders["appLabel"] = "LiChat"
+            buildConfigField("String", "UPDATE_QUELLE", "\"https://lisoftware.de/lichat/download/\"")
             signingConfig = if (keystoreProperties.isNotEmpty()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             // Not shrunk for now: JNA and the uniffi bindings work by reflection – safe first, smaller later.
             isMinifyEnabled = false

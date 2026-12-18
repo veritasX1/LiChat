@@ -78,6 +78,9 @@ object Settings {
     /** 8abf9eea: photos in high quality (4096 px) instead of 2048 px – on by default, like iOS Messages. */
     fun highQuality(context: Context) = prefs(context).getBoolean("fotos_hoch", true)
     fun setHighQuality(context: Context, on: Boolean) = prefs(context).edit().putBoolean("fotos_hoch", on).apply()
+    /** 9f07ed48: look for updates on lisoftware.de by itself (release build only) – on by default, like Signal's APK. */
+    fun updates(context: Context) = prefs(context).getBoolean("updates", true)
+    fun setUpdates(context: Context, on: Boolean) = prefs(context).edit().putBoolean("updates", on).apply()
     fun lockAfter(context: Context) = prefs(context).getInt("sperre_nach", 0)
     fun setLockAfter(context: Context, seconds: Int) = prefs(context).edit().putInt("sperre_nach", seconds).apply()
     /** A lock needs a screen lock on the phone (PIN, pattern, password) – else there is nothing to unlock with. */
@@ -192,8 +195,20 @@ class LiChatService : Service() {
             watchNetwork()
             Thread(::listen, "LiChat-Verbindung").start()
             Thread(::planned, "LiChat-Geplant").start()
+            Thread(::updates, "LiChat-Update").start()
         }
         return START_STICKY
+    }
+
+    /** 9f07ed48: once an hour LiUpdate is asked; it looks at most every 12 h and says „Update verfügbar“ once per version. */
+    private fun updates() {
+        while (running) {
+            if (BuildConfig.UPDATE_QUELLE.isNotEmpty() && Settings.updates(this)) runCatching {
+                li.aktualisierung.LiUpdate.imHintergrund(this, BuildConfig.UPDATE_QUELLE, Notifications.appName(this), R.drawable.ic_stat_lichat,
+                    Intent(this, MainActivity::class.java))
+            }
+            try { Thread.sleep(3600_000) } catch (_: InterruptedException) { return }
+        }
     }
 
     /** f020: every 15 s whatever was planned and is due goes out („Später senden“) – beside the fetch, never holding it up. */

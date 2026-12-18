@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
         java.io.File(cacheDir, "geoeffnet").deleteRecursively()
         opened.value = intent.getStringExtra("gespraech")
         incoming.value = intent
+        aktualisieren(intent)
         runCatching { LiChatService.start(this) }
         setContent { LiChatApp(opened, incoming = incoming) }
     }
@@ -192,6 +193,21 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         intent.getStringExtra("gespraech")?.let { opened.value = it }
         incoming.value = intent
+        aktualisieren(intent)
+    }
+
+    /** 9f07ed48: the tap on „Update verfügbar“ – fetch (if not yet there), check, install; LiChat is visible for Android's question. */
+    private fun aktualisieren(intent: Intent?) {
+        if (intent?.action != li.aktualisierung.LiUpdate.AKTION || BuildConfig.UPDATE_QUELLE.isEmpty()) return
+        intent.action = null
+        android.widget.Toast.makeText(this, "Update wird geladen …", android.widget.Toast.LENGTH_SHORT).show()
+        Thread({
+            val ergebnis = runCatching { li.aktualisierung.LiUpdate.installierenAusMitteilung(this, BuildConfig.UPDATE_QUELLE) }
+            runOnUiThread {
+                val text = ergebnis.fold({ neu -> if (neu) null else "LiChat ist schon aktuell." }, { "Update nicht möglich: ${it.message}" })
+                text?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }, "LiChat-Aktualisieren").start()
     }
 
     override fun onResume() {
@@ -229,6 +245,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var lockOn by remember { mutableStateOf(Settings.lock(context)) }
     var lockAfter by remember { mutableStateOf(Settings.lockAfter(context)) }
     var hochQualitaet by remember { mutableStateOf(Settings.highQuality(context)) }
+    var updatesAn by remember { mutableStateOf(Settings.updates(context)) }
     val locked by AppLock.locked
     var unrestricted by remember { mutableStateOf(runCatching { Settings.unrestricted(context) }.getOrDefault(true)) }
     var explaining by remember { mutableStateOf(false) }
@@ -851,6 +868,16 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 SettingsScreen(acc, preview, unrestricted, onPreview = { preview = it; Settings.setPreview(context, it) },
                     lock = lockOn, lockAfter = lockAfter, lockPossible = Settings.lockPossible(context),
                     highQuality = hochQualitaet, onHighQuality = { on -> hochQualitaet = on; Settings.setHighQuality(context, on) },
+                    updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() }, version = BuildConfig.VERSION_NAME,
+                    onUpdates = { on -> updatesAn = on; Settings.setUpdates(context, on) },
+                    onUpdateNow = {
+                        waitWork({ li.aktualisierung.LiUpdate.pruefen(context, BuildConfig.UPDATE_QUELLE) }) { stand, error ->
+                            if (error != null) problem = "Keine Verbindung zu lisoftware.de"
+                            else if (stand == null) problem = "LiChat ${BuildConfig.VERSION_NAME} ist aktuell."
+                            else context.startActivity(Intent(context, MainActivity::class.java).setAction(li.aktualisierung.LiUpdate.AKTION)
+                                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                        }
+                    },
                     onLock = { on -> lockOn = on; Settings.setLock(context, on); (context as? MainActivity)?.applyOverview() },
                     onLockAfter = { seconds -> lockAfter = seconds; Settings.setLockAfter(context, seconds) },
                     onPicture = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
