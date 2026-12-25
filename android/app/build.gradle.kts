@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.veritasx1.lichat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.0.12"
+        versionCode = 20
+        versionName = "1.0.18"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -43,6 +43,8 @@ android {
         // The test build lives next to a real LiChat (Michelle Z5 c): own package and name.
         debug {
             applicationIdSuffix = ".test"
+            // -Pmessung: the same test app, but not debuggable – only so its CPU load counts (07ecc820: debug code is interpreted)
+            isDebuggable = !project.hasProperty("messung")
             versionNameSuffix = "-test"
             manifestPlaceholders["appLabel"] = "LiChat Test"
         }

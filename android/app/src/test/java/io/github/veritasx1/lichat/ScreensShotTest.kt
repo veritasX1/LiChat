@@ -581,6 +581,52 @@ httpd.serve_forever()
         assertEquals("wer? ••• Plan", io.github.veritasx1.lichat.core.describe(erika.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }).substringAfter("Freitag – "))
     }
 
+    /** 07ecc820: invisible ink – grains instead of letters, a tap drives them apart, after a while and on leaving it is covered again. */
+    @Test
+    fun invisibleInk() {
+        bernd.send(cid, "Wir schenken Erika die Karten fürs Konzert, aber psst, sie weiß noch nichts davon!", effect = "tinte")
+        bernd.send(cid, "Der Mörder ist ||immer der Gärtner||, wetten?")
+        erika.fetch()
+        erika.send(cid, "Ich bringe die Torte mit", effect = "tinte")
+        fun letters() = compose.onAllNodes(androidx.compose.ui.test.hasText("Ich bringe die Torte mit")).fetchSemanticsNodes().size
+        val ink = { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(io.github.veritasx1.lichat.ui.INK_WORDS))[0] }
+        var dark by androidx.compose.runtime.mutableStateOf(false)
+        var there by androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(dark)) { if (there) ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }) } }
+        compose.waitForIdle()
+        for (d in listOf(true, false)) {
+            dark = d
+            compose.waitForIdle()
+            if (out != null) captureScreenRoboImage("$out/2m-tinte-${if (d) "dunkel" else "hell"}.png")
+        }
+        assertEquals(0, letters())
+        val shown = io.github.veritasx1.lichat.ui.formattedText("a ||geheim||", androidx.compose.ui.graphics.Color.Blue, androidx.compose.ui.graphics.Color.Black, false)
+        assertTrue("covered letters are not drawn", shown.spanStyles.any { it.item.color == androidx.compose.ui.graphics.Color.Transparent && it.start == 2 && it.end == shown.length })
+        compose.mainClock.autoAdvance = false
+        ink().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        for (k in 1..3) {
+            compose.mainClock.advanceTimeBy(if (k == 1) 180 else 170)
+            if (out != null) captureScreenRoboImage("$out/2m-tinte-stiebt-$k.png")
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(1, letters())
+        if (out != null) captureScreenRoboImage("$out/2m-tinte-offen.png")
+        // it covers itself again …
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(12))
+        compose.waitForIdle()
+        assertEquals(0, letters())
+        // … and at once when the conversation is left
+        ink().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(1, letters())
+        there = false
+        compose.waitForIdle()
+        there = true
+        compose.waitForIdle()
+        assertEquals(0, letters())
+    }
+
     /** f028: „87,60/4 =“ – „= 21,9“ above the input, a tap puts it in. */
     @Test
     fun sumOffered() {
@@ -669,8 +715,12 @@ httpd.serve_forever()
     fun sendOptions() {
         var sent: Triple<String, Boolean, Long?>? = null
         var effect: String? = null
-        shot("2i-sendeoptionen") { androidx.compose.foundation.layout.Column {
-            io.github.veritasx1.lichat.ui.InputBar({}, draft = "Psst", onSendWith = { text, silent, later, e -> sent = Triple(text, silent, later); effect = e }) } }
+        val options = io.github.veritasx1.lichat.ui.SendOptions()
+        shot("2i-sendeoptionen") {
+            androidx.compose.foundation.layout.Column {
+                io.github.veritasx1.lichat.ui.InputBar({}, draft = "Psst", onSendWith = { text, silent, later, e -> sent = Triple(text, silent, later); effect = e }, sendOptions = options) }
+            io.github.veritasx1.lichat.ui.SendOptionSheets(options)
+        }
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Senden")).performTouchInput { longClick() }
         compose.waitForIdle()
         compose.onNodeWithText("Lautlos senden").performClick()
@@ -702,6 +752,71 @@ httpd.serve_forever()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Mit Konfetti senden")).performClick()
         compose.waitForIdle()
         assertEquals("Alles Gute" to "konfetti", sent?.first to effect)
+    }
+
+    /** 3a46c0cb: status bar and gesture bar, normal and largest type – every button of the send sheets stays whole between the bars, in the app's own window. */
+    @Test
+    fun sendSheetsBetweenTheBars() {
+        lateinit var view: android.view.View
+        var scale by androidx.compose.runtime.mutableStateOf(1f)
+        var sent: Pair<String, String?>? = null
+        compose.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            CompositionLocalProvider(LocalPalette provides Palette(false), androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, scale)) {
+                ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, onSendWith = { text, _, _, _, e -> sent = text to e })
+            }
+        }
+        compose.waitForIdle()
+        val bar = 126
+        compose.runOnIdle {
+            val insets = androidx.core.view.WindowInsetsCompat.Builder()
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, bar, 0, 0))
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), androidx.core.graphics.Insets.of(0, 0, 0, bar)).build()
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(view, insets)
+        }
+        fun whole(matcher: androidx.compose.ui.test.SemanticsMatcher, least: Float) {
+            val node = compose.onNode(matcher).fetchSemanticsNode()
+            val box = node.boundsInWindow
+            val name = "${matcher.description} at $scale: $box in ${view.height}"
+            assertEquals(name, node.size.height.toFloat(), box.height, 1f)                      // nothing cut off
+            assertTrue(name, box.height >= least * node.layoutInfo.density.density - 1f)
+            assertTrue(name, box.top >= bar && box.bottom <= view.height - bar)
+        }
+        for (s in listOf(1f, 2f)) {
+            scale = s
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Nachricht")).performTextInput("Alles Gute")
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Senden")).performTouchInput { longClick() }
+            compose.waitForIdle()
+            compose.onNode(androidx.compose.ui.test.isDialog()).assertDoesNotExist()
+            whole(androidx.compose.ui.test.hasText("Abbrechen"), 40f)
+            if (out != null) captureScreenRoboImage("$out/2i-sendemenue-$s.png")
+            compose.onNodeWithText("Später senden …").performClick()
+            compose.waitForIdle()
+            whole(androidx.compose.ui.test.hasText("Abbrechen"), 40f)
+            compose.onNodeWithText("Abbrechen").performClick()
+            compose.waitForIdle()
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Senden")).performTouchInput { longClick() }
+            compose.waitForIdle()
+            compose.onNodeWithText("Mit Effekt senden …").performClick()
+            compose.waitForIdle()
+            compose.onNode(androidx.compose.ui.test.isDialog()).assertDoesNotExist()
+            for (group in listOf("Bildschirm", "Text", "Blase")) {
+                compose.onNodeWithText(group).performClick()
+                compose.waitForIdle()
+                whole(androidx.compose.ui.test.hasContentDescription("Abbrechen"), 40f)
+                whole(androidx.compose.ui.test.hasContentDescription("Mit ", substring = true) and androidx.compose.ui.test.hasContentDescription(" senden", substring = true), 44f)
+                if (out != null) captureScreenRoboImage("$out/2l-effekte-$group-$s.png")
+            }
+            compose.onNodeWithText("Unsichtbare Tinte").performScrollTo().performClick()
+            compose.waitForIdle()
+            if (out != null) captureScreenRoboImage("$out/2l-effekte-Tinte-$s.png")
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Mit Unsichtbare Tinte senden")).performClick()
+            compose.waitForIdle()
+            assertEquals("Alles Gute" to "tinte", sent)
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Mit ", substring = true) and androidx.compose.ui.test.hasContentDescription(" senden", substring = true)).assertDoesNotExist()
+            sent = null
+        }
     }
 
     /** f0-01/30a02f81: the ⊕ menu like iOS 17 – round coloured symbols over the faded chat, a tap beside it closes it. */

@@ -14,7 +14,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -42,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import io.github.veritasx1.lichat.core.SCREEN_EFFECTS
 import io.github.veritasx1.lichat.core.TEXT_EFFECTS
@@ -201,7 +205,19 @@ fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
         if (kind !in SCREEN_EFFECTS && kind !in TEXT_EFFECTS) Effects.bubble = "vorschau" to replay
     }
     LaunchedEffect(Unit) { choose(chosen) }
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color(0xFF101012))) {
+    // dark up to the edges: the clock and the battery white while it is open
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        var context = view.context
+        while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
+        val bars = (context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val before = bars?.let { it.isAppearanceLightStatusBars to it.isAppearanceLightNavigationBars }
+        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose { before?.let { (status, navigation) -> bars.isAppearanceLightStatusBars = status; bars.isAppearanceLightNavigationBars = navigation } }
+    }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color(0xFF101012))
+        .pointerInput(Unit) { detectTapGestures { } }) {      // no tap reaches the chat behind
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()
             .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.systemBars).padding(16.dp)) {
             androidx.compose.foundation.text.BasicText("Mit Effekt senden", style = style(17f, 600, Color.White),
@@ -209,21 +225,34 @@ fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
             // Blase | Bildschirm | Text
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0x33FFFFFF)).padding(2.dp)) {
                 EFFECT_GROUPS.forEachIndexed { k, (name, kinds) ->
-                    androidx.compose.foundation.text.BasicText(name, style = style(15f, if (group == k) 600 else 400, Color.White)
-                        .copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                    // three fit side by side up to 130 % type, beyond that they stay that size instead of breaking „Bildschirm“ (3a46c0cb)
+                    val type = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                    androidx.compose.foundation.text.BasicText(name, style = style(15f * minOf(1f, 1.3f / type), if (group == k) 600 else 400, Color.White)
+                        .copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 1,
                         modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if (group == k) Color(0x55FFFFFF) else Color.Transparent)
                             .clickable(role = androidx.compose.ui.semantics.Role.Tab) { group = k; choose(kinds[0]) }.padding(vertical = 7.dp)
                             .semantics { selected = group == k })
                 }
             }
+            // Large type: the list scrolls and leaves room for the preview, ✕ and ↑ stay (3a46c0cb)
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) { val room = maxHeight
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
             // the preview: my own message with the chosen effect
             androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                androidx.compose.foundation.text.BasicText(text, style = style(17f, 400, Color.White), maxLines = 6,
+                // „Unsichtbare Tinte“ here as it will arrive: covered, a tap shows the text for a moment
+                var peeking by androidx.compose.runtime.remember(chosen, replay) { mutableStateOf(false) }
+                LaunchedEffect(peeking) { if (peeking) { kotlinx.coroutines.delay(3000); peeking = false } }
+                val ink = if (chosen == "tinte") rememberInk(peeking) else null
+                androidx.compose.foundation.text.BasicText(text, style = style(17f, 400, if (ink == null || ink.letters) Color.White else Color.Transparent), maxLines = 6,
+                    onTextLayout = { ink?.layout = it },
                     modifier = Modifier.bubbleEffect(chosen, "vorschau").textEffect(chosen)
-                        .clip(RoundedCornerShape(18.dp)).background(colors.blue).padding(horizontal = 12.dp, vertical = 7.dp)
-                        .then(if (chosen == "tinte") Modifier.background(Color(0x99FFFFFF), RoundedCornerShape(4.dp)) else Modifier)
+                        .clip(RoundedCornerShape(18.dp)).background(colors.blue)
+                        .then(if (ink != null) Modifier.clickable { peeking = !peeking } else Modifier).padding(horizontal = 12.dp, vertical = 7.dp)
+                        .then(if (ink != null) Modifier.ink(ink, listOf(androidx.compose.ui.text.TextRange(0, text.length)), Color.White) else Modifier)
                         .semantics { contentDescription = "Vorschau: $text mit ${io.github.veritasx1.lichat.core.EFFECTS[chosen]}" })
             }
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().heightIn(max = maxOf(room - 140.dp, room / 2))
+                .verticalScroll(androidx.compose.runtime.key(group) { androidx.compose.foundation.rememberScrollState() })) {
             EFFECT_GROUPS[group].second.forEach { kind ->
                 androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(if (kind == chosen) Color(0x33FFFFFF) else Color.Transparent)
@@ -232,7 +261,8 @@ fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
                     androidx.compose.foundation.text.BasicText(io.github.veritasx1.lichat.core.EFFECTS[kind] ?: kind, style = style(17f, 400, Color.White), modifier = Modifier.weight(1f))
                     if (kind == chosen) GlyphIcon(Glyph.Check, Color.White, 18.dp)
                 }
-            }
+            } }
+            } }
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.foundation.layout.Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x33FFFFFF))
                     .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onCancel).semantics { contentDescription = "Abbrechen" },

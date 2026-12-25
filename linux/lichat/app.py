@@ -13,6 +13,7 @@ window keeps LiChat running in the background (GNOME notifications); it starts a
 
 import json
 import math
+import io
 import os
 import re
 import queue
@@ -22,6 +23,8 @@ import tempfile
 import threading
 import urllib.parse
 import time
+import traceback
+from functools import lru_cache
 from pathlib import Path
 
 import gi
@@ -32,8 +35,9 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango  # 
 
 from .calc import suggestion  # noqa: E402
 from .formatting import formatted, preview_text  # noqa: E402
+from .ink import InkBubble, seconds_shown  # noqa: E402
 from .recorder import Recorder  # noqa: E402
-from .sticker_view import StickerUI  # noqa: E402
+from .sticker_view import StickerUI, hang  # noqa: E402
 
 from .account import (ALBUM_MAX, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, Account, LiChatError,  # noqa: E402
                       complete_server, emoji_only, find_links, short, unb64)
@@ -48,6 +52,9 @@ ONCE_ON_DESKTOP = False
 
 DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False}
 GAP = 15 * 60          # a time stamp over the bubbles after this much quiet (like Messages)
+BUBBLE_PIXELS = 720    # the longer side of a photo kept for its bubble
+IMAGES_KEPT = 40       # photos of other chats that stay ready after a switch
+PAGE = 120             # 0032c287: bubbles drawn at once – earlier ones come in pieces when scrolled up (like Messages)
 
 
 def data_folder():
@@ -66,11 +73,37 @@ def initials(name):
     return ("".join(p[0] for p in parts[:2]) or "?").upper()
 
 
+@lru_cache(maxsize=64)
+def picture_texture(picture):
+    """A profile picture decoded once, not for every row and bubble again."""
+    return Gdk.Texture.new_from_bytes(GLib.Bytes.new(picture))
+
+
+def for_bubble(data):
+    """A photo no larger than its bubble needs (240 px, up to threefold on a sharp screen): a 12 megapixel photo takes 48 MB
+    once decoded. Anything Pillow cannot read stays as it is."""
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if max(image.size) <= BUBBLE_PIXELS or getattr(image, "is_animated", False):
+                return data
+            kind, profile = image.format, image.info.get("icc_profile")
+            image.thumbnail((BUBBLE_PIXELS, BUBBLE_PIXELS))
+            out = io.BytesIO()
+            if kind == "JPEG":
+                image.save(out, "JPEG", quality=92, icc_profile=profile)
+            else:
+                image.save(out, "PNG", icc_profile=profile)
+            return out.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return data
+
+
 def avatar(name, size, picture=None):
     """A round picture – the person's profile picture (end-to-end, account.picture) or their initials."""
     if picture:
         try:
-            texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(picture))
+            texture = picture_texture(bytes(picture))
         except GLib.Error:
             texture = None
         if texture is not None:
@@ -114,6 +147,16 @@ def locked(method):
     return run
 
 
+def plainly(error):
+    """What the window shows for an error in a background thread. One nobody expected gets a plain sentence, its place goes to
+    the log – kind and lines only, never contents. The thread goes on either way (456c2825)."""
+    if isinstance(error, (LiChatError, ValueError, OSError)) and str(error):
+        return str(error)
+    print("LiChat: unerwarteter Fehler", type(error).__name__, *(f"{Path(f.filename).name}:{f.lineno}" for f in traceback.extract_tb(error.__traceback__)),
+          file=sys.stderr, flush=True)
+    return "Das hat nicht geklappt – bitte noch einmal versuchen"
+
+
 class Listener:
     """The standing connection: one waiting fetch after the other. After an error it tries again, waiting longer each
     time (2 s … 60 s) – no network, server restarting."""
@@ -128,9 +171,9 @@ class Listener:
         while self.running:
             try:
                 news = self.account.fetch(wait=WAIT_SECONDS)
-            except (LiChatError, ValueError, OSError) as error:
+            except Exception as error:
                 connected = False
-                GLib.idle_add(self.on_error, str(error))
+                GLib.idle_add(self.on_error, plainly(error))
                 time.sleep(pause)
                 pause = min(pause * 2, 60)
                 continue
@@ -144,7 +187,8 @@ class Listener:
     def resend(self):
         try:
             sent = self.account.resend_failed()
-        except (LiChatError, ValueError, OSError):
+        except Exception as error:
+            plainly(error)
             sent = 0
         if sent and self.on_resent:
             GLib.idle_add(self.on_resent)
@@ -182,10 +226,11 @@ def album_runs(messages):
 SPOILER = "lichat-spoiler:"      # a covered spoiler is a link of its own – a click uncovers it (f009)
 
 
-def bubble_markup(text, revealed=False, covered=False):
+def bubble_markup(text, revealed=False, covered=False, alpha=1):
     """The bubble's text: its formatting (f005–f011, formatting.py) – *fett*, _kursiv_, __unter__, ~durch~, `Code`,
     ||Spoiler|| covered until clicked, [Titel](Link), „> “ quotes –, links (web, mail, phone – 22c918ce) clickable,
-    „@name“ bold (d54175ed); everything escaped."""
+    „@name“ bold (d54175ed); everything escaped. Covered letters are drawn with `alpha` of 65535 – 1 is not to be seen,
+    the glittering grains lie in their place (ink.py, 07ecc820)."""
     plain, spans = formatted(text)
     if covered:                           # f012 „Unsichtbare Tinte“: the whole message is one spoiler
         spans = spans + [(0, len(plain), "spoiler", None)]
@@ -229,7 +274,7 @@ def bubble_markup(text, revealed=False, covered=False):
         if "zitat" in here:
             piece = f'<span alpha="70%">{piece}</span>'
         if "spoiler" in here and not revealed:
-            piece = f'<span fgalpha="1" background="#8e8e93" bgalpha="45%">{piece}</span>'
+            piece = f'<span fgalpha="{alpha}" underline="none">{piece}</span>'
         if link is not None:
             target = link[1]
             piece = f'<a href="{GLib.markup_escape_text(target)}" title="{GLib.markup_escape_text("Aufdecken" if target.startswith(SPOILER) else target)}">{piece}</a>'
@@ -432,8 +477,8 @@ class Worker:
             job, done = self.jobs.get()
             try:
                 result, error = job(), None
-            except (LiChatError, ValueError, OSError) as e:
-                result, error = None, str(e)
+            except Exception as e:
+                result, error = None, plainly(e)
             if done:
                 GLib.idle_add(done, result, error)
 
@@ -446,8 +491,8 @@ class Worker:
         def run():
             try:
                 result, error = job(), None
-            except (LiChatError, ValueError, OSError) as e:
-                result, error = None, str(e)
+            except Exception as e:
+                result, error = None, plainly(e)
             if done:
                 GLib.idle_add(done, result, error)
         threading.Thread(target=run, daemon=True).start()
@@ -464,6 +509,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.uploader = Worker()          # attachments: up one after the other, beside the texts
         self.account = account
         self.current = None        # the chosen conversation (hex id)
+        self.spoilers, self.spoilers_in, self.inks = {}, None, {}      # uncovered now: message id → its timer; in this chat
         self.composing = False     # „Neue Nachricht“: the An: line instead of a transcript
         self.seen = {}             # chat → number of messages already looked at (the blue dot)
         self.notified = None       # chats with a notification up (None: not known yet – after a start all read ones go)
@@ -1008,6 +1054,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         adjustment = self.scroller.get_vadjustment()
         adjustment.connect("changed", self.keep_end)
         adjustment.connect("value-changed", self.followed)
+        self.scroller.connect("edge-overshot", lambda _s, pos: pos == Gtk.PositionType.TOP and self.start and self.load_earlier())
         self.new_pill = Gtk.Button(label="↓ Neue Nachricht", css_classes=["lichat-new-pill"], halign=Gtk.Align.CENTER,
                                    valign=Gtk.Align.END, margin_bottom=10, visible=False)
         self.new_pill.connect("clicked", lambda *_: self.to_end())
@@ -1021,6 +1068,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.first_pill.connect("clicked", lambda *_: self.to_first_unread())
         overlay.add_overlay(self.first_pill)
         self.shown_unread_for = None
+        self.start, self.from_bottom = 0, None      # 0032c287: the first message drawn; held distance to the end
         self.pane.append(overlay)
         self.notice = Gtk.Label(css_classes=["lichat-notice"], visible=False, margin_bottom=4)
         self.pane.append(self.notice)
@@ -1150,7 +1198,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
     def add_row_menu(self, widget, cid):
         """Right click on a conversation (list or pinned): anheften, (un)gelesen, stumm, löschen – or, in „Zuletzt
         gelöscht“, wiederherstellen / endgültig löschen."""
-        def show(*_):
+        def show(gesture, *_):
+            widget = gesture.get_widget()        # not from outside: the widget holds this gesture and would never go
+            if widget is None or cid not in self.account.chats:
+                return
             chat = self.account.chats[cid]
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_start=6, margin_end=6, margin_top=6, margin_bottom=6)
             popover = Gtk.Popover(child=box)
@@ -1168,7 +1219,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 item = Gtk.Button(label=label, css_classes=["flat"] + (["lichat-destructive"] if "löschen" in label else []))
                 item.connect("clicked", lambda _b, j=job: (popover.popdown(), self.worker.do(j, lambda *_: self.after_list_change(cid))))
                 box.append(item)
-            popover.set_parent(widget)
+            hang(popover, widget)
             popover.popup()
             self.row_menu = popover
         click = Gtk.GestureClick(button=3)
@@ -1215,14 +1266,15 @@ class Window(StickerUI, Adw.ApplicationWindow):
         wanted = self.search.get_text().strip().lower() if hasattr(self, "search") else ""
         if hasattr(self, "pins"):
             self.fill_pins()
+        self.close_menus("row_menu")
         self.filling = True
         while (row := self.list.get_row_at_index(0)) is not None:
             self.list.remove(row)
         for cid in self.ordered():
             chat = self.account.chats[cid]
             title = self.account.title(cid)
-            texts = " ".join(Account.describe(m) for m in chat["messages"]).lower()
-            if wanted and wanted not in title.lower() and wanted not in texts:
+            # 0032c287: the texts only while searching – and the first hit is enough
+            if wanted and wanted not in title.lower() and not any(wanted in Account.describe(m).lower() for m in chat["messages"]):
                 continue
             last = chat["messages"][-1] if chat["messages"] else None
             row = Gtk.ListBoxRow()
@@ -1338,6 +1390,11 @@ class Window(StickerUI, Adw.ApplicationWindow):
         if getattr(self, "mic", None) is not None:
             self.show_mic()
         self.switch_draft()
+        self.close_menus("open_menu", "versions_menu", "sticker_menu")
+        if self.composing or self.current != self.spoilers_in:
+            self.cover_all()         # the conversation is left – everything uncovered in it is covered again (07ecc820)
+            self.spoilers_in = None if self.composing else self.current
+        self.first_pill.target = None
         while (child := self.bubbles.get_first_child()) is not None:
             self.bubbles.remove(child)
         while (child := self.title_box.get_first_child()) is not None:
@@ -1357,10 +1414,13 @@ class Window(StickerUI, Adw.ApplicationWindow):
         cid = self.current
         chat = self.account.chats[cid]
         count = len(chat["messages"])
+        listed = [m for m in chat["messages"] if not m.get("geloescht")]     # the rest is in „Zuletzt gelöscht“
         if self.shown != cid:
             self.shown, self.unseen = cid, 0
+            self.trim_images(listed)
             self.stick, self.held = True, None
             self.new_pill.set_visible(False)
+            self.start = max(0, len(listed) - PAGE)
         elif count > self.seen.get(cid, count):
             if chat["messages"][-1]["from"] == self.account.username:
                 self.stick, self.held = True, None      # what I sent myself is always shown
@@ -1368,6 +1428,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 self.unseen += count - self.seen[cid]
                 self.new_pill.set_label("↓ Neue Nachricht" if self.unseen == 1 else f"↓ {self.unseen} neue Nachrichten")
                 self.new_pill.set_visible(True)
+        self.start = min(self.start, max(0, len(listed) - PAGE))     # drawn stays drawn; never fewer than a page
         title = self.account.title(cid)
         self.title_box.append(Gtk.Label(label=title, css_classes=["lichat-title"]))
         others = [u for u in chat["roster"] if u != self.account.username]
@@ -1378,13 +1439,20 @@ class Window(StickerUI, Adw.ApplicationWindow):
         # „↑ Zur ersten ungelesenen“ (300129f8): worked out before this view counts as read.
         first = self.account.first_unread(cid) if self.shown_unread_for != cid else None
         self.shown_unread_for = cid
+        if first is not None:
+            # the first unread one is drawn, so „↑ Zur ersten ungelesenen“ can go there
+            self.start = min(self.start, next((i for i, m in enumerate(listed) if m.get("mid") == first), self.start))
+        if self.start:
+            more = Gtk.Button(label="Frühere Nachrichten laden", css_classes=["flat", "lichat-edited"], halign=Gtk.Align.CENTER)
+            more.connect("clicked", lambda *_: self.load_earlier())
+            self.bubbles.append(more)
+            previous = listed[self.start - 1]
         self.bubble_of = {}
         self.effect_of = {}
+        self.inks = {}               # message id → its InkBubble, while something in it can be covered
         self.peek_times = []
-        leaders, hidden = album_runs([m for m in chat["messages"] if not m.get("geloescht")])
-        for m in chat["messages"]:
-            if m.get("geloescht"):
-                continue        # in „Zuletzt gelöscht“
+        leaders, hidden = album_runs(listed)
+        for m in listed[self.start:]:
             if m.get("mid") in hidden:
                 continue        # drawn inside its album's last photo (5749ebd0)
             if m.get("system"):
@@ -1423,9 +1491,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
                     caption = Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0, selectable=True, max_width_chars=48,
                                         css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs"],
                                         halign=Gtk.Align.END if mine else Gtk.Align.START, margin_top=2)
-                    caption.set_markup(bubble_markup(m["text"], self.spoiler_shown(m)))
+                    caption.set_markup(bubble_markup(m["text"], self.spoiler_shown(m), m.get("effekt") == "tinte"))
+                    self.cover_for_reader(caption, m)
                     caption.connect("activate-link", lambda label, uri, msg=m: self.bubble_link(label, uri, msg))
-                    piece.append(caption)
+                    piece.append(self.inked(caption, m, mine))
             elif 1 <= emoji_only(m["text"]) <= 3:
                 # f015, like Messages: one to three emoji alone – big, without a bubble
                 piece = Gtk.Label(label=m["text"].strip(), selectable=True, margin_top=2,
@@ -1439,6 +1508,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 piece.set_markup(bubble_markup(m["text"], self.spoiler_shown(m), m.get("effekt") == "tinte"))
                 self.cover_for_reader(piece, m)
                 piece.connect("activate-link", lambda label, uri, msg=m: self.bubble_link(label, uri, msg))
+                piece = self.inked(piece, m, mine)
             if group and not mine:
                 # In a group: the sender's picture next to the bubble, like Messages (card d45b319a).
                 row = Gtk.Box(spacing=6, halign=Gtk.Align.START)
@@ -1461,10 +1531,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 # Right click (or a long press on a touch screen): tapbacks, Antworten, Kopieren – like Messages on the Mac.
                 for gesture in (Gtk.GestureClick(button=3), Gtk.GestureLongPress()):
                     gesture.connect("pressed" if isinstance(gesture, Gtk.GestureClick) else "pressed",
-                                    lambda g, *a, msg=m, w=piece: self.message_menu(cid, msg, w))
+                                    lambda g, *a, msg=m: self.message_menu(cid, msg, g.get_widget()))
                     piece.add_controller(gesture)
                 double = Gtk.GestureClick(button=1)          # f038: a double click – the tapbacks, like a double tap on iOS
-                double.connect("pressed", lambda g, n, *a, msg=m, w=piece: n == 2 and self.message_menu(cid, msg, w))
+                double.connect("pressed", lambda g, n, *a, msg=m: n == 2 and self.message_menu(cid, msg, g.get_widget()))
                 piece.add_controller(double)
             reactions = m.get("reaktionen") or {}
             if reactions:
@@ -1501,13 +1571,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 # „Bearbeitet“ (iOS): a click shows the earlier versions.
                 edited = Gtk.Button(label="Bearbeitet", css_classes=["flat", "lichat-edited"], halign=Gtk.Align.END if mine else Gtk.Align.START,
                                     tooltip_text="Frühere Versionen zeigen")
-                versions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=10, margin_end=10, margin_top=8, margin_bottom=8)
-                for old in m["bearbeitet"]:
-                    versions.append(Gtk.Label(label=old.get("text", ""), wrap=True, max_width_chars=40, xalign=0, css_classes=["lichat-version"]))
-                versions.append(Gtk.Label(label=m["text"], wrap=True, max_width_chars=40, xalign=0))
-                popover = Gtk.Popover(child=versions)
-                popover.set_parent(edited)
-                edited.connect("clicked", lambda _b, p=popover: p.popup())
+                edited.connect("clicked", lambda b, msg=m: self.show_versions(b, msg))
                 self.bubbles.append(edited)
             if mine:
                 self.bubbles.append(self.tick_line(cid, m))
@@ -1600,6 +1664,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
     def keep_end(self, adjustment):
         """The content changed size: at the end stay there; further up stay on what was read."""
         self.upper = adjustment.get_upper()
+        if self.from_bottom is not None:
+            self.laid_out = True
+            self.placed_soon()         # still growing: hold the place a moment longer
         # Not now: a value set while GTK lays the transcript out is overtaken by that layout – on the next frame.
         if not self.end_pending:
             self.end_pending = True
@@ -1609,20 +1676,59 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.end_pending = False
         adjustment = self.scroller.get_vadjustment()
         end = adjustment.get_upper() - adjustment.get_page_size()
-        if self.stick:
+        if self.from_bottom is not None:
+            # earlier messages came in above: what was read keeps its distance to the end, through every layout pass
+            self.held = max(0.0, adjustment.get_upper() - self.from_bottom)
+            self.placing = True
+            adjustment.set_value(min(self.held, end))
+            self.placing = False
+        elif self.stick:
             adjustment.set_value(end)
         elif self.held is not None:
             adjustment.set_value(min(self.held, end))
         return False
 
     def followed(self, adjustment):
+        if getattr(self, "placing", False):
+            return                     # hold_place itself
         if adjustment.get_upper() != self.upper:
             return                     # a size change, not the person scrolling
+        if self.from_bottom is not None:
+            return                     # earlier ones still being laid out – the place is held by hold_place
         self.stick = adjustment.get_value() >= adjustment.get_upper() - adjustment.get_page_size() - 40
         self.held = None if self.stick else adjustment.get_value()
         if self.stick and self.unseen:
             self.unseen = 0
             self.new_pill.set_visible(False)
+        if self.start and self.from_bottom is None and adjustment.get_value() < 300 and not self.stick and self.current and not self.composing:
+            GLib.idle_add(self.load_earlier)       # near the top: the next piece, without a click
+
+    def load_earlier(self, to=None):
+        """0032c287: the next earlier piece of a long conversation (or down to message [to]) – the place stays."""
+        if not self.start or self.current is None:
+            return False
+        adjustment = self.scroller.get_vadjustment()
+        self.from_bottom = adjustment.get_upper() - adjustment.get_value()
+        self.stick, self.held = False, adjustment.get_value()
+        self.start = max(0, min(self.start - PAGE, self.start if to is None else to))
+        self.laid_out, self.placed_since = False, time.monotonic()
+        self.show_conversation()
+        self.placed_soon()
+        return False
+
+    def placed_soon(self):
+        """Holding the distance to the end ends a moment after the last layout pass."""
+        if getattr(self, "placed_timer", 0):
+            GLib.source_remove(self.placed_timer)
+
+        def done():
+            if not self.laid_out and time.monotonic() - self.placed_since < 5:
+                return True            # not laid out yet – wait for it
+            self.placed_timer, self.from_bottom = 0, None
+            adjustment = self.scroller.get_vadjustment()
+            self.upper, self.held = adjustment.get_upper(), adjustment.get_value()
+            return False
+        self.placed_timer = GLib.timeout_add(500, done)
 
     def to_end(self):
         self.stick, self.held, self.unseen = True, None, 0
@@ -1964,12 +2070,14 @@ class Window(StickerUI, Adw.ApplicationWindow):
             cid = self.current
             reply = self.reply_to["mid"] if getattr(self, "reply_to", None) else None
             quote = account.draft_quote(cid) if not reply else None
+            begun = account.draft(cid)              # 7bfb0191: goes together with the message
             self._sending_quote = True              # end_reply must not drop the quote that is about to go
             self.end_reply()
             self._sending_quote = False
 
             def job():
-                account.send(cid, text, reply_to=reply, changed=self.upload_moved, silent=silent, later=later, effect=effect, quote=quote)
+                account.send(cid, text, reply_to=reply, changed=self.upload_moved, silent=silent, later=later, effect=effect, quote=quote,
+                             begun=begun)
                 if quote:
                     account.set_draft_quote(cid, None)
                 return cid
@@ -2142,9 +2250,35 @@ class Window(StickerUI, Adw.ApplicationWindow):
             back = Gtk.Button(label="Senden widerrufen", css_classes=["flat", "lichat-destructive"])
             back.connect("clicked", lambda *_: (popover.popdown(), self.unsend(cid, message["mid"])))
             box.append(back)
-        popover.set_parent(widget)
+        hang(popover, widget)
         popover.popup()
         self.open_menu = popover
+
+    def show_versions(self, button, message):
+        versions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=10, margin_end=10, margin_top=8, margin_bottom=8)
+        for old in message["bearbeitet"]:
+            versions.append(Gtk.Label(label=old.get("text", ""), wrap=True, max_width_chars=40, xalign=0, css_classes=["lichat-version"]))
+        versions.append(Gtk.Label(label=message["text"], wrap=True, max_width_chars=40, xalign=0))
+        self.versions_menu = Gtk.Popover(child=versions)
+        hang(self.versions_menu, button)
+        self.versions_menu.popup()
+
+    def close_menus(self, *names):
+        """Before the widgets go that they hang on."""
+        for name in names:
+            menu = getattr(self, name, None)
+            setattr(self, name, None)
+            if menu is not None and menu.get_parent() is not None:
+                menu.popdown()
+                menu.unparent()
+
+    def trim_images(self, messages):
+        """After a switch: the photos of this chat and the last few others stay, the rest is loaded again when needed."""
+        here = {(m.get("anhang") or {}).get("id") for m in messages}
+        for key in [k for k in self.full_images if k not in here][:-IMAGES_KEPT]:
+            self.full_images.pop(key)
+            self.gif_data.pop(key, None)
+            self.loading_images.discard(key)
 
     def react(self, cid, mid, emoji):
         account = self.account
@@ -2331,6 +2465,15 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
     def to_pinned(self):
         pinned = self.account.pinned_message(self.current)
+        if pinned and pinned.get("mid") and pinned["mid"] not in self.bubble_of:
+            # 0032c287: further up than what is drawn – draw down to it, then go there
+            listed = [m for m in self.account.chats[self.current]["messages"] if not m.get("geloescht")]
+            at = next((i for i, m in enumerate(listed) if m.get("mid") == pinned["mid"]), None)
+            if at is not None and at < self.start:
+                self.start = at
+                self.show_conversation()
+                GLib.timeout_add(150, lambda: self.to_pinned() and False)
+                return
         widget = self.bubble_of.get((pinned or {}).get("mid"))
         if widget is not None:
             point = widget.compute_point(self.bubbles, Graphene.Point())
@@ -2422,14 +2565,43 @@ class Window(StickerUI, Adw.ApplicationWindow):
             label.update_property([Gtk.AccessibleProperty.LABEL], [plain])
 
     def spoiler_shown(self, message):
-        return message.get("mid") in getattr(self, "spoilers", set())
+        return message.get("mid") in self.spoilers
+
+    def inked(self, label, message, mine):
+        """The label itself, or with something covered in it the bubble with the glittering grains (07ecc820)."""
+        text, whole = message.get("text", ""), message.get("effekt") == "tinte"
+        plain, spans = formatted(text)
+        ranges = [(0, len(plain))] if whole else [(a, b) for a, b, kind, _t in spans if kind == "spoiler"]
+        if not ranges:
+            return label
+        ink = InkBubble(label, lambda alpha: bubble_markup(text, alpha is None, whole, alpha or 1), ranges,
+                        self.spoiler_shown(message), lambda: mine or self.has_css_class("lichat-dark"))
+        self.inks[message.get("mid")] = ink
+        return ink
+
+    def cover(self, mid, message):
+        """The time is over: covered again, for the screen reader too."""
+        self.spoilers.pop(mid, None)
+        ink = self.inks.get(mid)
+        if ink is not None:
+            ink.reveal(False)
+            self.cover_for_reader(ink.label, message)
+        return False
+
+    def cover_all(self):
+        for timer in self.spoilers.values():
+            GLib.source_remove(timer)
+        self.spoilers = {}
 
     def bubble_link(self, label, uri, message):
         """A click on a link in a bubble: a spoiler uncovers (f009); a link with a title shows its real address first
         (f011, a title can say anything); every other link opens as before."""
         if uri.startswith(SPOILER):
-            self.spoilers = getattr(self, "spoilers", set()) | {message.get("mid")}
-            label.set_markup(bubble_markup(message["text"], True, message.get("effekt") == "tinte"))
+            mid = message.get("mid")
+            if mid in self.spoilers:
+                return True
+            self.spoilers[mid] = GLib.timeout_add(int(seconds_shown(len(message["text"])) * 1000), self.cover, mid, message)
+            self.inks[mid].reveal(True)
             label.reset_property(Gtk.AccessibleProperty.LABEL)
             return True
         titled = [t for _a, _b, kind, t in formatted(message.get("text", ""))[1] if kind == "link"]
@@ -2681,7 +2853,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
                             self.full_images[key] = sharp
                             p.set_paintable(sharp)
                             self.show_conversation()     # every bubble of it sharp (the widget may have been rebuilt)
-                    Worker.wait(lambda i=info: account.open_attachment(i), loaded)
+                    def fetch(i=info):
+                        data = account.open_attachment(i)
+                        return data if i.get("mime") == "image/gif" else for_bubble(data)
+                    Worker.wait(fetch, loaded)
                 width, height = texture.get_width(), texture.get_height()
                 scale = min(240 / max(width, 1), 240 / max(height, 1))
                 picture.set_size_request(int(width * scale), int(height * scale))
@@ -2933,7 +3108,13 @@ class Window(StickerUI, Adw.ApplicationWindow):
             length = media.get_duration() or 1
             return media, media.get_timestamp() / length, max(0, (length - media.get_timestamp() + 999_999) // 1_000_000)
 
+        # the button holds pressed() and the wave its gestures – neither may hold them back, or the bubble never goes
+        weak = [w.weak_ref() for w in (toggle, time_label, wave)]
+
         def refresh():
+            toggle, time_label, wave = (w() for w in weak)
+            if toggle is None or time_label is None or wave is None:
+                return False
             media, fraction, left = state()
             playing = media is not None and media.get_playing()
             toggle.set_label("⏸" if playing else "▶")
@@ -2956,7 +3137,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
         def jump(x):
             media, _f, _l = state()
-            if media is not None and media.get_duration():
+            wave = weak[2]()
+            if wave is not None and media is not None and media.get_duration():
                 media.seek(int(media.get_duration() * max(0.0, min(1.0, x / max(1, wave.get_width())))))
                 refresh()
         click = Gtk.GestureClick()
@@ -3036,8 +3218,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
             return
         entries = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         popover = Gtk.Popover(child=entries, position=Gtk.PositionType.TOP, css_classes=["lichat-plus-menu"])
-        popover.set_parent(button)
-        popover.connect("closed", lambda p: GLib.idle_add(p.unparent))
+        hang(popover, button)
 
         def entry(label, icon, colour, action):
             row = Gtk.Button(css_classes=["flat", "lichat-plus-entry"])

@@ -738,6 +738,225 @@ class Ticks(Base):
         self.assertEqual([erika.tick(cid, m)[0] for m in erika.chats[cid]["messages"][-3:]], ["fehler", "gesendet", "gesendet"])
         self.assertEqual(erika.resend_failed(), 0)
 
+    def _offline(self, account):
+        """The server is out of reach for [account]; the returned function brings it back."""
+        call, raw = account.server.call, account.server.raw
+
+        def gone(*_a, **_k):
+            raise LiChatError("Server nicht erreichbar")
+        account.server.call = account.server.raw = gone
+
+        def back():
+            account.server.call, account.server.raw = call, raw
+        return back
+
+    def test_deleted_or_called_back_never_leaves(self):
+        """0358fb11: neither „Nicht gesendet“ nor planned messages go out once deleted, called back, or their chat deleted."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        back = self._offline(erika)
+        for text in ("Geloescht", "Widerrufen", "Bleibt"):
+            with self.assertRaises(LiChatError):
+                erika.send(cid, text)
+        with self.assertRaises(LiChatError):
+            erika.send_attachment(cid, b"Kohle", "Liste.txt", "text/plain", "datei")
+        gone, called, _stays, file = [m["mid"] for m in erika.chats[cid]["messages"][-4:]]
+        erika.delete_message(cid, gone)
+        erika.delete_message(cid, file)
+        with self.assertRaises(LiChatError):
+            erika.unsend(cid, called)
+        back()
+        soon = int(time.time()) + 50
+        planned = [erika.send(cid, text, later=soon)["mid"] for text in ("Plan weg", "Plan widerrufen", "Plan bleibt")]
+        erika.delete_message(cid, planned[0])
+        erika.unsend(cid, planned[1])
+        self.assertEqual(erika.resend_failed(), 1)
+        self.assertEqual(erika.send_due(now=soon + 1), 1)
+        self.assertIsNone(erika.retry(cid, gone), "auch nicht von Hand")
+        self.assertIsNone(erika.send_planned_now(cid, planned[1]))
+        self.assertEqual([n["text"] for n in bernd.fetch() if "text" in n], ["Bleibt", "Plan bleibt"])
+        # The whole conversation deleted: nothing of it goes any more
+        back = self._offline(erika)
+        with self.assertRaises(LiChatError):
+            erika.send(cid, "Mit dem Gespräch weg")
+        back()
+        erika.send(cid, "Auch weg", later=soon)
+        erika.delete_chat(cid)
+        self.assertEqual((erika.resend_failed(), erika.send_due(now=soon + 1)), (0, 0))
+        self.assertEqual([n for n in bernd.fetch() if "text" in n], [])
+
+    def test_deleted_while_it_goes_up(self):
+        """0358fb11: deleted or called back during the upload – the others never hear of it."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        for act in (erika.delete_message, erika.unsend):
+            real = erika.server.raw
+
+            def slow(method, path, *a, **k):
+                answer = real(method, path, *a, **k)
+                act(cid, erika.chats[cid]["messages"][-1]["mid"])
+                return answer
+            erika.server.raw = slow
+            erika.send_attachment(cid, b"Kohle", "Liste.txt", "text/plain", "datei")
+            erika.server.raw = real
+        self.assertEqual([n for n in bernd.fetch() if "text" in n], [])
+
+    def test_one_bad_packet_never_blocks_the_mailbox(self):
+        """5ba0ae61: wrong types in a packet – dropped and acknowledged, what follows arrives, also after a restart."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        for bad in ({"t": "text", "text": "x", "at": [1]}, {"t": "text", "text": "x", "at": 10 ** 30}, {"t": "roster", "devices": [1]},
+                    {"t": "roster", "devices": {"erika": [[1]], "bernd": [{}]}}, {"t": "profile", "bild": 7}, {"t": ["text"]},
+                    {"t": "quittung", "art": "gelesen", "mids": 5}, [1, 2], "x", 5):
+            erika._group_message(cid, bad)
+        erika.send(cid, "Danach")
+        self.assertEqual([n["text"] for n in bernd.fetch() if "text" in n], ["Danach"])
+        self.assertEqual(Account(bernd.folder).fetch(), [])
+
+    def test_wartet_is_offered_again_after_a_restart(self):
+        """9507972f: LiChat ended while sending – „Nicht gesendet“ after the start, and out with the next connection."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        erika.send(cid, "Hängt")
+        bernd.fetch()
+        with erika.lock:
+            erika.chats[cid]["messages"].append({"from": "erika", "text": "Mittendrin", "at": int(time.time()), "mid": "ab" * 8, "status": "wartet"})
+            erika.save()
+        again = Account(erika.folder)
+        self.assertEqual(again.chats[cid]["messages"][-1]["status"], "fehler")
+        self.assertEqual(again.resend_failed(), 1)
+        self.assertEqual([n["text"] for n in bernd.fetch() if "text" in n], ["Mittendrin"])
+
+    def test_the_same_message_twice_stands_there_once(self):
+        """dff8b7a0: only the answer got lost, sent again → once; a stranger's borrowed mid → its own message without it."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        real = erika.server.call
+
+        def lost(method, path, *a, **k):
+            real(method, path, *a, **k)
+            raise LiChatError("Antwort verloren")
+        erika.server.call = lost
+        with self.assertRaises(LiChatError):
+            erika.send(cid, "Einmal")
+        erika.server.call = real
+        self.assertEqual(erika.resend_failed(), 1)
+        self.assertEqual([n["text"] for n in bernd.fetch() if "text" in n], ["Einmal"])
+        mid = erika.chats[cid]["messages"][-1]["mid"]
+        bernd._group_message(cid, {"t": "text", "text": "Geborgt", "at": int(time.time()), "mid": mid})
+        self.assertEqual([n["text"] for n in erika.fetch() if "text" in n], ["Geborgt"])
+        self.assertEqual([m.get("mid") for m in erika.chats[cid]["messages"]].count(mid), 1)
+        # What an older LiChat already has twice is put right at the start
+        with bernd.lock:
+            bernd.chats[cid]["messages"].append(dict(bernd.chats[cid]["messages"][-1]))
+            bernd.chats[cid]["messages"][-1].update({"from": "erika", "mid": mid})
+            bernd.save()
+        self.assertEqual([m.get("mid") for m in Account(bernd.folder).chats[cid]["messages"]].count(mid), 1)
+
+    def test_history_waits_for_the_download(self):
+        """5ba0ae61: only a failed download – the history is not lost, it comes with a later fetch; gone from the server: said once."""
+        erika = self.person("erika")
+        data = {"id": "0" * 32, "schluessel": "", "sha256": ""}
+        with erika.lock:
+            erika.profiles["verlauf_offen"] = data
+            erika.save()
+        real = erika.server.raw
+
+        def trouble(*_a, **_k):
+            raise LiChatError("Server: Fehler (502)")
+        erika.server.raw = trouble
+        self.assertEqual(erika.fetch(), [])
+        self.assertEqual(erika.profiles["verlauf_offen"], data)
+        erika.server.raw = real
+        self.assertIn("problem", erika.fetch()[0])
+        self.assertEqual(erika.fetch(), [])
+
+    def test_half_characters_and_wrong_numbers_lose_nothing(self):
+        """half an emoji or NaN in one packet – the messages around it stay, also after a restart."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        erika._payload = lambda data: json.dumps(data).encode()         # like a foreign app: \\ud800 as it is
+        erika.send(cid, "Davor")
+        for bad in ({"t": "text", "text": "\ud800"}, {"t": "titel", "titel": "\udc00x"}, {"t": "name", "vorname": "\ud800"},
+                    {"t": "text", "text": "x", "dauer": [float("nan")]}):
+            erika._group_message(cid, bad)
+        erika.send(cid, "Danach")
+        self.assertEqual([n["text"] for n in bernd.fetch() if "text" in n], ["Davor", "\ufffd", "Danach"])
+        self.assertEqual([m["text"] for m in Account(bernd.folder).chats[cid]["messages"] if not m.get("system")], ["Davor", "\ufffd", "Danach"])
+
+    def test_nothing_is_written_when_it_cannot_all_be(self):
+        """the core's state never runs ahead of the chats – not kept means it can be read once more."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        erika.send(cid, "Zweiter Versuch")
+        real = bernd._sealed
+
+        def full(*_a):
+            raise OSError("Platte voll")
+        bernd._sealed = full
+        with self.assertRaises(OSError):
+            bernd.fetch()
+        bernd._sealed = real
+        self.assertEqual([n["text"] for n in bernd.fetch() if "text" in n], ["Zweiter Versuch"])
+
+    def test_the_news_come_whatever_fails_behind_them(self):
+        """acknowledgement, „zugestellt“ or a key package fails – the news are reported once, the rest is made up for."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        real = bernd.server.call
+
+        def only_fetch(method, *a, **k):
+            if method != "GET":
+                raise LiChatError("Server nicht erreichbar")
+            return real(method, *a, **k)
+        bernd.server.call = only_fetch
+        self.assertTrue(any(n.get("joined") for n in bernd.fetch()))
+        erika.send(cid, "Kommt trotzdem")
+        self.assertEqual([n["text"] for n in bernd.fetch() if "text" in n], ["Kommt trotzdem"])
+        bernd.server.call = real
+        self.assertEqual(bernd.fetch(), [], "nichts doppelt, keine graue Zeile")
+        self.assertEqual((bernd._owe_packages, bernd._owe_delivered), (0, {}))
+        erika.fetch()
+        self.assertIn("bernd", erika.chats[cid]["messages"][-1]["zugestellt"])
+
+    def test_called_back_while_on_its_way(self):
+        """the note overtakes the text – it goes once more behind it, so the text disappears there too."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        real = erika.server.call
+
+        def slow(method, path, *a, **k):
+            erika.server.call = real
+            erika.unsend(cid, erika.chats[cid]["messages"][-1]["mid"])
+            return real(method, path, *a, **k)
+        erika.server.call = slow
+        erika.send(cid, "Doch nicht")
+        bernd.fetch()
+        self.assertEqual([m["text"] for m in bernd.chats[cid]["messages"] if not m.get("system")], [""])
+
+    def test_a_broken_off_download_is_no_connection(self):
+        """http.client.IncompleteRead is neither URLError nor OSError – the history was given up."""
+        import http.client
+        from unittest import mock
+        erika = self.person("erika")
+
+        class Half:
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self): raise http.client.IncompleteRead(b"x", 5)
+        with mock.patch("urllib.request.urlopen", lambda *a, **k: Half()):
+            for ask in (lambda: erika.server.raw("GET", "/v1/anhaenge/" + "0" * 32), lambda: erika.server.call("GET", "/v1/health")):
+                with self.assertRaises(LiChatError):
+                    ask()
+
     def test_text_goes_while_a_photo_goes_up(self):
         """Olaf 10.10.: a picture going up holds up nothing – a text sent meanwhile is there at once and arrives first."""
         import threading
@@ -849,6 +1068,21 @@ class MessageActions(Base):
 
 
 class Drafts(Base):
+    def test_draft_goes_with_the_message(self):
+        """7bfb0191: sent or planned and ended at once – the text is not still there as a draft; newer typing stays."""
+        erika, _bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        for later in (None, int(time.time()) + 3600):
+            erika.set_draft(cid, "Bringst du Se")                       # the last letters not kept yet
+            seen = []
+            erika.send(cid, "Bringst du Senf mit?", later=later, begun="Bringst du Se",
+                      changed=lambda: seen.append(Account(erika.folder).draft(cid)))         # ended before it went out
+            self.assertEqual(seen, [""])
+            self.assertEqual(Account(erika.folder).chats[cid]["messages"][-1]["text"], "Bringst du Senf mit?")
+        erika.set_draft(cid, "Schon das Nächste")
+        erika.send(cid, "Bis dann", begun="Bis da")
+        self.assertEqual(Account(erika.folder).draft(cid), "Schon das Nächste")
+
     def test_draft_reply_and_mark(self):
         """f003/f004: the answer begun waits with the draft over a restart; text or answer mark it as „Entwurf“."""
         erika, _bernd = self.person("erika"), self.person("bernd")
@@ -1175,6 +1409,50 @@ class Devices(Base):
         erika.send(cid, "Alle wieder da")
         for other in (bernd, erna):
             self.assertIn("Alle wieder da", [n.get("text") for n in other.fetch()])
+
+    def test_read_on_the_phone_up_to_a_message_the_laptop_lacks(self):
+        """84732f1b: read on the phone up to a message the laptop does not have (not decryptable there, a kind it does not
+        know) – the laptop counted its whole history as unread, and the dock kept that number."""
+        phone, bernd = self.person("erika"), self.person("bernd")
+        cid = phone.start(["bernd"])
+        bernd.fetch()
+        bernd.send(cid, "null")
+        phone.fetch()
+        laptop = self.link(phone)
+        laptop.fetch(); bernd.fetch()
+        phone.mark_read(cid)
+        laptop.fetch()
+        self.assertEqual(laptop.unread(cid), 0)
+        for text in ("eins", "zwei", "drei"):
+            bernd.send(cid, text)
+        phone.fetch(); laptop.fetch()
+        self.assertEqual((phone.unread(cid), laptop.unread(cid)), (3, 3))
+        with phone.lock:            # only on the phone: e.g. a kind this LiChat does not know
+            phone.chats[cid]["messages"].append({"from": "bernd", "text": "", "at": int(time.time()), "mid": "f" * 16})
+        phone.mark_read(cid)
+        laptop.fetch()
+        self.assertEqual(laptop.chats[cid]["gelesen_mid"], "f" * 16)
+        self.assertEqual(laptop.unread(cid), 0, "am Handy gelesen – am Laptop nichts mehr ungelesen")
+        self.assertIsNone(laptop.first_unread(cid))
+        bernd.send(cid, "vier")
+        laptop.fetch()
+        self.assertEqual(laptop.unread(cid), 1, "was danach kommt, zählt wieder")
+        self.assertEqual(next(m["text"] for m in laptop.chats[cid]["messages"] if m.get("mid") == laptop.first_unread(cid)), "vier")
+        self.assertEqual(self.reopen(laptop).unread(cid), 1, "der Anker überdauert einen Neustart")
+        laptop.mark_read(cid)
+        self.assertEqual(laptop.unread(cid), 0)
+        self.assertNotIn("gelesen_hier", laptop.chats[cid])
+        # a marker stored before this fix (unknown, no anchor): read up to now, not the whole history
+        with laptop.lock:
+            laptop.chats[cid]["gelesen_mid"] = "e" * 16
+        self.assertEqual(laptop.unread(cid), 0)
+        bernd.send(cid, "fünf")
+        laptop.fetch()
+        self.assertEqual(laptop.unread(cid), 1)
+        # read on the laptop: the phone follows
+        laptop.mark_read(cid)
+        phone.fetch()
+        self.assertEqual(phone.unread(cid), 0)
 
     def test_second_device(self):
         phone, bernd = self.person("erika"), self.person("bernd")

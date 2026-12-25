@@ -358,7 +358,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     var replyTo by remember(cid) { mutableStateOf(account.draftReply(cid)?.let { account.findMessage(cid, it) }?.takeIf { !it.optBoolean("zurueckgerufen") }) }
     LaunchedEffect(cid, replyTo) { runCatching { account.setDraftReply(cid, replyTo?.optString("mid")) } }
     // Leaving the chat covers every secret picture again (f9e3f055)
-    androidx.compose.runtime.DisposableEffect(cid) { onDispose { SecretShown.ids.clear() } }
+    androidx.compose.runtime.DisposableEffect(cid) { onDispose { SecretShown.ids.clear(); SpoilerShown.clear() } }
     var menuFor by remember(cid) { mutableStateOf<JSONObject?>(null) }
     // Like iOS: the menu of a long press closes the keyboard first (Olaf 19020c8c: „Bearbeiten“ was cut off under it).
     val menuKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -366,6 +366,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     LaunchedEffect(menuFor) { if (menuFor != null) { menuKeyboard?.hide(); menuFocus.clearFocus() } }
     // Editing one of my messages (card 4ceca163): its text in the input line, „Nachricht bearbeiten“ above it.
     var editing by remember(cid) { mutableStateOf<JSONObject?>(null) }
+    val sendOptions = remember(cid) { SendOptions() }
     var versionsOf by remember(cid) { mutableStateOf<String?>(null) }
     // Where each bubble is on screen: its menu opens right there, the bubble lifted above the dimmed transcript.
     val bounds = remember(cid) { mutableMapOf<String, androidx.compose.ui.geometry.Rect>() }
@@ -561,7 +562,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                         Bubble(m, mine, Modifier.onGloballyPositioned { if (mid.isNotEmpty()) bounds[mid] = it.boundsInWindow() }
                             .bubbleEffect(m.optString("effekt"), mid).textEffect(m.optString("effekt")),
                             // a tap on a text bubble uncovers its spoiler or invisible ink (like iOS; a screen reader's double tap too)
-                            Modifier.combinedClickable(onClick = { if (album == null) info?.let { actions.open(it) } ?: run { if (mid.isNotEmpty()) SpoilerShown.ids.add(mid) } },
+                            Modifier.combinedClickable(onClick = { if (album == null) info?.let { actions.open(it) } ?: run { if (mid.isNotEmpty() && inkRanges(m).isNotEmpty()) SpoilerShown.show(mid, m.optString("text").length) } },
                                 onLongClick = { if (mid.isNotEmpty()) menuFor = m },
                                 onDoubleClick = { if (mid.isNotEmpty()) menuFor = m }),        // f038: double tap – the tapbacks, like iOS
                             playing = info != null && actions.playing == info.optString("id"), open = actions.open, load = actions.load, actions = actions,
@@ -649,9 +650,10 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
         }, actions, preset = editing?.optString("text"),
             mentions = if (isGroup) ({ typed -> account.mentionCandidates(cid, typed).map { it to account.display(it) } }) else null,
             draft = account.draft(cid), onDraft = { text -> if (editing == null) runCatching { account.setDraft(cid, text) } },   // a draft never crashes
-            onSendWith = onSendWith?.takeIf { editing == null }?.let { with -> { text, silent, later, effect -> with(text, replyTo?.optString("mid"), silent, later, effect); replyTo = null } }) }
+            onSendWith = onSendWith?.takeIf { editing == null }?.let { with -> { text, silent, later, effect -> with(text, replyTo?.optString("mid"), silent, later, effect); replyTo = null } }, sendOptions = sendOptions) }
         else Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
     }
+    SendOptionSheets(sendOptions)
     // Like iOS 27 (card f97a1bd3): the reactions and the menu grow out of the pressed bubble, the backdrop fades.
     li.material.LiErscheinen(menuFor, li.material.LiAuftrittArt.MENUE) { m ->
         val mine = m.optString("from") == account.username
@@ -921,9 +923,12 @@ fun Bubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modifier, interact
         val spoilerKey = m.optString("mid").ifEmpty { m.optString("text").hashCode().toString() }
         val revealed = spoilerKey in SpoilerShown.ids
         var asking by remember { mutableStateOf<String?>(null) }
-        val text = remember(m.optString("text"), revealed, mine, colors.dark) {
-            formattedText(m.optString("text"), if (mine) Color.White else colors.blue, if (mine) Color.White else colors.label, revealed,
-                onSpoiler = { SpoilerShown.ids.add(spoilerKey) }, onTitledLink = { asking = it }, covered = m.optString("effekt") == "tinte")
+        val covers = remember(m.optString("text"), m.optString("effekt")) { inkRanges(m) }
+        val ink = if (covers.isEmpty()) null else rememberInk(revealed)
+        val letters = ink?.letters ?: revealed
+        val text = remember(m.optString("text"), letters, mine, colors.dark) {
+            formattedText(m.optString("text"), if (mine) Color.White else colors.blue, if (mine) Color.White else colors.label, letters,
+                onSpoiler = { SpoilerShown.show(spoilerKey, m.optString("text").length) }, onTitledLink = { asking = it }, covered = m.optString("effekt") == "tinte")
         }
         asking?.let { url -> LinkCheck(url, onCancel = { asking = null }) }
         val textStyle = style(17f, 400, if (mine) Color.White else colors.label)
@@ -936,19 +941,23 @@ fun Bubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modifier, interact
             with(density) { kotlin.math.ceil(widest).toInt().coerceAtMost(inner).toDp() }
         }
         // Michelle: a covered spoiler must not be read aloud – until uncovered the screen reader hears what it is
-        val hidden = !revealed && (m.optString("effekt") == "tinte" || io.github.veritasx1.lichat.core.formatted(m.optString("text")).second.any { it.kind == "spoiler" })
-        BasicText(text, style = textStyle, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        val hidden = !revealed && covers.isNotEmpty()
+        BasicText(text, style = textStyle, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = { ink?.layout = it },
             modifier = modifier.clip(RoundedCornerShape(18.dp)).background(if (mine) colors.blue else colors.theirs)
                 .then(interact).padding(horizontal = 12.dp, vertical = 7.dp).width(tight + 1.dp)
                 .then(if (hidden) Modifier.clearAndSetSemantics {
                     contentDescription = coveredForReader(m.optString("text"), m.optString("effekt") == "tinte")
-                } else Modifier))
+                } else Modifier)
+                .then(if (ink != null) Modifier.ink(ink, covers, if (mine) Color.White else colors.label) else Modifier))
     }
 }
 
-/** Spoilers uncovered (by tap) in this session – like invisible ink they are covered again after the app was closed. */
-object SpoilerShown {
-    val ids = androidx.compose.runtime.mutableStateListOf<String>()
+/** What of a message is covered: all of it with „Unsichtbare Tinte“ (f012), otherwise its ||Spoiler|| (f009). */
+fun inkRanges(m: JSONObject): List<androidx.compose.ui.text.TextRange> {
+    if (m.optJSONObject("anhang") != null && m.optString("text").isBlank()) return emptyList()
+    val (plain, spans) = io.github.veritasx1.lichat.core.formatted(m.optString("text"))
+    if (m.optString("effekt") == "tinte") return listOf(androidx.compose.ui.text.TextRange(0, plain.length))
+    return spans.filter { it.kind == "spoiler" }.map { androidx.compose.ui.text.TextRange(it.start, it.end) }
 }
 
 const val INK_WORDS = "unsichtbare Tinte, zum Aufdecken doppeltippen"
@@ -981,8 +990,8 @@ fun formattedText(raw: String, linkColor: Color, textColor: Color, revealed: Boo
                 addStyle(androidx.compose.ui.text.ParagraphStyle(textIndent = androidx.compose.ui.text.style.TextIndent(10.sp, 10.sp)), span.start, span.end)
             }
             "spoiler" -> if (!revealed) {
-                // covered: the letters invisible on a grain of their own colour – a tap uncovers them
-                addStyle(androidx.compose.ui.text.SpanStyle(color = Color.Transparent, background = textColor.copy(alpha = 0.32f)), span.start, span.end)
+                // covered: the letters are not drawn at all, the grains (Ink.kt) lie in their place – a tap uncovers them
+                addStyle(androidx.compose.ui.text.SpanStyle(color = Color.Transparent), span.start, span.end)
                 addLink(androidx.compose.ui.text.LinkAnnotation.Clickable("spoiler") { onSpoiler() }, span.start, span.end)
             }
             "link" -> {
@@ -1596,13 +1605,59 @@ fun TickGlyph(state: String, color: Color, modifier: Modifier = Modifier) {
     }
 }
 
+/** What holding ↑ offers (f012–f021): which sheet is open, the text it is for and how it goes out. */
+class SendOptions {
+    var menu by mutableStateOf(false)
+    var later by mutableStateOf(false)
+    var effect by mutableStateOf(false)
+    var text by mutableStateOf("")
+    var send: (silent: Boolean, later: Long?, effect: String?) -> Unit = { _, _, _ -> }
+}
+
+/** The sheets of [SendOptions], over the whole screen like every other sheet. 3a46c0cb: they were a window of their own (Dialog),
+ *  which began under the status bar but was as tall as the screen – ✕ and ↑ lay below its edge. */
+@Composable
+fun SendOptionSheets(o: SendOptions) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val open = o.menu || o.later || o.effect
+    LaunchedEffect(open) { if (open) { keyboard?.hide(); focus.clearFocus() } }     // it would lie over the sheet
+    li.material.LiErscheinen(o.menu) { ChoiceSheet(listOf("Mit Effekt senden …", "Lautlos senden", "Später senden …"), -1, onChoose = { choice ->
+        o.menu = false
+        when (choice) { 0 -> o.effect = true; 1 -> o.send(true, null, null); else -> o.later = true }
+    }, onCancel = { o.menu = false }) }
+    // f012–f014, like holding the arrow on the iPhone: Blase | Bildschirm | Text with a preview of the message (Michelle)
+    li.material.LiErscheinen(o.effect) {
+        val text = remember { o.text }              // sending empties the input while the sheet still leaves
+        EffectSheet(text, onSend = { kind -> if (o.effect) { o.effect = false; o.send(false, null, kind) } }, onCancel = { o.effect = false })
+    }
+    li.material.LiErscheinen(o.later) {
+        val choices = remember { laterChoices() }
+        ChoiceSheet(choices.map { it.first } + "Eigene Zeit …", -1, onChoose = { k ->
+            o.later = false
+            if (k < choices.size) o.send(false, choices[k].second, null)
+            else {
+                // a day, then a time – the system's own pickers
+                val now = Calendar.getInstance()
+                android.app.DatePickerDialog(context, { _, y, mo, d ->
+                    android.app.TimePickerDialog(context, { _, h, mi ->
+                        val at = Calendar.getInstance().apply { set(y, mo, d, h, mi, 0) }.timeInMillis / 1000
+                        if (at > System.currentTimeMillis() / 1000) o.send(false, at, null)
+                    }, now.get(Calendar.HOUR_OF_DAY) + 1, 0, true).show()
+                }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).apply { datePicker.minDate = now.timeInMillis }.show()
+            }
+        }, onCancel = { o.later = false })
+    }
+}
+
 /** The input line like iOS 18: ⊕ on the left, the rounded field „LiChat“, inside it 🎤 while empty and the blue ↑ with
  *  text (Michelle b7a191c4: without a visible button it looked as if one could not send). While recording: the time, ✕, ↑. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentActions(), preset: String? = null,
              mentions: ((String) -> List<Pair<String, String>>)? = null, draft: String = "", onDraft: (String) -> Unit = {},
-             onSendWith: ((String, Boolean, Long?, String?) -> Unit)? = null) {
+             onSendWith: ((String, Boolean, Long?, String?) -> Unit)? = null, sendOptions: SendOptions? = null) {
     val colors = palette()
     // The text with its cursor: after „Bearbeiten“ or a suggested name the cursor stands at the end (Michelle 4ceca163).
     // It starts with the draft left here before (979f9b22) and keeps it, a moment after each change.
@@ -1665,39 +1720,9 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
     }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    var sendMenu by remember { mutableStateOf(false) }
-    var laterMenu by remember { mutableStateOf(false) }
-    var effectMenu by remember { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
     fun sendWith(silent: Boolean, later: Long?, effect: String? = null) { onSendWith?.invoke(text, silent, later, effect); setText("") }
-    // over the whole screen, not inside the input's column
-    @Composable
-    fun Over(content: @Composable () -> Unit) = androidx.compose.ui.window.Dialog(onDismissRequest = { sendMenu = false; laterMenu = false; effectMenu = false },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) { content() }
-    li.material.LiErscheinen(sendMenu) { Over { ChoiceSheet(listOf("Mit Effekt senden …", "Lautlos senden", "Später senden …"), -1, onChoose = { choice ->
-        sendMenu = false
-        when (choice) { 0 -> effectMenu = true; 1 -> sendWith(true, null); else -> laterMenu = true }
-    }, onCancel = { sendMenu = false }) } }
-    // f012–f014, like holding the arrow on the iPhone: Blase | Bildschirm | Text with a preview of the message (Michelle)
-    li.material.LiErscheinen(effectMenu) { Over { EffectSheet(text.trim(), onSend = { kind -> effectMenu = false; sendWith(false, null, kind) },
-        onCancel = { effectMenu = false }) } }
-    li.material.LiErscheinen(laterMenu) {
-        val choices = laterChoices()
-        Over { ChoiceSheet(choices.map { it.first } + "Eigene Zeit …", -1, onChoose = { k ->
-            laterMenu = false
-            if (k < choices.size) sendWith(false, choices[k].second)
-            else {
-                // a day, then a time – the system's own pickers
-                val now = Calendar.getInstance()
-                android.app.DatePickerDialog(context, { _, y, mo, d ->
-                    android.app.TimePickerDialog(context, { _, h, mi ->
-                        val at = Calendar.getInstance().apply { set(y, mo, d, h, mi, 0) }.timeInMillis / 1000
-                        if (at > System.currentTimeMillis() / 1000) sendWith(false, at)
-                    }, now.get(Calendar.HOUR_OF_DAY) + 1, 0, true).show()
-                }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).apply { datePicker.minDate = now.timeInMillis }.show()
-            }
-        }, onCancel = { laterMenu = false }) }
-    }
+    val optionen = if (onSendWith != null) sendOptions else null
+    androidx.compose.runtime.SideEffect { optionen?.let { it.text = text.trim(); it.send = ::sendWith } }
     // f0-12, like Messages: holding the microphone records, letting go keeps it to hear first; a short tap records until ■ or ↑.
     // The microphone gives way to the recording row at once – so the letting go is watched here, on the row that stays.
     var armed by remember { mutableStateOf(false) }
@@ -1766,10 +1791,10 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
             }
             if (text.isNotBlank() || actions.staged.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(28.dp).clip(CircleShape).background(colors.blue)
                 // f020/f021, like Telegram and iOS: holding ↑ offers „Lautlos senden“ and „Später senden“
-                .combinedClickable(role = Role.Button, onLongClick = { if (onSendWith != null && actions.staged.isEmpty()) sendMenu = true }) {
+                .combinedClickable(role = Role.Button, onLongClick = { if (actions.staged.isEmpty()) optionen?.menu = true }) {
                     if (actions.staged.isNotEmpty()) actions.sendStaged(text.trim()) else onSend(text); setText("") }
                 .semantics { contentDescription = "Senden"
-                    if (onSendWith != null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Weitere Sendeoptionen") { sendMenu = true; true }) },
+                    if (optionen != null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Weitere Sendeoptionen") { optionen.menu = true; true }) },
                 contentAlignment = Alignment.Center) { GlyphIcon(Glyph.ArrowUp, Color.White, 18.dp) }
             else actions.micStart?.let { mic ->
                 Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(28.dp).clip(CircleShape)

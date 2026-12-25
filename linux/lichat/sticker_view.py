@@ -233,6 +233,21 @@ def texture(frame):
     return Gdk.MemoryTexture.new(width, height, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(data), width * 4)
 
 
+def hang(popover, widget):
+    """A popover at [widget]; once closed it lets go of the widget and of its own content. Its buttons call the popover and the
+    popover holds the buttons – without this neither ever goes, nor the bubble it hung on (1ad92bf0, 6f90a68c)."""
+    def closed(p):
+        def let_go():
+            if p.get_parent() is not None:
+                p.unparent()
+            if not isinstance(p, Gtk.PopoverMenu):
+                p.set_child(None)
+            return False
+        GLib.idle_add(let_go)
+    popover.set_parent(widget)
+    popover.connect("closed", closed)
+
+
 def quietly(job):
     """For Worker.wait: any failure (a broken file, a wrong key) becomes a ValueError the window can show."""
     def run():
@@ -464,8 +479,7 @@ class StickerUI:
             button.get_child().set_xalign(0)
             button.connect("clicked", lambda _b, a=action: (popover.popdown(), a()))
             box.append(button)
-        popover.set_parent(widget)
-        popover.connect("closed", lambda p: GLib.idle_add(p.unparent))
+        hang(popover, widget)
         popover.popup()
         self.sticker_menu = popover          # for the GUI test
         return popover
@@ -486,8 +500,7 @@ class StickerUI:
             self.show_notice("Erst das Gespräch beginnen, dann einen Sticker schicken.")
             return None
         popover = Gtk.Popover(position=Gtk.PositionType.TOP, css_classes=["lichat-sticker-drawer"])
-        popover.set_parent(button)
-        popover.connect("closed", lambda p: GLib.idle_add(p.unparent))
+        hang(popover, button)
         self.sticker_drawer_popover = popover
         self.sticker_drawer_button = button
         self.fill_drawer(page or getattr(self, "sticker_page", "zuletzt"))
@@ -617,7 +630,12 @@ class StickerUI:
 
     def add_sticker_menu(self, widget, entry, pack, verlauf=False, tab=False):
         """Right click (or a long press): Anheften/Lösen (Zuletzt), Entfernen, and for packs moving and „Paket entfernen …“."""
+        weak = widget.weak_ref()        # the widget holds the gestures, so they must not hold the widget
+
         def show(*_):
+            widget = weak()
+            if widget is None:
+                return
             menu = Gio.Menu()
             group = Gio.SimpleActionGroup()
 
@@ -640,8 +658,7 @@ class StickerUI:
                 add("paket", "Paket entfernen …", lambda: self.remove_pack(pack))
             widget.insert_action_group("ablage", group)
             popover = Gtk.PopoverMenu(menu_model=menu, has_arrow=True)
-            popover.set_parent(widget)
-            popover.connect("closed", lambda p: GLib.idle_add(p.unparent))
+            hang(popover, widget)
             popover.popup()
             self.sticker_context = (popover, group)          # for the GUI test
         for gesture in (Gtk.GestureClick(button=3), Gtk.GestureLongPress()):

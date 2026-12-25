@@ -59,7 +59,9 @@ import secrets
 import socket
 import ssl
 import fcntl
+import http.client
 import json
+import math
 import os
 import threading
 import time
@@ -124,6 +126,43 @@ class LiChatError(Exception):
         super().__init__(message)
         self.suggestions = list(suggestions or [])
         self.detail = detail
+
+
+class HistoryBroken(LiChatError):
+    """The history from my other device is not what was announced – trying again does not help."""
+
+
+def refused(error):
+    """The server said no for good (a 4xx that is no sign-in, waiting or crowding matter) – sending it again changes nothing."""
+    return isinstance(error, LiChatError) and bool(re.search(r"\(4(?!01|08|29)\d\d\)$", str(error)))
+
+
+def cleaned(value):
+    """What came in, fit to be kept: half characters (lone surrogates) become „�“, a number that is none (NaN, 1e999)
+    makes the packet invalid. One of them in chats.bin and nothing could be saved any more."""
+    if isinstance(value, str):
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, dict):
+        return {cleaned(k): cleaned(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [cleaned(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("Zahl außerhalb")
+    return value
+
+
+def tidy_attachment(info):
+    """The fields the window draws from, only in their own type – a wrong one would break the chat at every opening."""
+    for key, kinds in (("groesse", int), ("dauer", (int, float)), ("mime", str), ("vorschau", str)):
+        if key in info and (not isinstance(info[key], kinds) or isinstance(info[key], bool)):
+            info.pop(key)
+    if "dauer" in info and not 0 <= info["dauer"] < 1e7:
+        info.pop("dauer")
+    if "vorschau" in info:
+        try:
+            base64.b64decode(info["vorschau"], validate=True)
+        except ValueError:
+            info.pop("vorschau")
 
 
 def unreachable(error):
@@ -365,7 +404,7 @@ class Server:
             except ValueError:
                 message = ""
             raise LiChatError(f"Server: {message or error.reason} ({error.code})") from None
-        except (urllib.error.URLError, OSError) as error:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:     # the last: broken off in the middle
             raise unreachable(error) from None
 
     def call(self, method, path, body=None, timeout=TIMEOUT):
@@ -384,7 +423,7 @@ class Server:
                 answer = {}
             names = [n for n in answer.get("vorschlaege") or [] if isinstance(n, str)][:3]
             raise LiChatError(f"Server: {answer.get('error') or error.reason} ({error.code})", names) from None
-        except (urllib.error.URLError, OSError) as error:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:     # the last: broken off in the middle
             raise unreachable(error) from None
 
 
@@ -436,6 +475,7 @@ class Account:
         # second lichat-cli on the same profile waits for it (Michelle 09.10.: „warten“ + „abholen“ overwrote each other).
         self.lock = ProfileLock(self)
         self._seen = self._disk_mark()
+        self._owe_packages = 0      # welcomes whose key package still has to be replaced
         self._owe_picture = set()   # chats that learn my picture once their roster is known
         self.uploads = {}           # mid → share sent (0…1) while an attachment goes up (cf647f61)
         self._cancelling = set()
@@ -458,6 +498,42 @@ class Account:
                 raise LiChatError("Anmeldedaten fehlen (token.bin) – dieses Gerät bitte neu koppeln")
         self.server = Server(self.info["server"], token)
         self._renew_token()
+        self._put_right()
+
+    def _put_right(self):
+        """At the start: what an ended LiChat left as „Wird gesendet“ is „Nicht gesendet“ (it goes out again with the next
+        connection, 9507972f), and a message that got in twice stands there once (dff8b7a0)."""
+        with self.lock:
+            changed = False
+            for chat in self.chats.values():
+                for m in chat["messages"]:
+                    if m.get("status") == "wartet" and m.get("from") == self.username:
+                        m["status"] = "fehler"
+                        changed = True
+                    if isinstance(m.get("anhang"), dict):
+                        tidy_attachment(m["anhang"])
+                changed = self._once_each(chat) or changed
+            if changed:
+                self.save()
+
+    @staticmethod
+    def _once_each(chat):
+        """Every mid once per chat – the lists on the screen use it as their key. The same one from another sender is no
+        copy: that message stays, without the borrowed mid."""
+        seen, kept, changed = {}, [], False
+        for m in chat["messages"]:
+            mid = m.get("mid")
+            if mid and mid in seen:
+                changed = True
+                if seen[mid] == m.get("from"):
+                    continue
+                m.pop("mid")
+            elif mid:
+                seen[mid] = m.get("from")
+            kept.append(m)
+        if changed:
+            chat["messages"] = kept
+        return changed
 
     def _renew_token(self):
         """After the move out of account.json: a new token from the server, the old one void – copies of the old
@@ -638,7 +714,7 @@ class Account:
         with self.lock:
             archive = {"chats": {c: {k: chat.get(k) for k in ("title", "bild", "stumm", "messages")}
                                  for c, chat in self.visible_chats().items()},
-                       "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraetename")}}
+                       "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraetename", "verlauf_offen", "ausstehend", "erledigt")}}
         data = zlib.compress(json.dumps(archive, ensure_ascii=False).encode(), 9)
         key, nonce = os.urandom(32), os.urandom(12)
         sealed = nonce + AESGCM(key).encrypt(nonce, data, self.HISTORY_MAGIC)
@@ -649,13 +725,36 @@ class Account:
                                   "sha256": hashlib.sha256(sealed).hexdigest()})
         return True
 
-    def _take_history(self, data):
+    def _history_due(self):
+        """The history a new device still has to fetch. Its key came in a packet that can be read only once, so it is kept
+        (sealed, „verlauf_offen“) until the download worked – a server error only means: again with the next fetch."""
+        with self.lock:
+            data = self.profiles.get("verlauf_offen")
+        if not data:
+            return []
+        try:
+            sealed = self.server.raw("GET", f"/v1/anhaenge/{data['id']}")
+            with self.lock:
+                if self.profiles.get("verlauf_offen") != data:
+                    return []          # another process was faster
+                news = self._take_history(data, sealed)
+                self.profiles.pop("verlauf_offen", None)
+                self.save()
+            return news
+        except Exception as error:
+            if isinstance(error, LiChatError) and not str(error).endswith(("(404)", "(410)")) and not isinstance(error, HistoryBroken):
+                return []              # no connection, server trouble: later
+            with self.lock:
+                self.profiles.pop("verlauf_offen", None)
+                self.save()
+            return [{"chat": None, "problem": "Der Verlauf vom anderen Gerät ließ sich nicht übernehmen"}]
+
+    def _take_history(self, data, sealed):
         """On the new device: the history from my other device, merged in front of what came since."""
         import zlib
-        sealed = self.server.raw("GET", f"/v1/anhaenge/{data['id']}")
         if hashlib.sha256(sealed).hexdigest() != data.get("sha256"):
-            raise LiChatError("Verlauf verändert – nicht übernommen")
-        archive = json.loads(zlib.decompress(AESGCM(unb64(data["schluessel"])).decrypt(sealed[:12], sealed[12:], self.HISTORY_MAGIC)))
+            raise HistoryBroken("Verlauf verändert – nicht übernommen")
+        archive = cleaned(json.loads(zlib.decompress(AESGCM(unb64(data["schluessel"])).decrypt(sealed[:12], sealed[12:], self.HISTORY_MAGIC))))
         for cid, old in archive.get("chats", {}).items():
             chat = self.chats.setdefault(cid, {"title": "", "roster": {}, "messages": []})
             kept = [m for m in chat["messages"] if m.get("text") != "Ältere Nachrichten gibt es nur auf deinen anderen Geräten."]
@@ -666,6 +765,10 @@ class Account:
                     chat[key] = old[key]
             if old.get("stumm"):
                 chat["stumm"] = True
+            for m in chat["messages"]:
+                if m.get("status") == "wartet":
+                    m["status"] = "gesendet"       # the other device was still sending it – it does that, not this one
+            self._once_each(chat)
         profile = archive.get("profile", {})
         for key, value in profile.items():
             if key in ("people", "names", "kontakte") and isinstance(value, dict):
@@ -758,13 +861,24 @@ class Account:
         """Another process saved since we last looked: take its state (device, chats, pictures) before changing anything."""
         if self._disk_mark() == getattr(self, "_seen", None):
             return
+        self._load()
+
+    def _load(self):
         self.device = lichat_core.Device.load((self.folder / "state.bin").read_bytes(), self.key)
         self.chats = self._unseal("chats.bin", CHATS_MAGIC, {})
         self.profiles = self._unseal("profile.bin", PROFILE_MAGIC, {"me": None, "people": {}})
 
     def _mine(self, cid, mid):
         """One of my messages, looked up again (after a reload the old dict is gone)."""
-        return next(m for m in self.chats[cid]["messages"] if m.get("mid") == mid)
+        message = self.find_message(cid, mid)
+        if message is None:
+            raise LiChatError("Diese Nachricht gibt es nicht mehr")
+        return message
+
+    def _may_leave(self, cid, message):
+        """Never out of here any more: deleted, called back, or in a conversation deleted since (0358fb11)."""
+        return (message is not None and not message.get("geloescht") and not message.get("zurueckgerufen")
+                and not self.chats[cid].get("geloescht", 0) >= max(message.get("at", 0), 2))
 
     def _unseal(self, name, magic, empty):
         path = self.folder / name
@@ -776,16 +890,21 @@ class Account:
         body = sealed[len(magic):]
         return json.loads(AESGCM(self.key).decrypt(body[:12], body[12:], magic))
 
-    def _seal(self, name, magic, data):
+    def _sealed(self, magic, data):
         nonce = os.urandom(12)
-        plain = json.dumps(data, ensure_ascii=False).encode()
-        write_private(self.folder / name, magic + nonce + AESGCM(self.key).encrypt(nonce, plain, magic))
+        plain = json.dumps(data, ensure_ascii=False).encode("utf-8", "replace")
+        return magic + nonce + AESGCM(self.key).encrypt(nonce, plain, magic)
+
+    def _seal(self, name, magic, data):
+        write_private(self.folder / name, self._sealed(magic, data))
 
     def save(self):
-        """The core's state first, then the chats – both before anything is acknowledged on the server."""
-        write_private(self.folder / "state.bin", bytes(self.device.save(self.key)))
-        self._seal("chats.bin", CHATS_MAGIC, self.chats)
-        self._seal("profile.bin", PROFILE_MAGIC, self.profiles)
+        """The core's state first, then the chats – both before anything is acknowledged on the server. All three are sealed
+        before the first is written: a state ahead of its chats would lose the messages in between."""
+        files = (("state.bin", bytes(self.device.save(self.key))), ("chats.bin", self._sealed(CHATS_MAGIC, self.chats)),
+                 ("profile.bin", self._sealed(PROFILE_MAGIC, self.profiles)))
+        for name, data in files:
+            write_private(self.folder / name, data)
 
     # ------------------------------------------------------------------------------------------ conversations
 
@@ -1189,7 +1308,8 @@ class Account:
     def _payload(data):
         return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
-    def send(self, cid, text, reply_to=None, changed=None, silent=False, later=None, effect=None, forwarded=False, quote=None):
+    def send(self, cid, text, reply_to=None, changed=None, silent=False, later=None, effect=None, forwarded=False, quote=None,
+             begun=None):
         """[reply_to]: the mid of the message this answers – its sender and a short quote travel along. [changed]: called
         once the bubble is there, before it goes out (it shows at once, even while the server is slow). [silent] (f021):
         the others get it without sound. [later] (f020): kept here as „geplant“, send_due sends it then (unix seconds)."""
@@ -1223,6 +1343,7 @@ class Account:
                                                            "text": (self.describe(quoted) or quoted.get("text", ""))[:120]}
         with self.lock:
             self.chats[cid]["messages"].append(message)
+            self._draft_sent(cid, text, begun, reply_to)
             self.save()
         if changed:
             changed()
@@ -1234,8 +1355,8 @@ class Account:
         """f020: what was planned and is due now goes out, oldest first – with the time it really leaves."""
         now = int(time.time()) if now is None else now
         with self.lock:
-            due = sorted(((cid, m) for cid, chat in self.chats.items() if not chat.get("removed")
-                          for m in chat["messages"] if m.get("status") == "geplant" and not m.get("geloescht") and m.get("at", 0) <= now),
+            due = sorted(((cid, m) for cid, chat in self.chats.items() if not chat.get("removed") and not chat.get("geloescht")
+                          for m in chat["messages"] if m.get("status") == "geplant" and self._may_leave(cid, m) and m.get("at", 0) <= now),
                          key=lambda pair: pair[1]["at"])
             for cid, m in due:
                 m["status"], m["at"] = "fehler", now        # if it fails now it is „Nicht gesendet“ and resent later
@@ -1245,8 +1366,7 @@ class Account:
         sent = 0
         for cid, message in due:
             try:
-                self.retry(cid, message["mid"], changed)
-                sent += 1
+                sent += self.retry(cid, message["mid"], changed) is not None
             except LiChatError:
                 pass
         return sent
@@ -1254,7 +1374,7 @@ class Account:
     def send_planned_now(self, cid, mid):
         with self.lock:
             message = next((m for m in self.chats[cid]["messages"] if m.get("mid") == mid and m.get("status") == "geplant"), None)
-            if message is not None:
+            if message is not None and self._may_leave(cid, message):
                 message["status"], message["at"] = "fehler", int(time.time())
                 self._to_end(cid, message)
                 self.save()
@@ -1272,7 +1392,7 @@ class Account:
         if emoji and not single_emoji(emoji):
             raise LiChatError("Als Reaktion geht genau ein Emoji")
         with self.lock:
-            target = next(m for m in self.chats[cid]["messages"] if m.get("mid") == mid)
+            target = self._mine(cid, mid)
             reactions = target.setdefault("reaktionen", {})
             if emoji:
                 reactions[self.username] = emoji
@@ -1418,8 +1538,11 @@ class Account:
             message = self._mine(cid, mid)
             if not self.can_unsend(message):
                 raise LiChatError("Widerrufen geht nur in den ersten zwei Minuten")
+            planned = message.get("status") == "geplant"
             self._apply_unsend(self.chats[cid], message)
             self.save()
+        if planned:
+            return          # nobody has it: nothing to call back
         self._group_message(cid, {"t": "zurueckrufen", "mid": mid, "at": int(time.time())})
 
     @staticmethod
@@ -1434,6 +1557,8 @@ class Account:
             message.pop(key, None)
         message["text"] = ""
         message["zurueckgerufen"] = True
+        if message.get("status") != "gesendet":
+            message.pop("status", None)        # never „Nicht gesendet“ or „geplant“ again – it does not go out
         for other in chat["messages"]:     # quotes of it go too
             if (other.get("antwort") or {}).get("mid") == message.get("mid"):
                 other["antwort"]["text"] = ""
@@ -1447,27 +1572,46 @@ class Account:
                 # Fetching here would swallow news meant for the app's listener – so say it plainly (Jean-Marie 09.10.).
                 raise LiChatError("Das Gespräch wird gerade noch eingerichtet – in ein paar Sekunden noch einmal senden")
             with self.lock:
+                if not self._may_leave(cid, self.find_message(cid, message["mid"])):
+                    self._not_sent(cid, message["mid"])
+                    return None
                 packet = self.device.encrypt(bytes.fromhex(cid), self._payload(payload))
                 self.save()
                 targets = self.targets(cid)
             answer = self.server.call("POST", "/v1/messages", {"to": targets, "blob": b64(MLS + bytes(packet))})
-        except (LiChatError, ValueError):
-            with self.lock:
-                self._mine(cid, message["mid"])["status"] = "fehler"
-                self.save()
-            raise
+        except Exception as error:
+            self._not_sent(cid, message["mid"])
+            if isinstance(error, (LiChatError, ValueError, OSError)):
+                raise
+            raise LiChatError("Nicht gesendet", detail=repr(error)) from error
         with self.lock:
-            mine = self._mine(cid, message["mid"])
-            mine["status"] = "gesendet"
-            mine["gesendet"] = int(time.time())
-            self.save()
+            mine = self.find_message(cid, message["mid"])
+            if mine is not None:           # deleted for good meanwhile: nothing to mark
+                mine["status"] = "gesendet"
+                mine["gesendet"] = int(time.time())
+                self.save()
+        if mine is not None and mine.get("zurueckgerufen"):
+            # Called back while it was on its way: that note may have come first and found nothing – so once more behind it.
+            self._group_message(cid, {"t": "zurueckrufen", "mid": message["mid"], "at": int(time.time())})
         return answer
 
+    def _not_sent(self, cid, mid):
+        """„Nicht gesendet“ – unless it is gone or called back."""
+        with self.lock:
+            mine = self.find_message(cid, mid)
+            if mine is not None and not mine.get("zurueckgerufen"):
+                mine["status"] = "fehler"
+            self.save()
+
     def retry(self, cid, mid, changed=None):
-        """„Nicht gesendet“ tapped: the same message (same mid) once more – an attachment still in the outbox goes up first."""
-        message = next(m for m in self.chats[cid]["messages"] if m.get("mid") == mid)
-        if (message.get("anhang") or {}).get("id", "").startswith(OUTBOX):
+        """„Nicht gesendet“ tapped: the same message (same mid) once more – an attachment still in the outbox goes up first.
+        None: nothing to send (deleted, called back, or on its way already)."""
+        with self.lock:
+            message = self._mine(cid, mid)
+            if not self._may_leave(cid, message) or message.get("status") != "fehler":
+                return None
             message["status"] = "wartet"
+        if (message.get("anhang") or {}).get("id", "").startswith(OUTBOX):
             return self._upload(cid, message, changed)
         payload = {"t": "anhang", "at": message["at"], "mid": mid, **message["anhang"]} if message.get("anhang") \
             else {"t": "text", "text": message["text"], "at": message["at"], "mid": mid}
@@ -1480,7 +1624,6 @@ class Account:
             payload["effekt"] = message["effekt"]
         if message.get("antwort"):
             payload["antwort"] = message["antwort"]
-        message["status"] = "wartet"
         return self._deliver(cid, message, payload)
 
     def resend_failed(self, now=None, changed=None):
@@ -1489,13 +1632,12 @@ class Account:
         with self.lock:
             failed = sorted(((cid, m) for cid, chat in self.chats.items() if not chat.get("removed")
                              for m in chat["messages"]
-                             if m.get("from") == self.username and m.get("status") == "fehler" and now - m.get("at", 0) <= RESEND_S),
+                             if m.get("from") == self.username and m.get("status") == "fehler" and self._may_leave(cid, m) and now - m.get("at", 0) <= RESEND_S),
                             key=lambda pair: pair[1].get("at", 0))
         sent = 0
         for cid, message in failed:
             try:
-                self.retry(cid, message["mid"], changed)
-                sent += 1
+                sent += self.retry(cid, message["mid"], changed) is not None
             except LiChatError:
                 pass
         return sent
@@ -1621,6 +1763,16 @@ class Account:
             return
         self._chat_setting(cid, "entwurf", text if text.strip() else None, tell=False)
 
+    def _draft_sent(self, cid, text, begun=None, reply_to=None):
+        """7bfb0191: what goes is no draft any more – dropped in the same save as the message, so an app ended right then
+        never offers the text a second time. [begun]: the draft as it stood when I sent (it may lack the last letters);
+        something else typed since then stays."""
+        kept = self.draft(cid)
+        if kept and (kept == begun or kept.strip() == text.strip()):
+            self.chats[cid].pop("entwurf")
+        if reply_to and self.draft_reply(cid) == reply_to:
+            self.chats[cid].pop("entwurf_antwort")
+
     def draft_reply(self, cid):
         """f004: the message I had begun to answer here (its mid) – it waits with the draft, like Messages."""
         return (self.chats.get(cid) or {}).get("entwurf_antwort")
@@ -1658,6 +1810,27 @@ class Account:
             self._chat_setting(cid, "ungelesen", None)
         if last and chat.get("gelesen_mid") != last:
             self._chat_setting(cid, "gelesen_mid", last)
+        chat.pop("gelesen_hier", None)
+
+    @staticmethod
+    def _read_index(chat):
+        """Where the read marker stands in chat["messages"] (deleted ones too): its index, -1 = nothing read yet, None = no
+        marker at all. 84732f1b: the marker can name a message this device does not have – read on the phone up to one
+        that could not be decrypted here or of a kind this LiChat does not know. Then everything here until that moment
+        counts as read: the last message this device had then is kept as „gelesen_hier“ (only on this device)."""
+        marker = chat.get("gelesen_mid")
+        if marker is None:
+            return None
+        messages = chat["messages"]
+        for anchor in (marker, chat.get("gelesen_hier")):
+            if anchor:
+                index = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].get("mid") == anchor), None)
+                if index is not None:
+                    return index
+        if "gelesen_hier" not in chat:
+            chat["gelesen_hier"] = next((m.get("mid") for m in reversed(messages) if m.get("mid")), "")
+            return len(messages) - 1
+        return -1
 
     def mark_unread(self, cid):
         """„Als ungelesen markieren“ – the blue dot comes back (on all my devices)."""
@@ -1666,22 +1839,18 @@ class Account:
     def unread(self, cid):
         """How many messages of others came after the read marker (a chat marked unread counts at least 1)."""
         chat = self.chats[cid]
-        messages = [m for m in chat["messages"] if not m.get("geloescht")]
-        marker = chat.get("gelesen_mid")
-        index = next((i for i, m in enumerate(messages) if marker and m.get("mid") == marker), None)
-        after = messages[index + 1:] if index is not None else ([] if marker is None else messages)
+        index = self._read_index(chat)
+        after = [] if index is None else [m for m in chat["messages"][index + 1:] if not m.get("geloescht")]
         count = sum(1 for m in after if m.get("from") not in ("", self.username) and not m.get("system"))
         return max(count, 1 if chat.get("ungelesen") else 0)
 
     def first_unread(self, cid):
         """The mid of the first unread message (for „↑ Zur ersten ungelesenen“), or None."""
         chat = self.chats[cid]
-        messages = [m for m in chat["messages"] if not m.get("geloescht")]
-        marker = chat.get("gelesen_mid")
-        index = next((i for i, m in enumerate(messages) if marker and m.get("mid") == marker), None)
+        index = self._read_index(chat)
         if index is None:
             return None
-        return next((m.get("mid") for m in messages[index + 1:] if m.get("from") not in ("", self.username) and m.get("mid")), None)
+        return next((m.get("mid") for m in chat["messages"][index + 1:] if not m.get("geloescht") and m.get("from") not in ("", self.username) and m.get("mid")), None)
 
     # blocking and filters (1f800b4f)
 
@@ -1726,7 +1895,7 @@ class Account:
 
     def delete_message(self, cid, mid):
         with self.lock:
-            message = next(m for m in self.chats[cid]["messages"] if m.get("mid") == mid)
+            message = self._mine(cid, mid)
             message["geloescht"] = int(time.time())
             self.save()
 
@@ -1738,7 +1907,7 @@ class Account:
                 for m in self.chats[cid]["messages"]:
                     m.pop("geloescht", None)
             else:
-                next(m for m in self.chats[cid]["messages"] if m.get("mid") == mid).pop("geloescht", None)
+                self._mine(cid, mid).pop("geloescht", None)
             self.save()
 
     def purge(self, cid=None, mid=None, now=None):
@@ -1915,6 +2084,7 @@ class Account:
             message["album"] = dict(album)      # photos picked together stay together (5749ebd0)
         with self.lock:
             self.chats[cid]["messages"].append(message)
+            self._draft_sent(cid, message.get("text", ""))
             self.save()
         if defer:
             return message          # an album shows up whole once its first photo goes up – not growing bubble by bubble
@@ -1972,9 +2142,7 @@ class Account:
         if info["id"].startswith(OUTBOX):
             path = self.folder / "anhaenge" / info["id"]
             if not path.exists():
-                with self.lock:
-                    self._mine(cid, mid)["status"] = "fehler"
-                    self.save()
+                self._not_sent(cid, mid)
                 raise LiChatError("Anhang ist nicht mehr da – bitte neu senden")
             self.uploads[mid] = 0.0
             if changed:
@@ -1993,7 +2161,13 @@ class Account:
                                          path.read_bytes(), progress=step, cancelled=lambda: mid in self._cancelling)
                 attachment = json.loads(answer)["id"]
                 with self.lock:
-                    mine = self._mine(cid, mid)
+                    mine = self.find_message(cid, mid)
+                    if not self._may_leave(cid, mine):
+                        # Deleted or called back while it went up: nobody gets its key.
+                        if mine is None or mine.get("zurueckgerufen"):
+                            path.unlink(missing_ok=True)
+                        self._not_sent(cid, mid)
+                        return None
                     mine["anhang"]["id"] = attachment
                     if once:
                         path.unlink(missing_ok=True)
@@ -2007,11 +2181,11 @@ class Account:
                     self.save()
                 path.unlink(missing_ok=True)
                 return {}
-            except LiChatError:
-                with self.lock:
-                    self._mine(cid, mid)["status"] = "fehler"
-                    self.save()
-                raise
+            except Exception as error:
+                self._not_sent(cid, mid)
+                if isinstance(error, (LiChatError, ValueError, OSError)):
+                    raise
+                raise LiChatError("Nicht gesendet", detail=repr(error)) from error
             finally:
                 self.uploads.pop(mid, None)
                 self._cancelling.discard(mid)
@@ -2148,18 +2322,108 @@ class Account:
         [{"chat", "from", "text", "at"} | {"chat", "joined": True} | {"chat", "problem"}].
         [wait] seconds: the server answers as soon as something arrives (the app's standing connection, no push
         service). Only one fetch at a time per account – the app's listener thread."""
+        news, more = self._fetch_packets(wait)
+        news += self._history_due()
+        while more:            # stopped at a history: it stands in front of what comes behind it
+            try:
+                part, more = self._fetch_packets()
+            except LiChatError:
+                break          # what is here already gets reported; the rest waits at the server
+            news += part + self._history_due()
+        self._follow_ups()
+        return news
+
+    def _follow_ups(self):
+        """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
+        one that fails stays owed for the next fetch and never costs the news."""
+        for step in (self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures):
+            try:
+                step()
+            except (LiChatError, ValueError, OSError):
+                pass
+
+    def _owed_packages(self):
+        # Each welcome used up a key package of the supply: replace it (state saved before offering).
+        count = self._owe_packages
+        if count:
+            with self.lock:
+                packages = self.device.key_packages(count)
+                self.save()
+            self.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
+            self._owe_packages -= count
+
+    def _owed_removals(self):
+        for cid, names in list(self._owe_removal.items()):
+            left = [d for name in sorted(names) for d in self.directory(name)]     # they get the commit too (and forget the group)
+            with self.lock:
+                still = sorted(set(names) & set(self.members(cid)))
+                if still:
+                    targets = self.targets(cid)
+                    commit = self.device.remove_members(bytes.fromhex(cid), still)
+                    # The group has moved on here: exactly these bytes must get out, also after a restart.
+                    self.profiles.setdefault("ausstehend", []).append({"to": sorted(set(targets) | set(left)), "blob": b64(MLS + bytes(commit))})
+                    self.save()
+            self._owe_removal.pop(cid, None)
+
+    def _send_out(self):
+        while self.profiles.get("ausstehend"):
+            item = self.profiles["ausstehend"][0]
+            try:
+                self.server.call("POST", "/v1/messages", item)
+            except LiChatError as error:
+                if not refused(error):
+                    raise
+            with self.lock:
+                if (self.profiles.get("ausstehend") or [None])[0] == item:
+                    self.profiles["ausstehend"].pop(0)
+                    self.save()
+
+    def _owed_receipts(self):
+        # „zugestellt“ for what just arrived (always on – only „gelesen“ can be switched off).
+        for cid, mids in list(self._owe_delivered.items()):
+            try:
+                sent = self._receipt(cid, "zugestellt", list(mids)) if cid in self.chats else None
+                if sent:
+                    self.server.call("POST", "/v1/messages", {"to": sent[0], "blob": b64(MLS + bytes(sent[1]))})
+            except LiChatError as error:
+                if not refused(error):
+                    raise
+            self._owe_delivered.pop(cid, None)
+
+    def _owed_pictures(self):
+        # Joined a conversation: the others get my picture once I know who they are (the roster).
+        for cid in list(self._owe_picture):
+            try:
+                for note in ([{"t": "profile", "bild": self.profiles["me"]}] if self.profiles["me"] else []) \
+                        + ([{"t": "name", **self.profiles["name"]}] if self.profiles.get("name") else []):
+                    self._group_message(cid, note)
+            except LiChatError as error:
+                if not refused(error) and not self.chats.get(cid, {}).get("removed"):
+                    raise
+            self._owe_picture.discard(cid)
+
+    def _fetch_packets(self, wait=0):
+        """One round at the mailbox → (news, whether packets are left behind a history that has to come first)."""
         if wait:
             # The long wait happens outside the lock; what arrived is fetched again under it, so two processes on one
             # profile never handle (and acknowledge) the same packets twice.
             if not self.server.call("GET", f"/v1/messages?warten={int(wait)}", timeout=TIMEOUT + wait)["messages"]:
-                return []
+                return [], False
         with self.lock:
             waiting = self.server.call("GET", "/v1/messages")["messages"]
-            news, joined, done = [], 0, []
+            news, joined, done, more = [], 0, [], False
+            handled = set(self.profiles.get("erledigt") or [])
+            owed = bool(self.profiles.get("verlauf_offen"))      # one the server could not give before holds up nothing
+            marks = []           # by content: the server starts its numbers over once the mailbox was empty
             for item in waiting:
-                blob = unb64(item["blob"])
-                tag, body = blob[:1], blob[1:]
+                marks.append(hashlib.sha256(str(item["blob"]).encode()).hexdigest()[:32])
+                if marks[-1] in handled:
+                    done.append(item["id"])        # kept already, only the acknowledgement got lost
+                    continue
+                tag = body = b""
                 try:
+                    blob = unb64(item["blob"])
+                    tag, body = blob[:1], blob[1:]
                     if tag == WELCOME:
                         cid = bytes(self.device.join(body)).hex()
                         if cid in self.chats:
@@ -2175,53 +2439,30 @@ class Account:
                         news.extend(self._take(self.device.receive(body)))
                     else:
                         news.append({"chat": None, "problem": "unbekanntes Paket"})
-                except ValueError as error:
-                    # Replayed, forged or from an epoch long gone: the core refused it. Not swallowed (Michelle 09.10.): its
+                except Exception as error:
+                    # Replayed, forged or from an epoch long gone: the core refused it. Or a wrong type inside (5ba0ae61) –
+                    # whatever one packet does, the mailbox goes on: noted, acknowledged, never tried again. Not swallowed (Michelle 09.10.): its
                     # conversation shows a grey line, so nobody believes a message never came.
                     news.append(self._unreadable(tag, body, error))
                 done.append(item["id"])
+                if self.profiles.get("verlauf_offen") and not owed and item is not waiting[-1]:
+                    more = True
+                    break
             if not done:
-                return news
-            self.save()
+                return news, False
+            self.profiles["erledigt"] = marks
+            try:
+                self.save()
+            except Exception:
+                self._load()        # not kept: back to what is on the disk, so the packets can be read again
+                raise
+            self._owe_packages += joined
             # Acknowledged before the lock opens: another process on this profile must not get these packets again.
-            self.server.call("POST", "/v1/messages/ack", {"ids": done})
-        if joined:
-            # Each welcome used up a key package of the supply: replace it (state saved before offering).
-            with self.lock:
-                packages = self.device.key_packages(joined)
-                self.save()
-            self.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
-        if self._owe_removal:
-            owed, self._owe_removal = self._owe_removal, {}
-            for cid, names in owed.items():
-                with self.lock:
-                    targets = self.targets(cid)
-                    commit = self.device.remove_members(bytes.fromhex(cid), sorted(names))
-                    self.save()
-                # The one who left gets the commit too (and forgets the group); the roster no longer names them.
-                left = [d for name in names for d in self.directory(name)] if names else []
-                self.server.call("POST", "/v1/messages", {"to": sorted(set(targets) | set(left)), "blob": b64(MLS + bytes(commit))})
-        if self._owe_delivered:
-            # „zugestellt“ for what just arrived (always on – only „gelesen“ can be switched off).
-            owed, self._owe_delivered = self._owe_delivered, {}
-            for cid, mids in owed.items():
-                sent = self._receipt(cid, "zugestellt", mids)
-                if sent:
-                    self.server.call("POST", "/v1/messages", {"to": sent[0], "blob": b64(MLS + bytes(sent[1]))})
-        if self._owe_picture:
-            # Joined a conversation: the others get my picture once I know who they are (the roster).
-            with self.lock:
-                owed, self._owe_picture = self._owe_picture, set()
-                sends = []
-                for cid in owed:
-                    if self.profiles["me"]:
-                        sends.append((self.targets(cid), self.device.encrypt(bytes.fromhex(cid), self._payload({"t": "profile", "bild": self.profiles["me"]}))))
-                    if self.profiles.get("name"):
-                        sends.append((self.targets(cid), self.device.encrypt(bytes.fromhex(cid), self._payload({"t": "name", **self.profiles["name"]}))))
-                self.save()
-            for targets, packet in sends:
-                self.server.call("POST", "/v1/messages", {"to": targets, "blob": b64(MLS + bytes(packet))})
-        return news
+            try:
+                self.server.call("POST", "/v1/messages/ack", {"ids": done})
+            except LiChatError:
+                more = False        # they come once more and are only acknowledged then
+        return news, more
 
     def _take(self, received):
         cid = bytes(received["conversation"]).hex()
@@ -2244,8 +2485,10 @@ class Account:
             return news
         sender = received["sender"]
         try:
-            data = json.loads(bytes(received["payload"]))
+            data = cleaned(json.loads(bytes(received["payload"])))
         except ValueError:
+            data = None
+        if not isinstance(data, dict):
             return [{"chat": cid, "problem": f"unlesbare Nachricht von {sender}"}]
         if chat.get("intern") or data.get("intern"):
             # My devices' own group: only I may write in it (MLS says who sent it).
@@ -2256,7 +2499,10 @@ class Account:
                 chat["roster"] = {self.username: list((data.get("devices") or {}).get(self.username, []))}
                 return []
             if data.get("t") == "verlauf":
-                return self._take_history(data) if data.get("fuer") == self.device_id else []
+                if data.get("fuer") != self.device_id:
+                    return []
+                self.profiles["verlauf_offen"] = {k: str(data.get(k, "")) for k in ("id", "schluessel", "sha256")}
+                return []            # fetch loads it before it goes on
             if data.get("t") == "einstellungen":
                 for key in ("lesebestaetigungen", "tippanzeige"):
                     if key in data:
@@ -2267,10 +2513,15 @@ class Account:
                     self.chats[data["chat"]].pop(data["key"], None)
                 else:
                     self.chats[data["chat"]][data["key"]] = data["value"]
+                if data["key"] == "gelesen_mid":
+                    self.chats[data["chat"]].pop("gelesen_hier", None)     # 84732f1b: anchored anew where it is now
+                    self._read_index(self.chats[data["chat"]])
                 return [{"chat": None, "settings": True}]
             if data.get("t") == "kontaktbild" and isinstance(data.get("name"), str):
                 pictures = self.profiles.setdefault("kontaktbilder", {})
-                if data.get("bild") and len(str(data["bild"])) <= PICTURE_MAX * 2:
+                picture = {"vorschau": data.get("bild")}
+                tidy_attachment(picture)
+                if picture.get("vorschau") and len(picture["vorschau"]) <= PICTURE_MAX * 2:
                     pictures[data["name"]] = data["bild"]
                 else:
                     pictures.pop(data["name"], None)
@@ -2294,6 +2545,13 @@ class Account:
             return []
         if sender in self.blocked and data.get("t") in ("text", "anhang", "reaktion", "tippt", "bearbeiten", "zurueckrufen", "profile", "name"):
             return []          # blocked (1f800b4f): nothing from them, no receipt, no notification
+        if data.get("t") in ("text", "anhang") and isinstance(data.get("mid"), str):
+            there = self.find_message(cid, data["mid"])
+            if there is not None and there.get("from") == sender:
+                # Sent again because only the server's answer got lost (dff8b7a0): it is here – say „zugestellt“ once more.
+                if sender != self.username:
+                    self._owe_delivered.setdefault(cid, []).append(data["mid"])
+                return []
         if chat.get("geloescht") and data.get("t") in ("text", "anhang"):
             # A new message brings a deleted conversation back – what was there stays in „Zuletzt gelöscht“.
             for m in chat["messages"]:
@@ -2301,8 +2559,10 @@ class Account:
             chat.pop("geloescht", None)
         if data.get("t") == "roster":
             devices = data.get("devices") or {}
+            if not isinstance(devices, dict):
+                devices = {}
             # Only names that really are in the MLS group may get packets (a member cannot add a stranger's device).
-            if set(devices) != set(self.members(cid)) or not all(isinstance(v, list) for v in devices.values()):
+            if set(devices) != set(self.members(cid)) or not all(isinstance(v, list) and all(isinstance(d, str) for d in v) for v in devices.values()):
                 return [{"chat": cid, "problem": f"Teilnehmerliste von {sender} passt nicht zur Gruppe – nicht übernommen"}]
             # Per device too (card da5cbfcb): as many devices per person as the MLS group has leaves for them – the server
             # cannot slip in a device that is not in the group.
@@ -2414,7 +2674,7 @@ class Account:
             # against the edit's „at“), so a phone that was offline for a day still takes a correction made in time.
             mid = str(data.get("mid", ""))
             target = next((m for m in chat["messages"] if m.get("mid") == mid), None)
-            at = int(data.get("at") or 0)
+            at = self._when(data)
             if target is None or target.get("from") != sender or target.get("zurueckgerufen"):
                 return []
             if data["t"] == "bearbeiten":
@@ -2438,7 +2698,7 @@ class Account:
             kind = data.get("art")
             mids = {str(m) for m in (data.get("mids") or []) if isinstance(m, str)}
             if kind in ("zugestellt", "gelesen") and sender != self.username:
-                at = int(data.get("at") or time.time())
+                at = self._when(data)
                 for m in chat["messages"]:
                     if m.get("from") == self.username and m.get("mid") in mids:
                         m.setdefault(kind, {})[sender] = at
@@ -2450,6 +2710,7 @@ class Account:
             if info.get("art") == "sprache" and isinstance(wave, list) and 1 <= len(wave) <= WAVE_MAX \
                     and all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 31 for v in wave):
                 info["welle"] = wave
+            tidy_attachment(info)
             for flag in ("einmal", "geheim"):
                 if data.get(flag) is True and info.get("art") == "bild":
                     info[flag] = True
@@ -2477,7 +2738,7 @@ class Account:
             if not good:
                 return [{"chat": cid, "problem": f"Anhang von {sender} unvollständig – nicht übernommen"}]
             info["name"] = str(info.get("name", "Datei"))[:200].replace("/", "_")
-            message = {"from": sender, "text": str(data.get("text") or ""), "at": int(data.get("at") or time.time()), "anhang": info}
+            message = {"from": sender, "text": str(data.get("text") or ""), "at": self._when(data), "anhang": info}
             message.update({flag: True for flag in FLAGS if data.get(flag) is True})
             album = data.get("album")
             if isinstance(album, dict) and re.fullmatch(r"[0-9a-f]{16}", str(album.get("id", ""))) and not info.get("einmal") \
@@ -2489,7 +2750,7 @@ class Account:
             chat["messages"].append(message)
             return [{"chat": cid, "from": sender, "text": self.describe(message), "at": message["at"], "anhang": info}]
         if data.get("t") == "text":
-            message = {"from": sender, "text": str(data.get("text", "")), "at": int(data.get("at") or time.time())}
+            message = {"from": sender, "text": str(data.get("text", "")), "at": self._when(data)}
             answer = data.get("antwort")
             if isinstance(answer, dict) and re.fullmatch(r"[0-9a-f]{16}", str(answer.get("mid", ""))):
                 message["antwort"] = {"mid": answer["mid"], "from": str(answer.get("from", ""))[:40], "text": str(answer.get("text", ""))[:120]}
@@ -2512,12 +2773,20 @@ class Account:
             return [news]
         return []
 
+    @staticmethod
+    def _when(data):
+        """The packet's time; one no calendar knows makes the packet invalid (it would break every list it stands in)."""
+        at = int(data.get("at") or time.time())
+        if not 0 <= at < 1 << 33:
+            raise ValueError("Zeit außerhalb")
+        return at
+
     UNREADABLE = "Eine Nachricht konnte nicht entschlüsselt werden."
 
     def _unreadable(self, tag, body, error):
         try:
             cid = bytes(lichat_core.Device.conversation_of(body)).hex() if tag == MLS else None
-        except ValueError:
+        except Exception:
             cid = None
         if cid in self.chats:
             line = self._system(self.chats[cid], self.UNREADABLE)
@@ -2526,7 +2795,7 @@ class Account:
 
     def _remember_mid(self, cid, message, data):
         mid = data.get("mid")
-        if isinstance(mid, str) and re.fullmatch(r"[0-9a-f]{16}", mid):
+        if isinstance(mid, str) and re.fullmatch(r"[0-9a-f]{16}", mid) and self.find_message(cid, mid) is None:
             message["mid"] = mid
             if message.get("from") != self.username:      # my own, written on another of my devices: no receipt
                 self._owe_delivered.setdefault(cid, []).append(mid)

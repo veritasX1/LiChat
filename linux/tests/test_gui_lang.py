@@ -1,0 +1,230 @@
+"""Karte 0032c287 on Ubuntu: a long conversation (700 invented messages) must stay quick – a new message, the list, the
+switch between chats. Measures and checks the real window against a real server in this process; invented people only.
+
+    RT=$(mktemp -d /tmp/m.XXXX); env -u DISPLAY XDG_RUNTIME_DIR=$RT GDK_BACKEND=wayland dbus-run-session -- bash -c "mutter --headless
+        --wayland --no-x11 --wayland-display=lng --virtual-monitor 1280x900 & sleep 2; test -S $RT/lng &&
+        WAYLAND_DISPLAY=$RT/lng python3 tests/test_gui_lang.py"
+    Without mutter (the MacBook): gtk4-broadwayd :7, a headless Firefox on http://127.0.0.1:8087 with its own profile (it
+    draws the frames – without a viewer GTK lays nothing out), then
+        env -u DISPLAY -u WAYLAND_DISPLAY GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 dbus-run-session -- python3 tests/test_gui_lang.py
+    LICHAT_LANG=<n> other lengths, LICHAT_PROFIL=1 where the time goes.
+    Measured 19.12. (MacBook, 700 messages, Broadway): a new message in the open chat 2.4–4.3 s → 0.08–0.16 s; the list
+    470 → 2 ms; opening 3.7 s → 0.2–0.3 s.
+"""
+
+import os
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+
+SCRATCH = tempfile.mkdtemp(prefix="lichat-lang-")
+os.environ["XDG_DATA_HOME"] = os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_CACHE_HOME"] = SCRATCH
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "linux"))
+sys.path.insert(0, str(ROOT / "server"))
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+from lichat import app as app_module  # noqa: E402
+from lichat.account import Account  # noqa: E402
+from lichat_server.app import create_app  # noqa: E402
+
+LONG = int(os.environ.get("LICHAT_LANG", "700"))
+
+
+class Threading(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+
+
+class Quiet(WSGIRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def headless_only():
+    if os.environ.get("GDK_BACKEND") == "broadway" and os.environ.get("BROADWAY_DISPLAY") and not os.environ.get("DISPLAY") \
+            and not os.environ.get("WAYLAND_DISPLAY"):
+        return            # gtk4-broadwayd: never a real screen either
+    socket = os.environ.get("WAYLAND_DISPLAY", "")
+    if os.environ.get("DISPLAY") or os.environ.get("GDK_BACKEND") != "wayland" or not os.path.isabs(socket) \
+            or not os.path.exists(socket):
+        sys.exit("Abbruch: nur headless – WAYLAND_DISPLAY als absoluter Pfad auf den Test-Socket, GDK_BACKEND=wayland, ohne DISPLAY")
+
+
+def settle(seconds=0.3):
+    context = GLib.MainContext.default()
+    end = time.time() + seconds
+    while time.time() < end:
+        while context.pending():
+            context.iteration(False)
+        time.sleep(0.01)
+
+
+def until(check, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end:
+        settle(0.05)
+        if check():
+            return True
+    raise AssertionError("nicht eingetreten")
+
+
+def walk(widget):
+    yield widget
+    child = widget.get_first_child()
+    while child is not None:
+        yield from walk(child)
+        child = child.get_next_sibling()
+
+
+def texts(widget):
+    return [w.get_label() for w in walk(widget) if isinstance(w, Gtk.Label)]
+
+
+def timed(label, action):
+    start = time.perf_counter()
+    action()
+    ms = (time.perf_counter() - start) * 1000
+    print(f"{label:<44} {ms:8.1f} ms")
+    return ms
+
+
+def main():
+    headless_only()
+    server = create_app(str(Path(SCRATCH) / "server"))
+    httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{httpd.server_port}"
+    people = Path(SCRATCH) / "andere"
+    erika = Account.register(Path(SCRATCH) / "erika", url, server.store.create_invite(), "erika")
+    bernd = Account.register(people / "bernd", url, server.store.create_invite(), "bernd")
+    erna = Account.register(people / "erna", url, server.store.create_invite(), "erna")
+
+    cid = bernd.start(["erika"])
+    bernd.send(cid, "Hallo Erika!")
+    other = erna.start(["erika"])
+    erna.send(other, "Hallo von Erna")
+    erika.fetch()
+    bernd.fetch()
+    # 700 invented messages, both ways, as if written over weeks
+    now = int(time.time()) - LONG * 600
+    with erika.lock:
+        messages = erika.chats[cid]["messages"]
+        for n in range(LONG):
+            mine = n % 3 == 0
+            messages.append({"from": "erika" if mine else "bernd", "text": f"Testnachricht Nummer {n} – etwas Text, der umbricht. " * (1 + n % 3),
+                             "at": now + n * 600, "mid": f"test{n:05d}", **({"status": "gesendet"} if mine else {})})
+        erika.chats[cid]["gelesen_mid"] = messages[-1]["mid"]
+        erika.save()
+
+    Adw.init()
+    app_module.load_css()
+    app = Adw.Application(application_id="io.github.veritasx1.LiChat.Lang")
+    app.register(None)
+    window = app_module.Window(app, account=erika, folder=Path(SCRATCH) / "erika")
+    window.set_setting("erklaert", True)
+    window.present()
+    settle(1.0)
+
+    def open_long():
+        window.list.select_row(next(r for r in (window.list.get_row_at_index(i) for i in range(5)) if r and r.cid == cid))
+        settle(0.0)
+    first = timed("Langes Gespräch öffnen", open_long)
+    settle(0.5)
+    assert any(f"Nummer {LONG - 1} " in t for t in texts(window.bubbles) if t), "letzte Nachricht fehlt"
+
+    timed("Liste füllen", window.fill_list)
+
+    # A new message arrives while the long chat is open – the path from card 0032c287 (fetched → list + bubbles)
+    timings = []
+    for n in range(5):
+        bernd.send(cid, f"Neu {n}")
+        start = time.perf_counter()
+        until(lambda: any(m.get("text") == f"Neu {n}" for m in erika.chats[cid]["messages"]))
+        stored = (time.perf_counter() - start) * 1000
+        until(lambda: any(t == f"Neu {n}" for t in texts(window.bubbles) if t))
+        timings.append((time.perf_counter() - start) * 1000)
+        print(f"  Neu {n}: im Konto nach {stored:.0f} ms, sichtbar nach {timings[-1]:.0f} ms")
+    print(f"{'Neue Nachricht bis sichtbar (Mittel aus 5)':<44} {sum(timings) / len(timings):8.1f} ms")
+
+    def arrive_direct():
+        window.fetched([{"chat": cid, "from": "bernd", "text": "x"}])
+    direct = [timed("fetched() direkt", arrive_direct) for _ in range(3)]
+    if os.environ.get("LICHAT_PROFIL"):
+        import cProfile
+        import pstats
+        profile = cProfile.Profile()
+        profile.runcall(arrive_direct)
+        pstats.Stats(profile).sort_stats("cumulative").print_stats(35)
+
+    def switch():
+        for target in (other, cid):
+            window.list.select_row(next(r for r in (window.list.get_row_at_index(i) for i in range(5)) if r and r.cid == target))
+            settle(0.0)
+    timed("Hin- und zurückwechseln", switch)
+    print(f"Ergebnis: öffnen {first:.0f} ms, fetched {min(direct):.0f} ms")
+
+    # Only the last piece is drawn; scrolled to the top the next one comes in and what was read stays in place
+    settle(0.5)
+    drawn = [t for t in texts(window.bubbles) if t and t.startswith("Testnachricht")]
+    assert len(drawn) <= app_module.PAGE, len(drawn)
+    assert not any("Nummer 0 " in t for t in drawn)
+    assert "Frühere Nachrichten laden" in texts(window.bubbles)
+    adjustment = window.scroller.get_vadjustment()
+
+    def laid_out():
+        # scrolled while GTK still lays the chat out, followed() takes it for a size change
+        return adjustment.get_upper() == window.upper and not window.end_pending and window.from_bottom is None
+
+    def scroll_to_top():
+        until(laid_out)
+        before = window.start
+        adjustment.set_value(0)
+        try:
+            until(lambda: window.start < before, 5)
+        except AssertionError:
+            raise AssertionError(f"nicht nachgeladen: start {window.start}, Wert {adjustment.get_value()}, "
+                                 f"upper {adjustment.get_upper()}/{window.upper}, stick {window.stick}, "
+                                 f"end_pending {window.end_pending}, from_bottom {window.from_bottom}")
+    scroll_to_top()
+    for _ in range(8):
+        settle(0.1)
+    assert adjustment.get_value() > 300, "an den Anfang gesprungen statt Platz gehalten"
+    # already at the top (no value change): pulling further up still loads – the way the app recovers when a scroll
+    # came during a layout and was taken for a size change
+    until(laid_out)
+    adjustment.set_value(0)
+    settle(0.3)
+    before = window.start
+    window.scroller.emit("edge-overshot", Gtk.PositionType.TOP)
+    until(lambda: window.start < before)
+    for _round in range(10):
+        if not window.start:
+            break
+        scroll_to_top()
+    assert window.start == 0 and any("Nummer 0 " in t for t in texts(window.bubbles) if t), window.start
+    assert "Frühere Nachrichten laden" not in texts(window.bubbles)
+    # an earlier message pinned: a click on the bar goes there, even if it was not drawn
+    window.list.select_row(next(r for r in (window.list.get_row_at_index(i) for i in range(5)) if r and r.cid == other))
+    settle(0.3)
+    erika.chats[cid]["nachricht_angeheftet"] = "test00010"
+    window.list.select_row(next(r for r in (window.list.get_row_at_index(i) for i in range(5)) if r and r.cid == cid))
+    settle(0.5)
+    assert window.start > 10
+    assert erika.pinned_message(cid)
+    window.to_pinned()
+    until(lambda: "test00010" in window.bubble_of)
+    print("Stückweise laden: in Ordnung")
+    window.stop()
+
+
+if __name__ == "__main__":
+    main()

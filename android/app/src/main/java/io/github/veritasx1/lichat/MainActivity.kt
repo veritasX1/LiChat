@@ -785,9 +785,9 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     work({ acc.markRead(p.cid) }) { _, _ -> }
                 }
                 ChatScreen(acc, p.cid, version, problem, onBack = { page = Page.List }, onInfo = { page = Page.Info(p.cid) },
-                    onSend = { text, replyTo -> work({
+                    onSend = { text, replyTo -> val begun = acc.draft(p.cid); work({
                         val quote = acc.draftQuote(p.cid)                // f036: a private answer to a group message
-                        acc.send(p.cid, text, replyTo, quote = quote)
+                        acc.send(p.cid, text, replyTo, quote = quote, begun = begun)
                         if (quote != null) acc.setDraftQuote(p.cid, null)
                     }) { _, error -> problem = error; Hub.changed() } },
                     more = io.github.veritasx1.lichat.ui.MoreActions(
@@ -827,7 +827,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         },
                     ),
                     onSendWith = { text, replyTo, silent, later, effect ->
-                        work({ acc.send(p.cid, text, replyTo, silent = silent, later = later, effect = effect) }) { _, error -> problem = error; Hub.changed() } },
+                        val begun = acc.draft(p.cid)
+                        work({ acc.send(p.cid, text, replyTo, silent = silent, later = later, effect = effect, begun = begun) }) { _, error -> problem = error; Hub.changed() } },
                     actions = actions,
                     onReact = { mid, emoji -> work({ acc.react(p.cid, mid, emoji) }) { _, error -> problem = error; Hub.changed() } },
                     onEdit = { mid, text -> work({ acc.edit(p.cid, mid, text) }) { _, error -> problem = error; Hub.changed() } },

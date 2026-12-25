@@ -61,7 +61,7 @@ Du kannst sofort weiterschreiben, auch während ein Foto oder Video noch hochlä
 über dem Eingabefeld eine Leiste, sobald du Text markierst. Unter Ubuntu gehen Strg+B, Strg+I, Strg+U und Rechtsklick
 „Format“.
 
-**Spoiler.** Ein Spoiler bleibt verdeckt, bis man auf die Nachricht tippt. In der Liste und in Mitteilungen steht nur
+**Spoiler und unsichtbare Tinte.** Glitzernde Punkte verdecken den Text, bis man auf die Nachricht tippt. Nach einigen Sekunden und beim Verlassen des Gesprächs deckt er sich wieder zu. In der Liste und in Mitteilungen steht nur
 „•••“.
 
 **Rechnen.** Schreibst du eine Rechnung mit `=` am Ende, etwa `87,60/4 =`, schlägt LiChat das Ergebnis vor. Ein Tipp

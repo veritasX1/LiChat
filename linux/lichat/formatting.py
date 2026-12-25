@@ -7,6 +7,7 @@ formatted(text) → (plain, spans): the text as shown, and [(start, end, kind, t
 durch, code, spoiler, link (target = the address), zitat."""
 
 import re
+from functools import lru_cache
 
 PAIRS = (("||", "spoiler"), ("__", "unter"), ("**", "fett"), ("*", "fett"), ("_", "kursiv"), ("~", "durch"))
 TITLED = re.compile(r"\[([^\[\]\n]+)\]\((https?://[^\s()]+|mailto:[^\s()]+)\)")
@@ -25,7 +26,26 @@ def _free(c):
     return c is None or not (c.isalnum())
 
 
+SIGNS = set("*_~|`[")
+LINE_SIGNS = ("> ", "- ", "* ", "• ")
+
+
 def formatted(text):
+    """Karte 0032c287: a long conversation formats every text again at each new message – a text without any sign comes
+    back as it is at once, the rest from a cache (the same text gives the same result). spans is a fresh list each time."""
+    plain, spans = _formatted(text)
+    return plain, list(spans)
+
+
+@lru_cache(maxsize=4096)
+def _formatted(text):
+    if SIGNS.isdisjoint(text) and not any(line.startswith(LINE_SIGNS) for line in text.split("\n")):
+        return text, ()
+    plain, spans = _format(text)
+    return plain, tuple(spans)
+
+
+def _format(text):
     chars = [[c, set(), None] for c in text]          # character, kinds, link target
 
     def code(pattern, kind):
@@ -76,6 +96,8 @@ def formatted(text):
         return chars[i][0] if 0 <= i < len(chars) else None
 
     for sign, kind in PAIRS:
+        if sign not in "".join(c[0] for c in chars):
+            continue                                  # no such sign at all (0032c287: was a walk over every character)
         n = len(sign)
         i = 0
         while i < len(chars):

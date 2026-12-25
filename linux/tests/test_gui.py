@@ -583,11 +583,12 @@ def main():
     until(lambda: erika.chats[cid]["messages"][-1].get("text", "").startswith("*Grillen*"))
     settle(0.4)
     last = erika.chats[cid]["messages"][-1]
-    label = [w for w in walk(window.bubble_of[last["mid"]]) if isinstance(w, Gtk.Label)][0] if isinstance(window.bubble_of[last["mid"]], Gtk.Box) else window.bubble_of[last["mid"]]
+    label = [w for w in walk(window.bubble_of[last["mid"]]) if isinstance(w, Gtk.Label)][0]
     assert label.get_text().startswith("Grillen am Samstag, Freitag sicher") and "*" not in label.get_text(), label.get_text()
     assert "<b>Grillen</b>" in label.get_label() and "fgalpha" in label.get_label()
     shot(window, "08e-formatiert.png")
-    assert window.bubble_link(label, "lichat-spoiler:0", last) is True and "fgalpha" not in label.get_label()
+    assert window.bubble_link(label, "lichat-spoiler:0", last) is True
+    until(lambda: "fgalpha" not in label.get_label())          # the grains fly off, the letters come (07ecc820)
     assert window.bubble_link(label, "https://example.org/plan", last) is True and window.link_dialog.get_body() == "https://example.org/plan"
     window.link_dialog.close()
     assert window.bubble_link(label, "https://example.org", last) is False      # a plain one opens as before
@@ -685,7 +686,7 @@ def main():
     window.pin(cid, None)
     until(lambda: not window.pin_bar.get_visible())
 
-    # f0-01: ⊕ opens the menu like Messages – Fotos, Audio, Dateien with round coloured symbols.
+    # f0-01: ⊕ opens the menu like Messages – Fotos, Sticker (32c97057), Audio, Dateien with round coloured symbols.
     menu = window.attachment_menu(window.attach_button)
     settle(0.3)
     labels = []
@@ -693,7 +694,7 @@ def main():
     while child is not None:
         labels.append(child.get_child().get_last_child().get_label())
         child = child.get_next_sibling()
-    assert labels == ["Fotos", "Audio", "Dateien"], labels
+    assert labels == ["Fotos", "Sticker", "Audio", "Dateien"], labels
     shot(menu, "08c-plus-menue.png")
     menu.popdown()
     settle(0.2)
@@ -715,7 +716,9 @@ def main():
     shot(window, "08-aufnahme.png")
     window.end_recording(send=True)
     assert window.input.get_visible() and not window.record_box.get_visible()
-    until(lambda: any((m.get("anhang") or {}).get("art") == "sprache" and erika.tick(cid, m)[0] == "gesendet" for m in erika.chats[cid]["messages"]))
+    # the newest one – an earlier voice message is „gesendet“ already
+    until(lambda: (erika.chats[cid]["messages"][-1].get("anhang") or {}).get("art") == "sprache"
+          and erika.tick(cid, erika.chats[cid]["messages"][-1])[0] == "gesendet")
     voice = [n for n in bernd.fetch() if n.get("anhang")][0]["anhang"]
     assert voice["art"] == "sprache" and len(voice["welle"]) == 50 and voice["dauer"] >= 1.0
     assert bernd.open_attachment(voice)[4:8] == b"ftyp"

@@ -1,6 +1,7 @@
 package io.github.veritasx1.lichat
 
 import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.core.b64
 import io.github.veritasx1.lichat.core.Server
 import io.github.veritasx1.lichat.core.KeyVault
 import io.github.veritasx1.lichat.core.LiChatException
@@ -271,6 +272,49 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
 
     /** Card da5cbfcb: a second device – linked by code (Kotlin ↔ Kotlin), in every conversation, own messages everywhere;
      *  a third from the Ubuntu console; signed out from the phone. */
+    /** 84732f1b: read on one device up to a message the other does not have (not decryptable there, a kind it does not
+     *  know) – the other counted its whole history as unread, and the badge kept that number. */
+    @Test
+    fun readOnOneDeviceUpToAMessageTheOtherLacks() {
+        val phone = person("erika"); val bernd = person("bernd")
+        val cid = phone.start(listOf("bernd"))
+        bernd.fetch()
+        bernd.send(cid, "null")
+        phone.fetch()
+        val (url, code) = Account.linkOpen(url)
+        val accept = Thread { phone.acceptLink(Account.linkUri(url, code), pollMs = 100) }.apply { start() }
+        while (Account.linkState(url, code).optString("username").isEmpty()) Thread.sleep(50)
+        val tabletFolder = File(root, "erika-tablet")
+        val tablet = Account.linkFinish(tabletFolder, url, code, "Tablet", KeyVault.Plain.create(tabletFolder))
+        accept.join(10_000)
+        tablet.fetch(); bernd.fetch()
+        phone.markRead(cid); tablet.fetch()
+        assertEquals(0, tablet.unread(cid))
+        for (text in listOf("eins", "zwei", "drei")) bernd.send(cid, text)
+        phone.fetch(); tablet.fetch()
+        assertEquals(3 to 3, phone.unread(cid) to tablet.unread(cid))
+        // only on the phone: e.g. a kind this LiChat does not know
+        phone.chat(cid).getJSONArray("messages").put(JSONObject().put("from", "bernd").put("text", "").put("at", System.currentTimeMillis() / 1000).put("mid", "f".repeat(16)))
+        phone.markRead(cid)
+        tablet.fetch()
+        assertEquals("f".repeat(16), tablet.chat(cid).getString("gelesen_mid"))
+        assertEquals("am Handy gelesen – am Tablet nichts mehr ungelesen", 0, tablet.unread(cid))
+        assertNull(tablet.firstUnread(cid))
+        bernd.send(cid, "vier")
+        tablet.fetch()
+        assertEquals(1, tablet.unread(cid))
+        assertEquals("vier", tablet.findMessage(cid, tablet.firstUnread(cid)!!)!!.getString("text"))
+        tablet.markRead(cid)
+        assertEquals(0, tablet.unread(cid))
+        assertFalse(tablet.chat(cid).has("gelesen_hier"))
+        // a marker stored before this fix (unknown, no anchor): read up to now, not the whole history
+        tablet.chat(cid).put("gelesen_mid", "e".repeat(16))
+        assertEquals(0, tablet.unread(cid))
+        bernd.send(cid, "fünf")
+        tablet.fetch()
+        assertEquals(1, tablet.unread(cid))
+    }
+
     @Test
     fun severalDevices() {
         val phone = person("erika"); val bernd = person("bernd")
@@ -859,6 +903,24 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         try { erika.send(cid, "Zu spät", later = now - 10); throw AssertionError("muss scheitern") } catch (e: LiChatException) { }
     }
 
+    /** 7bfb0191: sent or planned and ended at once – the text is not still there as a draft; newer typing stays. */
+    @Test
+    fun draftGoesWithTheMessage() {
+        val erika = person("erika"); person("bernd")
+        val cid = erika.start(listOf("bernd"))
+        for (later in listOf(null, System.currentTimeMillis() / 1000 + 3600)) {
+            erika.setDraft(cid, "Bringst du Se")                        // the last letters not kept yet
+            var seen: String? = null
+            erika.onChange = { if (seen == null) seen = Account(File(root, "erika"), KeyVault.Plain.load(File(root, "erika"))!!).draft(cid) }       // ended before it went out
+            erika.send(cid, "Bringst du Senf mit?", later = later, begun = "Bringst du Se")
+            erika.onChange = {}
+            assertEquals("", seen)
+        }
+        erika.setDraft(cid, "Schon das Nächste")
+        erika.send(cid, "Bis dann", begun = "Bis da")
+        assertEquals("Schon das Nächste", erika.draft(cid))
+    }
+
     /** f012–f014: an effect travels with the message, an unknown one is dropped; Tinte stays covered in list and notification. */
     @Test
     fun effects() {
@@ -947,6 +1009,87 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         assertEquals(listOf("Eins", "Zwei"), bernd.fetch().filter { it.kind == News.Kind.Text }.map { it.text })
         assertEquals(listOf("fehler", "gesendet", "gesendet"), all.map { erika.tick(cid, it).first }.takeLast(3))
         assertEquals("schon gesendet: nichts doppelt", 0, erika.resendFailed())
+    }
+
+    private fun reopen(a: Account) = Account(a.folder, KeyVault.Plain.load(a.folder)!!)
+    private fun texts(account: Account) = account.fetch().filter { it.kind == News.Kind.Text }.map { it.text }
+    private fun Account.last(cid: String, back: Int = 1) = chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - back) }
+    private fun fails(job: () -> Unit) = try { job(); throw AssertionError("muss scheitern") } catch (e: LiChatException) { }
+
+    /** Card 0358fb11: deleted, called back, or the conversation deleted – nothing of it goes out any more. */
+    @Test
+    fun deletedNeverLeaves() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd")); bernd.fetch()
+        val token = erika.server.token
+        erika.server.token = "falsch"
+        for (text in listOf("Geloescht", "Widerrufen", "Bleibt")) fails { erika.send(cid, text) }
+        val gone = erika.last(cid, 3).getString("mid")
+        erika.deleteMessage(cid, gone)
+        fails { erika.unsend(cid, erika.last(cid, 2).getString("mid")) }
+        erika.server.token = token
+        val soon = System.currentTimeMillis() / 1000 + 50
+        val planned = listOf("Plan weg", "Plan widerrufen", "Plan bleibt").map { erika.send(cid, it, later = soon).getString("mid") }
+        erika.deleteMessage(cid, planned[0]); erika.unsend(cid, planned[1])
+        assertEquals(1, erika.resendFailed())
+        assertEquals(1, erika.sendDue(soon + 1))
+        assertEquals("auch nicht von Hand", null, erika.retry(cid, gone))
+        assertEquals(null, erika.sendPlannedNow(cid, planned[1]))
+        assertEquals(listOf("Bleibt", "Plan bleibt"), texts(bernd))
+        erika.server.token = "falsch"
+        fails { erika.send(cid, "Mit dem Gespräch weg") }
+        erika.server.token = token
+        erika.send(cid, "Auch weg", later = soon)
+        erika.deleteChat(cid)
+        assertEquals(0, erika.resendFailed()); assertEquals(0, erika.sendDue(soon + 1))
+        assertEquals(emptyList<String>(), texts(bernd))
+    }
+
+    /** Card 5ba0ae61: whatever is wrong in one packet – what follows arrives, also after a restart. */
+    @Test
+    fun badPacketNeverBlocks() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd")); bernd.fetch()
+        val send = Account::class.java.declaredMethods.first { it.name.startsWith("groupMessage") && !it.name.contains("default") }.apply { isAccessible = true }
+        for (bad in listOf("""{"t":"text","text":"x","at":1e30}""", """{"t":"roster","devices":{"erika":[[1]],"bernd":[{}]}}""", """{"t":"profile","bild":7}""",
+            """{"t":["text"]}""", """{"t":"quittung","art":"gelesen","mids":5}""", """{"t":"anhang","id":5,"vorschau":[1]}""",
+            """{"t":"text","text":"x","dauer":[1e999]}""", """{"t":"anhang","id":"${"a".repeat(32)}","schluessel":"${b64(ByteArray(32))}","sha256":"${"b".repeat(64)}","art":"sprache","dauer":[1e999]}"""))
+            send.invoke(erika, cid, object : JSONObject(bad) { override fun toString() = bad }, null)     // as a foreign app writes it
+        erika.send(cid, "Danach")
+        assertEquals(listOf("Danach"), texts(bernd))
+        assertEquals(emptyList<News>(), bernd.fetch())
+        assertEquals("gespeichert", "Danach", reopen(bernd).last(cid).optString("text"))
+    }
+
+    /** Cards 9507972f, dff8b7a0: „Wird gesendet“ after a restart is „Nicht gesendet“ and goes out; the same mid stands there once. */
+    @Test
+    fun restartAndTwice() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd")); bernd.fetch()
+        erika.send(cid, "Einmal"); assertEquals(listOf("Einmal"), texts(bernd))
+        val first = erika.last(cid)
+        first.put("status", "wartet"); erika.save()                       // the answer got lost, LiChat ended
+        val again = reopen(erika)
+        assertEquals("fehler", again.last(cid).optString("status"))
+        assertEquals(1, again.resendFailed())
+        assertEquals("schon da", emptyList<String>(), texts(bernd))
+        assertEquals("gesendet", again.last(cid).optString("status"))
+        bernd.chat(cid).getJSONArray("messages").put(JSONObject(bernd.last(cid).toString())); bernd.save()
+        val list = reopen(bernd).chat(cid).getJSONArray("messages")
+        assertEquals("doppelt gespeichertes nur einmal", 1, (0 until list.length()).count { list.getJSONObject(it).optString("mid") == first.getString("mid") })
+    }
+
+    /** Card 5ba0ae61: only a failed download – the history stays owed; gone from the server: said once. */
+    @Test
+    fun historyWaits() {
+        val erika = person("erika")
+        erika.profiles.put("verlauf_offen", JSONObject().put("id", "0".repeat(32)).put("schluessel", "").put("sha256", "")); erika.save()
+        val token = erika.server.token
+        val due = Account::class.java.getDeclaredMethod("historyDue").apply { isAccessible = true }
+        erika.server.token = "falsch"
+        assertEquals(emptyList<News>(), due.invoke(erika)); assertTrue(erika.profiles.has("verlauf_offen"))
+        erika.server.token = token
+        assertEquals(News.Kind.Problem, erika.fetch().single().kind); assertEquals(emptyList<News>(), erika.fetch())
     }
 
     /** Card d45b319a: add, rename, picture, leave, mute – end to end, a grey line for everyone; Ubuntu renames too. */
