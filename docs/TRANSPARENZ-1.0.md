@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.23) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.28) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
@@ -36,7 +36,7 @@ Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf de
 | Mitteilungen | neue Nachrichten anzeigen | beim ersten Start |
 | Vordergrunddienst, Start nach Neustart | die Verbindung halten, auch nach einem Neustart | nie gefragt (Systemrecht) |
 | Akku-Optimierung ausnehmen | damit Nachrichten im Ruhezustand ankommen | einmal, du kannst ablehnen |
-| Mikrofon | Sprachnachrichten, „Per Ton empfangen“ (höchstens 60 Sekunden, ohne Aufnahme) | erst beim Tippen darauf |
+| Mikrofon | Sprachnachrichten, „Akustisch empfangen“ (höchstens 60 Sekunden, ohne Aufnahme), Akustikkopplung (nur solange sie im Gespräch eingeschaltet ist, ohne Aufnahme) | erst beim Tippen darauf |
 | Kamera | QR-Code scannen, Foto aufnehmen | erst bei Benutzung, Kamera ist optional |
 | Bildschirmfoto erkennen (Android 14+) | Hinweis, wenn jemand ein Einmal-Bild abfotografiert | nie gefragt (Systemrecht) |
 | Pakete installieren, Updates ohne Rückfrage | eine neue LiChat-Version einspielen, sonst nichts | beim ersten Update fragt Android nach |
@@ -59,6 +59,10 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 
 **Er sieht:** an welche Geräte ein Paket geht, wie groß es ist und wann es kommt, die Benutzernamen und die Anzahl der Geräte je Konto. IP-Adressen nutzt er nur kurz im Speicher, um Missbrauch zu bremsen. Ein Zugriffsprotokoll führt der Server nicht (seit 1.0.20; davor schrieb er Pfade mit Benutzernamen und Codes in ein kleines, sich selbst überschreibendes Protokoll, ohne IP-Adressen und Inhalte). Bei einem Fehler notiert er nur die Art der Anfrage und die Stelle im Programm.
 
+**Akustikkopplung** (ab Werk aus): Die Nachrichten sind auch als Ton Ende-zu-Ende-verschlüsselt. Alle in Hörweite können die Töne aufnehmen, aber nicht lesen. Eine abgespielte Aufnahme erkennt LiChat und verwirft sie. Der Schlüssel wechselt mit jeder Änderung des Gesprächs, nicht mit jeder Nachricht: Wer später dein entsperrtes Gerät in die Hand bekommt, könnte Aufnahmen aus dieser Zeit entschlüsseln. Danach geht die Nachricht auch über den Server, wie jede andere.
+
+**Kontakte teilen:** Wer deinen Kontakt hat, kann ihn an andere weitergeben: Benutzername, Server und den Fingerabdruck deiner Schlüssel, nie deinen Namen oder dein Bild. Du erfährst davon nichts. Beim Empfänger gilt er immer als ungeprüft.
+
 **Er ordnet Gruppenänderungen** (seit 1.0.23): Nimmst du jemanden auf oder entfernst jemanden, fragt dein Gerät den Server, ob gerade jemand anderes schneller war. So kann sich eine Gruppe nicht mehr spalten. Der Server erfährt dabei, dass dein Gerät eine Gruppe mit dieser Kennung ändert, aber nicht, was sich ändert oder wie die Gruppe heißt. Wer die Gruppe geändert hat, speichert er nicht.
 
 **Er speichert und löscht:**
@@ -78,7 +82,7 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 
 - **Android:** AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.
 - **Verschlüsselung (Rust-Kern):** OpenMLS mit RustCrypto, AES-GCM.
-- **Koppeln per Ton (Rust-Kern):** ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).
+- **Koppeln und Nachrichten per Ton (Rust-Kern):** ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).
 - **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton), libsecret (Schlüsselbund), Python cryptography.
 - **Server:** nur die Python-Standardbibliothek, im Docker-Abbild zusätzlich gunicorn.
 - Keine Werbe-, Analyse- oder Absturz-Bibliotheken.

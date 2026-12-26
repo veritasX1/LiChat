@@ -26,17 +26,32 @@ nur noch deinen Namen ein. Ohne Kamera geht es auch von Hand: Serveradresse und 
 Damit Nachrichten sofort ankommen, fragt die App beim ersten Start, ob sie im Hintergrund laufen darf. Sagst du nein,
 kommen Nachrichten manchmal später.
 
-**Per Ton statt QR-Code.** Einladung, Kontakt und neues Gerät gehen auch ohne Kamera: auf dem einen Gerät „Per Ton
-empfangen“ antippen, auf dem anderen „Per Ton senden“. Es piept einige Sekunden. Danach zeigt LiChat, was es gehört hat,
-und erst dein Tipp übernimmt es. Halte die Geräte nah aneinander und stell die Medienlautstärke hoch. Alle in Hörweite
-können mithören, deshalb gilt eine Einladung per Ton nur 10 Minuten, und ein Kontakt per Ton gilt erst als geprüft, wenn
-ihr den Sicherheitscode verglichen habt. Das Mikrofon ist nur währenddessen an, höchstens 60 Sekunden, und nichts wird
-aufgenommen.
+**Akustisch statt QR-Code.** Einladung, Kontakt und neues Gerät gehen auch ohne Kamera: auf dem einen Gerät „Akustisch
+empfangen“ antippen, auf dem anderen „Akustisch senden“ oder „Akustisch teilen“. Es piept einige Sekunden. Danach zeigt
+LiChat, was es gehört hat, und erst dein Tipp übernimmt es. Halte die Geräte nah aneinander und stell die Medienlautstärke
+hoch. Alle in Hörweite können mithören, deshalb gilt eine akustische Einladung nur 10 Minuten, und ein so empfangener
+Kontakt gilt erst als geprüft, wenn ihr den Sicherheitscode verglichen habt. Das Mikrofon ist nur währenddessen an,
+höchstens 60 Sekunden, und nichts wird aufgenommen.
+
+**Kontakt teilen.** Halte eine Person unter „Neue Nachricht“ oder ein Gespräch mit ihr lange gedrückt (Ubuntu: Rechtsklick).
+„Kontakt akustisch teilen“ spielt sofort die Töne. „Kontakt teilen …“ zeigt alle Wege: QR-Code, als Karte in ein
+LiChat-Gespräch, akustisch oder als Link. Deinen eigenen Kontakt teilst du genauso, wenn du das Stift-Symbol lange drückst, mit
+einer PIN als weiterem Weg. Geteilt werden nur Benutzername, Server und der Fingerabdruck der Schlüssel. Wer einen Kontakt von
+dir bekommt, wird vor dem Hinzufügen gefragt, und der Kontakt gilt dort als ungeprüft, auch wenn du ihn geprüft hast.
+
+**Akustikkopplung: Nachrichten als Ton.** Kurze Texte bis 300 Zeichen gehen auch als Töne an ein Gerät daneben, sogar ganz
+ohne Netz. Schaltet es beide in den Einstellungen ein (Ubuntu: Menü ⋮), am besten solange ihr noch Netz habt. In
+Gesprächen mit einer Person steht dann unter „+“ der Eintrag „Akustikkopplung“. Tippt ihn beide an, legt die Geräte nah
+zueinander und stellt die Medienlautstärke hoch. Über dem Eingabefeld zeigt eine Leiste, dass dieses Gespräch gerade
+Töne benutzt. Schreib wie sonst und tippe auf Senden. Kurze Nachrichten dauern ein paar Sekunden, lange bis zu einer
+Minute. Das andere Gerät bestätigt mit einem kurzen Ton. „Fertig“, ein anderes Gespräch oder zwei Minuten Ruhe beenden die
+Akustikkopplung, das Mikrofon ist nur bis dahin an. Sobald wieder Netz da ist, geht die Nachricht zusätzlich den normalen
+Weg und erscheint trotzdem nur einmal.
 
 ## Gespräche
 
 **Neues Gespräch.** Oben auf das Stift-Symbol tippen. Leute, die du schon kennst, erscheinen beim Tippen. Jemand Neues
-lässt sich per QR-Code oder PIN hinzufügen: Der andere zeigt unter „Mein Code“ seinen QR-Code, du scannst ihn und
+lässt sich per QR-Code oder PIN hinzufügen: Der andere zeigt unter „Meinen Kontakt teilen“ seinen QR-Code, du scannst ihn und
 bist sofort im Gespräch mit ihm.
 
 **Jemanden einladen, der LiChat noch nicht hat.** „Jemanden einladen“ zeigt einen QR-Code mit allem, was der andere

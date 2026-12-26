@@ -7,11 +7,16 @@ package io.github.veritasx1.lichat.core
  *  Offsets are in UTF-16 (what Compose needs). */
 /** One line for the list and notifications: without the signs, a spoiler as „•••“ – it never shows there. */
 fun previewText(text: String): String {
+    contactName(text)?.let { return "Kontakt: $it" }
     val (plain, spans) = formatted(text)
     val hidden = spans.filter { it.kind == "spoiler" }.sortedByDescending { it.start }
     return hidden.fold(plain) { shown, s -> shown.substring(0, s.start) + "•••" + shown.substring(s.end) }
         .trim().split(Regex("\\s+")).joinToString(" ")      // one line – quotes and lists too (Michelle)
 }
+
+/** A message that is nothing but a contact link is a contact card (47363330): whose, or null. */
+fun contactName(text: String): String? = text.trim().takeIf { it.startsWith("lichat://kontakt?") && it.length <= 600 && it.none(Char::isWhitespace) }
+    ?.let { Account.parseContactUri(it)?.second }?.takeIf { Regex("[a-z0-9._-]{2,32}").matches(it) }
 
 data class FormatSpan(val start: Int, val end: Int, val kind: String, val target: String? = null)
 

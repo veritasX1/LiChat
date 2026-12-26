@@ -693,6 +693,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_encrypt(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_identities(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_identity(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_identity_key(
@@ -715,6 +717,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_save(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_sound_key(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_start_conversation(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_take_in_again(
@@ -725,11 +729,23 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_withdraw(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_koppler_antwort(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_koppler_epoche(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_koppler_fehlt(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_koppler_hoeren(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_koppler_senden(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_tonempfaenger_hoeren(
     ): Int
     external fun uniffi_lichat_core_checksum_constructor_device_load(
     ): Int
     external fun uniffi_lichat_core_checksum_constructor_device_new(
+    ): Int
+    external fun uniffi_lichat_core_checksum_constructor_koppler_new(
     ): Int
     external fun uniffi_lichat_core_checksum_constructor_tonempfaenger_new(
     ): Int
@@ -771,6 +787,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_encrypt(`ptr`: Long,`conversation`: RustBuffer.ByValue,`payload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_identities(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_identity(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_identity_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -793,6 +811,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_save(`ptr`: Long,`keyBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_sound_key(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_start_conversation(`ptr`: Long,`keyPackages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_take_in_again(`ptr`: Long,`conversation`: RustBuffer.ByValue,`signatureKeys`: RustBuffer.ByValue,`keyPackages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -803,6 +823,22 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_withdraw(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_lichat_core_fn_clone_koppler(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_lichat_core_fn_free_koppler(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_lichat_core_fn_constructor_koppler_new(`epochs`: RustBuffer.ByValue,`me`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_lichat_core_fn_method_koppler_antwort(`ptr`: Long,`epoch`: Long,`device`: RustBuffer.ByValue,`counter`: Short,`missing`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_koppler_epoche(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_koppler_fehlt(`ptr`: Long,`epoch`: Long,`device`: RustBuffer.ByValue,`counter`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_koppler_hoeren(`ptr`: Long,`pcm`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_koppler_senden(`ptr`: Long,`counter`: Short,`payload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_clone_tonempfaenger(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_lichat_core_fn_free_tonempfaenger(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -965,6 +1001,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_device_encrypt() and 0xFFFF) != 39191) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_device_identities() and 0xFFFF) != 29547) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_identity() and 0xFFFF) != 60767) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -998,6 +1037,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_device_save() and 0xFFFF) != 58865) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_device_sound_key() and 0xFFFF) != 44488) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_start_conversation() and 0xFFFF) != 37641) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1013,6 +1055,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_device_withdraw() and 0xFFFF) != 15479) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_koppler_antwort() and 0xFFFF) != 63289) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_koppler_epoche() and 0xFFFF) != 5935) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_koppler_fehlt() and 0xFFFF) != 17466) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_koppler_hoeren() and 0xFFFF) != 51069) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_koppler_senden() and 0xFFFF) != 36570) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_tonempfaenger_hoeren() and 0xFFFF) != 27811) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1020,6 +1077,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_constructor_device_new() and 0xFFFF) != 64080) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_constructor_koppler_new() and 0xFFFF) != 6139) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_constructor_tonempfaenger_new() and 0xFFFF) != 64183) {
@@ -1206,6 +1266,33 @@ public object FfiConverterUByte: FfiConverter<UByte, Byte> {
 
     override fun write(value: UByte, buf: ByteBuffer) {
         buf.put(value.toByte())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterUShort: FfiConverter<UShort, Short> {
+    override fun lift(value: Short): UShort {
+        return value.toUShort()
+    }
+
+    fun lift(value: Int): UShort {
+        return value.toUShort()
+    }
+
+    override fun read(buf: ByteBuffer): UShort {
+        return lift(buf.getShort())
+    }
+
+    override fun lower(value: UShort): Short {
+        return value.toShort()
+    }
+
+    override fun allocationSize(value: UShort) = 2UL
+
+    override fun write(value: UShort, buf: ByteBuffer) {
+        buf.putShort(value.toShort())
     }
 }
 
@@ -1465,6 +1552,11 @@ public interface DeviceInterface {
     
     fun `encrypt`(`conversation`: kotlin.ByteArray, `payload`: kotlin.ByteArray): kotlin.ByteArray
     
+    /**
+     * One per device in the conversation.
+     */
+    fun `identities`(`conversation`: kotlin.ByteArray): List<Identity>
+    
     fun `identity`(): kotlin.String
     
     fun `identityKey`(): kotlin.ByteArray
@@ -1486,6 +1578,11 @@ public interface DeviceInterface {
     fun `safetyCode`(`conversation`: kotlin.ByteArray): kotlin.ByteArray
     
     fun `save`(`keyBytes`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * This epoch's key for messages as sound (koppler.rs).
+     */
+    fun `soundKey`(`conversation`: kotlin.ByteArray): TonEpoche
     
     fun `startConversation`(`keyPackages`: List<kotlin.ByteArray>): Started
     
@@ -1691,6 +1788,24 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
     }
     
 
+    
+    /**
+     * One per device in the conversation.
+     */
+    @Throws(CoreException::class)override fun `identities`(`conversation`: kotlin.ByteArray): List<Identity> {
+            return FfiConverterSequenceTypeIdentity.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_identities(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
     override fun `identity`(): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
@@ -1854,6 +1969,24 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
     
 
     
+    /**
+     * This epoch's key for messages as sound (koppler.rs).
+     */
+    @Throws(CoreException::class)override fun `soundKey`(`conversation`: kotlin.ByteArray): TonEpoche {
+            return FfiConverterTypeTonEpoche.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_sound_key(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(CoreException::class)override fun `startConversation`(`keyPackages`: List<kotlin.ByteArray>): Started {
             return FfiConverterTypeStarted.lift(
     callWithHandle {
@@ -1978,6 +2111,354 @@ public object FfiConverterTypeDevice: FfiConverter<Device, Long> {
     override fun allocationSize(value: Device) = 8UL
 
     override fun write(value: Device, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * „Akustikkoppler“: one open screen. The epochs newest first.
+ */
+public interface KopplerInterface {
+    
+    fun `antwort`(`epoch`: kotlin.ULong, `device`: kotlin.ByteArray, `counter`: kotlin.UShort, `missing`: kotlin.UByte): kotlin.ByteArray?
+    
+    fun `epoche`(): kotlin.ULong?
+    
+    fun `fehlt`(`epoch`: kotlin.ULong, `device`: kotlin.ByteArray, `counter`: kotlin.UShort): kotlin.UByte?
+    
+    fun `hoeren`(`pcm`: kotlin.ByteArray): List<Gehoert>
+    
+    /**
+     * The message's sounds, one per part; uses up as many counters.
+     */
+    fun `senden`(`counter`: kotlin.UShort, `payload`: kotlin.ByteArray): List<kotlin.ByteArray>
+    
+    companion object
+}
+
+/**
+ * „Akustikkoppler“: one open screen. The epochs newest first.
+ */
+open class Koppler: Disposable, AutoCloseable, KopplerInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor(`epochs`: List<TonEpoche>, `me`: kotlin.ByteArray) :
+        this(UniffiWithHandle, 
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_constructor_koppler_new(
+    
+        
+        FfiConverterSequenceTypeTonEpoche.lower(`epochs`),
+        FfiConverterByteArray.lower(`me`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_lichat_core_fn_free_koppler(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_lichat_core_fn_clone_koppler(handle, status)
+        }
+    }
+
+    override fun `antwort`(`epoch`: kotlin.ULong, `device`: kotlin.ByteArray, `counter`: kotlin.UShort, `missing`: kotlin.UByte): kotlin.ByteArray? {
+            return FfiConverterOptionalByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_koppler_antwort(
+        it,
+        
+        FfiConverterULong.lower(`epoch`),
+        FfiConverterByteArray.lower(`device`),
+        FfiConverterUShort.lower(`counter`),
+        FfiConverterUByte.lower(`missing`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `epoche`(): kotlin.ULong? {
+            return FfiConverterOptionalULong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_koppler_epoche(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `fehlt`(`epoch`: kotlin.ULong, `device`: kotlin.ByteArray, `counter`: kotlin.UShort): kotlin.UByte? {
+            return FfiConverterOptionalUByte.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_koppler_fehlt(
+        it,
+        
+        FfiConverterULong.lower(`epoch`),
+        FfiConverterByteArray.lower(`device`),
+        FfiConverterUShort.lower(`counter`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `hoeren`(`pcm`: kotlin.ByteArray): List<Gehoert> {
+            return FfiConverterSequenceTypeGehoert.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_koppler_hoeren(
+        it,
+        
+        FfiConverterByteArray.lower(`pcm`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The message's sounds, one per part; uses up as many counters.
+     */
+    @Throws(CoreException::class)override fun `senden`(`counter`: kotlin.UShort, `payload`: kotlin.ByteArray): List<kotlin.ByteArray> {
+            return FfiConverterSequenceByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_koppler_senden(
+        it,
+        
+        FfiConverterUShort.lower(`counter`),
+        FfiConverterByteArray.lower(`payload`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKoppler: FfiConverter<Koppler, Long> {
+    override fun lower(value: Koppler): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): Koppler {
+        return Koppler(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): Koppler {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: Koppler) = 8UL
+
+    override fun write(value: Koppler, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -2300,6 +2781,44 @@ public object FfiConverterTypeAbout: FfiConverterRustBuffer<About> {
 
 
 
+data class Identity (
+    var `user`: kotlin.String
+    , 
+    var `key`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIdentity: FfiConverterRustBuffer<Identity> {
+    override fun read(buf: ByteBuffer): Identity {
+        return Identity(
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Identity) = (
+            FfiConverterString.allocationSize(value.`user`) +
+            FfiConverterByteArray.allocationSize(value.`key`)
+    )
+
+    override fun write(value: Identity, buf: ByteBuffer) {
+            FfiConverterString.write(value.`user`, buf)
+            FfiConverterByteArray.write(value.`key`, buf)
+    }
+}
+
+
+
 data class Owner (
     var `identity`: kotlin.String
     , 
@@ -2371,6 +2890,52 @@ public object FfiConverterTypeStarted: FfiConverterRustBuffer<Started> {
     override fun write(value: Started, buf: ByteBuffer) {
             FfiConverterByteArray.write(value.`conversation`, buf)
             FfiConverterByteArray.write(value.`welcome`, buf)
+    }
+}
+
+
+
+/**
+ * One epoch of a conversation for messages as sound (koppler.rs).
+ */
+data class TonEpoche (
+    var `epoch`: kotlin.ULong
+    , 
+    var `key`: kotlin.ByteArray
+    , 
+    var `devices`: List<kotlin.ByteArray>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTonEpoche: FfiConverterRustBuffer<TonEpoche> {
+    override fun read(buf: ByteBuffer): TonEpoche {
+        return TonEpoche(
+            FfiConverterULong.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterSequenceByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TonEpoche) = (
+            FfiConverterULong.allocationSize(value.`epoch`) +
+            FfiConverterByteArray.allocationSize(value.`key`) +
+            FfiConverterSequenceByteArray.allocationSize(value.`devices`)
+    )
+
+    override fun write(value: TonEpoche, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`epoch`, buf)
+            FfiConverterByteArray.write(value.`key`, buf)
+            FfiConverterSequenceByteArray.write(value.`devices`, buf)
     }
 }
 
@@ -2603,6 +3168,180 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
 
 
 
+sealed class Gehoert {
+    
+    /**
+     * A sound has begun, or is over (first of all, before what it said).
+     */
+    data class Ton(
+        val `an`: kotlin.Boolean) : Gehoert()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Teil(
+        val `epoch`: kotlin.ULong, 
+        val `device`: kotlin.ByteArray, 
+        val `counter`: kotlin.UShort, 
+        val `have`: kotlin.UByte, 
+        val `count`: kotlin.UByte, 
+        val `last`: kotlin.Boolean) : Gehoert()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Nachricht(
+        val `epoch`: kotlin.ULong, 
+        val `device`: kotlin.ByteArray, 
+        val `counter`: kotlin.UShort, 
+        val `payload`: kotlin.ByteArray) : Gehoert()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Antwort(
+        val `epoch`: kotlin.ULong, 
+        val `counter`: kotlin.UShort, 
+        val `missing`: kotlin.UByte) : Gehoert()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGehoert : FfiConverterRustBuffer<Gehoert>{
+    override fun read(buf: ByteBuffer): Gehoert {
+        return when(buf.getInt()) {
+            1 -> Gehoert.Ton(
+                FfiConverterBoolean.read(buf),
+                )
+            2 -> Gehoert.Teil(
+                FfiConverterULong.read(buf),
+                FfiConverterByteArray.read(buf),
+                FfiConverterUShort.read(buf),
+                FfiConverterUByte.read(buf),
+                FfiConverterUByte.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            3 -> Gehoert.Nachricht(
+                FfiConverterULong.read(buf),
+                FfiConverterByteArray.read(buf),
+                FfiConverterUShort.read(buf),
+                FfiConverterByteArray.read(buf),
+                )
+            4 -> Gehoert.Antwort(
+                FfiConverterULong.read(buf),
+                FfiConverterUShort.read(buf),
+                FfiConverterUByte.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: Gehoert): ULong = when(value) {
+        is Gehoert.Ton -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`an`)
+            )
+        }
+        is Gehoert.Teil -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`epoch`)
+                + FfiConverterByteArray.allocationSize(value.`device`)
+                + FfiConverterUShort.allocationSize(value.`counter`)
+                + FfiConverterUByte.allocationSize(value.`have`)
+                + FfiConverterUByte.allocationSize(value.`count`)
+                + FfiConverterBoolean.allocationSize(value.`last`)
+            )
+        }
+        is Gehoert.Nachricht -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`epoch`)
+                + FfiConverterByteArray.allocationSize(value.`device`)
+                + FfiConverterUShort.allocationSize(value.`counter`)
+                + FfiConverterByteArray.allocationSize(value.`payload`)
+            )
+        }
+        is Gehoert.Antwort -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`epoch`)
+                + FfiConverterUShort.allocationSize(value.`counter`)
+                + FfiConverterUByte.allocationSize(value.`missing`)
+            )
+        }
+    }
+
+    override fun write(value: Gehoert, buf: ByteBuffer) {
+        when(value) {
+            is Gehoert.Ton -> {
+                buf.putInt(1)
+                FfiConverterBoolean.write(value.`an`, buf)
+                Unit
+            }
+            is Gehoert.Teil -> {
+                buf.putInt(2)
+                FfiConverterULong.write(value.`epoch`, buf)
+                FfiConverterByteArray.write(value.`device`, buf)
+                FfiConverterUShort.write(value.`counter`, buf)
+                FfiConverterUByte.write(value.`have`, buf)
+                FfiConverterUByte.write(value.`count`, buf)
+                FfiConverterBoolean.write(value.`last`, buf)
+                Unit
+            }
+            is Gehoert.Nachricht -> {
+                buf.putInt(3)
+                FfiConverterULong.write(value.`epoch`, buf)
+                FfiConverterByteArray.write(value.`device`, buf)
+                FfiConverterUShort.write(value.`counter`, buf)
+                FfiConverterByteArray.write(value.`payload`, buf)
+                Unit
+            }
+            is Gehoert.Antwort -> {
+                buf.putInt(4)
+                FfiConverterULong.write(value.`epoch`, buf)
+                FfiConverterUShort.write(value.`counter`, buf)
+                FfiConverterUByte.write(value.`missing`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 sealed class Incoming {
     
     data class Message(
@@ -2730,6 +3469,70 @@ public object FfiConverterTypeIncoming : FfiConverterRustBuffer<Incoming>{
 /**
  * @suppress
  */
+public object FfiConverterOptionalUByte: FfiConverterRustBuffer<kotlin.UByte?> {
+    override fun read(buf: ByteBuffer): kotlin.UByte? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUByte.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UByte?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUByte.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UByte?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUByte.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
+    override fun read(buf: ByteBuffer): kotlin.ULong? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterULong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ULong?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterULong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ULong?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterULong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteArray?> {
     override fun read(buf: ByteBuffer): kotlin.ByteArray? {
         if (buf.get().toInt() == 0) {
@@ -2840,6 +3643,90 @@ public object FfiConverterSequenceByteArray: FfiConverterRustBuffer<List<kotlin.
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterByteArray.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeIdentity: FfiConverterRustBuffer<List<Identity>> {
+    override fun read(buf: ByteBuffer): List<Identity> {
+        val len = buf.getInt()
+        return List<Identity>(len) {
+            FfiConverterTypeIdentity.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Identity>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeIdentity.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Identity>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeIdentity.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTonEpoche: FfiConverterRustBuffer<List<TonEpoche>> {
+    override fun read(buf: ByteBuffer): List<TonEpoche> {
+        val len = buf.getInt()
+        return List<TonEpoche>(len) {
+            FfiConverterTypeTonEpoche.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<TonEpoche>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTonEpoche.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<TonEpoche>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTonEpoche.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeGehoert: FfiConverterRustBuffer<List<Gehoert>> {
+    override fun read(buf: ByteBuffer): List<Gehoert> {
+        val len = buf.getInt()
+        return List<Gehoert>(len) {
+            FfiConverterTypeGehoert.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Gehoert>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeGehoert.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Gehoert>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeGehoert.write(it, buf)
         }
     }
 }

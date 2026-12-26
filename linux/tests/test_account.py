@@ -1185,6 +1185,28 @@ class Contacts(Base):
         pin = erika.new_pin()
         self.assertEqual(erna.redeem_pin(pin)[0], "erika")
         self.assertFalse(erna.contacts["erika"]["verifiziert"])
+        # 47363330: passed on by somebody else – the key must be one I know, the receiver never gets it as verified
+        with self.assertRaisesRegex(LiChatError, "noch nicht"):
+            erika.contact_link("erna")
+        cid = erika.chat_with("erna")
+        self.assertEqual(erika.person_of(cid), "erna")
+        shared = erika.contact_link("erna")
+        self.assertIn("name=erna&weiter=", shared)
+        self.assertNotIn("fp=", shared)
+        self.assertEqual(shared.split("weiter=")[1], erna.contact_link().split("fp=")[1])
+        self.assertFalse(bernd.add_contact_link(shared)[1]["verifiziert"])
+        for bad in (shared.split("weiter=")[0] + "weiter=" + "0" * 32, erna.contact_link() + "&weiter=" + "0" * 32):
+            with self.assertRaisesRegex(LiChatError, "geteilten"):
+                bernd.add_contact_link(bad)
+        self.assertTrue(bernd.add_contact_link(erna.contact_link())[1]["verifiziert"])
+        self.assertTrue(bernd.add_contact_link(shared)[1]["verifiziert"], "einmal geprüft bleibt geprüft")
+        real = erika.directory
+        erika.directory = lambda user: {**real(user), "fremd": b"x" * 32}       # the server slips a device in
+        with self.assertRaisesRegex(LiChatError, "noch fehlt"):
+            erika.contact_link("erna")
+        erika.directory = real
+        from lichat.formatting import contact_name, preview_text
+        self.assertEqual((contact_name(shared), contact_name("Hier: " + shared), preview_text(shared)), ("erna", None, "Kontakt: erna"))
         with self.assertRaises(LiChatError):
             erna.redeem_pin(pin)                      # once
         self.assertIn("erika", self.reopen(bernd).contacts)

@@ -96,7 +96,7 @@ SCREEN_EFFECTS = {"konfetti", "ballons", "liebe", "feuerwerk"}
 TEXT_EFFECTS = {"gross", "klein", "schuetteln", "nicken", "zittern"}
 # Flags a message carries end to end (card 49bec05f): weitergeleitet (f043), schutz = the sender asks not to forward
 # or share it (f044 – a courtesy between LiChat apps, not a lock: a screenshot still works), lautlos (f021).
-FLAGS = ("lautlos", "weitergeleitet", "schutz")
+FLAGS = ("lautlos", "weitergeleitet", "schutz", "ton")
 WAVE_MAX = 100             # bars in a voice message's wave at most (1a682a79)
 PHOTO_PX = 2048
 KINDS = ("bild", "video", "sprache", "datei", "sticker")
@@ -861,7 +861,7 @@ class Account:
         with self.lock:
             archive = {"chats": {c: {k: chat.get(k) for k in ("title", "bild", "stumm", "messages")}
                                  for c, chat in self.visible_chats().items()},
-                       "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt", "verfrueht")}}
+                       "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt", "verfrueht", "koppler", "koppler_an")}}
         data = zlib.compress(json.dumps(archive, ensure_ascii=False).encode(), 9)
         key, nonce = os.urandom(32), os.urandom(12)
         sealed = nonce + AESGCM(key).encrypt(nonce, data, self.HISTORY_MAGIC)
@@ -1441,8 +1441,33 @@ class Account:
         digest = hashlib.sha256(b"".join(sorted(bytes(i) for i in identities))).hexdigest()
         return digest[:32]
 
-    def contact_link(self):
-        """My contact as a link (and QR): no phone number, only name, server and my keys' fingerprint."""
+    def known_keys(self, username):
+        """The identity keys of a person's devices as my conversations with them know them – not as the server says."""
+        keys = set()
+        for raw in self.device.conversations():
+            if self.chats.get(bytes(raw).hex(), {}).get("removed"):
+                continue
+            keys |= {bytes(key) for user, key in self.device.identities(bytes(raw)) if user == username}
+        return keys
+
+    def contact_link(self, username=None):
+        """A contact as a link (and QR): no phone number, only name, server and the keys' fingerprint. Somebody else's
+        (47363330) says „weiter“ instead of „fp“: whoever gets it from me has not seen that person's own code – never
+        verified, also in a LiChat that does not know the word yet. The fingerprint is of keys I know myself."""
+        if username and username != self.username:
+            known, shown = self.known_keys(username), self.display(username)
+            if not known:
+                raise LiChatError(f"LiChat kennt den Schlüssel von {shown} noch nicht. Beginne zuerst ein Gespräch.")
+            try:
+                listed = {bytes(k) for k in self.directory(username).values()}
+            except LiChatError:
+                listed = known          # no network: what I know
+            if not listed:
+                raise LiChatError(f"{shown} gibt es auf diesem Server nicht mehr")
+            if not listed <= known:
+                raise LiChatError(f"{shown} hat ein Gerät, das in eurem Gespräch noch fehlt. Versuch es später noch einmal.")
+            return (f"lichat://kontakt?server={urllib.parse.quote(self.info['server'], safe='')}&name={username}"
+                    f"&weiter={self.fingerprint(listed)}")
         fp = self.fingerprint(list(self.directory(self.username).values()) or [bytes(self.device.identity_key())])
         return f"lichat://kontakt?server={urllib.parse.quote(self.info['server'], safe='')}&name={self.username}&fp={fp}"
 
@@ -1462,14 +1487,15 @@ class Account:
         if parsed.netloc == "koppeln" and query.get("code"):
             return {"art": "koppeln", "server": query.get("server", ""), "code": query["code"].upper()}
         if parsed.netloc == "kontakt" and query.get("name"):
-            return {"art": "kontakt", "server": query.get("server", ""), "name": query["name"], "fp": query.get("fp", "")}
+            return {"art": "kontakt", "server": query.get("server", ""), "name": query["name"], "fp": query.get("weiter") or query.get("fp", ""),
+                    "weiter": "weiter" in query}
         return None
 
     @property
     def contacts(self):
         return self.profiles.setdefault("kontakte", {})
 
-    def add_contact(self, username, fingerprint=None, seen=True):
+    def add_contact(self, username, fingerprint=None, seen=True, source=None):
         """Adds a contact – verified when the fingerprint from their QR matches the directory now. Not [seen], only heard
         (327fac86): it must match as well, but anybody could have played it – not verified."""
         username = str(username).strip().lower()
@@ -1478,14 +1504,14 @@ class Account:
             raise LiChatError(f"{username} gibt es auf diesem Server nicht")
         verified = bool(fingerprint) and self.fingerprint(list(listed.values())) == fingerprint
         if fingerprint and not verified:
-            raise LiChatError(f"Der Schlüssel von {username} passt nicht {'zum QR-Code' if seen else 'zum Ton'} – Kontakt nicht übernommen")
+            raise LiChatError(f"Der Schlüssel von {username} passt nicht {source or ('zum QR-Code' if seen else 'zum Ton')} – Kontakt nicht übernommen")
         with self.lock:
             known = self.contacts.get(username, {})
             self.contacts[username] = {"verifiziert": (verified and seen) or known.get("verifiziert", False), "seit": known.get("seit", int(time.time()))}
             self.save()
         return self.contacts[username]
 
-    def add_contact_link(self, text, seen=True):
+    def add_contact_link(self, text, seen=True, source=None):
         link = self.parse_link(text)
         if not link or link["art"] != "kontakt":
             raise LiChatError("Das ist kein LiChat-Kontakt")
@@ -1493,7 +1519,8 @@ class Account:
             raise LiChatError("Dieser Kontakt ist auf einem anderen LiChat-Server")
         if link["name"] == self.username:
             raise LiChatError("Das ist dein eigener Code")
-        return link["name"], self.add_contact(link["name"], link["fp"], seen)
+        return link["name"], self.add_contact(link["name"], link["fp"], seen and not link["weiter"],
+                                              source or ("zum geteilten Kontakt" if link["weiter"] else None))
 
     def new_pin(self):
         """A PIN for someone to add me (10 minutes, once)."""
@@ -1516,7 +1543,7 @@ class Account:
         """An invitation to play: its own code, ten minutes. (code, link)"""
         made = self.server.call("POST", "/v1/einladungen", {"ton": True})
         if made.get("gueltig") != 600:
-            raise LiChatError("Dein LiChat-Server kann Einladungen per Ton noch nicht – er muss zuerst aktualisiert werden")
+            raise LiChatError("Dein LiChat-Server kann akustische Einladungen noch nicht – er muss zuerst aktualisiert werden")
         return made["code"], f"lichat://einladung?server={urllib.parse.quote(self.info['server'], safe='')}&code={made['code']}"
 
     def invite_used_by(self, code):
@@ -1566,6 +1593,12 @@ class Account:
             if not self.directory(missing):
                 guess = next((p for p in self.known_people() if missing in p or p.split(".")[0] == missing), None)
                 raise LiChatError(f"„{missing}“ gibt es auf diesem Server nicht" + (f" – meinst du {guess}?" if guess else ""))
+
+    def person_of(self, cid):
+        """The one other person of a 1:1 conversation, else None."""
+        chat = self.chats.get(cid) or {}
+        others = [u for u in chat.get("roster", {}) if u != self.username]
+        return others[0] if len(others) == 1 and not chat.get("title") else None
 
     def known_people(self):
         """People I could write to without typing their exact name: contacts, everyone in my conversations, and everyone who
@@ -1987,6 +2020,135 @@ class Account:
             self.save()
         self._tell_own_devices({"t": "einstellungen", "lesebestaetigungen": bool(on)})
 
+    # ------------------------------------------------------------------------------------------ by sound (f0e9923d)
+    # Off by default, only for this device. While on, the last epochs' keys of chats with one other person are kept
+    # (profiles["koppler"]): without a network one side may not have heard of the group's last change yet.
+
+    SOUND_CHARS = 300
+    SOUND_BYTES = 700             # six parts of 118, less the mid
+    SOUND_EPOCHS = 4
+
+    @property
+    def sound_on(self):
+        return bool(self.profiles.get("koppler_an", False))
+
+    def set_sound_on(self, on):
+        with self.lock:
+            self.profiles["koppler_an"] = bool(on)
+            for kept in (self.profiles.get("koppler") or {}).values():
+                if not on:
+                    kept["epochen"] = []          # the keys go; which counters were used stays
+            self._keep_sound_keys()
+            self.save()
+
+    def sound_possible(self, cid):
+        chat = self.chats.get(cid) or {}
+        return bool(self.sound_on and chat and not chat.get("removed") and not chat.get("intern") and len(self.members(cid)) == 2)
+
+    def _keep_sound_keys(self):
+        if not self.sound_on:
+            return
+        with self.lock:
+            kept = self.profiles.setdefault("koppler", {})
+            changed = False
+            for cid in list(kept):
+                if kept[cid]["epochen"] and not self.sound_possible(cid):
+                    kept[cid]["epochen"] = []
+                    changed = True
+            for cid in self.chats:
+                if not self.sound_possible(cid):
+                    continue
+                mine = kept.setdefault(cid, {"epochen": [], "zaehler": {}, "gehoert": []})
+                epoch, key, _devices = self.device.sound_key(bytes.fromhex(cid))
+                if any(e["epoche"] == epoch and e["schluessel"] == b64(bytes(key)) for e in mine["epochen"]):
+                    continue
+                devices = {bytes(k).hex(): name for name in self.members(cid) for k in self.device.device_keys(bytes.fromhex(cid), name)}
+                mine["epochen"] = [{"epoche": epoch, "schluessel": b64(bytes(key)), "geraete": devices}] + \
+                    [e for e in mine["epochen"] if e["epoche"] < epoch][:self.SOUND_EPOCHS - 1]
+                over = [e["epoche"] for e in mine["epochen"]]
+                mine["gehoert"] = [h for h in mine["gehoert"] if h[0] in over]
+                changed = True
+            if changed:
+                self.save()
+
+    def sound_open(self, cid):
+        """What an open „Per Ton“ window listens and sounds with (core)."""
+        with self.lock:
+            if not self.sound_possible(cid):
+                raise LiChatError("Die Akustikkopplung geht nur in Gesprächen mit einer Person")
+            self._keep_sound_keys()
+            epochs = [(e["epoche"], unb64(e["schluessel"]), [bytes.fromhex(d) for d in e["geraete"]])
+                      for e in self.profiles["koppler"][cid]["epochen"]]
+        try:
+            return lichat_core.Koppler(epochs, self.device.identity_key())
+        except ValueError as error:
+            raise LiChatError(str(error)) from error
+
+    def sound_send(self, cid, text, core):
+        """The bubble and its sounds → {"mid", "parts", "counter", "epoch"}. The counters are used up (and saved) before
+        anything sounds: never two texts under one."""
+        text = text.strip()
+        if not text:
+            raise LiChatError("Leere Nachricht")
+        if len(text) > self.SOUND_CHARS or len(text.encode()) > self.SOUND_BYTES:
+            raise LiChatError(f"Zu lang für Töne – höchstens {self.SOUND_CHARS} Zeichen")
+        mid = secrets.token_hex(8)
+        with self.lock:
+            if not self.sound_possible(cid):
+                raise LiChatError("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
+            mine = self.profiles["koppler"][cid]
+            epoch = mine["epochen"][0]["epoche"]
+            here, key, _devices = self.device.sound_key(bytes.fromhex(cid))
+            if here != epoch or b64(bytes(key)) != mine["epochen"][0]["schluessel"] or core.epoche() != epoch:
+                raise LiChatError("Das Gespräch hat sich gerade geändert – beende die Akustikkopplung und schalte sie noch einmal ein")
+            counter = int(mine["zaehler"].get(str(epoch), 0))
+            try:
+                parts = [bytes(p) for p in core.senden(counter, bytes.fromhex(mid) + text.encode())]
+            except (ValueError, OverflowError) as error:
+                raise LiChatError("Das lässt sich nicht als Ton senden") from error
+            mine["zaehler"] = {str(epoch): counter + len(parts)}      # an epoch that is over is never written in again
+            self.chats[cid]["messages"].append({"from": self.username, "text": text, "at": int(time.time()), "mid": mid,
+                                                "status": "wartet", "ton": True})
+            self.save()
+        return {"mid": mid, "parts": parts, "counter": counter, "epoch": epoch}
+
+    def sound_done(self, cid, mid, arrived):
+        """The sounds are over: the same message (same mid) also goes the usual way – to everyone's other devices, and to the
+        other side in case it heard nothing. Without a network it waits like any other."""
+        with self.lock:
+            message = self.find_message(cid, mid)
+            if message is None:
+                return
+            if arrived:
+                message["ton_da"] = int(time.time())
+            if message.get("status") == "wartet":
+                message["status"] = "fehler"
+            self.save()
+        try:
+            self.retry(cid, mid)
+        except LiChatError:
+            pass                      # resend_failed takes it along later
+
+    def sound_received(self, cid, epoch, device, counter, payload):
+        """A message heard → news for the user; None: it was here already, somebody plays a recording."""
+        with self.lock:
+            mine = self.profiles["koppler"][cid]
+            key = [epoch, device.hex(), counter]
+            sender = next((e["geraete"].get(device.hex()) for e in mine["epochen"] if e["epoche"] == epoch), None)
+            if sender is None or key in mine["gehoert"]:
+                return None
+            mine["gehoert"] = mine["gehoert"][-999:] + [key]
+            try:
+                text = payload[8:].decode()
+            except UnicodeDecodeError:
+                text = ""
+            news = []
+            if len(payload) > 8 and text:
+                content = {"t": "text", "text": text, "at": int(time.time()), "mid": payload[:8].hex(), "ton": True}
+                news = self._take({"kind": "message", "conversation": bytes.fromhex(cid), "sender": sender, "payload": json.dumps(content).encode()})
+            self.save()
+            return news
+
     # ------------------------------------------------------------------------------------------ typing (884f7c8a)
     # Olaf 09.10.: „… tippt“ only with the switch on (off by default, privacy) and mutual like read receipts – off means I
     # neither send it nor see it. {"t": "tippt", "at"} travels end-to-end, at most every TYPING_EVERY s, nothing is stored.
@@ -2264,6 +2426,8 @@ class Account:
         """(state, time) of one of my messages: wartet | fehler | gesendet | zugestellt | gelesen. In a group „zugestellt“ /
         „gelesen“ once everyone has it; „gelesen“ only while my own read receipts are on (mutual)."""
         state = message.get("status", "gesendet")
+        if message.get("ton_da") and state in ("wartet", "fehler"):
+            return "zugestellt", message["ton_da"]           # the other device answered by sound; the network comes later
         if state in ("wartet", "fehler", "geplant"):
             return state, message["at"]
         others = [u for u in self.chats[cid]["roster"] if u != self.username]
@@ -2272,6 +2436,8 @@ class Account:
             return "gelesen", max(read[u] for u in others)
         if others and all(u in delivered or u in read for u in others):
             return "zugestellt", max((delivered.get(u) or read.get(u)) for u in others)
+        if message.get("ton_da"):
+            return "zugestellt", message["ton_da"]
         return "gesendet", message.get("gesendet", message["at"])
 
     def remove(self, cid, usernames):
@@ -2671,7 +2837,7 @@ class Account:
     def _follow_ups(self):
         """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
         one that fails stays owed for the next fetch and never costs the news."""
-        for step in (self._owed_changes, self._owed_rosters, self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures):
+        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures):
             try:
                 step()
             except (LiChatError, ValueError, OSError):

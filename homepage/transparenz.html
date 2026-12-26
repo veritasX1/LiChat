@@ -35,7 +35,7 @@
   </nav>
   <article>
 <h1 id="transparenzbericht-lichat-10">Transparenzbericht LiChat 1.0</h1>
-<p>Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.23) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
+<p>Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.28) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
 <p>Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.</p>
 <section><h2 id="kurz-gesagt">Kurz gesagt</h2>
 <ul>
@@ -117,7 +117,7 @@
 </tr>
 <tr>
 <td>Mikrofon</td>
-<td>Sprachnachrichten, „Per Ton empfangen“ (höchstens 60 Sekunden, ohne Aufnahme)</td>
+<td>Sprachnachrichten, „Akustisch empfangen“ (höchstens 60 Sekunden, ohne Aufnahme), Akustikkopplung (nur solange sie im Gespräch eingeschaltet ist, ohne Aufnahme)</td>
 <td>erst beim Tippen darauf</td>
 </tr>
 <tr>
@@ -154,6 +154,8 @@
 <p><strong>Er kann nicht lesen:</strong> Inhalte von Nachrichten und Anhängen, Gruppennamen, Gruppenbilder, Profilbilder.</p>
 <p><strong>Er speichert nicht,</strong> wer eine Nachricht geschickt hat. Beim Senden meldet sich dein Gerät aber mit seinem Zugangs-Token an, in diesem Moment könnte er es also wissen.</p>
 <p><strong>Er sieht:</strong> an welche Geräte ein Paket geht, wie groß es ist und wann es kommt, die Benutzernamen und die Anzahl der Geräte je Konto. IP-Adressen nutzt er nur kurz im Speicher, um Missbrauch zu bremsen. Ein Zugriffsprotokoll führt der Server nicht (seit 1.0.20; davor schrieb er Pfade mit Benutzernamen und Codes in ein kleines, sich selbst überschreibendes Protokoll, ohne IP-Adressen und Inhalte). Bei einem Fehler notiert er nur die Art der Anfrage und die Stelle im Programm.</p>
+<p><strong>Akustikkopplung</strong> (ab Werk aus): Die Nachrichten sind auch als Ton Ende-zu-Ende-verschlüsselt. Alle in Hörweite können die Töne aufnehmen, aber nicht lesen. Eine abgespielte Aufnahme erkennt LiChat und verwirft sie. Der Schlüssel wechselt mit jeder Änderung des Gesprächs, nicht mit jeder Nachricht: Wer später dein entsperrtes Gerät in die Hand bekommt, könnte Aufnahmen aus dieser Zeit entschlüsseln. Danach geht die Nachricht auch über den Server, wie jede andere.</p>
+<p><strong>Kontakte teilen:</strong> Wer deinen Kontakt hat, kann ihn an andere weitergeben: Benutzername, Server und den Fingerabdruck deiner Schlüssel, nie deinen Namen oder dein Bild. Du erfährst davon nichts. Beim Empfänger gilt er immer als ungeprüft.</p>
 <p><strong>Er ordnet Gruppenänderungen</strong> (seit 1.0.23): Nimmst du jemanden auf oder entfernst jemanden, fragt dein Gerät den Server, ob gerade jemand anderes schneller war. So kann sich eine Gruppe nicht mehr spalten. Der Server erfährt dabei, dass dein Gerät eine Gruppe mit dieser Kennung ändert, aber nicht, was sich ändert oder wie die Gruppe heißt. Wer die Gruppe geändert hat, speichert er nicht.</p>
 <p><strong>Er speichert und löscht:</strong></p>
 <table>
@@ -202,7 +204,7 @@
 <ul>
 <li><strong>Android:</strong> AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.</li>
 <li><strong>Verschlüsselung (Rust-Kern):</strong> OpenMLS mit RustCrypto, AES-GCM.</li>
-<li><strong>Koppeln per Ton (Rust-Kern):</strong> ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).</li>
+<li><strong>Koppeln und Nachrichten per Ton (Rust-Kern):</strong> ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).</li>
 <li><strong>Ubuntu:</strong> GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton), libsecret (Schlüsselbund), Python cryptography.</li>
 <li><strong>Server:</strong> nur die Python-Standardbibliothek, im Docker-Abbild zusätzlich gunicorn.</li>
 <li>Keine Werbe-, Analyse- oder Absturz-Bibliotheken.</li>

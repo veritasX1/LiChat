@@ -1,5 +1,8 @@
 package io.github.veritasx1.lichat
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -876,11 +879,18 @@ httpd.serve_forever()
     fun details() = shot("4-info") { Details(erika, group, 0, {}, {}, io.github.veritasx1.lichat.ui.GroupActions()) }
 
     @Test
+    fun aContactIsNotOfferedToThemselves() {
+        compose.setContent { io.github.veritasx1.lichat.ui.ForwardSheet(erika, "", onPick = {}, onCancel = {}, title = "Kontakt senden an", without = "bernd") }
+        compose.onAllNodesWithText(erika.title(cid)).assertCountEquals(0)
+        compose.onNodeWithText(erika.title(group)).assertExists()
+    }
+
+    @Test
     fun newMessage() {
         // 89aae55d: QR code, my code, PIN, and the people I know – nobody types an exact user name
         shot("5-neue-nachricht") { NewMessage(null, {}, people = listOf("bernd" to "Bernd Brandt", "erna" to "erna")) { _, _ -> } }
         compose.onNodeWithText("QR-Code scannen").assertExists()
-        compose.onNodeWithText("Meinen QR-Code zeigen").assertExists()
+        compose.onNodeWithText("Meinen Kontakt teilen").assertExists()
         compose.onNodeWithText("PIN eingeben").assertExists()
         compose.onNodeWithText("Bernd Brandt").assertExists()
     }
@@ -933,8 +943,42 @@ httpd.serve_forever()
             io.github.veritasx1.lichat.ui.InviteSheet("K7QX-ABCD-EFGH-JKMN" to "https://chat.example.org/e/K7QX-ABCD-EFGH-JKMN", {}, {},
                 came = "erika.mustermann", onTon = { error("spielt nie von selbst") })
         }
-        compose.onNodeWithText("Per Ton senden").assertExists()
+        compose.onNodeWithText("Akustisch senden").assertExists()
         compose.onNodeWithText("erika.mustermann hat sich mit deiner Einladung angemeldet.").assertExists()
+    }
+
+    /** f0e9923d: a conversation that sounds – the bar says so, „Senden“ carries a loudspeaker, the transcript stays. */
+    private fun soundChat(name: String, dark: Boolean, note: String, levels: List<Float>, explain: Boolean, again: Boolean = false, send: (String, () -> Unit) -> Unit = { _, _ -> }) =
+        shot(name, dark = dark) {
+            ChatScreen(erika, erika.visibleChats().first(), 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, sound = io.github.veritasx1.lichat.ui.TonModus(
+                bar = { io.github.veritasx1.lichat.ui.TonLeiste("Erika", note, levels, explain, {}, if (again) ({}) else null) }, ready = !again, close = {}, send = send))
+        }
+
+    /** A tap plays it; the input is emptied only once it is on its way. */
+    @Test
+    fun soundTalk() {
+        var sent = ""
+        var taken = {}
+        soundChat("0f-koppler", false, "Nachricht empfangen und bestätigt.", List(60) { (1 + kotlin.math.sin(it * 0.7f)) * 0.2f }, false) { text, done -> sent = text; taken = done }
+        compose.onNodeWithContentDescription("Als Ton senden").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Anhang").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Nachricht").performTextInput("Um acht?")
+        compose.onNodeWithContentDescription("Als Ton senden").performClick()
+        assertEquals("Um acht?", sent)
+        compose.onNodeWithText("Um acht?").assertExists()
+        compose.runOnIdle { taken() }
+        compose.onNodeWithText("Um acht?").assertDoesNotExist()
+    }
+
+    @Test
+    fun soundTalkDark() = soundChat("0f-koppler-dunkel", true, "Hört zu …", emptyList(), true)
+
+    @Test
+    fun soundTalkAgain() {
+        soundChat("0f-koppler-wieder", false, "Zwei Minuten Ruhe – die Akustikkopplung ist wieder aus.", emptyList(), false, again = true)
+        compose.onNodeWithText("Wieder zuhören").assertExists()
+        compose.onNodeWithContentDescription("Nachricht").performTextInput("Hallo")
+        compose.onNodeWithContentDescription("Als Ton senden").assertIsNotEnabled()
     }
 
     @Test
@@ -966,9 +1010,36 @@ httpd.serve_forever()
     /** 89aae55d: my contact code to show – QR, user name, and a PIN on request. */
     @Test
     fun myContactCode() {
-        shot("5b-mein-qr-code") { io.github.veritasx1.lichat.ui.ContactCodeSheet("lichat://kontakt?server=https%3A%2F%2Fbeispiel.de&name=erika&fp=0123456789abcdef0123456789abcdef", "erika", "4711", {}, {}) }
+        shot("5b-mein-qr-code") { io.github.veritasx1.lichat.ui.ContactCodeSheet(io.github.veritasx1.lichat.ui.Sharing(null, "erika",
+            link = "lichat://kontakt?server=https%3A%2F%2Fbeispiel.de&name=erika&fp=0123456789abcdef0123456789abcdef", pin = "4711"), "erika", io.github.veritasx1.lichat.ui.SharingWays()) }
         compose.onNodeWithText("4711").assertExists()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("QR-Code zum Hinzufügen von erika")).assertExists()
+    }
+
+    /** 47363330: somebody else's contact – no PIN, and it says that it counts as not verified. */
+    @Test
+    fun shareSomeone() {
+        var sent = 0
+        shot("5c-kontakt-teilen") { io.github.veritasx1.lichat.ui.ContactCodeSheet(io.github.veritasx1.lichat.ui.Sharing("erika", "Erika Mustermann",
+            link = "lichat://kontakt?server=https%3A%2F%2Fbeispiel.de&name=erika&weiter=0123456789abcdef0123456789abcdef"), "erika", io.github.veritasx1.lichat.ui.SharingWays(send = { sent++ })) }
+        compose.onNodeWithText("PIN erzeugen").assertDoesNotExist()
+        compose.onNodeWithText("Akustisch teilen").assertExists()
+        compose.onNodeWithText("In LiChat senden …").performClick()
+        assertEquals(1, sent)
+    }
+
+    /** A contact card in the conversation: „Hinzufügen“ hands its link over, on my own there is none. */
+    @Test
+    fun contactCard() {
+        val link = "lichat://kontakt?server=https%3A%2F%2Fbeispiel.de&name=erika&weiter=0123456789abcdef0123456789abcdef"
+        var asked: String? = null
+        val actions = io.github.veritasx1.lichat.ui.AttachmentActions(contact = { asked = it }, person = { Triple("Erika Mustermann", null, false) })
+        shot("2p-kontaktkarte") { androidx.compose.foundation.layout.Column {
+            for (mine in listOf(false, true)) io.github.veritasx1.lichat.ui.Bubble(org.json.JSONObject().put("text", link).put("mid", "$mine"), mine, actions = actions) } }
+        compose.onAllNodesWithText("Hinzufügen").assertCountEquals(1)
+        compose.onNodeWithText("Hinzufügen").performClick()
+        assertEquals(link, asked)
+        assertEquals("Kontakt: erika", io.github.veritasx1.lichat.core.previewText(link))
     }
 
     @Test

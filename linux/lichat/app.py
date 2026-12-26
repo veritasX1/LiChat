@@ -33,9 +33,9 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango, PangoCairo  # noqa: E402
 
-from . import farben  # noqa: E402
+from . import VERSION, farben  # noqa: E402
 from .calc import suggestion  # noqa: E402
-from .formatting import formatted, preview_text  # noqa: E402
+from .formatting import contact_name, formatted, preview_text  # noqa: E402
 from .ink import InkBubble, seconds_shown  # noqa: E402
 from .recorder import Recorder  # noqa: E402
 from .sticker_view import StickerUI, hang  # noqa: E402
@@ -71,6 +71,7 @@ def load_css():
     global colors_css
     colors_css = Gtk.CssProvider()
     show_colors("blau", Adw.StyleManager.get_default().get_dark())
+    Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(HERE / "icons"))
     provider = Gtk.CssProvider()
     provider.load_from_path(str(HERE / "style.css"))
     for p in (colors_css, provider):
@@ -223,9 +224,30 @@ def autostart(on):
         AUTOSTART.parent.mkdir(parents=True, exist_ok=True)
         main = Path(__file__).resolve().parent.parent / "main.py"
         AUTOSTART.write_text("[Desktop Entry]\nType=Application\nName=LiChat\nComment=Nachrichten im Hintergrund empfangen\n"
-                             f"Exec={sys.executable} {main} --hintergrund\nIcon=mail-message-new\nX-GNOME-Autostart-enabled=true\n")
+                             f"Exec={sys.executable} {main} --hintergrund\nIcon={APP_ID}\nX-GNOME-Autostart-enabled=true\n")
     elif AUTOSTART.exists():
         AUTOSTART.unlink()
+
+
+def tidy_autostart():
+    """Entries from before 1.0.24 show an envelope instead of LiChat's symbol."""
+    try:
+        text = AUTOSTART.read_text()
+        if "Icon=mail-message-new\n" in text:
+            AUTOSTART.write_text(text.replace("Icon=mail-message-new\n", f"Icon={APP_ID}\n"))
+    except OSError:
+        pass
+
+
+def newer_here(running=VERSION, file=Path(__file__).with_name("__init__.py")):
+    """An update was put in place while this LiChat went on running in the background."""
+    def number(text):
+        return tuple(int(n) for n in text.split("."))
+    try:
+        found = re.search(r'^VERSION = "([0-9.]+)"', file.read_text(), re.M)
+        return bool(found) and number(found[1]) > number(running)
+    except (OSError, ValueError):
+        return False
 
 
 def album_runs(messages):
@@ -557,6 +579,9 @@ class Composer(Gtk.Overlay):
         return self.view.grab_focus()
 
 
+SHARE_WAYS = (("Kontakt akustisch teilen", True), ("Kontakt teilen …", False))
+
+
 class Worker:
     """One thread for a kind of work that talks to the server or changes the account – texts and attachments each have
     their own (a photo going up must never hold up a text, Olaf 10.10.)."""
@@ -574,6 +599,11 @@ class Worker:
                 result, error = None, plainly(e)
             if done:
                 GLib.idle_add(done, result, error)
+            self.jobs.task_done()
+
+    @property
+    def busy(self):
+        return self.jobs.unfinished_tasks > 0
 
     def do(self, job, done=None):
         self.jobs.put((job, done))
@@ -639,6 +669,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
     def on_close(self, *_):
         """Closing keeps LiChat listening (like Messages on the Mac keeps receiving); „LiChat beenden“ ends it."""
+        self.leave_sound()
         if self.account is not None and self.settings["hintergrund"]:
             self.set_visible(False)
             return True
@@ -831,7 +862,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
             if entry is self.f_invite:
                 box.append(Gtk.Label(label="Die Server-Adresse steht in deiner Einladung. Am einfachsten: den Einladungs-Link einfügen.",
                                      wrap=True, max_width_chars=44, css_classes=["lichat-subtitle"], xalign=0))
-                hear = Gtk.Button(label="Einladung per Ton empfangen", css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER)
+                hear = Gtk.Button(label="Einladung akustisch empfangen", css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER)
                 hear.connect("clicked", lambda *_: self.listen("einladung", self, lambda link: (
                     self.f_invite.set_text(link), self.f_first.grab_focus())))
                 box.append(hear)
@@ -985,7 +1016,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         code = Gtk.Entry(placeholder_text="Code vom neuen Gerät", margin_top=8)
         add = Gtk.Button(label="Gerät hinzufügen", css_classes=["suggested-action"])
         note = Gtk.Label(wrap=True, xalign=0, css_classes=["lichat-subtitle"])
-        hear = Gtk.Button(label="Per Ton empfangen", css_classes=["flat"])
+        hear = Gtk.Button(label="Akustisch empfangen", css_classes=["flat"])
         hear.connect("clicked", lambda *_: self.listen("koppeln", dialog, lambda uri: (code.set_text(uri), link())))
         box.append(code)
         box.append(add)
@@ -1050,12 +1081,12 @@ class Window(StickerUI, Adw.ApplicationWindow):
         dialog.present(self)
         self.devices_dialog = dialog
 
-    def tone_button(self, make_link, hint="Alle in Hörweite können mithören."):
-        """„Per Ton senden“ (327fac86): plays once per click, never by itself. [make_link] runs in the worker."""
+    def tone_button(self, make_link, hint="Alle in Hörweite können mithören.", label="Akustisch senden"):
+        """„Akustisch senden“ (327fac86): plays once per click, never by itself. [make_link] runs in the worker."""
         from .ton import Player
         player = Player()
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER)
-        button = Gtk.Button(label="Per Ton senden", css_classes=["flat"], halign=Gtk.Align.CENTER)
+        button = Gtk.Button(label=label, css_classes=["flat"], halign=Gtk.Align.CENTER)
         note = Gtk.Label(label=hint, wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=40, css_classes=["lichat-subtitle"])
         box.append(button)
         box.append(note)
@@ -1063,7 +1094,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
         def finished(error):
             button.set_sensitive(True)
-            button.set_label("Noch einmal per Ton senden")
+            button.set_label(f"Noch einmal {label[0].lower()}{label[1:]}")
             note.set_label(error or hint)
 
         def ready(pcm, error):
@@ -1085,12 +1116,12 @@ class Window(StickerUI, Adw.ApplicationWindow):
         return box
 
     def listen(self, kind, parent, accept):
-        """„Per Ton empfangen“ (327fac86): the microphone until a link was heard, at most a minute. What was heard is only
+        """„Akustisch empfangen“ (327fac86): the microphone until a link was heard, at most a minute. What was heard is only
         shown – accept(link) comes after a click, whoever played it."""
         from .ton import LISTEN_S, Listener
         ear = Listener()
-        dialog = Adw.AlertDialog(heading="Per Ton empfangen", body="Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf "
-                                 f"„Per Ton senden“. Das Mikrofon ist höchstens {LISTEN_S} Sekunden an, nichts wird aufgenommen.")
+        dialog = Adw.AlertDialog(heading="Kontakt akustisch empfangen" if kind == "kontakt" else "Akustisch empfangen", body="Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf "
+                                 f"„{'Akustisch teilen' if kind == 'kontakt' else 'Akustisch senden'}“. Das Mikrofon ist höchstens {LISTEN_S} Sekunden an, nichts wird aufgenommen.")
         level = Gtk.LevelBar(max_value=1.0, css_classes=["lichat-level"], margin_top=6, margin_bottom=6)
         for name in (Gtk.LEVEL_BAR_OFFSET_LOW, Gtk.LEVEL_BAR_OFFSET_HIGH, Gtk.LEVEL_BAR_OFFSET_FULL):
             level.remove_offset_value(name)
@@ -1121,14 +1152,16 @@ class Window(StickerUI, Adw.ApplicationWindow):
         ear.start(heard, over, lambda loud: level.set_value(loud ** 0.5))
         self.listen_dialog, self.listen_note, self.listen_ear = dialog, note, ear
 
-    def confirm_heard(self, what, link, parent, accept):
+    def confirm_heard(self, what, link, parent, accept, by_sound=True):
         server = what["server"].removeprefix("https://")
         heading, body, yes = {
             "einladung": ("Einladung gehört", f"Server: {server}\n\nStimmt der Server? Danach gibst du deinen Namen ein.", "Übernehmen"),
-            "kontakt": ("Kontakt gehört", f"Benutzername: {what.get('name')}\nServer: {server}\n\nEin Kontakt per Ton gilt noch nicht als geprüft. "
+            "kontakt": ("Kontakt gehört", f"Benutzername: {what.get('name')}\nServer: {server}\n\nEin akustisch empfangener Kontakt gilt noch nicht als geprüft. "
                                           "Vergleicht dafür im Gespräch den Sicherheitscode.", "Hinzufügen und schreiben"),
             "koppeln": ("Neues Gerät gehört", f"Server: {server}\n\nEin Gerät möchte sich mit deinem Konto verbinden. Als Nächstes vergleichst du eine Zahl.", "Weiter"),
         }[what["art"]]
+        if not by_sound:
+            heading, body = "Kontakt hinzufügen?", body.replace("Ein akustisch empfangener Kontakt gilt", "Ein weitergegebener Kontakt gilt")
         ask = Adw.AlertDialog(heading=heading, body=body)
         ask.add_response("nein", "Abbrechen")
         ask.add_response("ja", yes)
@@ -1296,6 +1329,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         bar = Adw.HeaderBar(show_title=False, show_end_title_buttons=False, css_classes=["lichat-bar"])
         new = Gtk.Button(icon_name="document-edit-symbolic", css_classes=["lichat-tool"], tooltip_text="Neue Nachricht")
         new.connect("clicked", lambda *_: self.start_composing())
+        self.share_menu(new)
         bar.pack_end(new)
         menu = Gio.Menu()
         menu.append("Im Hintergrund empfangen und beim Anmelden starten", "win.hintergrund")
@@ -1303,6 +1337,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         menu.append("Darstellung …", "win.darstellung")
         menu.append("Lesebestätigungen senden", "win.lesebestaetigungen")
         menu.append("Tipp-Anzeige senden", "win.tippanzeige")
+        menu.append("Akustikkopplung: Nachrichten als Ton", "win.koppler")
         menu.append("Name ändern …", "win.name")
         menu.append("Meine Geräte …", "win.geraete")
         menu.append("Profilbild wählen …", "win.bild")
@@ -1320,6 +1355,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
         typing = Gio.SimpleAction.new_stateful("tippanzeige", None, GLib.Variant.new_boolean(self.account.typing_indicator))
         typing.connect("change-state", self.on_typing_setting)
         self.add_action(typing)
+        # Messages by sound (f0e9923d): off by default, only for this device – it only adds an entry to the „+“ menu.
+        sound = Gio.SimpleAction.new_stateful("koppler", None, GLib.Variant.new_boolean(self.account.sound_on))
+        sound.connect("change-state", self.on_sound_setting)
+        self.add_action(sound)
         devices_action = Gio.SimpleAction.new("geraete", None)
         devices_action.connect("activate", lambda *_: self.show_devices())
         self.add_action(devices_action)
@@ -1459,6 +1498,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.input.connect("activate", lambda *_: self.send())
         self.input.connect("changed", self.typed)
         self.input.connect("changed", self.keep_draft)
+        self.input.connect("changed", lambda *_: getattr(self, "sound_bar", None) is not None and self.sound_talk.rest())
         self.input.connect("changed", self.suggest_mentions)
         self.input.on_tab = lambda: getattr(self, "sum_result", None) is not None and (self.insert_result(self.sum_result) or True)
         self.typing_timer = 0
@@ -1470,6 +1510,11 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.mic.connect("clicked", lambda *_: self.record())
         self.input.connect("changed", lambda *_: self.show_mic())
         line.append(self.mic)
+        self.sound_send = Gtk.Button(icon_name="lichat-akustik-symbolic", css_classes=["lichat-sound-send", "circular"], valign=Gtk.Align.CENTER,
+                                     tooltip_text="Als Ton senden", visible=False)           # f0e9923d: only while this chat sounds
+        self.sound_send.update_property([Gtk.AccessibleProperty.LABEL], ["Als Ton senden"])
+        self.sound_send.connect("clicked", lambda *_: self.send_by_sound())
+        line.append(self.sound_send)
         line.append(self.recording_line())
         self.input_line = line
         # „@…“ in a group: the members that fit, as buttons above the input; a click writes „@name “ (card d54175ed).
@@ -1584,6 +1629,12 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 item = Gtk.Button(label=label, css_classes=["flat"] + (["lichat-destructive"] if "löschen" in label else []))
                 item.connect("clicked", lambda _b, j=job: (popover.popdown(), self.worker.do(j, lambda *_: self.after_list_change(cid))))
                 box.append(item)
+            person = self.account.person_of(cid)
+            if person and self.filter != "geloescht":
+                for label, play in SHARE_WAYS:
+                    item = Gtk.Button(label=label, css_classes=["flat"])
+                    item.connect("clicked", lambda _b, p=play: (popover.popdown(), self.show_contact(person, p)))
+                    box.insert_child_after(item, box.get_last_child().get_prev_sibling())      # „löschen“ stays the last
             hang(popover, widget)
             popover.popup()
             self.row_menu = popover
@@ -1752,6 +1803,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self._draft_loading = False
 
     def show_conversation(self):
+        if getattr(self, "sound_bar", None) is not None and (self.composing or self.current != self.sound_talk.cid):
+            self.leave_sound()
         if getattr(self, "mic", None) is not None:
             self.show_mic()
         self.switch_draft()
@@ -1845,6 +1898,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 self.bubbles.append(Gtk.Label(label=f"↩ {who}{where}: {said}", css_classes=["lichat-quote"], wrap=True,
                                               max_width_chars=44, lines=2, ellipsize=Pango.EllipsizeMode.END, xalign=0,
                                               halign=Gtk.Align.END if mine else Gtk.Align.START))
+            if m.get("ton"):
+                self.bubbles.append(Gtk.Label(label="∿ Akustikkopplung", css_classes=["lichat-forwarded"],
+                                              halign=Gtk.Align.END if mine else Gtk.Align.START))
             if m.get("weitergeleitet"):
                 self.bubbles.append(Gtk.Label(label="↪ Weitergeleitet", css_classes=["lichat-forwarded"],
                                               halign=Gtk.Align.END if mine else Gtk.Align.START))
@@ -1860,6 +1916,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
                     self.cover_for_reader(caption, m)
                     caption.connect("activate-link", lambda label, uri, msg=m: self.bubble_link(label, uri, msg))
                     piece.append(self.inked(caption, m, mine))
+            elif contact_name(m["text"]):
+                piece = self.contact_card(m, mine)
             elif 1 <= emoji_only(m["text"]) <= 3:
                 # f015, like Messages: one to three emoji alone – big, without a bubble
                 piece = Gtk.Label(label=m["text"].strip(), selectable=True, margin_top=2,
@@ -2021,7 +2079,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
     def typed(self, entry):
         """Something typed in a conversation: with the switch on, the others see „…“ (rate-limited in the account)."""
         cid = self.current
-        if cid is None or self.composing or not entry.get_text() or not self.account.typing_indicator:
+        if cid is None or self.composing or not entry.get_text() or not self.account.typing_indicator \
+                or getattr(self, "sound_bar", None) is not None:
             return
         account = self.account
         self.worker.do(lambda: account.typing(cid))
@@ -2196,6 +2255,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
             if not group:
                 person = next((u for u in self.account.chats[cid]["roster"] if u != self.account.username), None)
                 if person:
+                    share = Gtk.Button(label="Kontakt teilen …", css_classes=["flat"], halign=Gtk.Align.START)
+                    share.connect("clicked", lambda *_: (button.popdown(), self.show_contact(person)))
+                    box.append(share)
                     blocked = person in self.account.blocked
                     block = Gtk.Button(label=f"{self.account.display(person)} {'nicht mehr blockieren' if blocked else 'blockieren'}",
                                        css_classes=["flat", "lichat-remove"], halign=Gtk.Align.START)
@@ -2216,13 +2278,13 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
     def fill_contact_menu(self, button):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=8, margin_bottom=8, margin_start=8, margin_end=8)
-        mine = Gtk.Button(label="Meinen QR-Code zeigen", css_classes=["flat"])
+        mine = Gtk.Button(label="Meinen Kontakt teilen", css_classes=["flat"])
         mine.connect("clicked", lambda *_: (button.popdown(), self.show_my_code()))
         box.append(mine)
         invite = Gtk.Button(label="Jemanden einladen", css_classes=["flat"])
         invite.connect("clicked", lambda *_: (button.popdown(), self.show_invite()))
         box.append(invite)
-        hear = Gtk.Button(label="Kontakt per Ton empfangen", css_classes=["flat"])
+        hear = Gtk.Button(label="Kontakt akustisch empfangen", css_classes=["flat"])
         hear.connect("clicked", lambda *_: (button.popdown(), self.listen("kontakt", self, lambda link: self.open_chat_with(
             lambda: self.account.add_contact_link(link, seen=False)[0]))))
         box.append(hear)
@@ -2236,7 +2298,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
             button.popdown()
             account = self.account
             if text.startswith("lichat://"):
-                self.open_chat_with(lambda: account.add_contact_link(text)[0])
+                if (Account.parse_link(text) or {}).get("weiter"):
+                    self.offer_contact(text)
+                else:
+                    self.open_chat_with(lambda: account.add_contact_link(text)[0])
             else:
                 self.open_chat_with(lambda: account.redeem_pin(text)[0])
         entry.connect("activate", add)
@@ -2250,6 +2315,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 name = self.account.display(user)
                 row = Gtk.Button(label=name if name == user else f"{name} ({user})", css_classes=["flat"])
                 row.connect("clicked", lambda _b, u=user: (button.popdown(), self.open_chat_with(lambda: u)))
+                self.share_menu(row, user)
                 box.append(row)
         button.set_popover(Gtk.Popover(child=Gtk.ScrolledWindow(child=box, propagate_natural_height=True, max_content_height=480,
                                                                hscrollbar_policy=Gtk.PolicyType.NEVER)))
@@ -2341,7 +2407,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                         came.set_visible(True)
                 Worker.wait(lambda: account.invite_used_by(played["code"]), told)
             return not came.get_visible()
-        tone = self.tone_button(link_to_play, "Per Ton gilt die Einladung nur 10 Minuten. Alle in Hörweite können sie mithören.")
+        tone = self.tone_button(link_to_play, "Akustisch gilt die Einladung nur 10 Minuten. Alle in Hörweite können sie mithören.")
         box.append(tone)
         box.append(came)
         self.invite_tone, self.invite_came = tone, came
@@ -2378,21 +2444,39 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.invite_dialog = (dialog, code_label, link_label)       # for the GUI test
 
     def show_my_code(self):
-        """My contact code: the QR code a phone scans to reach me, my user name, and a PIN on request (89aae55d)."""
+        self.show_contact()
+
+    def show_contact(self, user=None, play=False):
+        """A contact on every way (89aae55d, 47363330): the QR code a phone scans, into a conversation here, as sound, as a
+        link – mine with a PIN on request, or [user]'s. [play]: „Kontakt akustisch teilen“ was the click, the tones start."""
         from .qrcodegen import QrCode
         account = self.account
-        dialog = Adw.AlertDialog(heading="Mein QR-Code", body=f"{account.username} – wer ihn mit LiChat scannt, landet direkt im Gespräch mit dir.")
+
+        def make():
+            return account.contact_link(user)
+        name = account.display(user) if user else ""
+        dialog = Adw.AlertDialog(heading=f"Kontakt von {name}" if user else "Mein Kontakt", body=(
+            f"Geteilt werden nur Benutzername ({user}), Server und Fingerabdruck. Beim Empfänger gilt der Kontakt als ungeprüft."
+            if user else f"{account.username} – wer den Code mit LiChat scannt, landet direkt im Gespräch mit dir."))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         area = Gtk.DrawingArea(content_width=220, content_height=220, halign=Gtk.Align.CENTER, css_classes=["lichat-qr"])
         pin_label = Gtk.Label(label="", css_classes=["title-1"], selectable=True)
         pin_button = Gtk.Button(label="PIN erzeugen", css_classes=["flat"], halign=Gtk.Align.CENTER)
         link_label = Gtk.Label(label="", selectable=True, wrap=True, wrap_mode=Pango.WrapMode.CHAR, max_width_chars=40, css_classes=["dim-label"])
+        send = Gtk.Button(label="In LiChat senden …", css_classes=["flat"], halign=Gtk.Align.CENTER, sensitive=False)
+        copy = Gtk.Button(label="Link kopieren", css_classes=["flat"], halign=Gtk.Align.CENTER, sensitive=False)
+        send.connect("clicked", lambda b: (dialog.close(), self.pick_chat("Kontakt senden an", lambda cid: self.worker.do(
+            lambda: account.send(cid, b.link), lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation())), without=user)))
+        copy.connect("clicked", lambda b: (self.get_clipboard().set(b.link), b.set_label("Link kopiert")))
+        tone = self.tone_button(make, label="Akustisch teilen")
         box.append(area)
         box.append(link_label)
-        box.append(pin_button)
-        box.append(pin_label)
-        tone = self.tone_button(account.contact_link)
+        box.append(send)
         box.append(tone)
+        box.append(copy)
+        if not user:
+            box.append(pin_button)
+            box.append(pin_label)
         self.contact_tone = tone
         dialog.connect("closed", lambda *_: tone.quiet())
         dialog.set_extra_child(box)
@@ -2416,15 +2500,73 @@ class Window(StickerUI, Adw.ApplicationWindow):
                             cr.rectangle((x + 4) * scale, (y + 4) * scale, scale + 0.5, scale + 0.5)
                 cr.fill()
             area.set_draw_func(draw)
-            area.update_property([Gtk.AccessibleProperty.LABEL], [f"QR-Code zum Hinzufügen von {account.username}"])
+            area.update_property([Gtk.AccessibleProperty.LABEL], [f"QR-Code zum Hinzufügen von {user or account.username}"])
             link_label.set_label(link)
-        self.worker.do(account.contact_link, drawn)
+            for one in (send, copy):
+                one.set_sensitive(True)
+                one.link = link
+        self.worker.do(make, drawn)
 
         def pin_made(pin, error):
             pin_label.set_label(f"{pin}  · 10 Minuten gültig, einmal" if pin else (error or ""))
         pin_button.connect("clicked", lambda *_: self.worker.do(account.new_pin, pin_made))
         dialog.present(self)
+        if play:
+            tone.button.emit("clicked")
+        self.share_buttons = (send, copy)
         self.code_dialog = (dialog, link_label, pin_label)       # for the GUI test
+
+    def share_menu(self, widget, user=None):
+        """Right click (or a long press) on a person or on „Neue Nachricht“ (47363330): straight to the tones, or every way."""
+        def show(gesture, *_):
+            widget = gesture.get_widget()
+            if widget is None or self.account is None:
+                return
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_start=6, margin_end=6, margin_top=6, margin_bottom=6)
+            popover = Gtk.Popover(child=box)
+            box.append(Gtk.Label(label=self.account.display(user) if user else "Mein Kontakt", css_classes=["lichat-name"]))
+            for label, play in SHARE_WAYS:
+                item = Gtk.Button(label=label, css_classes=["flat"])
+                item.connect("clicked", lambda _b, p=play: (popover.popdown(), self.close_contact_menu(), self.show_contact(user, p)))
+                box.append(item)
+            hang(popover, widget)
+            popover.popup()
+            self.person_menu = popover
+        for gesture, signal in ((Gtk.GestureClick(button=3), "pressed"), (Gtk.GestureLongPress(), "pressed")):
+            gesture.connect(signal, show)
+            widget.add_controller(gesture)
+
+    def close_contact_menu(self):
+        if getattr(self, "contact_button", None) is not None:
+            self.contact_button.popdown()
+
+    def offer_contact(self, link):
+        """A contact somebody passed on – a card, a link, a passed-on code: shown first, added only by hand, never verified."""
+        what = Account.parse_link(link)
+        if not what or what["art"] != "kontakt":
+            self.show_notice("Das ist kein LiChat-Kontakt")
+            return
+        account = self.account
+        self.confirm_heard(what, link, self, lambda text: self.open_chat_with(
+            lambda: account.add_contact_link(text, seen=False, source="zum geteilten Kontakt")[0]), by_sound=False)
+
+    def contact_card(self, message, mine):
+        """A message that is only a contact link (47363330): whose contact, and „Hinzufügen“ for the others."""
+        name = contact_name(message["text"])
+        shown = self.account.display(name)
+        card = Gtk.Box(spacing=10, css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs", "lichat-contact"],
+                       halign=Gtk.Align.END if mine else Gtk.Align.START, margin_top=2)
+        card.append(avatar(shown, 40, self.account.picture(name)))
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        text.append(Gtk.Label(label=shown, xalign=0, css_classes=["lichat-name"]))
+        text.append(Gtk.Label(label=f"Kontakt · {name}" if name != shown else "Kontakt", xalign=0, css_classes=["lichat-contact-kind"]))
+        card.append(text)
+        if name != self.account.username and not mine:
+            add = Gtk.Button(label="Hinzufügen", valign=Gtk.Align.CENTER, tooltip_text=f"{shown} zu deinen Kontakten hinzufügen")
+            add.connect("clicked", lambda *_: self.offer_contact(message["text"].strip()))
+            card.append(add)
+            card.add = add
+        return card
 
     def start_composing(self):
         self.composing = True
@@ -2443,6 +2585,12 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
     def send(self, silent=False, later=None, effect=None):
         """[silent] (f021): without sound for the others; [later] (f020): planned, sent at that time (unix seconds)."""
+        if getattr(self, "sound_bar", None) is not None:
+            if silent or later or effect:
+                self.sound_note.set_label("Das geht nur über das Netz. „Fertig“ beendet die Töne.")
+            else:
+                self.send_by_sound()
+            return
         text = self.input.get_text().strip()
         if not text:
             return
@@ -2684,6 +2832,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
     def start_edit(self, message):
         """Correcting one of my messages (card 4ceca163): its text in the input line, „Nachricht bearbeiten“ above it."""
+        self.leave_sound()              # an answer or a correction goes over the network
         self.reply_to = None
         self.editing = message
         self.reply_label.set_label(f"Nachricht bearbeiten: {message.get('text', '')}")
@@ -2880,13 +3029,18 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
     def ask_forward(self, cid, message):
         """f043: to which of my other chats."""
+        self.pick_chat("Weiterleiten an", lambda target: self.forward(cid, message, target), cid)
+
+    def pick_chat(self, heading, chosen, cid=None, without=None):
+        """[without]: a contact is not offered to the person it is."""
         account = self.account
-        dialog = Adw.AlertDialog(heading="Weiterleiten an")
+        dialog = Adw.AlertDialog(heading=heading)
         rows = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
-        targets = [c for c in account.visible_chats() if c != cid and not account.chats[c].get("geloescht") and not account.chats[c].get("removed")]
+        targets = [c for c in account.visible_chats() if c != cid and (without is None or account.person_of(c) != without)
+                   and not account.chats[c].get("geloescht") and not account.chats[c].get("removed")]
         for target in targets:
             button = Gtk.Button(label=account.title(target), css_classes=["flat"])
-            button.connect("clicked", lambda _b, t=target: (dialog.close(), self.forward(cid, message, t)))
+            button.connect("clicked", lambda _b, t=target: (dialog.close(), chosen(t)))
             rows.append(button)
         if not targets:
             rows.append(Gtk.Label(label="Keine anderen Gespräche", margin_top=8, margin_bottom=8))
@@ -2938,7 +3092,6 @@ class Window(StickerUI, Adw.ApplicationWindow):
         dialog.present(self)
 
     def show_about(self):
-        from . import VERSION
         about = Adw.AboutDialog(application_name="LiChat", version=VERSION, developer_name="LiSoftware",
                                 website="https://lisoftware.de/lichat/", license_type=Gtk.License.GPL_3_0_ONLY,
                                 comments="Ende-zu-Ende verschlüsselt (MLS), auf deinem eigenen Server.",
@@ -3056,6 +3209,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.input.grab_focus()
 
     def show_reply(self, message):
+        self.leave_sound()              # an answer or a correction goes over the network
         self.editing = None
         self.reply_to = message
         who = "dich" if message["from"] == self.account.username else self.account.display(message["from"])
@@ -3377,7 +3531,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
     def show_mic(self):
         recording = getattr(self, "recorded", None) is not None or self.recorder_running()
-        self.mic.set_visible(not recording and not self.input.get_text() and not self.composing and self.current is not None)
+        self.mic.set_visible(getattr(self, "sound_bar", None) is None and not recording and not self.input.get_text() and not self.composing and self.current is not None)
         self.input.set_visible(not recording)
         self.record_box.set_visible(recording)
 
@@ -3633,9 +3787,102 @@ class Window(StickerUI, Adw.ApplicationWindow):
             entry("Sticker", "emoji-people-symbolic", "green", lambda: self.sticker_drawer(button))     # 32c97057
             entry("Audio", "audio-input-microphone-symbolic", "orange", self.record)
         entry("Dateien", "x-office-document-symbolic", "indigo", self.choose_attachment)
+        if not self.composing and self.account.sound_possible(self.current):
+            entry("Akustikkopplung", "lichat-akustik-symbolic", "teal", self.talk_by_sound)        # f0e9923d
         self.plus_menu = popover          # for the GUI test
         popover.popup()
         return popover
+
+    def talk_by_sound(self):
+        """„Akustikkoppler“ (f0e9923d): this conversation sounds instead of using the network (Olaf 26.12.: transcript and input
+        stay as they are, sending plays it). A bar says so all the time. Microphone and tones run only until leave_sound()."""
+        from .koppler import Talk
+        self.leave_sound()
+        account, cid = self.account, self.current
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=16, margin_end=16, margin_top=4, margin_bottom=6, css_classes=["lichat-sound-bar"])
+        head = Gtk.Box(spacing=10)
+        head.append(Gtk.Image(icon_name="lichat-akustik-symbolic", pixel_size=22, css_classes=["lichat-sound-sign"]))
+        head.append(Gtk.Label(label="Akustikkopplung", css_classes=["lichat-name", "lichat-sound-sign"]))
+        note = Gtk.Label(wrap=True, xalign=0, hexpand=True, accessible_role=Gtk.AccessibleRole.STATUS)
+        done = Gtk.Button(label="Fertig", css_classes=["flat"], valign=Gtk.Align.START)
+        done.connect("clicked", lambda *_: self.leave_sound())
+        head.append(note)
+        head.append(done)
+        box.append(head)
+        explain = Gtk.Label(label=f"Schaltet die Akustikkopplung auch auf dem Gerät von {account.title(cid)} ein. Alle in Hörweite hören die Töne, "
+                            "lesen kann sie nur dieses Gespräch.", wrap=True, xalign=0, css_classes=["lichat-subtitle"])
+        box.append(explain)
+        level = Gtk.LevelBar(max_value=1.0, css_classes=["lichat-level"])
+        for name in (Gtk.LEVEL_BAR_OFFSET_LOW, Gtk.LEVEL_BAR_OFFSET_HIGH, Gtk.LEVEL_BAR_OFFSET_FULL):
+            level.remove_offset_value(name)
+        box.append(level)
+
+        def show(what, busy):
+            note.set_label(what)
+            self.sound_send.set_sensitive(not busy)
+
+        def news(_came):
+            if self.sound_talk is talk and self.sound_bar is box:
+                explain.set_visible(False)          # something went through
+            self.fill_list()
+            if self.current == cid:
+                self.show_conversation()
+
+        def over(reason):
+            note.set_label(reason or "")
+            level.set_value(0)
+            self.sound_send.set_sensitive(False)
+            again.set_visible(True)
+        talk = Talk(account, cid, show, news, over, lambda job: Worker.wait(job, lambda *_: news([])), lambda loud: level.set_value(loud ** 0.5))
+
+        def listen_again(*_):
+            try:
+                talk.open()
+                again.set_visible(False)
+            except LiChatError as error:
+                note.set_label(str(error))
+        again = Gtk.Button(label="Wieder zuhören", halign=Gtk.Align.START, visible=False)
+        again.connect("clicked", listen_again)
+        box.append(again)
+        try:
+            talk.open()
+        except LiChatError as error:
+            self.show_notice(str(error))
+            return
+        self.end_reply()
+        self.sound_talk, self.sound_note, self.sound_again, self.sound_bar = talk, note, again, box
+        self.pane.insert_child_after(box, self.reply_line)
+        self.sound_look(True)
+        self.input.grab_focus()
+
+    def sound_look(self, on):
+        """The input while a conversation sounds: a loudspeaker to send with, no attachment and no recording."""
+        self.sound_send.set_visible(on)
+        self.input.placeholder.set_label("Nachricht als Ton" if on else "LiChat")
+        self.attach_button.set_visible(not on)
+        self.show_mic()
+
+    def send_by_sound(self):
+        talk, text = self.sound_talk, self.input.get_text().strip()
+        if not text or talk.core is None:
+            return
+        if len(text) > self.account.SOUND_CHARS:
+            self.sound_note.set_label(f"Zu lang für Töne: {len(text)} von höchstens {self.account.SOUND_CHARS} Zeichen.")
+            return
+        try:
+            talk.send(text)
+            self.input.set_text("")
+        except LiChatError as error:
+            self.sound_note.set_label(str(error))
+
+    def leave_sound(self):
+        """„Fertig“, another conversation, an answer, the window closed: quiet at once, microphone shut."""
+        box, self.sound_bar = getattr(self, "sound_bar", None), None
+        if box is None:
+            return
+        self.sound_talk.close()
+        self.pane.remove(box)
+        self.sound_look(False)
 
     def choose_attachment(self, photos=False):
         if self.current is None and not self.composing:
@@ -3858,6 +4105,11 @@ class Window(StickerUI, Adw.ApplicationWindow):
         account = self.account
         self.worker.do(lambda: account.set_typing_indicator(value.get_boolean()), lambda *_: self.show_conversation())
 
+    def on_sound_setting(self, action, value):
+        action.set_state(value)
+        account = self.account
+        self.worker.do(lambda: account.set_sound_on(value.get_boolean()), lambda *_: None)
+
     def edit_name(self):
         """Vorname and Nachname as they should be shown – sent end-to-end into every conversation."""
         mine = self.account.profiles.get("name") or {}
@@ -3931,6 +4183,13 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
         self.worker.do(lambda: account.set_picture(path), done)
 
+    @property
+    def in_the_middle(self):
+        """Something a restart would break off: sending, recording, tones, an open dialog, signing in."""
+        talk = getattr(self, "sound_talk", None)
+        return bool(self.account is None or self.worker.busy or self.uploader.busy or self.recorder_running() or getattr(self, "recorded", None)
+                    or (talk is not None and talk.core is not None) or self.get_visible_dialog() is not None or self.composing)
+
     def quit_all(self):
         self.stop()
         self.get_application().quit()
@@ -3941,6 +4200,7 @@ class App(Adw.Application):
         super().__init__(application_id=APP_ID)
         self.options = (account, folder, key_store, separate)
         self.background = background
+        self.again = False
         self.window = None
         opening = Gio.SimpleAction.new("oeffnen", GLib.VariantType.new("s"))
         opening.connect("activate", lambda _a, cid: self.window and self.window.open_chat(cid.get_string()))
@@ -3954,6 +4214,12 @@ class App(Adw.Application):
             if self.background and self.window.account is not None:
                 self.background = False
                 return
+        elif not self.window.get_visible() and newer_here() and not self.window.in_the_middle:
+            # Opened again after an update: the process in the background is still the old LiChat (Olaf 26.12.). main() starts
+            # the new one as soon as this one has let go of everything.
+            self.again = True
+            self.window.quit_all()
+            return
         self.window.present()
 
 
@@ -3968,5 +4234,17 @@ def main(argv=None):
         app = App(folder=Path(folder), key_store=None, background=background, separate=True)
         import hashlib
         app.set_application_id(APP_ID + ".Ordner" + hashlib.sha256(str(Path(folder).resolve()).encode()).hexdigest()[:8])
-        return app.run(argv)
-    return App(key_store=keys, background=background).run(argv)
+        code = app.run(argv)
+        if app.again:
+            start_again(argv)
+        return code
+    tidy_autostart()
+    app = App(key_store=keys, background=background)
+    code = app.run(argv)
+    if app.again:
+        start_again(argv)
+    return code
+
+
+def start_again(argv):
+    os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve().parent.parent / "main.py"), *argv[1:]])

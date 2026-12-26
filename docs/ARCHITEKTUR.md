@@ -43,6 +43,14 @@ Die Kennung ist eine Prüfsumme der Gruppen-ID. Wer entfernt wurde, kennt den n�
 nicht (vor 1.0.23) oder passt sie nicht zum Gerät, läuft es wie früher. Ganz ausgeschlossen ist eine Spaltung erst, wenn alle
 Geräte einer Gruppe 1.0.23 haben.
 
+### Akustikkopplung (Nachrichten als Ton)
+
+Eine MLS-Nachricht ist für 140 Byte je Ton zu groß. Deshalb kommt ein Schlüssel aus dem MLS-Exporter („lichat koppler“, neu mit
+jeder Epoche), daraus einer je Gerät und Zähler für AES-128-GCM (`core/src/koppler.rs`). Der Zähler wird gespeichert, bevor etwas
+klingt. Jedes Gerät hebt die Schlüssel der letzten vier Epochen auf, falls die andere Seite ohne Netz eine Änderung verpasst hat.
+Das beweist, dass die Nachricht aus dem Gespräch stammt, aber nicht, von welchem Gerät. Darum gibt es sie nur zu zweit.
+Innerhalb einer Epoche gibt es keine Vorwärtssicherheit.
+
 ## Schutz vor Missbrauch
 - Key-Packages: höchstens ein Abruf-Kontingent je Abrufer und Stunde (danach 429), dazu ein MLS-Last-Resort-Package,
   damit niemand den Vorrat eines Geräts leeren kann.

@@ -51,7 +51,7 @@ def main():
         assert not os.path.exists(ROOM), "vor dem Klick kommt kein Ton"
         tone.button.emit("clicked")
         until(lambda: tone.button.get_sensitive() and tone.button.get_label() != before, 30)
-        assert tone.button.get_label() == "Noch einmal per Ton senden", tone.note.get_label()
+        assert tone.button.get_label().startswith("Noch einmal akustisch "), tone.note.get_label()
         size = os.path.getsize(ROOM)
         assert size > 96000, tone.note.get_label()
         import wave
@@ -77,7 +77,7 @@ def main():
     play(host.invite_tone)
     picture(host, "einladen.png")
     new = window("erika")
-    button(new.get_content(), "Einladung per Ton empfangen").emit("clicked")
+    button(new.get_content(), "Einladung akustisch empfangen").emit("clicked")
     settle(1)
     picture(new, "hoert.png")
     ask = hear(new)
@@ -134,7 +134,7 @@ def main():
     host.show_devices()
     settle(0.4)
     host.link_dialog = None
-    button(host.devices_dialog.get_extra_child(), "Per Ton empfangen").emit("clicked")
+    button(host.devices_dialog.get_extra_child(), "Akustisch empfangen").emit("clicked")
     button(hear(host), "Weiter").emit("clicked")
     until(lambda: host.link_dialog is not None, 30)
     settle(0.6)

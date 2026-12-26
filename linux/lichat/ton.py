@@ -3,6 +3,8 @@ the core (core/src/ton.rs, ggwave). The microphone's samples only run through �
 only while a Listener runs: until a link, the end of its minute or stop()."""
 
 import os
+import re
+import subprocess
 from array import array
 
 import gi
@@ -22,6 +24,42 @@ LISTEN_S = 60
 QUIET = bytes(48000 // 5 * 2)          # a loudspeaker that wakes up swallows the first moment
 
 
+MUTED = "Der Ton für LiChat ist stumm. Schalte ihn in den Klangeinstellungen ein und versuch es noch einmal."
+ALL_MUTED = "Der Lautsprecher ist stumm oder auf 0. Stell ihn lauter und versuch es noch einmal."
+
+
+def named(pipeline):
+    """LiChat's own name in the sound settings. Without one it is „python3“ like every other script, and whoever once muted
+    one of those has muted LiChat too (Olaf 26.12.)."""
+    def added(_pipeline, _bin, element):
+        if element.find_property("stream-properties"):
+            element.set_property("stream-properties", Gst.Structure.new_from_string(
+                "props,application.name=(string)LiChat,application.id=(string)io.github.veritasx1.LiChat,"
+                "application.icon_name=(string)io.github.veritasx1.LiChat"))
+        if element.find_property("client-name"):
+            element.set_property("client-name", "LiChat")
+    pipeline.connect("deep-element-added", added)
+
+
+def silenced(pipeline):
+    """Why nobody hears what is playing, or None – also when it cannot be told."""
+    found = pipeline.iterate_recurse()
+    while True:
+        state, element = found.next()
+        if state != Gst.IteratorResult.OK:
+            break
+        if element.find_property("mute") and element.find_property("volume") and element.find_property("stream-properties"):
+            if element.get_property("mute") or element.get_property("volume") < 0.01:
+                return MUTED
+            try:
+                said = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True, timeout=1).stdout
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            loud = re.search(r"Volume: ([0-9]+)[.,]([0-9]+)", said)
+            return ALL_MUTED if "MUTED" in said or (loud and int(loud[1]) == int(loud[2]) == 0) else None
+    return None
+
+
 class Player:
     """play(pcm, done): once; done(error or None) in the main loop. stop() is silent."""
 
@@ -32,6 +70,7 @@ class Player:
     def play(self, pcm, done):
         self.stop()
         pipeline = Gst.parse_launch(f"appsrc name=ton format=time caps={CAPS} ! audioconvert ! audioresample ! {SINK}")
+        named(pipeline)
         sound = QUIET * 2 + bytes(pcm) + QUIET
         buffer = Gst.Buffer.new_wrapped(sound)
         buffer.pts, buffer.duration = 0, len(sound) // 2 * Gst.SECOND // 48000
@@ -52,6 +91,14 @@ class Player:
         source.emit("push-buffer", buffer)
         source.emit("end-of-stream")
 
+        def listening():
+            why = silenced(pipeline) if self.pipeline is pipeline else None
+            if why:
+                self.stop()
+                done(why)
+            return False
+        GLib.timeout_add(350, listening)          # the sound system knows the stream by then; the tones have hardly begun
+
     def stop(self):
         pipeline, self.pipeline = self.pipeline, None
         if pipeline is not None:
@@ -68,11 +115,15 @@ class Listener:
         self.pipeline = None
         self.timer = 0
         self.ear = []
+        self.deaf = False             # while this device sounds itself
 
-    def start(self, heard, over, level=lambda _loud: None, seconds=LISTEN_S):
+    def start(self, heard, over, level=lambda _loud: None, seconds=LISTEN_S, ear=None):
+        """[ear]: what listens instead of a TonEmpfaenger (koppler.py); [seconds] None: until stop()."""
+        self.deaf = False
         try:
-            ear = [lichat_core.TonEmpfaenger()]          # taken out in stop(): the core has only four, and callbacks live long
+            ear = [ear or lichat_core.TonEmpfaenger()]          # taken out in stop(): the core has only four, and callbacks live long
             pipeline = Gst.parse_launch(f"{SOURCE} ! audioconvert ! audioresample ! {CAPS} ! appsink name=ohr emit-signals=true sync=false")
+            named(pipeline)
         except (ValueError, GLib.Error):
             GLib.idle_add(lambda: over("Das Mikrofon lässt sich nicht öffnen") and False)
             return
@@ -87,7 +138,7 @@ class Listener:
             piece = sink.emit("pull-sample").get_buffer()
             pcm = piece.extract_dup(0, piece.get_size())
             GLib.idle_add(tell, level, max(map(abs, array("h", pcm)), default=0) / 32768)
-            found = ear[0].hoeren(pcm) if ear else None
+            found = ear[0].hoeren(pcm) if ear and not self.deaf else None
             if found:
                 GLib.idle_add(tell, heard, found)
             return Gst.FlowReturn.OK
@@ -104,7 +155,8 @@ class Listener:
         if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             end("Das Mikrofon lässt sich nicht öffnen")
             return
-        self.timer = GLib.timeout_add_seconds(seconds, lambda: (setattr(self, "timer", 0), end(None))[1])
+        if seconds:
+            self.timer = GLib.timeout_add_seconds(seconds, lambda: (setattr(self, "timer", 0), end(None))[1])
 
     def stop(self):
         pipeline, self.pipeline = self.pipeline, None

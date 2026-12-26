@@ -117,6 +117,8 @@ unsafe extern "C" {
     fn ggwave_encode(instance: c_int, payload: *const c_void, size: c_int, protocol: c_int, volume: c_int, out: *mut c_void, query: c_int) -> c_int;
     fn ggwave_ndecode(instance: c_int, sound: *const c_void, size: c_int, payload: *mut c_void, most: c_int) -> c_int;
     fn ggwave_rxToggleProtocol(protocol: c_int, on: c_int);
+    fn lichat_ton_laeuft(instance: c_int) -> c_int; // ton.cpp
+    fn lichat_ton_zeichen(instance: c_int) -> c_int;
 }
 
 /// ggwave keeps its instances in a plain global list.
@@ -133,6 +135,7 @@ fn instance(mode: c_int) -> Option<c_int> {
         let mut p = ggwave_getDefaultParameters();
         (p.sample_rate_inp, p.sample_rate_out) = (RATE, RATE);
         (p.sample_format_inp, p.sample_format_out, p.operating_mode) = (I16, I16, mode);
+        p.sound_marker_threshold = 1.7; // ggwave: 3 – too strict for a room (measured by Michelle, f0e9923d)
         let made = ggwave_init(p);
         (made >= 0).then_some(made)
     }
@@ -146,7 +149,14 @@ fn free(instance: c_int) {
 
 /// The link as sound: 16 bit mono at 48 kHz (little endian).
 pub fn sound(link: &Link) -> Option<Vec<u8>> {
-    let packet = pack(link)?;
+    tones(&pack(link)?)
+}
+
+/// Any packet of up to 140 bytes as sound (also koppler.rs).
+pub fn tones(packet: &[u8]) -> Option<Vec<u8>> {
+    if packet.len() > MOST {
+        return None;
+    }
     let made = instance(TX)?;
     let (data, size) = (packet.as_ptr().cast(), packet.len() as c_int);
     // SAFETY: [out] is as long as ggwave says it needs for this packet.
@@ -161,40 +171,99 @@ pub fn sound(link: &Link) -> Option<Vec<u8>> {
     (!out.is_empty()).then_some(out)
 }
 
-pub struct Listener {
+/// One ggwave receiver. It hears only what falls well into its raster of 1024 samples, hence two of them, half a frame apart.
+struct Ear {
     instance: c_int,
+    /// Bytes to leave out at the start of a piece: 0 or half a frame.
+    shift: usize,
+    /// Frames since ggwave took something for the opening of a sound.
+    since: u32,
+    /// The opening sign did not last: probably speech. ggwave would stay deaf for up to 26 seconds, so a fresh ear took over;
+    /// this one goes on in case it was a sound after all.
+    doubtful: bool,
+}
+
+impl Ear {
+    fn new(shift: usize) -> Option<Self> {
+        Some(Self { instance: instance(RX)?, shift, since: 0, doubtful: false })
+    }
+}
+
+impl Drop for Ear {
+    fn drop(&mut self) {
+        free(self.instance);
+    }
+}
+
+pub struct Listener {
+    ears: Vec<Ear>,
     /// ggwave 0.4.2 loses its place when given less than a whole frame (1024 samples): the rest waits here.
     rest: Vec<u8>,
+    /// Frames so far, and what was heard last: both ears hear the same sound.
+    frames: u64,
+    last: Vec<(u64, Vec<u8>)>,
 }
 
 const FRAME: usize = 1024 * 2;
+const SURE: u32 = 8; // the opening sign lasts 16 frames; the spectrum is the mean of the last 4
+const DOUBTFUL: usize = 6;
+const SAME: u64 = 47; // a second: no sound is that short
 
 impl Listener {
-    /// None: ggwave's few places are taken.
+    /// None: ggwave's places are taken.
     pub fn new() -> Option<Self> {
-        Some(Self { instance: instance(RX)?, rest: Vec::new() })
+        Some(Self { ears: vec![Ear::new(0)?, Ear::new(FRAME / 2)?], rest: Vec::new(), frames: 0, last: Vec::new() })
     }
 
     pub fn hear(&mut self, pcm: &[u8]) -> Option<Link> {
-        let mut heard = None;
-        self.rest.extend_from_slice(pcm);
-        let whole = self.rest.len() / FRAME * FRAME;
-        for part in self.rest[..whole].chunks(FRAME) {
-            let mut packet = [0u8; 256];
-            // SAFETY: both buffers are ours and passed with their lengths.
-            let size = unsafe { ggwave_ndecode(self.instance, part.as_ptr().cast(), part.len() as c_int, packet.as_mut_ptr().cast(), 256) };
-            if let Ok(size @ 1..=256) = usize::try_from(size) {
-                heard = heard.or(unpack(&packet[..size]));
-            }
-        }
-        self.rest.drain(..whole);
-        heard
+        self.packets(pcm).iter().find_map(|p| unpack(p))
     }
-}
 
-impl Drop for Listener {
-    fn drop(&mut self) {
-        free(self.instance);
+    /// A sound has begun and is not over: its opening sign was heard and lasted.
+    pub fn receiving(&self) -> bool {
+        self.ears.iter().any(|e| !e.doubtful && e.since >= SURE)
+    }
+
+    /// Whatever ggwave made out in it, unchecked.
+    pub fn packets(&mut self, pcm: &[u8]) -> Vec<Vec<u8>> {
+        let mut heard = Vec::new();
+        self.rest.extend_from_slice(pcm);
+        let mut at = 0;
+        while self.rest.len() >= at + FRAME + FRAME / 2 {
+            self.frames += 1;
+            let mut fresh = Vec::new();
+            for ear in &mut self.ears {
+                let part = &self.rest[at + ear.shift..][..FRAME];
+                let mut packet = [0u8; 256];
+                // SAFETY: both buffers are ours and passed with their lengths; the instance is this ear's own.
+                let (size, on) = unsafe {
+                    (ggwave_ndecode(ear.instance, part.as_ptr().cast(), FRAME as c_int, packet.as_mut_ptr().cast(), 256), lichat_ton_laeuft(ear.instance) != 0)
+                };
+                ear.since = if on { ear.since + 1 } else { 0 };
+                // SAFETY: only reads, as above.
+                if ear.since == SURE && !ear.doubtful && unsafe { lichat_ton_zeichen(ear.instance) } < 15 {
+                    ear.doubtful = true;
+                    fresh.extend(Ear::new(ear.shift));
+                }
+                if let Ok(size @ 1..=256) = usize::try_from(size) {
+                    let packet = packet[..size].to_vec();
+                    self.last.retain(|(when, _)| self.frames - when < SAME);
+                    if !self.last.iter().any(|(_, p)| *p == packet) {
+                        self.last.push((self.frames, packet.clone()));
+                        heard.push(packet);
+                    }
+                }
+            }
+            self.ears.retain(|e| !e.doubtful || e.since > 0);
+            self.ears.append(&mut fresh);
+            if self.ears.iter().filter(|e| e.doubtful).count() > DOUBTFUL {
+                let oldest = self.ears.iter().position(|e| e.doubtful).unwrap_or(0);
+                self.ears.remove(oldest);
+            }
+            at += FRAME;
+        }
+        self.rest.drain(..at);
+        heard
     }
 }
 
@@ -272,6 +341,67 @@ mod tests {
     }
 
     /// Whatever the room plays: no crash, nothing heard. Bent and cut sounds of ours too.
+    #[test]
+    fn says_when_a_sound_begins_and_ends() {
+        let pcm = [vec![0u8; 48000], tones(&[7u8; 140]).unwrap(), vec![0u8; 96000]].concat();
+        let mut ear = Listener::new().unwrap();
+        let (mut began, mut ended, mut at) = (None, None, 0);
+        for piece in pcm.chunks(9600) {
+            let got = !ear.packets(piece).is_empty();
+            at += piece.len();
+            if ear.receiving() && began.is_none() { began = Some(at); }
+            if got { ended = Some(at); assert!(!ear.receiving()); }
+        }
+        assert!(began.unwrap() < 48000 + 96000, "in der ersten Sekunde des Tons: {began:?}");
+        assert!(ended.unwrap() > began.unwrap() + 96000);
+        assert!(!ear.receiving());
+    }
+
+    /// Speech can look like the opening of a sound; ggwave then heard nothing else for 26 seconds (measured 26.12.).
+    #[test]
+    fn a_false_start_does_not_make_deaf() {
+        let whole = tones(&[7u8; 100]).unwrap();
+        let mut ear = Listener::new().unwrap();
+        let (mut sure, mut seed) = (false, 7);
+        for _ in 0..9 {
+            let hiss = mixed(&vec![0u8; 48000], 1.0, 200, &mut seed);
+            for piece in [&whole[..FRAME * 4], &hiss[..]].concat().chunks(4800) {
+                assert!(ear.packets(piece).is_empty());
+                sure |= ear.receiving();
+            }
+        }
+        assert!(!sure, "der abgebrochene Anfang gilt nicht als Ton");
+        assert!(ear.ears.iter().any(|e| e.doubtful), "sonst prüft das hier nichts");
+        assert!(ear.ears.len() <= 2 + DOUBTFUL);
+        assert_eq!(ear.packets(&[&whole[..], &vec![0u8; 96000]].concat()), vec![vec![7u8; 100]], "genau einmal");
+    }
+
+    #[test]
+    #[ignore = "Messung: TONPROBE=mitschnitt.wav, TONSPRACHE=a.wav:b.wav (48 kHz mono)"]
+    fn measure() {
+        let read = |p: &str| std::fs::read(p).unwrap()[44..].to_vec();
+        if let Ok(probe) = std::env::var("TONPROBE") {
+            let (x, mut found) = (read(&probe), 0);
+            for t in [3.6, 34.5, 17.2, 25.7, 48.2] {
+                for k in 0..32 {
+                    let at = (t * 48000.0) as usize * 2 + k * 64;
+                    let mut ear = Listener::new().unwrap();
+                    found += (ear.packets(&x[at..at + 4 * 96000 + 19200]).len() == 1) as u32;
+                }
+            }
+            println!("Antworten: {found}/160");
+        }
+        for p in std::env::var("TONSPRACHE").unwrap_or_default().split(':').filter(|p| !p.is_empty()) {
+            let (mut ear, mut on, mut starts, mut most, mut was) = (Listener::new().unwrap(), 0, 0, 0, false);
+            for piece in read(p).chunks(9600) {
+                ear.packets(piece);
+                let now = ear.receiving();
+                (on, starts, most, was) = (on + now as u32, starts + (now && !was) as u32, most.max(ear.ears.len()), now);
+            }
+            println!("{p}: {starts} falsche Anfänge, {} s, höchstens {most} Ohren", on as f32 / 10.0);
+        }
+    }
+
     #[test]
     fn noise_says_nothing() {
         let mut seed = 7;

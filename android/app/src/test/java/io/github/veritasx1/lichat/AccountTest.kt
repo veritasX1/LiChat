@@ -1,6 +1,7 @@
 package io.github.veritasx1.lichat
 
 import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.core.contactName
 import io.github.veritasx1.lichat.core.b64
 import io.github.veritasx1.lichat.core.Server
 import io.github.veritasx1.lichat.core.KeyVault
@@ -809,6 +810,31 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals(listOf("erna"), erika.knownPeople())
     }
 
+    /** Card 47363330: Bernd's contact, passed on by Erika to Erna – never verified, checked against keys Erika knows herself, read
+     *  by Ubuntu as well, also as sound. */
+    @Test
+    fun passingOnAContact() {
+        val erika = person("erika"); val bernd = person("bernd"); val erna = person("erna")
+        try { erika.contactLink("bernd"); throw AssertionError("ohne Gespräch kein Schlüssel") } catch (e: LiChatException) { assertTrue(e.message!!.contains("noch nicht")) }
+        erika.chatWith("bernd")
+        val link = erika.contactLink("bernd")
+        assertTrue(link, link.contains("name=bernd&weiter=") && !link.contains("fp="))
+        assertEquals(bernd.contactLink().substringAfter("fp="), link.substringAfter("weiter="))
+        assertTrue(Account.passedOn(link)); assertFalse(Account.passedOn(bernd.contactLink()))
+        fun verified(a: Account) = a.profiles.getJSONObject("kontakte").getJSONObject("bernd").getBoolean("verifiziert")
+        assertEquals("bernd", erna.addContactLink(link))          // scanned like a real code – and still not verified
+        assertFalse(verified(erna))
+        for (bad in listOf(link.replace(Regex("weiter=.*"), "weiter=" + "0".repeat(32)), bernd.contactLink() + "&weiter=" + "0".repeat(32)))
+            try { erna.addContactLink(bad); throw AssertionError("muss scheitern") } catch (e: LiChatException) { assertTrue(e.message!!.contains("geteilten")) }
+        assertEquals(bernd.contactLink(), hearHere(Ton.sound(link)).single().link)
+        assertEquals("bernd", contactName(link)); assertNull(contactName("Hier: $link")); assertNull(contactName("lichat://kontakt?name=a b"))
+        val script = "import sys; sys.path.insert(0, sys.argv[1]); from lichat.account import Account; p = Account.parse_link(sys.argv[2]); print(p['name'], p['weiter'], p['fp'])"
+        val said = ProcessBuilder("python3", "-c", script, File(repo, "linux").absolutePath, link).redirectErrorStream(true).start().inputStream.bufferedReader().readText().trim()
+        assertEquals("bernd True " + link.substringAfter("weiter="), said)
+        erna.addContactLink(bernd.contactLink()); assertTrue(verified(erna))
+        erna.addContactLink(link); assertTrue("einmal geprüft bleibt geprüft", verified(erna))
+    }
+
     private fun hearHere(pcm: ByteArray): List<Ton.Heard> = uniffi.lichat_core.TonEmpfaenger().use { ear ->
         (ByteArray(20000) + pcm + ByteArray(96000)).toList().chunked(9600).mapNotNull { ear.hoeren(it.toByteArray())?.let(Ton::heard) }
     }
@@ -1382,5 +1408,190 @@ a.react("$cid", asked["mid"], "👍")
             assertFalse(p.username, UNREADABLE in lines(p, cid))
             assertEquals(setOf("max", "erika", "paul", "carla"), p.members(cid).toSet())
         }
+    }
+
+    // f0e9923d: messages by sound. A room without air between two accounts; more of it in linux/tests/test_koppler.py.
+
+    private class Raum {
+        val sides = mutableListOf<Seite>()
+        val played = mutableListOf<ByteArray>()
+        var lose: (Int, ByteArray) -> ByteArray = { _, pcm -> pcm }
+        val queue = ArrayDeque<() -> Unit>()
+        val timers = mutableListOf<Pair<Long, () -> Unit>>()
+
+        /** Everything that is due; when nothing is, the shortest timer. */
+        fun until(ready: () -> Boolean) {
+            var steps = 0
+            while (!ready() && steps++ < 500) {
+                val next = queue.removeFirstOrNull() ?: timers.minByOrNull { it.first }?.also { timers.remove(it) }?.second ?: break
+                next()
+            }
+            assertTrue(ready())
+        }
+
+        inner class Seite : io.github.veritasx1.lichat.core.TonGeraet {
+            var core: uniffi.lichat_core.Koppler? = null
+            var heard: (List<uniffi.lichat_core.Gehoert>) -> Unit = {}
+            var deaf = false
+            init { sides.add(this) }
+            override fun play(pcm: ByteArray, done: (String?) -> Unit) {
+                val sound = lose(played.size, pcm)
+                played.add(pcm)
+                deaf = true
+                queue.add {
+                    for (other in sides) if (other !== this && !other.deaf) other.core?.let { ear ->
+                        val events = (sound + ByteArray(96000)).asList().chunked(9600).flatMap { ear.hoeren(it.toByteArray()) }
+                        if (sound.isNotEmpty() && events.isNotEmpty()) other.heard(events)
+                    }
+                    deaf = false
+                    done(null)
+                }
+            }
+            override fun listen(core: uniffi.lichat_core.Koppler, heard: (List<uniffi.lichat_core.Gehoert>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) {
+                this.core = core; this.heard = heard
+            }
+            override fun stop() { core = null }
+        }
+
+        fun talk(account: Account, cid: String, said: MutableList<String>) = io.github.veritasx1.lichat.core.TonGespraech(account, cid,
+            show = { text, _ -> said.add(text) }, news = {}, over = { said.add(it ?: "") }, device = Seite(),
+            later = { ms, what -> val entry = ms to what; timers.add(entry); { timers.remove(entry) } }, work = { it() }, main = { it() }).also { it.open() }
+    }
+
+    private fun spoken(p: Account, cid: String) = p.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }
+        .filter { it.optString("from").isNotEmpty() }.map { it.optString("text") }
+
+    private fun twoBySound(): Triple<Account, Account, String> {
+        val max = person("max"); val erika = person("erika")
+        val cid = max.start(listOf("erika"))
+        repeat(2) { erika.fetch(); max.fetch() }
+        max.soundOn = true; erika.soundOn = true
+        return Triple(max, erika, cid)
+    }
+
+    @Test
+    fun soundWithoutANetworkAndOnceWithIt() {
+        val (max, erika, cid) = twoBySound()
+        val token = max.server.token
+        max.server.token = "falsch"
+        val room = Raum(); val a = mutableListOf<String>(); val b = mutableListOf<String>()
+        val here = room.talk(max, cid, a); val there = room.talk(erika, cid, b)
+        val long = ("Grüße aus dem Funkloch 🙂 – wir treffen uns um acht am Bahnhof, Gleis 3. ".repeat(4)).take(290).trim()
+        room.lose = { n, pcm -> if (n == 0) pcm.copyOfRange(pcm.size / 2 and 1.inv(), pcm.size) else pcm }       // the beginning drowns
+        here.send(long)
+        room.until { "Angekommen." in a }
+        assertEquals(listOf(long), spoken(erika, cid))
+        assertTrue("nur was fehlte", room.played[2].size < room.played[0].size)
+        assertEquals("zugestellt", max.tick(cid, max.last(cid)).first)
+        assertEquals("fehler", max.last(cid).optString("status"))
+        there.send("Bin da")
+        room.until { "Angekommen." in b }
+        here.close(); there.close()
+        assertTrue(room.sides.all { it.core == null })
+        max.server.token = token
+        max.resendFailed()
+        repeat(2) { max.fetch(); erika.fetch() }
+        for (p in listOf(max, erika)) assertEquals(listOf(long, "Bin da"), spoken(p, cid))
+        assertTrue(erika.chat(cid).getJSONArray("messages").getJSONObject(0).getBoolean("ton"))
+        // a recording of it, played another day
+        erika.chat(cid).put("messages", org.json.JSONArray()); erika.save()
+        val later = reopen(erika)
+        val c = mutableListOf<String>()
+        val again = room.talk(later, cid, c)
+        val thief = room.Seite()
+        var over = false
+        room.lose = { _, pcm -> pcm }
+        thief.play(room.played[0]) { over = true }
+        room.until { over && !again.busy }
+        assertEquals(emptyList<String>(), spoken(later, cid))
+        again.close()
+        repeat(8) { room.talk(later, cid, c).close() }                       // the four places are given back at once
+        assertFalse(c.toString(), c.any { "gelauscht" in it })
+    }
+
+    @Test
+    fun soundNobodyHears() {
+        val (max, erika, cid) = twoBySound()
+        val room = Raum(); val a = mutableListOf<String>()
+        val talk = room.talk(max, cid, a)
+        talk.send("Hallo")
+        room.until { a.any { "Keine Bestätigung" in it } }
+        talk.close()
+        assertEquals(3, room.played.size)
+        erika.fetch()
+        assertEquals("über das Netz", listOf("Hallo"), spoken(erika, cid))
+    }
+
+    /** Michelle 26.12.: a message coming in keeps the microphone open; only real quiet closes it. */
+    @Test
+    fun soundRestsOnlyWhenQuiet() {
+        val (max, erika, cid) = twoBySound()
+        val timers = mutableListOf<Pair<Long, () -> Unit>>()
+        val events = mutableListOf<(List<uniffi.lichat_core.Gehoert>) -> Unit>()
+        val said = mutableListOf<String>()
+        val device = object : io.github.veritasx1.lichat.core.TonGeraet {
+            override fun play(pcm: ByteArray, done: (String?) -> Unit) = done(null)
+            override fun listen(core: uniffi.lichat_core.Koppler, heard: (List<uniffi.lichat_core.Gehoert>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) { events.add(heard) }
+            override fun stop() {}
+        }
+        val talk = io.github.veritasx1.lichat.core.TonGespraech(erika, cid, show = { t, _ -> said.add(t) }, news = {}, over = { said.add(it ?: "") }, device = device,
+            later = { ms, what -> val e = ms to what; timers.add(e); { timers.remove(e) } }, work = { it() }, main = { it() })
+        talk.open()
+        fun due() { val e = timers.single { it.first == 120_000L }; timers.remove(e); e.second() }
+        val part = uniffi.lichat_core.Gehoert.Teil(1uL, ByteArray(32), 0u.toUShort(), 1u.toUByte(), 3u.toUByte(), false)
+        val before = timers.single { it.first == 120_000L }
+        events[0](listOf(part))
+        assertTrue("fängt von vorn an", timers.single { it.first == 120_000L } !== before)
+        due()
+        assertTrue("mitten im Empfang bleibt es offen", said.none { "Ruhe" in it } && timers.any { it.first == 120_000L })
+        timers.single { it.first == 14_000L }.let { timers.remove(it); it.second() }          // nothing more came, nothing to answer
+        assertFalse(talk.busy)
+        events[0](listOf(uniffi.lichat_core.Gehoert.Ton(true)))
+        assertTrue("schon die ersten Töne zählen", talk.busy)
+        due()
+        assertTrue(said.last().contains("kommt an") && timers.any { it.first == 120_000L })
+        events[0](listOf(uniffi.lichat_core.Gehoert.Ton(false)))
+        assertFalse(talk.busy)
+        due()
+        assertTrue(said.last().contains("Zwei Minuten Ruhe"))
+    }
+
+    @Test
+    fun soundCountersAndLimits() {
+        val (max, _, cid) = twoBySound()
+        val first = max.soundOpen(cid).use { max.soundSend(cid, "x".repeat(200), it) }
+        val again = reopen(max)
+        val core = again.soundOpen(cid)
+        val second = again.soundSend(cid, "y", core)
+        assertEquals(first.counter.toInt() + first.parts.size, second.counter.toInt())
+        for (bad in listOf("", "x".repeat(301), "🙂".repeat(200)))
+            try { again.soundSend(cid, bad, core); org.junit.Assert.fail(bad.take(5)) } catch (_: LiChatException) { }
+        person("paul")
+        again.add(cid, listOf("paul"))
+        assertFalse(again.soundPossible(cid))
+        try { again.soundSend(cid, "Hallo", core); org.junit.Assert.fail("zu dritt") } catch (_: LiChatException) { }
+        core.close()
+        again.soundOn = false
+        assertEquals(0, again.profiles.getJSONObject("koppler").getJSONObject(cid).getJSONArray("epochen").length())
+    }
+
+    /** What the phone sounds, Ubuntu understands: the same keys, the same packets. */
+    @Test
+    fun soundPhoneToUbuntu() {
+        val max = person("max")
+        assertTrue(cli("erika", "register", url, invites.removeFirst(), "erika").contains("Angemeldet"))
+        val cid = max.start(listOf("erika"))
+        cli("erika", "abholen"); max.fetch()
+        max.soundOn = true
+        val sound = max.soundOpen(cid).use { max.soundSend(cid, "Grüße vom Handy", it) }
+        val pcm = File.createTempFile("ton", ".pcm").apply { deleteOnExit(); writeBytes(sound.parts[0] + ByteArray(96000)) }
+        val script = "import sys, glob; sys.path.insert(0, sys.argv[1]); from lichat.account import Account; " +
+            "a = Account(sys.argv[2]); a.set_sound_on(True); k = a.sound_open(sys.argv[3]); pcm = open(sys.argv[4], 'rb').read(); " +
+            "e = [e for i in range(0, len(pcm), 9600) for e in k.hoeren(pcm[i:i + 9600]) if e[0] == 'nachricht'][0]; " +
+            "n = a.sound_received(sys.argv[3], e[1], bytes(e[2]), e[3], bytes(e[4])); print(n[0]['from'], n[0]['text'])"
+        val folder = File(root, "cli").walk().first { it.name == "state.bin" }.parentFile!!
+        val ubuntu = ProcessBuilder("python3", "-c", script, File(repo, "linux").absolutePath, folder.absolutePath, cid, pcm.path).redirectErrorStream(true).start()
+        val out = ubuntu.inputStream.bufferedReader().readText()
+        assertTrue(out, "max Grüße vom Handy" in out)
     }
 }

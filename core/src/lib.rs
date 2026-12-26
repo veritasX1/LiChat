@@ -9,6 +9,8 @@
 
 #[cfg(feature = "ton")]
 pub mod ton;
+#[cfg(feature = "ton")]
+pub mod koppler;
 #[cfg(feature = "python")]
 mod python;
 #[cfg(feature = "mobile")]
@@ -366,6 +368,14 @@ impl Device {
         Ok(Turn { list: hash(&[b"lichat-ordnung\0", conversation].concat())?, epoch: group.epoch().as_u64(), access, next })
     }
 
+    /// This epoch's key for messages as sound (f0e9923d, koppler.rs), with the signature keys of the devices in it. An
+    /// epoch that is over has none any more – the app keeps the last few.
+    pub fn sound_key(&self, conversation: &[u8]) -> Result<(u64, Vec<u8>, Vec<Vec<u8>>), Error> {
+        let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
+        let key = group.export_secret(self.provider.crypto(), "lichat koppler", conversation, 32).map_err(mls)?;
+        Ok((group.epoch().as_u64(), key, group.members().map(|m| m.signature_key).collect()))
+    }
+
     /// (conversation, epoch, whether it changes the group) of a packet – readable without the keys, like the group id.
     pub fn about(bytes: &[u8]) -> Result<(Vec<u8>, u64, bool), Error> {
         let message = MlsMessageIn::tls_deserialize_exact(bytes).map_err(|e| Error::Malformed(format!("{e:?}")))?;
@@ -426,6 +436,18 @@ impl Device {
             .members()
             .filter_map(|m| BasicCredential::try_from(m.credential).ok())
             .map(|c| String::from_utf8_lossy(c.identity()).into_owned())
+            .collect())
+    }
+
+    /// Every device in a conversation as (user, identity key) – what I know about them from the group itself, not from the server.
+    pub fn identities(&self, conversation: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
+        let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
+        Ok(group
+            .members()
+            .filter_map(|m| {
+                let user = BasicCredential::try_from(m.credential).ok()?;
+                Some((String::from_utf8_lossy(user.identity()).into_owned(), m.signature_key))
+            })
             .collect())
     }
 

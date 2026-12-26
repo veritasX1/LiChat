@@ -4,6 +4,11 @@ import android.content.Context
 import android.media.AudioManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +17,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,10 +38,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -50,15 +61,15 @@ import li.material.liDialogFlaeche
 
 const val TON_HINT = "Alle in Hörweite können mithören."
 
-/** „Per Ton senden“ (327fac86): plays once per tap, never by itself, and stops when it leaves the screen.
+/** „Akustisch senden“ (327fac86): plays once per tap, never by itself, and stops when it leaves the screen.
  *  [makeLink] runs off the main thread. */
 @Composable
-fun TonSenden(hint: String = TON_HINT, makeLink: () -> String) {
+fun TonSenden(hint: String = TON_HINT, label: String = "Akustisch senden", atOnce: Boolean = false, makeLink: () -> String) {
     val colors = palette()
     val context = LocalContext.current
     val player = remember { TonPlayer() }
-    var going by remember { mutableIntStateOf(0) }
-    var sending by remember { mutableStateOf(false) }
+    var going by remember { mutableIntStateOf(if (atOnce) 1 else 0) }       // „Kontakt akustisch teilen“ was the tap
+    var sending by remember { mutableStateOf(atOnce) }
     var note by remember { mutableStateOf(hint) }
     LeavingStops { player.stop(); sending = false; note = hint }
     LaunchedEffect(going) {
@@ -77,7 +88,7 @@ fun TonSenden(hint: String = TON_HINT, makeLink: () -> String) {
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        TextButton(if (sending) "Wird gesendet …" else if (going > 0) "Noch einmal per Ton senden" else "Per Ton senden", colors.accent, enabled = !sending) {
+        TextButton(if (sending) "Wird gesendet …" else if (going > 0) "Noch einmal ${label.replaceFirstChar(Char::lowercase)}" else label, colors.accent, enabled = !sending) {
             sending = true
             going++
         }
@@ -86,7 +97,7 @@ fun TonSenden(hint: String = TON_HINT, makeLink: () -> String) {
     }
 }
 
-/** „Per Ton empfangen“: the microphone until a link of this [kind] was heard, at most a minute, and only while on screen.
+/** „Akustisch empfangen“: the microphone until a link of this [kind] was heard, at most a minute, and only while on screen.
  *  What was heard is only shown – [onAccept] comes after a tap, whoever played it. */
 @Composable
 fun TonEmpfangen(kind: String, onAccept: (Ton.Heard) -> Unit, onClose: () -> Unit) {
@@ -102,10 +113,95 @@ fun TonEmpfangen(kind: String, onAccept: (Ton.Heard) -> Unit, onClose: () -> Uni
         }, over = { error -> level = 0f; note = error ?: "Nichts gehört. Lauter stellen, näher heran und noch einmal versuchen." }, level = { level = it })
     }
     val found = heard
-    if (found == null) TonHoert(level, note) { ear.stop(); onClose() } else TonGehoert(found, { onAccept(found) }, onClose)
+    if (found == null) TonHoert(level, note, kind == "kontakt") { ear.stop(); onClose() } else TonGehoert(found, { onAccept(found) }, onClose)
 }
 
 private fun tonKind(kind: String) = when (kind) { "einladung" -> "eine Einladung"; "kontakt" -> "ein Kontakt"; else -> "ein neues Gerät" }
+
+/** „Akustikkoppler“ (f0e9923d): a conversation that sounds instead of using the network (Olaf 26.12.: transcript and input stay
+ *  as they are, a tap on „Senden“ plays it). A bar says so all the time, and „Senden“ carries the same sign. */
+class TonModus(val bar: @Composable () -> Unit, val ready: Boolean, val close: () -> Unit,
+               /** taken: it is on its way as sound – only then the input is emptied. */
+               val send: (text: String, taken: () -> Unit) -> Unit)
+
+/** Microphone and tones run only while this is on screen; it ends with „Fertig“, back, leaving the conversation or the app, a
+ *  call or two quiet minutes. Nothing sounds before „Senden“. */
+@Composable
+fun tonModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onChanged: () -> Unit, onClose: () -> Unit,
+             device: io.github.veritasx1.lichat.core.TonGeraet? = null): TonModus {
+    val context = LocalContext.current
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(true) }
+    var ended by remember { mutableStateOf(false) }
+    var used by remember { mutableStateOf(false) }           // something went through: no need to explain any more
+    val levels = remember { androidx.compose.runtime.mutableStateListOf<Float>() }
+    var round by remember { mutableIntStateOf(0) }           // „Wieder zuhören“
+    val talk = remember(cid, round) {
+        io.github.veritasx1.lichat.core.TonGespraech(account, cid, show = { what, going -> note = what; busy = going },
+            news = { used = true; onChanged() },
+            over = { reason -> note = reason ?: ""; busy = false; ended = true; levels.clear() },
+            level = { levels.add(it); if (levels.size > 60) levels.removeAt(0) },
+            device = device ?: io.github.veritasx1.lichat.core.EchtesTonGeraet())
+    }
+    // A call or another player: quiet at once.
+    DisposableEffect(talk) {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val stop = { if (!ended) { talk.close(); note = "Angehalten."; busy = false; ended = true; levels.clear() } }
+        ended = false; busy = true
+        val focus = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setOnAudioFocusChangeListener({ change -> if (change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) stop() },
+                android.os.Handler(android.os.Looper.getMainLooper())).build()
+        if (audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED || device != null) talk.open()
+        else { note = "Der Ton ist gerade belegt, zum Beispiel durch einen Anruf."; busy = false; ended = true }
+        onDispose { talk.close(); audio.abandonAudioFocusRequest(focus) }
+    }
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(ended) { view.keepScreenOn = !ended; onDispose { view.keepScreenOn = false } }
+    LeavingStops { talk.close(); if (!ended) { note = "Angehalten."; busy = false; ended = true; levels.clear() } }
+    val close = { talk.close(); onClose() }
+    return TonModus(bar = { TonLeiste(account.title(cid), note, levels, !used, close, if (ended) ({ round++ }) else null) },
+        ready = !busy && !ended, close = close) { text, taken ->
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val long = text.trim().let { it.codePointCount(0, it.length) }
+        talk.rest()
+        when {
+            busy || ended -> {}
+            long > io.github.veritasx1.lichat.core.SOUND_CHARS -> note = "Zu lang für Töne: $long von höchstens ${io.github.veritasx1.lichat.core.SOUND_CHARS} Zeichen."
+            audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 && device == null -> note = "Die Medienlautstärke ist aus – lauter stellen und noch einmal."
+            else -> talk.send(text, taken)
+        }
+    }
+}
+
+/** The bar above the input: that this conversation sounds now, what is going on, and the way out. */
+@Composable
+fun TonLeiste(who: String, note: String, levels: List<Float>, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null) {
+    val colors = palette()
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(colors.fill).padding(start = 14.dp, end = 6.dp, bottom = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            GlyphIcon(Glyph.Handset, colors.accent, 26.dp)
+            Column(Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 4.dp)) {
+                BasicText("Akustikkopplung", style = style(15f, 600, colors.accent))
+                BasicText(note, style = style(15f, 400, colors.label), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            TextButton("Fertig", colors.accent, 600, onClick = onClose)
+        }
+        if (explain) BasicText("Schaltet die Akustikkopplung auch auf dem Gerät von $who ein. Alle in Hörweite hören die Töne, lesen kann sie nur dieses Gespräch.",
+            style = style(13f, 400, colors.secondary), modifier = Modifier.padding(end = 8.dp, bottom = 4.dp))
+        if (onAgain != null) Row { Spacer(Modifier.width(24.dp)); TextButton("Wieder zuhören", colors.accent, 600, onClick = onAgain) }
+        else androidx.compose.foundation.Canvas(Modifier.padding(end = 8.dp, top = 4.dp).fillMaxWidth().height(24.dp).clearAndSetSemantics {}) {
+            val step = size.width / 60
+            for (i in 0 until 60) {
+                val loud = kotlin.math.sqrt(levels.getOrElse(levels.size - 60 + i) { 0f }).coerceIn(0f, 1f)
+                val half = maxOf(step * 0.25f, loud * size.height / 2)
+                val x = (i + 0.5f) * step
+                drawLine(if (loud > 0.02f) colors.accent else colors.tertiary, androidx.compose.ui.geometry.Offset(x, size.height / 2 - half),
+                    androidx.compose.ui.geometry.Offset(x, size.height / 2 + half), step * 0.5f, androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
+    }
+}
 
 @Composable
 private fun LeavingStops(stop: () -> Unit) {
@@ -131,9 +227,9 @@ private fun TonCard(title: String, onClose: () -> Unit, content: @Composable () 
 }
 
 @Composable
-fun TonHoert(level: Float, note: String, onCancel: () -> Unit) = TonCard("Per Ton empfangen", onCancel) {
+fun TonHoert(level: Float, note: String, contact: Boolean = false, onCancel: () -> Unit) = TonCard(if (contact) "Kontakt akustisch empfangen" else "Akustisch empfangen", onCancel) {
     val colors = palette()
-    BasicText("Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf „Per Ton senden“. " +
+    BasicText("Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf „${if (contact) "Akustisch teilen" else "Akustisch senden"}“. " +
         "Das Mikrofon ist höchstens ${Ton.LISTEN_S} Sekunden an, nichts wird aufgenommen.",
         style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(vertical = 8.dp))
     Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(colors.fill).clearAndSetSemantics {}) {
@@ -146,11 +242,11 @@ fun TonHoert(level: Float, note: String, onCancel: () -> Unit) = TonCard("Per To
 
 /** What was heard, before anything happens with it: purpose, server and name. */
 @Composable
-fun TonGehoert(heard: Ton.Heard, onYes: () -> Unit, onNo: () -> Unit) {
+fun TonGehoert(heard: Ton.Heard, onYes: () -> Unit, onNo: () -> Unit, bySound: Boolean = true) {
     val colors = palette()
     val (title, hint, yes) = when (heard.kind) {
         "einladung" -> Triple("Einladung gehört", "Stimmt der Server? Danach gibst du deinen Namen ein.", "Übernehmen")
-        "kontakt" -> Triple("Kontakt gehört", "Ein Kontakt per Ton gilt noch nicht als geprüft. Vergleicht dafür im Gespräch den Sicherheitscode.", "Hinzufügen")
+        "kontakt" -> Triple(if (bySound) "Kontakt gehört" else "Kontakt hinzufügen?", "${if (bySound) "Ein Kontakt per Ton" else "Ein weitergegebener Kontakt"} gilt noch nicht als geprüft. Vergleicht dafür im Gespräch den Sicherheitscode.", "Hinzufügen")
         else -> Triple("Neues Gerät gehört", "Ein Gerät möchte sich mit deinem Konto verbinden. Als Nächstes vergleichst du eine Zahl.", "Weiter")
     }
     TonCard(title, onNo) {

@@ -93,6 +93,9 @@ data class Media(val photos: List<JSONObject>, val links: List<Pair<String, JSON
 private const val TIMEOUT_S = 20
 val MENTION = Regex("(?<![\\w@])@([a-zA-Z0-9][a-zA-Z0-9._-]{1,31})")
 val EVERYONE = setOf("alle", "all")
+const val SOUND_CHARS = 300
+private const val SOUND_BYTES = 700      // six parts of 118, less the mid
+private const val SOUND_EPOCHS = 4
 const val UNREADABLE = "Eine Nachricht konnte nicht entschlüsselt werden."
 const val TAKEN_IN_AGAIN = "Wieder ins Gespräch aufgenommen – neue Nachrichten sind ab hier lesbar."
 const val EDIT_WINDOW_S = 15 * 60L   // like iOS: edit for 15 minutes …
@@ -107,7 +110,7 @@ val SCREEN_EFFECTS = setOf("konfetti", "ballons", "liebe", "feuerwerk")
 val TEXT_EFFECTS = setOf("gross", "klein", "schuetteln", "nicken", "zittern")
 /** Flags a message carries end to end (card 49bec05f): weitergeleitet (f043), schutz = the sender asks not to forward or
  *  share it (f044 – a courtesy between LiChat apps, not a lock), lautlos (f021). The twin of Python's FLAGS. */
-val FLAGS = listOf("lautlos", "weitergeleitet", "schutz")
+val FLAGS = listOf("lautlos", "weitergeleitet", "schutz", "ton")
 const val WAVE_MAX = 100            // bars in a voice message's wave at most (1a682a79)
 const val ALBUM_MAX = 10            // photos picked together at most (5749ebd0, like Messages)
 const val OUTBOX = "ausgang-"       // an attachment's local id until it is up (cf647f61)
@@ -546,8 +549,12 @@ class Account(val folder: File, private val key: ByteArray) {
             val query = (uri.rawQuery ?: "").split("&").mapNotNull { part -> part.split("=", limit = 2).takeIf { it.size == 2 } }
                 .associate { (k, v) -> k to java.net.URLDecoder.decode(v, "UTF-8") }
             val name = query["name"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-            return Triple(query["server"] ?: "", name, query["fp"] ?: "")
+            return Triple(query["server"] ?: "", name, query["weiter"]?.ifEmpty { null } ?: query["fp"] ?: "")
         }
+
+        /** Passed on by somebody else, not that person's own code (47363330): never verified. */
+        fun passedOn(text: String): Boolean = parseContactUri(text) != null &&
+            URI(text.trim()).rawQuery.orEmpty().split("&").any { it == "weiter" || it.startsWith("weiter=") }
 
         /** (server, code) from a scanned/pasted lichat://koppeln link, or null. */
         fun parseLinkUri(text: String): Pair<String, String>? {
@@ -771,7 +778,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 list.put(c, JSONObject().put("title", chat.optString("title")).put("bild", chat.opt("bild") ?: JSONObject.NULL)
                     .put("stumm", chat.optBoolean("stumm")).put("messages", chat.getJSONArray("messages")))
             }
-            val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht") }
+            val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("koppler"); remove("koppler_an") }
             JSONObject().put("chats", list).put("profile", profile).toString().toByteArray()
         }
         val deflater = java.util.zip.Deflater(9)
@@ -1390,6 +1397,28 @@ class Account(val folder: File, private val key: ByteArray) {
     // gesprächsdialog“ – no exact typing of names. The QR holds only name, server and the keys' fingerprint.
 
     /** My contact as a link (and QR code): lichat://kontakt?server=…&name=…&fp=… */
+    /** The identity keys of a person's devices as my conversations with them know them – not as the server says. */
+    fun knownKeys(user: String): Set<String> = device.conversations().filter { raw ->
+        synchronized(lock) { runCatching { chat(raw.hex()).optString("removed").isEmpty() }.getOrDefault(true) }
+    }.flatMap { raw -> device.identities(raw).filter { it.user == user }.map { it.key.hex() } }.toSet()
+
+    /** A contact as a link. Somebody else's (47363330) says „weiter“ instead of „fp“: whoever gets it from me has not seen
+     *  that person's own code – never verified, also in a LiChat that does not know the word yet. The fingerprint is of keys
+     *  I know myself. */
+    fun contactLink(user: String?): String {
+        if (user == null || user == username) return contactLink()
+        val known = knownKeys(user)
+        val shown = display(user)
+        if (known.isEmpty()) throw LiChatException("LiChat kennt den Schlüssel von $shown noch nicht. Beginne zuerst ein Gespräch.")
+        val listed = try { directory(user).values.map { it.hex() }.toSet() } catch (e: LiChatException) { known }       // no network: what I know
+        if (listed.isEmpty()) throw LiChatException("$shown gibt es auf diesem Server nicht mehr")
+        if (!known.containsAll(listed)) throw LiChatException("$shown hat ein Gerät, das in eurem Gespräch noch fehlt. Versuch es später noch einmal.")
+        return "lichat://kontakt?server=${URLEncoder.encode(server.url, "UTF-8")}&name=$user&weiter=${fingerprint(listed.map { it.unhex() })}"
+    }
+
+    /** The one other person of a 1:1 conversation, else null. */
+    fun personOf(cid: String): String? = others(cid).singleOrNull()?.takeIf { chat(cid).optString("title").isEmpty() }
+
     fun contactLink(): String {
         val fp = fingerprint(directory(username).values.ifEmpty { listOf(device.identityKey()) })
         return "lichat://kontakt?server=${URLEncoder.encode(server.url, "UTF-8")}&name=$username&fp=$fp"
@@ -1397,12 +1426,12 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** Into my contacts – verified when the fingerprint from their QR code matches the server's directory now. Not [seen], only
      *  heard (327fac86): it must match as well, but anybody could have played it – not verified. */
-    fun addContact(user: String, fp: String = "", seen: Boolean = true): Boolean {
+    fun addContact(user: String, fp: String = "", seen: Boolean = true, source: String? = null): Boolean {
         val name = user.trim().lowercase()
         val listed = directory(name)
         if (listed.isEmpty()) throw LiChatException("$name gibt es auf diesem Server nicht")
         val matches = fp.isNotEmpty() && fingerprint(listed.values) == fp
-        if (fp.isNotEmpty() && !matches) throw LiChatException("Der Schlüssel von $name passt nicht ${if (seen) "zum QR-Code" else "zum Ton"} – Kontakt nicht übernommen")
+        if (fp.isNotEmpty() && !matches) throw LiChatException("Der Schlüssel von $name passt nicht ${source ?: if (seen) "zum QR-Code" else "zum Ton"} – Kontakt nicht übernommen")
         val verified = matches && seen
         synchronized(lock) {
             val contacts = profiles.optJSONObject("kontakte") ?: JSONObject().also { profiles.put("kontakte", it) }
@@ -1415,12 +1444,13 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     /** A scanned/pasted contact link: added (and verified) – its user name, for opening the conversation with them. */
-    fun addContactLink(text: String, seen: Boolean = true): String {
+    fun addContactLink(text: String, seen: Boolean = true, source: String? = null): String {
         val (server, name, fp) = parseContactUri(text) ?: throw LiChatException("Das ist kein LiChat-Kontakt")
         if (server.isNotEmpty() && runCatching { checkServer(server) }.getOrNull() != this.server.url)
             throw LiChatException("Dieser Kontakt ist auf einem anderen LiChat-Server")
         if (name == username) throw LiChatException("Das ist dein eigener Code")
-        addContact(name, fp, seen)
+        val passed = passedOn(text)
+        addContact(name, fp, seen && !passed, source ?: if (passed) "zum geteilten Kontakt" else null)
         return name
     }
 
@@ -1448,7 +1478,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** An invitation to play as sound (327fac86): its own code, ten minutes – everybody in the room hears it. (code, link) */
     fun soundInvite(): Pair<String, String> {
         val made = server.call("POST", "/v1/einladungen", JSONObject().put("ton", true))
-        if (made.optInt("gueltig") != 600) throw LiChatException("Dein LiChat-Server kann Einladungen per Ton noch nicht – er muss zuerst aktualisiert werden")
+        if (made.optInt("gueltig") != 600) throw LiChatException("Dein LiChat-Server kann akustische Einladungen noch nicht – er muss zuerst aktualisiert werden")
         val code = made.getString("code")
         return code to "lichat://einladung?server=${URLEncoder.encode(server.url, "UTF-8")}&code=$code"
     }
@@ -1896,6 +1926,126 @@ class Account(val folder: File, private val key: ByteArray) {
         return sent
     }
 
+    // ------------------------------------------------------------------------------------------ by sound (f0e9923d)
+    // Off by default, only for this device. While on, the last epochs' keys of chats with one other person are kept
+    // (profiles["koppler"]): without a network one side may not have heard of the group's last change yet.
+    // The same as in linux/lichat/account.py.
+
+    /** A message as sounds; [epoch] and [counter] are what the answer names. */
+    class SoundOut(val mid: String, val parts: List<ByteArray>, val counter: UShort, val epoch: ULong)
+
+    var soundOn: Boolean
+        get() = profiles.optBoolean("koppler_an", false)
+        set(on) = synchronized(lock) {
+            profiles.put("koppler_an", on)
+            if (!on) profiles.optJSONObject("koppler")?.let { all -> all.keys().forEach { all.getJSONObject(it).put("epochen", JSONArray()) } }   // which counters were used stays
+            keepSoundKeys()
+            save()
+        }
+
+    fun soundPossible(cid: String): Boolean = soundOn && synchronized(lock) {
+        chats.has(cid) && chat(cid).let { it.optString("removed").isEmpty() && !it.optBoolean("intern") } && members(cid).size == 2
+    }
+
+    private fun objects(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }
+
+    private fun keepSoundKeys() {
+        if (!soundOn) return
+        synchronized(lock) {
+            val kept = profiles.optJSONObject("koppler") ?: JSONObject().also { profiles.put("koppler", it) }
+            var changed = false
+            for (cid in kept.keys()) if (kept.getJSONObject(cid).getJSONArray("epochen").length() > 0 && !soundPossible(cid)) {
+                kept.getJSONObject(cid).put("epochen", JSONArray())
+                changed = true
+            }
+            for (cid in chats.keys()) {
+                if (!soundPossible(cid)) continue
+                val mine = kept.optJSONObject(cid) ?: JSONObject().put("epochen", JSONArray()).put("zaehler", JSONObject()).put("gehoert", JSONArray())
+                    .also { kept.put(cid, it) }
+                val now = device.soundKey(cid.unhex())
+                val epoch = now.epoch.toLong()
+                val before = objects(mine.getJSONArray("epochen"))
+                if (before.any { it.getLong("epoche") == epoch && it.getString("schluessel") == b64(now.key) }) continue
+                val devices = JSONObject()
+                for (name in members(cid)) for (key in device.deviceKeys(cid.unhex(), name)) devices.put(key.hex(), name)
+                val epochs = listOf(JSONObject().put("epoche", epoch).put("schluessel", b64(now.key)).put("geraete", devices)) +
+                    before.filter { it.getLong("epoche") < epoch }.take(SOUND_EPOCHS - 1)
+                mine.put("epochen", JSONArray(epochs))
+                val still = epochs.map { it.getLong("epoche").toString() }
+                mine.put("gehoert", JSONArray(strings(mine.getJSONArray("gehoert")).filter { it.substringBefore(':') in still }))
+                changed = true
+            }
+            if (changed) save()
+        }
+    }
+
+    /** What an open „Per Ton“ screen listens and sounds with (core). */
+    fun soundOpen(cid: String): uniffi.lichat_core.Koppler = synchronized(lock) {
+        if (!soundPossible(cid)) throw LiChatException("Die Akustikkopplung geht nur in Gesprächen mit einer Person")
+        keepSoundKeys()
+        val epochs = objects(profiles.getJSONObject("koppler").getJSONObject(cid).getJSONArray("epochen")).map { e ->
+            uniffi.lichat_core.TonEpoche(e.getLong("epoche").toULong(), unb64(e.getString("schluessel")), e.getJSONObject("geraete").keys().asSequence().map { it.unhex() }.toList())
+        }
+        try { uniffi.lichat_core.Koppler(epochs, device.identityKey()) } catch (e: CoreException) { throw LiChatException("Es wird schon gelauscht", detail = e.toString()) }
+    }
+
+    /** The bubble and its sounds. The counters are used up (and saved) before anything sounds: never two texts under one. */
+    fun soundSend(cid: String, text: String, core: uniffi.lichat_core.Koppler): SoundOut {
+        val clean = text.trim()
+        if (clean.isEmpty()) throw LiChatException("Leere Nachricht")
+        if (clean.codePointCount(0, clean.length) > SOUND_CHARS || clean.toByteArray().size > SOUND_BYTES)
+            throw LiChatException("Zu lang für Töne – höchstens $SOUND_CHARS Zeichen")
+        val mid = newMid()
+        return synchronized(lock) {
+            if (!soundPossible(cid)) throw LiChatException("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
+            val mine = profiles.getJSONObject("koppler").getJSONObject(cid)
+            val newest = mine.getJSONArray("epochen").getJSONObject(0)
+            val here = device.soundKey(cid.unhex())
+            val epoch = here.epoch
+            if (newest.getLong("epoche") != epoch.toLong() || newest.getString("schluessel") != b64(here.key) || core.epoche() != epoch)
+                throw LiChatException("Das Gespräch hat sich gerade geändert – beende die Akustikkopplung und schalte sie noch einmal ein")
+            val counter = mine.getJSONObject("zaehler").optInt(epoch.toString(), 0)
+            if (counter > 0xFFFF) throw LiChatException("Das lässt sich nicht als Ton senden")
+            val parts = try { core.senden(counter.toUShort(), mid.unhex() + clean.toByteArray()) }
+                catch (e: CoreException) { throw LiChatException("Das lässt sich nicht als Ton senden", detail = e.toString()) }
+            mine.put("zaehler", JSONObject().put(epoch.toString(), counter + parts.size))     // an epoch that is over is never written in again
+            chat(cid).getJSONArray("messages").put(JSONObject().put("from", username).put("text", clean).put("at", System.currentTimeMillis() / 1000)
+                .put("mid", mid).put("status", "wartet").put("ton", true))
+            save()
+            SoundOut(mid, parts, counter.toUShort(), epoch)
+        }
+    }
+
+    /** The sounds are over: the same message (same mid) also goes the usual way – to everyone's other devices, and to the other
+     *  side in case it heard nothing. Without a network it waits like any other. */
+    fun soundDone(cid: String, mid: String, arrived: Boolean) {
+        synchronized(lock) {
+            val message = findMessage(cid, mid) ?: return
+            if (arrived) message.put("ton_da", System.currentTimeMillis() / 1000)
+            if (message.optString("status") == "wartet") message.put("status", "fehler")
+            save()
+        }
+        try { retry(cid, mid) } catch (_: LiChatException) { }        // resendFailed takes it along later
+    }
+
+    /** A message heard → news for the user; null: it was here already, somebody plays a recording. */
+    fun soundReceived(cid: String, epoch: ULong, device: ByteArray, counter: UShort, payload: ByteArray): List<News>? = synchronized(lock) {
+        val mine = profiles.getJSONObject("koppler").getJSONObject(cid)
+        val key = "$epoch:${device.hex()}:$counter"
+        val sender = objects(mine.getJSONArray("epochen")).firstOrNull { it.getLong("epoche") == epoch.toLong() }
+            ?.getJSONObject("geraete")?.optString(device.hex()).orEmpty()
+        val heard = strings(mine.getJSONArray("gehoert"))
+        if (sender.isEmpty() || key in heard) return null
+        mine.put("gehoert", JSONArray(heard.takeLast(999) + key))
+        val text = if (payload.size > 8) runCatching {
+            Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(payload, 8, payload.size - 8)).toString() }.getOrDefault("") else ""
+        val content = JSONObject().put("t", "text").put("text", text).put("at", System.currentTimeMillis() / 1000)
+            .put("mid", payload.copyOf(8).hex()).put("ton", true)
+        val news = if (text.isEmpty()) emptyList() else take(Incoming.Message(cid.unhex(), sender, content.toString().toByteArray()), System.currentTimeMillis() / 1000.0)
+        save()
+        news
+    }
+
     // ------------------------------------------------------------------------------------------ delivery state (db70d358)
 
     /** Read receipts: off by default like the iPhone (Olaf), mutual – off means none sent and no blue ticks seen. */
@@ -1967,6 +2117,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** (state, time) of one of my messages: wartet | fehler | gesendet | zugestellt | gelesen – in a group once everyone has. */
     fun tick(cid: String, message: JSONObject): Pair<String, Long> {
         val state = message.optString("status", "gesendet")
+        if (message.has("ton_da") && (state == "wartet" || state == "fehler")) return "zugestellt" to message.getLong("ton_da")   // answered by sound; the network comes later
         if (state == "wartet" || state == "fehler" || state == "geplant") return state to message.optLong("at")
         val others = others(cid)
         val delivered = message.optJSONObject("zugestellt") ?: JSONObject()
@@ -1974,6 +2125,7 @@ class Account(val folder: File, private val key: ByteArray) {
         if (others.isNotEmpty() && receiptsFor(cid) && others.all { read.has(it) }) return "gelesen" to others.maxOf { read.getLong(it) }
         if (others.isNotEmpty() && others.all { delivered.has(it) || read.has(it) })
             return "zugestellt" to others.maxOf { if (delivered.has(it)) delivered.getLong(it) else read.getLong(it) }
+        if (message.has("ton_da")) return "zugestellt" to message.getLong("ton_da")
         return "gesendet" to message.optLong("gesendet", message.optLong("at"))
     }
 
@@ -2382,7 +2534,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() {
-        for (step in listOf(::owedChanges, ::owedRosters, ::owedPackages, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures))
+        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures))
             try { step() } catch (_: Exception) { }
     }
 

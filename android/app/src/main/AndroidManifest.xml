@@ -50,6 +50,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="lichat" android:host="einladung" />
+                <data android:scheme="lichat" android:host="kontakt" />
             </intent-filter>
         </activity>
         <!-- 32c97057: share pictures or a sticker pack into LiChat as stickers („Als Sticker zu LiChat“) -->

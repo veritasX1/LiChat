@@ -7,14 +7,26 @@ formatted(text) → (plain, spans): the text as shown, and [(start, end, kind, t
 durch, code, spoiler, link (target = the address), zitat."""
 
 import re
+import urllib.parse
 from functools import lru_cache
 
 PAIRS = (("||", "spoiler"), ("__", "unter"), ("**", "fett"), ("*", "fett"), ("_", "kursiv"), ("~", "durch"))
 TITLED = re.compile(r"\[([^\[\]\n]+)\]\((https?://[^\s()]+|mailto:[^\s()]+)\)")
 
 
+def contact_name(text):
+    """A message that is nothing but a contact link is a contact card (47363330): whose, or None."""
+    text = str(text or "").strip()
+    if not text.startswith("lichat://kontakt?") or len(text) > 600 or any(c.isspace() for c in text):
+        return None
+    name = (urllib.parse.parse_qs(text.split("?", 1)[1]).get("name") or [""])[0]
+    return name if re.fullmatch(r"[a-z0-9._-]{2,32}", name) else None
+
+
 def preview_text(text):
     """One line for the list and notifications: without the signs, a spoiler as „•••“ – it never shows there."""
+    if contact_name(text):
+        return "Kontakt: " + contact_name(text)
     plain, spans = formatted(text)
     for start, end, _kind, _target in sorted((s for s in spans if s[2] == "spoiler"), reverse=True):
         plain = plain[:start] + "•••" + plain[end:]

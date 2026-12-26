@@ -55,9 +55,11 @@ class TonPlayer {
     @Volatile private var turn = 0
     private val main = Handler(Looper.getMainLooper())
 
-    fun play(pcm: ByteArray, done: (String?) -> Unit) {
+    /** [silent]: the last tone is out – at once, on the playing thread. done comes right after it, too. */
+    fun play(pcm: ByteArray, silent: () -> Unit = {}, done: (String?) -> Unit) {
         val mine = ++turn
         thread(name = "ton-senden") {
+            var told = false
             val error = runCatching {
                 val quiet = ByteArray(Ton.RATE / 5 * 2)            // a loudspeaker that wakes up swallows the first moment
                 val sound = quiet + pcm + quiet
@@ -69,18 +71,27 @@ class TonPlayer {
                     .build()
                 try {
                     track.play()
+                    val began = SystemClock.elapsedRealtime()
                     var at = 0
                     while (at < sound.size && turn == mine) {
                         val wrote = track.write(sound, at, minOf(4800, sound.size - at))
                         if (wrote <= 0) error("write $wrote")
                         at += wrote
                     }
-                    track.stop()                                    // plays what is still in its buffer
-                    val until = SystemClock.elapsedRealtime() + 2000
-                    while (turn == mine && track.playbackHeadPosition < sound.size / 2 && SystemClock.elapsedRealtime() < until) Thread.sleep(20)
+                    // Before stop(): after it the position never gets to the end (moto g84, 26.12.: always the full two seconds of
+                    // waiting, deaf for the answer). By the clock at the latest: what was written cannot take longer than it is.
+                    val tones = (quiet.size + pcm.size) / 2
+                    fun until(frames: Int, late: Long) {
+                        val latest = began + frames * 1000L / Ton.RATE + late
+                        while (turn == mine && track.playbackHeadPosition < frames && SystemClock.elapsedRealtime() < latest) Thread.sleep(10)
+                    }
+                    until(tones, 300)
+                    if (turn == mine) { told = true; silent(); main.post { if (turn == mine) done(null) } }
+                    until(sound.size / 2, 300)                      // the silence behind it, so nothing is cut off
+                    track.stop()
                 } finally { track.release() }
             }.exceptionOrNull()
-            main.post { if (turn == mine) done(if (error == null) null else "Der Ton ließ sich nicht abspielen") }
+            if (!told) main.post { if (turn == mine) done(if (error == null) null else "Der Ton ließ sich nicht abspielen") }
         }
     }
 
@@ -93,13 +104,25 @@ class TonListener {
     @Volatile private var turn = 0
     private val main = Handler(Looper.getMainLooper())
 
-    @SuppressLint("MissingPermission")          // asked for before this opens
-    fun start(heard: (Ton.Heard) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit = {}, seconds: Int = Ton.LISTEN_S) {
+    fun start(heard: (Ton.Heard) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit = {}, seconds: Int = Ton.LISTEN_S) =
+        listen({ TonEmpfaenger() }, { ear, pcm -> ear.hoeren(pcm)?.let(Ton::heard) }, heard, over, level, seconds)
+
+    /** While this device sounds itself. */
+    @Volatile var deaf = false
+
+    /** For koppler.rs: until stop(). */
+    fun start(core: uniffi.lichat_core.Koppler, heard: (List<uniffi.lichat_core.Gehoert>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) =
+        listen({ AutoCloseable { } }, { _, pcm -> core.hoeren(pcm).ifEmpty { null } }, heard, over, level, Int.MAX_VALUE)
+
+    @SuppressLint("MissingPermission")
+    private fun <E : AutoCloseable, T : Any> listen(open: () -> E, hear: (E, ByteArray) -> T?, heard: (T) -> Unit, over: (String?) -> Unit,
+                                                    level: (Float) -> Unit, seconds: Int) {
         val mine = ++turn
+        deaf = false
         fun tell(what: () -> Unit) { main.post { if (turn == mine) what() } }
         thread(name = "ton-hoeren") {
             val error = runCatching {
-                TonEmpfaenger().use { ear ->
+                open().use { ear ->
                     val size = maxOf(AudioRecord.getMinBufferSize(Ton.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), Ton.RATE)
                     // VOICE_RECOGNITION: the one source every phone has without noise suppression, which would eat the tones
                     val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Ton.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
@@ -114,7 +137,7 @@ class TonListener {
                             var loud = 0
                             for (i in 0 until got - 1 step 2) loud = maxOf(loud, kotlin.math.abs((piece[i].toInt() and 0xFF) or (piece[i + 1].toInt() shl 8)))
                             tell { level(loud / 32768f) }
-                            ear.hoeren(piece.copyOf(got))?.let { found -> val link = Ton.heard(found); tell { heard(link) } }
+                            if (!deaf) hear(ear, piece.copyOf(got))?.let { found -> tell { heard(found) } }
                         }
                     } finally { mic.release() }
                 }

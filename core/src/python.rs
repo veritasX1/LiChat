@@ -159,8 +159,19 @@ impl Device {
         self.inner.members(conversation).map_err(err)
     }
 
+    /// [(user, identity key), …] – one per device in the conversation.
+    fn identities<'py>(&self, py: Python<'py>, conversation: &[u8]) -> PyResult<Vec<(String, Bound<'py, PyBytes>)>> {
+        Ok(self.inner.identities(conversation).map_err(err)?.into_iter().map(|(u, k)| (u, PyBytes::new(py, &k))).collect())
+    }
+
     fn conversations<'py>(&self, py: Python<'py>) -> Vec<Bound<'py, PyBytes>> {
         self.inner.conversations().iter().map(|c| PyBytes::new(py, c)).collect()
+    }
+
+    /// (epoch, key, [signature key, …]) for messages as sound.
+    fn sound_key<'py>(&self, py: Python<'py>, conversation: &[u8]) -> PyResult<(u64, Bound<'py, PyBytes>, Vec<Bound<'py, PyBytes>>)> {
+        let (epoch, key, devices) = self.inner.sound_key(conversation).map_err(err)?;
+        Ok((epoch, PyBytes::new(py, &key), devices.iter().map(|d| PyBytes::new(py, d)).collect()))
     }
 
     fn safety_code<'py>(&self, py: Python<'py>, conversation: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
@@ -194,10 +205,68 @@ impl TonEmpfaenger {
     }
 }
 
+/// „Akustikkoppler“ (koppler.rs): one open screen. epochs: [(epoch, key, [signature key, …]), …], the newest first.
+#[pyclass]
+struct Koppler {
+    inner: crate::koppler::Koppler,
+    ear: crate::ton::Listener,
+    receiving: bool,
+}
+
+#[pymethods]
+impl Koppler {
+    #[new]
+    fn new(epochs: Vec<(u64, Vec<u8>, Vec<Vec<u8>>)>, me: Vec<u8>) -> PyResult<Self> {
+        let epochs = epochs.into_iter().map(|(epoch, key, devices)| crate::koppler::Epoch { epoch, key, devices }).collect();
+        let ear = crate::ton::Listener::new().ok_or_else(|| PyValueError::new_err("Es wird schon gelauscht"))?;
+        Ok(Self { inner: crate::koppler::Koppler::new(epochs, me), ear, receiving: false })
+    }
+
+    fn epoche(&self) -> Option<u64> {
+        self.inner.epoch()
+    }
+
+    /// The message's sounds, one per part; uses up as many counters.
+    fn senden<'py>(&self, py: Python<'py>, counter: u16, payload: &[u8]) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+        self.inner.parts(counter, payload)
+            .and_then(|parts| parts.iter().map(|p| crate::ton::tones(p).map(|pcm| PyBytes::new(py, &pcm))).collect())
+            .ok_or_else(|| PyValueError::new_err("Zu lang für Töne"))
+    }
+
+    fn antwort<'py>(&self, py: Python<'py>, epoch: u64, device: &[u8], counter: u16, missing: u8) -> Option<Bound<'py, PyBytes>> {
+        self.inner.answer(epoch, device, counter, missing).and_then(|p| crate::ton::tones(&p)).map(|pcm| PyBytes::new(py, &pcm))
+    }
+
+    fn fehlt(&self, epoch: u64, device: &[u8], counter: u16) -> Option<u8> {
+        self.inner.missing(epoch, device, counter)
+    }
+
+    /// The next piece of the microphone: ("teil", epoch, device, counter, have, count, last) · ("nachricht", epoch, device,
+    /// counter, payload) · ("antwort", epoch, counter, missing) · first of all ("ton", began) when a sound begins or is over
+    fn hoeren<'py>(&mut self, py: Python<'py>, pcm: &[u8]) -> PyResult<Vec<Bound<'py, PyAny>>> {
+        use crate::koppler::Heard;
+        let heard: Vec<Heard> = py.detach(|| self.ear.packets(pcm).iter().filter_map(|p| self.inner.hear(p)).collect());
+        let mut out = Vec::new();
+        if self.ear.receiving() != self.receiving {
+            self.receiving = !self.receiving;
+            out.push(("ton", self.receiving).into_pyobject(py)?.into_any());
+        }
+        for h in heard { out.push(match h {
+            Heard::Part { epoch, device, counter, have, count, last } =>
+                ("teil", epoch, PyBytes::new(py, &device), counter, have, count, last).into_pyobject(py)?.into_any(),
+            Heard::Message { epoch, device, counter, payload } =>
+                ("nachricht", epoch, PyBytes::new(py, &device), counter, PyBytes::new(py, &payload)).into_pyobject(py)?.into_any(),
+            Heard::Answer { epoch, counter, missing } => ("antwort", epoch, counter, missing).into_pyobject(py)?.into_any(),
+        }) }
+        Ok(out)
+    }
+}
+
 #[pymodule]
 fn lichat_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Device>()?;
     m.add_class::<TonEmpfaenger>()?;
+    m.add_class::<Koppler>()?;
     m.add_function(wrap_pyfunction!(ton_senden, m)?)?;
     Ok(())
 }

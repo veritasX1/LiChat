@@ -169,6 +169,11 @@ impl Device {
         self.with(|d| d.withdraw(&conversation))
     }
 
+    /// This epoch's key for messages as sound (koppler.rs).
+    pub fn sound_key(&self, conversation: Vec<u8>) -> Result<TonEpoche, CoreError> {
+        self.with(|d| d.sound_key(&conversation)).map(|(epoch, key, devices)| TonEpoche { epoch, key, devices })
+    }
+
     pub fn turn(&self, conversation: Vec<u8>) -> Result<Turn, CoreError> {
         self.with(|d| d.turn(&conversation)).map(|t| Turn { list: t.list, epoch: t.epoch, access: t.access, next: t.next })
     }
@@ -181,6 +186,11 @@ impl Device {
         self.with(|d| d.members(&conversation))
     }
 
+    /// One per device in the conversation.
+    pub fn identities(&self, conversation: Vec<u8>) -> Result<Vec<Identity>, CoreError> {
+        Ok(self.with(|d| d.identities(&conversation))?.into_iter().map(|(user, key)| Identity { user, key }).collect())
+    }
+
     pub fn conversations(&self) -> Vec<Vec<u8>> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner()).conversations()
     }
@@ -188,6 +198,12 @@ impl Device {
     pub fn safety_code(&self, conversation: Vec<u8>) -> Result<Vec<u8>, CoreError> {
         self.with(|d| d.safety_code(&conversation))
     }
+}
+
+#[derive(uniffi::Record)]
+pub struct Identity {
+    pub user: String,
+    pub key: Vec<u8>,
 }
 
 /// The conversation a packet belongs to, without decrypting it (to show „konnte nicht entschlüsselt werden“ there).
@@ -242,5 +258,73 @@ impl TonEmpfaenger {
     pub fn hoeren(&self, pcm: Vec<u8>) -> Option<TonLink> {
         let heard = self.inner.lock().unwrap_or_else(|e| e.into_inner()).hear(&pcm)?;
         Some(TonLink { art: heard.art, server: heard.server, text: heard.text, fp: heard.fp })
+    }
+}
+
+/// One epoch of a conversation for messages as sound (koppler.rs).
+#[derive(uniffi::Record)]
+pub struct TonEpoche {
+    pub epoch: u64,
+    pub key: Vec<u8>,
+    pub devices: Vec<Vec<u8>>,
+}
+
+#[derive(uniffi::Enum)]
+pub enum Gehoert {
+    /// A sound has begun, or is over (first of all, before what it said).
+    Ton { an: bool },
+    Teil { epoch: u64, device: Vec<u8>, counter: u16, have: u8, count: u8, last: bool },
+    Nachricht { epoch: u64, device: Vec<u8>, counter: u16, payload: Vec<u8> },
+    Antwort { epoch: u64, counter: u16, missing: u8 },
+}
+
+/// „Akustikkoppler“: one open screen. The epochs newest first.
+#[derive(uniffi::Object)]
+pub struct Koppler {
+    inner: Mutex<(crate::koppler::Koppler, crate::ton::Listener, bool)>,
+}
+
+#[uniffi::export]
+impl Koppler {
+    #[uniffi::constructor]
+    pub fn new(epochs: Vec<TonEpoche>, me: Vec<u8>) -> Result<Self, CoreError> {
+        let epochs = epochs.into_iter().map(|e| crate::koppler::Epoch { epoch: e.epoch, key: e.key, devices: e.devices }).collect();
+        let ear = crate::ton::Listener::new().ok_or_else(|| CoreError::Malformed { reason: "Es wird schon gelauscht".into() })?;
+        Ok(Self { inner: Mutex::new((crate::koppler::Koppler::new(epochs, me), ear, false)) })
+    }
+
+    pub fn epoche(&self) -> Option<u64> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).0.epoch()
+    }
+
+    /// The message's sounds, one per part; uses up as many counters.
+    pub fn senden(&self, counter: u16, payload: Vec<u8>) -> Result<Vec<Vec<u8>>, CoreError> {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.0.parts(counter, &payload)
+            .and_then(|parts| parts.iter().map(|p| crate::ton::tones(p)).collect())
+            .ok_or_else(|| CoreError::Malformed { reason: "Zu lang für Töne".into() })
+    }
+
+    pub fn antwort(&self, epoch: u64, device: Vec<u8>, counter: u16, missing: u8) -> Option<Vec<u8>> {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.0.answer(epoch, &device, counter, missing).and_then(|p| crate::ton::tones(&p))
+    }
+
+    pub fn fehlt(&self, epoch: u64, device: Vec<u8>, counter: u16) -> Option<u8> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).0.missing(epoch, &device, counter)
+    }
+
+    pub fn hoeren(&self, pcm: Vec<u8>) -> Vec<Gehoert> {
+        use crate::koppler::Heard;
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let packets = inner.1.packets(&pcm);
+        let now = inner.1.receiving();
+        let edge = (now != inner.2).then_some(Gehoert::Ton { an: now });
+        inner.2 = now;
+        edge.into_iter().chain(packets.iter().filter_map(|p| inner.0.hear(p)).map(|h| match h {
+            Heard::Part { epoch, device, counter, have, count, last } => Gehoert::Teil { epoch, device, counter, have, count, last },
+            Heard::Message { epoch, device, counter, payload } => Gehoert::Nachricht { epoch, device, counter, payload },
+            Heard::Answer { epoch, counter, missing } => Gehoert::Antwort { epoch, counter, missing },
+        })).collect()
     }
 }

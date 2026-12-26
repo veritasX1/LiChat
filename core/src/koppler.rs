@@ -1,0 +1,243 @@
+//! „Akustikkoppler“ (card f0e9923d): text messages of an existing conversation as sound, end-to-end encrypted. Everybody
+//! in the room hears the tones and can record them or play others.
+//!
+//! An MLS message is far too big for 140 bytes at 15 bytes per second. So a key comes out of the group ([`Device::sound_key`],
+//! the MLS exporter, a new one with every change of the group), and out of that one key per device and counter. What this
+//! proves: it came from a device of this conversation. Which one is only claimed, so the apps offer it with two people only.
+//! No forward secrecy inside an epoch: whoever gets the opened state of the phone can read what was recorded during it.
+//!
+//! A counter is used once: the app stores it before anything sounds. The same packet may sound again (it is the same
+//! bytes), a different text never under the same counter – that would break AES-GCM.
+//!
+//! Part: head (version, 1) · epoch (its last byte) · who (1) · counter (2) · number and count (1) · ciphertext, tag (16)
+//! Answer: head (version, 2) · epoch · who answers (1) · counter of the first part (2) · which parts are missing (1) · tag
+
+use openmls_rust_crypto::OpenMlsRustCrypto;
+use openmls_traits::{crypto::OpenMlsCrypto, types::{AeadType, HashType}, OpenMlsProvider};
+
+const PART: u8 = 0x21;
+const ANSWER: u8 = 0x22;
+const HEAD: usize = 6;
+const TAG: usize = 16;
+/// What one sound carries of the message.
+pub const ROOM: usize = 140 - HEAD - TAG;
+/// Longer takes minutes; also the bits of an answer.
+pub const PARTS: usize = 6;
+
+/// One epoch of a conversation: its key and the signature keys of the devices in it.
+#[derive(Clone)]
+pub struct Epoch {
+    pub epoch: u64,
+    pub key: Vec<u8>,
+    pub devices: Vec<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heard {
+    /// Part of a message: [have] of [count] are here.
+    Part { epoch: u64, device: Vec<u8>, counter: u16, have: u8, count: u8, last: bool },
+    /// All of it. [counter] is the first part's – the app keeps those it has shown, a recording of it changes nothing.
+    Message { epoch: u64, device: Vec<u8>, counter: u16, payload: Vec<u8> },
+    /// The other side has it, up to the parts in [missing] (a bit each).
+    Answer { epoch: u64, counter: u16, missing: u8 },
+}
+
+struct Half {
+    epoch: u64,
+    device: Vec<u8>,
+    counter: u16,
+    parts: Vec<Option<Vec<u8>>>,
+}
+
+/// The ear and mouth of one open „Per Ton“ screen.
+pub struct Koppler {
+    crypto: OpenMlsRustCrypto,
+    epochs: Vec<Epoch>,
+    me: Vec<u8>,
+    halves: Vec<Half>,
+}
+
+impl Koppler {
+    /// [epochs]: the newest first – the first one is written with, all are read.
+    pub fn new(epochs: Vec<Epoch>, me: Vec<u8>) -> Self {
+        Self { crypto: OpenMlsRustCrypto::default(), epochs, me, halves: Vec::new() }
+    }
+
+    /// The epoch it writes with.
+    pub fn epoch(&self) -> Option<u64> {
+        self.epochs.first().map(|e| e.epoch)
+    }
+
+    fn derive(&self, epoch: &Epoch, what: &[u8], device: &[u8], more: &[u8], length: usize) -> Option<Vec<u8>> {
+        let info = [b"lichat koppler\0", what, b"\0", device, more].concat();
+        self.crypto.crypto().hkdf_expand(HashType::Sha2_256, &epoch.key, &info, length).ok().map(|s| s.as_slice().to_vec())
+    }
+
+    /// One byte that names a device in this epoch, without telling the room which one.
+    fn name(&self, epoch: &Epoch, device: &[u8]) -> Option<u8> {
+        self.derive(epoch, b"wer", device, &[], 1).map(|b| b[0])
+    }
+
+    fn seal(&self, epoch: &Epoch, what: &[u8], device: &[u8], head: &[u8], data: &[u8]) -> Option<Vec<u8>> {
+        let secret = self.derive(epoch, what, device, head, 28)?;
+        let sealed = self.crypto.crypto().aead_encrypt(AeadType::Aes128Gcm, &secret[..16], data, &secret[16..], head).ok()?;
+        Some([head, &sealed].concat())
+    }
+
+    fn open(&self, epoch: &Epoch, what: &[u8], device: &[u8], packet: &[u8]) -> Option<Vec<u8>> {
+        let (head, sealed) = packet.split_at_checked(HEAD)?;
+        let secret = self.derive(epoch, what, device, head, 28)?;
+        self.crypto.crypto().aead_decrypt(AeadType::Aes128Gcm, &secret[..16], sealed, &secret[16..], head).ok()
+    }
+
+    /// The message as packets, one sound each. It uses up as many counters as there are packets, from [counter] on.
+    pub fn parts(&self, counter: u16, payload: &[u8]) -> Option<Vec<Vec<u8>>> {
+        let epoch = self.epochs.first()?;
+        let count = payload.len().div_ceil(ROOM);
+        if !(1..=PARTS).contains(&count) || counter as usize + count > u16::MAX as usize {
+            return None;
+        }
+        let name = self.name(epoch, &self.me)?;
+        payload.chunks(ROOM).enumerate().map(|(i, piece)| {
+            let [high, low] = (counter + i as u16).to_be_bytes();
+            self.seal(epoch, b"teil", &self.me, &[PART, epoch.epoch as u8, name, high, low, (i << 4 | count) as u8], piece)
+        }).collect()
+    }
+
+    /// „I have it“ – or which parts to play again.
+    pub fn answer(&self, epoch: u64, device: &[u8], counter: u16, missing: u8) -> Option<Vec<u8>> {
+        let epoch = self.epochs.iter().find(|e| e.epoch == epoch)?;
+        let [high, low] = counter.to_be_bytes();
+        // bound to the sender: with two people both may be at the same counter
+        self.seal(epoch, &[b"antwort", device].concat(), &self.me, &[ANSWER, epoch.epoch as u8, self.name(epoch, &self.me)?, high, low, missing], &[])
+    }
+
+    /// Which parts of a begun message are missing (a bit each); None: nothing begun.
+    pub fn missing(&self, epoch: u64, device: &[u8], counter: u16) -> Option<u8> {
+        let half = self.halves.iter().find(|h| h.epoch == epoch && h.device == device && h.counter == counter)?;
+        Some(half.parts.iter().enumerate().filter(|(_, p)| p.is_none()).map(|(i, _)| 1 << i).sum())
+    }
+
+    /// None: not for this conversation, forged, broken, from an epoch without a key here, or of this device itself.
+    pub fn hear(&mut self, packet: &[u8]) -> Option<Heard> {
+        let &[kind, short, name, high, low, more] = packet.first_chunk::<HEAD>()?;
+        if packet.len() > 140 || !matches!(kind, PART | ANSWER) {
+            return None;
+        }
+        let counter = u16::from_be_bytes([high, low]);
+        let mut found = None;
+        'search: for epoch in self.epochs.iter().filter(|e| e.epoch as u8 == short) {
+            for device in epoch.devices.iter().filter(|d| **d != self.me) {
+                if self.name(epoch, device) != Some(name) {
+                    continue;
+                }
+                let what = if kind == PART { b"teil".to_vec() } else { [b"antwort", &self.me[..]].concat() };
+                if let Some(data) = self.open(epoch, &what, device, packet) {
+                    found = Some((epoch.epoch, device.clone(), data));
+                    break 'search;
+                }
+            }
+        }
+        let (epoch, device, data) = found?;
+        if kind == ANSWER {
+            return data.is_empty().then_some(Heard::Answer { epoch, counter, missing: more });
+        }
+        let (i, count) = ((more >> 4) as usize, (more & 15) as usize);
+        if count == 0 || count > PARTS || i >= count || data.is_empty() || (i + 1 < count && data.len() != ROOM) {
+            return None;
+        }
+        let counter = counter.checked_sub(i as u16)?;
+        let same = |h: &Half| h.epoch == epoch && h.device == device && h.counter == counter && h.parts.len() == count;
+        let at = match self.halves.iter().position(same) {
+            Some(at) => at,
+            None => {
+                if self.halves.len() >= 4 {
+                    self.halves.remove(0);
+                }
+                self.halves.push(Half { epoch, device: device.clone(), counter, parts: vec![None; count] });
+                self.halves.len() - 1
+            }
+        };
+        self.halves[at].parts[i] = Some(data);
+        let have = self.halves[at].parts.iter().flatten().count();
+        if have < count {
+            return Some(Heard::Part { epoch, device, counter, have: have as u8, count: count as u8, last: i + 1 == count });
+        }
+        let half = self.halves.remove(at);
+        Some(Heard::Message { epoch, device, counter, payload: half.parts.into_iter().flatten().flatten().collect() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pair() -> (Koppler, Koppler) {
+        let epoch = |n: u64| Epoch { epoch: n, key: vec![n as u8; 32], devices: vec![vec![1; 32], vec![2; 32]] };
+        (Koppler::new(vec![epoch(7), epoch(6)], vec![1; 32]), Koppler::new(vec![epoch(8), epoch(7)], vec![2; 32]))
+    }
+
+    #[test]
+    fn a_long_message_arrives_whole_even_out_of_order() {
+        let (max, mut erika) = pair();
+        let text = "Grüße, 🙂 bis später! ".repeat(14).into_bytes();
+        let parts = max.parts(300, &text).unwrap();
+        assert_eq!(parts.len(), text.len().div_ceil(ROOM));
+        assert!(parts.iter().all(|p| p.len() <= 140));
+        let last = parts.len() - 1;
+        assert!(matches!(erika.hear(&parts[last]), Some(Heard::Part { have: 1, last: true, .. })));
+        assert_eq!(erika.missing(7, &[1; 32], 300), Some((1 << last) - 1));
+        for p in &parts[1..last] {
+            erika.hear(p);
+        }
+        assert_eq!(erika.missing(7, &[1; 32], 300), Some(1));
+        assert_eq!(erika.hear(&parts[0]), Some(Heard::Message { epoch: 7, device: vec![1; 32], counter: 300, payload: text }));
+        assert_eq!(erika.missing(7, &[1; 32], 300), None);
+    }
+
+    #[test]
+    fn answers_reach_only_whom_they_mean() {
+        let (mut max, mut erika) = pair();
+        let answer = erika.answer(7, &[1; 32], 300, 5).unwrap();
+        assert_eq!(answer.len(), 22);
+        assert_eq!(max.hear(&answer), Some(Heard::Answer { epoch: 7, counter: 300, missing: 5 }));
+        assert_eq!(erika.hear(&answer), None, "die eigene");
+        let to_another = erika.answer(7, &[3; 32], 300, 5).unwrap();
+        assert_eq!(max.hear(&to_another), None);
+    }
+
+    #[test]
+    fn nothing_foreign_bent_or_of_my_own() {
+        let (mut max, mut erika) = pair();
+        let packet = max.parts(1, b"Hallo").unwrap().remove(0);
+        assert_eq!(max.hear(&packet), None, "die eigene");
+        for i in 0..packet.len() {
+            for bit in [1, 16, 128] {
+                let mut bent = packet.clone();
+                bent[i] ^= bit;
+                assert_eq!(erika.hear(&bent), None);
+            }
+            assert_eq!(erika.hear(&packet[..i]), None);
+        }
+        let stranger = Koppler::new(vec![Epoch { epoch: 7, key: vec![9; 32], devices: vec![vec![1; 32], vec![2; 32]] }], vec![1; 32]);
+        assert_eq!(erika.hear(&stranger.parts(1, b"Hallo").unwrap()[0]), None);
+        let newer = Koppler::new(vec![Epoch { epoch: 9, key: vec![9; 32], devices: vec![vec![1; 32]] }], vec![1; 32]);
+        assert_eq!(erika.hear(&newer.parts(1, b"Hallo").unwrap()[0]), None, "Epoche ohne Schlüssel");
+        assert!(matches!(erika.hear(&packet), Some(Heard::Message { .. })));
+        assert_eq!(max.parts(1, b""), None);
+        assert_eq!(max.parts(1, &[1; ROOM * PARTS + 1]), None);
+        assert_eq!(max.parts(u16::MAX, b"Hallo"), None);
+    }
+
+    /// No two packets share their key: another counter, sender or kind is another ciphertext of the same text.
+    #[test]
+    fn never_the_same_key_twice() {
+        let (max, erika) = pair();
+        let mut seen = std::collections::HashSet::new();
+        for counter in 0..200 {
+            assert!(seen.insert(max.parts(counter, &[0; 40]).unwrap()[0][HEAD..].to_vec()));
+            assert!(seen.insert(erika.parts(counter, &[0; 40]).unwrap()[0][HEAD..].to_vec()));
+        }
+        assert_eq!(max.parts(5, b"x"), max.parts(5, b"x"), "noch einmal gespielt: dieselben Bytes");
+    }
+}

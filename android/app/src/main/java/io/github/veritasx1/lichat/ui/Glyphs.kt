@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
 /** LiChat's symbols – the same drawings as LiMail (Li-Gestaltung), drawn in the manner of SF Symbols (regular weight, round ends) – no Apple artwork. */
-enum class Glyph { Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save }
+enum class Glyph { Handset, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -135,6 +135,12 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
         Glyph.Cart -> {
             line(2.5f to 4f, 5f to 4f, 7.6f to 15f, 18f to 15f, 20.3f to 7.5f, 6f to 7.5f)
             drawCircle(color, 1.4f * s, Offset(9.2f * s, 19f * s)); drawCircle(color, 1.4f * s, Offset(16.6f * s, 19f * s))
+        }
+        Glyph.Handset -> {  // „Akustikkopplung“ (Olaf 26.12., Michelle's draft B): a receiver on the coupler, sound below it
+            val path = androidx.compose.ui.graphics.vector.PathParser().parsePathString("M3.2 9.2V8.1C3.2 5.6 7 4 12 4S20.8 5.6 20.8 8.1V9.2C20.8 9.9 20.3 10.4 19.6 10.4H16.9C16.2 10.4 15.7 9.9 15.7 9.2V8.3C14.7 7.95 13.4 7.8 12 7.8S9.3 7.95 8.3 8.3V9.2C8.3 9.9 7.8 10.4 7.1 10.4H4.4C3.7 10.4 3.2 9.9 3.2 9.2Z" +
+            "M2.8 14C4.6 15.7 7 15.7 8.8 14M15.2 14C17 15.7 19.4 15.7 21.2 14M4 19.8H20").toPath()
+            path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(s, s) })
+            drawPath(path, color, style = Stroke(width = 1.7f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         Glyph.Megaphone -> {
             line(7f to 9f, 17.5f to 4.5f, 17.5f to 19.5f, 7f to 15f, 7f to 9f)

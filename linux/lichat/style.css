@@ -107,6 +107,7 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-plus-blue { background-color: #0a84ff; }
 .lichat-plus-orange { background-color: #ff9500; }
 .lichat-plus-indigo { background-color: #5856d6; }
+.lichat-plus-teal { background-color: #30b0c7; }
 
 /* ---------- one to three emoji alone, big without a bubble (f015) ---------- */
 .lichat-big-emoji { font-size: 44px; padding: 0 4px; }
@@ -170,3 +171,12 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
   background-size: 20px 20px; background-position: 0 0, 10px 10px; }
 .lichat-sticker-bg-choice { font-size: 12px; min-height: 22px; padding: 0 8px; }
 .lichat-level block.filled { background-color: @lc_accent; }
+
+/* 47363330: a contact card in the conversation */
+.lichat-contact .lichat-name { font-size: 15px; }
+.lichat-contact-kind { font-size: 12px; opacity: 0.75; }
+/* f0e9923d: this conversation sounds */
+.lichat-sound-bar { padding: 8px 8px 10px 14px; border-radius: 14px; background-color: alpha(@lc_accent, 0.12); }
+.lichat-sound-sign { color: @lc_accent; }
+.lichat-sound-send { background-color: @lc_accent; color: white; }
+.lichat-sound-send:disabled { background-color: alpha(@lc_accent, 0.35); }
