@@ -72,8 +72,9 @@ von außen:
 curl https://chat.example.org/v1/health
 ```
 
-nginx schreibt für LiChat kein Zugriffsprotokoll (`access_log off`). Der Server selbst notiert nur Methode, Pfad und
-Status, keine IP-Adressen.
+nginx schreibt für LiChat kein Zugriffsprotokoll (`access_log off`). Der Server selbst führt
+auch keins. Geht etwas schief, notiert er nur, welche Art von Anfrage es war und an welcher Stelle im Programm es
+passierte, ohne Benutzernamen, Codes oder IP-Adressen.
 
 ## 5 · Einladen
 

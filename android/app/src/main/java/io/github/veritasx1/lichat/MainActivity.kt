@@ -561,11 +561,13 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.dateien", shotFile)
         runCatching { takePhoto.launch(uri) }.onFailure { problem = "Keine Kamera-App gefunden" }
     }
+    var deviceProblem by remember { mutableStateOf<String?>(null) }                 // shown under Einstellungen › Geräte
     var cameraForPhoto by remember { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { if (cameraForPhoto) openCamera() else scanning = true }
         else problem = if (cameraForPhoto) "LiChat darf die Kamera nicht benutzen – in den Android-Einstellungen erlauben."
             else "LiChat darf die Kamera nicht benutzen – den Code stattdessen eintippen."
+        if (!granted && !cameraForPhoto && scanFor == "koppeln") { deviceProblem = problem; problem = null }
     }
     fun startCamera() {
         cameraForPhoto = true
@@ -691,37 +693,44 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var receipts by remember { mutableStateOf(account?.readReceipts ?: false) }
     var typingOn by remember { mutableStateOf(account?.typingIndicator ?: false) }
     var linkCode by remember { mutableStateOf<String?>(null) }
+    var linkNumber by remember { mutableStateOf<Pair<String, String>?>(null) }     // new device: (number, account) to compare (6c9e0340)
+    var linkRequest by remember { mutableStateOf<Account.LinkRequest?>(null) }      // existing device: somebody wants to join
     var nameSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }   // a taken user name: free ones (ebc3d629)
     var devices by remember { mutableStateOf<List<Account.OwnDevice>?>(null) }
     var linking by remember { mutableStateOf<String?>(null) }
+    fun requestLink(acc: Account, code: String) {
+        linking = "Warte auf das neue Gerät …"
+        deviceProblem = null
+        waitWork({ acc.requestLink(code) }) { request, error -> linking = if (request != null) "Zahl vergleichen …" else null; deviceProblem = error; linkRequest = request }
+    }
 
     // Pressing answers at once like iOS (card f97a1bd3): small buttons dim, rows turn grey (systemGray4), both fade back.
     CompositionLocalProvider(LocalPalette provides colors, androidx.compose.foundation.LocalIndication provides
         remember(colors) { li.material.LiDruckAnzeige(colors.pressed, dark) }) {
         val acc = account
         if (acc == null) {
-            SetupScreen(busy, problem, linkCode, suggestions = nameSuggestions, scannedInvite = scannedInvite,
+            SetupScreen(busy, problem, linkCode, linkNumber = linkNumber, suggestions = nameSuggestions, scannedInvite = scannedInvite,
                 onScanInvite = { problem = null; startScan("einladung") },
                 onLink = { server ->
                     // A second device (card da5cbfcb): show a code, wait for the other device to accept it, then sign in.
                     problem = null
-                    work({ Account.linkOpen(server) }) { opened, error ->
+                    work({ io.github.veritasx1.lichat.core.NewLink(server) }) { link, error ->
                         problem = error
-                        if (opened == null) return@work
-                        linkCode = opened.second
+                        if (link == null) return@work
+                        linkCode = link.code
                         busy = true
+                        val stopped = { linkCode != link.code }
                         waitWork({
-                            val end = System.currentTimeMillis() + 10 * 60_000
-                            while (Account.linkState(opened.first, opened.second).optString("username").isEmpty()) {
-                                if (System.currentTimeMillis() > end || linkCode != opened.second) throw LiChatException("Abgelaufen – noch einmal „Code anzeigen“")
-                                Thread.sleep(2000)
-                            }
-                            Account.linkFinish(Hub.folder(context), opened.first, opened.second, "Android", vault.create(Hub.folder(context)))
+                            val number = link.agree(stopped = stopped)
+                            Handler(Looper.getMainLooper()).post { if (!stopped()) linkNumber = number to link.username }
+                            Account.linkFinish(Hub.folder(context), link, "Android", stopped = stopped) { vault.create(Hub.folder(context)) }
                         }) { created, failed ->
+                            if (created == null && stopped()) return@waitWork
                             busy = false
                             problem = failed
+                            linkNumber = null
+                            linkCode = null                 // used up, however it ended
                             if (created != null) {
-                                linkCode = null
                                 Hub.account = created
                                 account = created
                                 runCatching { LiChatService.start(context) }
@@ -730,7 +739,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         }
                     }
                 },
-                onLinkCancel = { linkCode = null; busy = false; problem = null }) { server, invite, name, first, last ->
+                onLinkCancel = { linkCode = null; linkNumber = null; busy = false; problem = null }) { server, invite, name, first, last ->
                 busy = true
                 problem = null
                 nameSuggestions = emptyList()
@@ -773,7 +782,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().then(if (sheet) androidx.compose.ui.Modifier.blur(16.dp) else androidx.compose.ui.Modifier)) {
         Navigation(page, onBack = { page = it }) { p -> when (p) {
             Page.List -> ChatList(acc, version, seen, serverProblem, unrestricted,
-                onOpen = { page = Page.Chat(it) }, onNew = { problem = null; page = Page.New }, onSettings = { page = Page.Settings },
+                onOpen = { page = Page.Chat(it) }, onNew = { problem = null; page = Page.New }, onSettings = { deviceProblem = null; page = Page.Settings },
                 onUnrestrict = { askBattery() }, notifying = notifying, onNotifications = { openNotificationSettings() },
                 onAction = { cid, action ->
                     work({
@@ -865,6 +874,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 }
             }
             is Page.Info -> {
+                LaunchedEffect(problem) { problem?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show(); problem = null } }
                 fun groupWork(job: () -> Unit) = work(job) { _, error -> problem = error; Hub.changed() }
                 Details(acc, p.cid, version, onBack = { page = Page.Chat(p.cid) }, onRemove = { name -> groupWork { acc.remove(p.cid, listOf(name)) } },
                     group = GroupActions(
@@ -885,6 +895,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 onAppearance = { appearance = it; Settings.setAppearance(context, it) },
                 onColors = { colorsId = it; Settings.setColors(context, it) }, onBack = { page = Page.Settings })
             Page.Settings -> {
+                // no line of its own for the rest (name, picture) – never silent
+                LaunchedEffect(problem) { problem?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show(); problem = null } }
                 SettingsScreen(acc, preview, unrestricted, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onPreview = { preview = it; Settings.setPreview(context, it) },
                     lock = lockOn, lockAfter = lockAfter, lockPossible = Settings.lockPossible(context),
                     highQuality = hochQualitaet, onHighQuality = { on -> hochQualitaet = on; Settings.setHighQuality(context, on) },
@@ -915,12 +927,9 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         work({ acc.setName(first, last) }) { _, error -> if (ownName === typed) ownName = null; problem = error; Hub.changed() }
                     },
                     typing = typingOn, onTyping = { on -> typingOn = on; work({ acc.typingIndicator = on }) { _, _ -> Hub.changed() } },
-                    devices = devices, linking = linking,
-                    onAddDevice = { code ->
-                        linking = "Warte auf das neue Gerät …"
-                        waitWork({ acc.acceptLink(code); acc.myDevices() }) { list, error -> linking = null; problem = error; list?.let { devices = it }; Hub.changed() }
-                    },
-                    onRemoveDevice = { id -> work({ acc.removeMyDevice(id); acc.myDevices() }) { list, error -> problem = error; list?.let { devices = it } } },
+                    devices = devices, linking = linking, deviceProblem = deviceProblem,
+                    onAddDevice = { code -> requestLink(acc, code) },
+                    onRemoveDevice = { id -> work({ acc.removeMyDevice(id); acc.myDevices() }) { list, error -> deviceProblem = error; list?.let { devices = it } } },
                     onScanDevice = { startScan("koppeln") })
                 LaunchedEffect(Unit) { work({ acc.myDevices() }) { list, _ -> devices = list ?: emptyList() } }
                 DisposableEffect(Unit) { onDispose { updateHinweis = null } }
@@ -1004,11 +1013,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 }
             } else if (text != null && acc != null) {
                 if (Account.parseLinkUri(text) == null)
-                    problem = if (scanFor == "kontakt") "Das ist kein LiChat-Kontakt." else "Das ist kein LiChat-Code zum Koppeln."
-                else {
-                    linking = "Warte auf das neue Gerät …"
-                    waitWork({ acc.acceptLink(text); acc.myDevices() }) { list, error -> linking = null; problem = error; list?.let { devices = it }; Hub.changed() }
-                }
+                    if (scanFor == "kontakt") problem = "Das ist kein LiChat-Kontakt." else deviceProblem = "Das ist kein LiChat-Code zum Koppeln."
+                else requestLink(acc, text)
             }
         }
         if (invitingOpen) io.github.veritasx1.lichat.ui.InviteSheet(inviting,
@@ -1021,6 +1027,18 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             io.github.veritasx1.lichat.ui.ContactCodeSheet(link, account?.username ?: "", pin,
                 onPin = { account?.let { acc -> work({ acc.newPin() }) { p, error -> problem = error; if (p != null) myCode = link to p } } },
                 onClose = { myCode = null })
+        }
+        // 6c9e0340: nothing is let in before the number was compared; back and a tap beside it mean no.
+        li.material.LiErscheinen(linkRequest, li.material.LiAuftrittArt.DIALOG) { request ->
+            io.github.veritasx1.lichat.ui.LinkConfirm(request.number, onConnect = {
+                linkRequest = null
+                linking = "Verbinde …"
+                account?.let { acc -> waitWork({ acc.confirmLink(request); acc.myDevices() }) { list, error -> deviceProblem = error; linking = null; list?.let { devices = it }; Hub.changed() } }
+            }, onReject = {
+                linkRequest = null
+                linking = null
+                account?.let { acc -> waitWork({ acc.rejectLink(request.code) }) { _, _ -> } }
+            })
         }
         li.material.LiErscheinen(explaining, li.material.LiAuftrittArt.DIALOG) { Explain(onContinue = {
             explaining = false

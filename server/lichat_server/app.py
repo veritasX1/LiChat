@@ -19,10 +19,16 @@ them once fetched. Endpoints (all JSON, blobs base64):
     PUT    /v1/anhaenge?einmal=<n>  a one-time picture for n other people (fe9f2029): gone after 14 days unopened
     GET    /v1/anhaenge/<id>        the bytes again (signed in; gone after 30 days; a one-time one: 410 once I opened it)
     POST   /v1/anhaenge/<id>/gesehen  I opened the one-time picture – deleted when every other person has
-    POST   /v1/kopplung             a new device asks to join an account       -> {code}   (card da5cbfcb)
-    GET    /v1/kopplung/<code>      {} waiting | {username} accepted | {username, device} signed in   (404: gone)
-    POST   /v1/kopplung/annehmen    {code}  an existing device: that is my new device  (signed in; wrong codes limited)
-    POST   /v1/kopplung/<code>/geraet {identity}  the new device signs in, once -> {device, token, username}
+    Linking another own device (da5cbfcb, since 6c9e0340 bound to that device and confirmed). In this order, each once:
+    POST   /v1/kopplung             {nachweis: sha256 hex of its secret}  a new device asks -> {code, gueltig, fassung: 2}
+    GET    /v1/kopplung/<code>      what is there so far -> {fassung: 2, username, festlegung, zufall, identity, salz, bestaetigt, device}
+    POST   /v1/kopplung/annehmen    {code, fassung: 2}  an existing device: that may be mine (signed in; wrong codes limited)
+    POST   /v1/kopplung/<code>/festlegung  {geheimnis, festlegung}      new device: fixes its key without showing it
+    POST   /v1/kopplung/<code>/zufall      {zufall}                     existing device (signed in)
+    POST   /v1/kopplung/<code>/schluessel  {geheimnis, identity, salz}  new device: shows the key – both show the number
+    POST   /v1/kopplung/<code>/bestaetigen {identity}                   existing device: „Verbinden“ (signed in)
+    POST   /v1/kopplung/<code>/ablehnen    {}                           existing device: not mine, the code is gone (signed in)
+    POST   /v1/kopplung/<code>/geraet      {geheimnis}  the new device signs in, once -> {device, token, username}
     GET    /v1/devices              my own devices with the time they signed in (no names on the server)
     DELETE /v1/devices/<id>         sign out another of my own devices (signed in)
     POST   /v1/pins                 a contact PIN for me (10 min, once)        -> {pin, gueltig}   (card 89aae55d)
@@ -44,8 +50,10 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
+import traceback
 import urllib.parse
 from collections import defaultdict, deque
 
@@ -56,6 +64,7 @@ USERNAME = re.compile(r"^[a-z0-9._-]{2,32}$")
 DEVICE = re.compile(r"^[0-9a-f]{16}$")
 MAX_BLOB = 256 * 1024          # one MLS message; attachments come later as separate encrypted uploads
 MAX_IDENTITY = 1024
+LINK_OLD = "Bitte LiChat auf beiden Geräten aktualisieren, dann neu koppeln"      # 6c9e0340
 MAX_BODY = 4 * 1024 * 1024
 MAX_WAIT = 60                  # seconds one waiting fetch may stay open (nginx: proxy_read_timeout above it)
 
@@ -171,6 +180,11 @@ class App:
             ("POST", r"/v1/kopplung", self.link_open, False),
             ("POST", r"/v1/kopplung/annehmen", self.link_accept, True),
             ("GET", r"/v1/kopplung/(?P<code>[A-Za-z0-9-]{4,20})", self.link_state, False),
+            ("POST", r"/v1/kopplung/(?P<code>[A-Za-z0-9-]{4,20})/festlegung", self.link_commit, False),
+            ("POST", r"/v1/kopplung/(?P<code>[A-Za-z0-9-]{4,20})/zufall", self.link_nonce, True),
+            ("POST", r"/v1/kopplung/(?P<code>[A-Za-z0-9-]{4,20})/schluessel", self.link_key, False),
+            ("POST", r"/v1/kopplung/(?P<code>[A-Za-z0-9-]{4,20})/bestaetigen", self.link_confirm, True),
+            ("POST", r"/v1/kopplung/(?P<code>[A-Za-z0-9-]{4,20})/ablehnen", self.link_reject, True),
             ("POST", r"/v1/kopplung/(?P<code>[A-Za-z0-9-]{4,20})/geraet", self.link_finish, False),
             ("POST", r"/v1/key-packages", self.upload_key_packages, True),
             ("POST", r"/v1/key-packages/(?P<name>[^/]+)", self.claim_key_packages, True),
@@ -208,6 +222,11 @@ class App:
             status, payload = 200, self.dispatch(environ)
         except HttpError as error:
             status, payload = error.status, {"error": error.message, **error.extra}
+        except Exception as error:      # told with the route's pattern, never with the path: it holds names and codes (75a84fd9)
+            where = traceback.extract_tb(error.__traceback__)[-1]
+            print(f"Fehler: {environ['REQUEST_METHOD']} {environ.get('lichat.route', '?')} – {type(error).__name__} "
+                  f"({os.path.basename(where.filename)}:{where.lineno})", file=sys.stderr, flush=True)
+            status, payload = 500, {"error": "Fehler im Server"}
         if isinstance(payload, Page):
             data = payload.html.encode()
             start_response("200 OK", [("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(data))),
@@ -220,8 +239,8 @@ class App:
             return payload
         data = json.dumps(payload).encode()
         reason = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
-                  405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large",
-                  429: "Too Many Requests"}.get(status, "Error")
+                  405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large", 426: "Upgrade Required",
+                  429: "Too Many Requests", 500: "Internal Server Error"}.get(status, "Error")
         start_response(f"{status} {reason}", [("Content-Type", "application/json"), ("Content-Length", str(len(data))),
                                               ("Cache-Control", "no-store")])
         return [data]
@@ -234,6 +253,7 @@ class App:
             if not match:
                 continue
             allowed = True
+            environ["lichat.route"] = re.sub(r"\(\?P(<\w+>)[^)]*\)", r"\1", pattern)
             if verb != method:
                 continue
             me = self.authenticate(environ) if signed_in else None
@@ -323,28 +343,65 @@ class App:
             raise HttpError(404, "kein Gerät von dir")
         return {"ok": True}
 
+    # Linking, in the order of the steps (6c9e0340). An app from before it never falls back to the unconfirmed way.
+
+    @staticmethod
+    def hex64(body, field):
+        value = body.get(field)
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise HttpError(400, f"{field} fehlt")
+        return value
+
+    @staticmethod
+    def link_due(done):
+        if not done:
+            raise HttpError(409, "Kopplung abgelaufen oder nicht an der Reihe – bitte neu beginnen")
+        return {"ok": True}
+
     def link_open(self, environ, body, me):
+        if "nachweis" not in body:
+            raise HttpError(426, LINK_OLD)
         if not self.link_limit.hit(self.address(environ)):
             raise HttpError(429, "zu viele Versuche")
-        return {"code": self.store.link_open(), "gueltig": 600}
+        return {"code": self.store.link_open(self.hex64(body, "nachweis")), "gueltig": 600, "fassung": 2}
 
     def link_accept(self, environ, body, me):
-        if not self.store.link_accept(str(body.get("code", "")), me[1]):
+        if body.get("fassung") != 2:
+            raise HttpError(426, LINK_OLD)
+        if not self.store.link_accept(str(body.get("code", "")), me[1], me[0]):
             if not self.link_failures.hit(me[0]):
                 raise HttpError(429, "zu viele falsche Codes – bitte später")
             raise HttpError(404, "Code unbekannt, abgelaufen oder schon benutzt")
         return {"ok": True}
 
+    def link_commit(self, environ, body, me, code):
+        return self.link_due(self.store.link_commit(code, self.hex64(body, "geheimnis"), self.hex64(body, "festlegung")))
+
+    def link_nonce(self, environ, body, me, code):
+        return self.link_due(self.store.link_nonce(code, me[0], self.hex64(body, "zufall")))
+
+    def link_key(self, environ, body, me, code):
+        return self.link_due(self.store.link_key(code, self.hex64(body, "geheimnis"), self.check_identity(body.get("identity")),
+                                                 self.hex64(body, "salz")))
+
+    def link_confirm(self, environ, body, me, code):
+        return self.link_due(self.store.link_confirm(code, me[0], self.check_identity(body.get("identity"))))
+
+    def link_reject(self, environ, body, me, code):
+        return {"ok": self.store.link_reject(code, me[0])}
+
     def link_state(self, environ, body, me, code):
         state = self.store.link_state(code)
         if state is None:
-            raise HttpError(404, "Code unbekannt oder abgelaufen")
-        return state
+            raise HttpError(404, "Code unbekannt, abgelaufen oder abgelehnt")
+        return {"fassung": 2, **state}
 
     def link_finish(self, environ, body, me, code):
-        done = self.store.link_finish(code, self.check_identity(body.get("identity")))
+        if "geheimnis" not in body:
+            raise HttpError(426, LINK_OLD)
+        done = self.store.link_finish(code, self.hex64(body, "geheimnis"))
         if done is None:
-            raise HttpError(409, "Noch nicht angenommen oder schon benutzt")
+            raise HttpError(409, "Noch nicht bestätigt oder schon benutzt")
         return {"device": done[0], "token": done[1], "username": done[2]}
 
     def remove_me(self, environ, body, me):

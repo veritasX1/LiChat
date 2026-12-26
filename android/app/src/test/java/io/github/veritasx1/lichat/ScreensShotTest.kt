@@ -1005,7 +1005,6 @@ httpd.serve_forever()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Code vom neuen Gerät")).performTextInput("abcd-ef23")
         compose.onNodeWithText("Verbinden").performScrollTo().performClick()
         org.junit.Assert.assertEquals("ABCD-EF23", added)
-        compose.onNodeWithText("Gerät hinzufügen …").performScrollTo().performClick()
         compose.onNodeWithText("QR-Code scannen …").assertExists()
     }
 
@@ -1022,6 +1021,91 @@ httpd.serve_forever()
         // the code as the new device shows it (the mode is opened by the link on the sign-in screen)
         SetupScreen(true, null, linkCode = "ABCD-EF23") { _, _, _, _, _ -> }
     }.also { compose.onNode(androidx.compose.ui.test.hasContentDescription("QR-Code zum Koppeln")).assertExists() }
+
+    /** 6c9e0340: the new device shows number and account – no longer the code. */
+    @Test
+    fun linkNumberShown() = shot("7c2-koppeln-zahl") {
+        SetupScreen(true, null, linkCode = "ABCD-EF23", linkNumber = "042 917" to "erika") { _, _, _, _, _ -> }
+    }.also {
+        compose.onNodeWithText("042 917").assertExists()
+        compose.onNodeWithText("Konto: erika").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("QR-Code zum Koppeln")).assertDoesNotExist()
+    }
+
+    /** Michelle 26.12.: refused – the used-up code is gone, a new one is one tap away. */
+    @Test
+    fun linkRefused() {
+        val code = androidx.compose.runtime.mutableStateOf<String?>(null)
+        val problem = androidx.compose.runtime.mutableStateOf<String?>(null)
+        compose.setContent { SetupScreen(false, problem.value, linkCode = code.value) { _, _, _, _, _ -> } }
+        compose.onNodeWithText("Mit vorhandenem Gerät verbinden").performClick()
+        compose.runOnIdle { code.value = "ABCD-EF23" }
+        compose.onNodeWithText("ABCD-EF23").assertExists()
+        compose.runOnIdle { code.value = null; problem.value = io.github.veritasx1.lichat.core.Account.LINK_REJECTED }
+        compose.onNodeWithText("ABCD-EF23").assertDoesNotExist()
+        compose.onNodeWithText("Das andere Gerät hat abgelehnt.").assertExists()
+        compose.onNodeWithText("Neuen Code anzeigen").assertExists()
+    }
+
+    /** Michelle 26.12.: a wrong code said nothing at all – the reason stands under the field, the code stays to be corrected. */
+    @Test
+    fun wrongLinkCodeIsExplained() {
+        val linking = androidx.compose.runtime.mutableStateOf<String?>(null)
+        val problem = androidx.compose.runtime.mutableStateOf<String?>(null)
+        shot("6d2-geraete-falscher-code") {
+            SettingsScreen(erika, false, true, {}, {}, {}, {}, devices = emptyList(), linking = linking.value, deviceProblem = problem.value,
+                onAddDevice = { linking.value = "Warte auf das neue Gerät …"; problem.value = null })
+        }
+        compose.onNodeWithText("Gerät hinzufügen …").performScrollTo().performClick()
+        val field = compose.onNode(androidx.compose.ui.test.hasContentDescription("Code vom neuen Gerät"))
+        field.performTextInput("ABCD-EF23")
+        compose.onNodeWithText("Verbinden").performClick()
+        compose.runOnIdle { linking.value = null; problem.value = io.github.veritasx1.lichat.core.Account.LINK_UNKNOWN }
+        compose.onNodeWithText(io.github.veritasx1.lichat.core.Account.LINK_UNKNOWN).assertExists()
+        field.assertExists()
+        compose.onNodeWithText("ABCD-EF23").assertExists()
+        compose.onNodeWithText("Verbinden").performClick()
+        compose.runOnIdle { linking.value = null }                       // this time it worked
+        field.assertDoesNotExist()
+    }
+
+    /** Michelle 26.12.: the keyboard covered the code field and „Verbinden“ – field, button and reason stay above it. */
+    @Test
+    fun linkCodeAboveTheKeyboard() {
+        val problem = androidx.compose.runtime.mutableStateOf<String?>(null)
+        var root: android.view.View? = null
+        compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) {
+            root = androidx.compose.ui.platform.LocalView.current
+            SettingsScreen(erika, false, true, {}, {}, {}, {}, devices = emptyList(), deviceProblem = problem.value)
+        } }
+        compose.onNodeWithText("Gerät hinzufügen …").performScrollTo().performClick()
+        val field = compose.onNode(androidx.compose.ui.test.hasContentDescription("Code vom neuen Gerät"))
+        field.performClick()
+        compose.runOnIdle { problem.value = io.github.veritasx1.lichat.core.Account.LINK_UNKNOWN }
+        val height = compose.runOnIdle { root!!.height }
+        val keyboard = height / 2
+        compose.runOnIdle {
+            val type = androidx.core.view.WindowInsetsCompat.Type.ime()
+            val insets = androidx.core.view.WindowInsetsCompat.Builder().setInsets(type, androidx.core.graphics.Insets.of(0, 0, 0, keyboard)).setVisible(type, true).build()
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(root!!.parent as android.view.View, insets)
+        }
+        compose.waitForIdle()
+        for (node in listOf(field, compose.onNodeWithText("Verbinden"), compose.onNodeWithText(io.github.veritasx1.lichat.core.Account.LINK_UNKNOWN))) {
+            val place = node.fetchSemanticsNode().let { it.positionInRoot.y to it.size.height }
+            assertTrue("$place unter der Tastatur (ab ${height - keyboard})", place.first >= 0 && place.first + place.second <= height - keyboard)
+            assertTrue("abgeschnitten", node.fetchSemanticsNode().boundsInRoot.height >= place.second - 1)
+        }
+    }
+
+    /** The existing device asks; each button does only its own. */
+    @Test
+    fun linkIsConfirmed() {
+        val answers = mutableListOf<String>()
+        shot("7c3-koppeln-bestaetigen") { io.github.veritasx1.lichat.ui.LinkConfirm("042 917", onConnect = { answers += "ja" }, onReject = { answers += "nein" }) }
+        compose.onNodeWithText("Nicht verbinden").performClick()
+        compose.onNodeWithText("Verbinden").performClick()
+        assertEquals(listOf("nein", "ja"), answers)
+    }
 
     @Test
     fun switchRowsAreSwitches() {

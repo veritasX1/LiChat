@@ -1334,19 +1334,128 @@ class Devices(Base):
     """Card da5cbfcb: several devices per person – linked by a code, in every conversation, own messages everywhere."""
 
     def link(self, account, name="Ubuntu"):
-        url, code = Account.link_open(self.url)
+        new = Account.link_open(self.url)
         result = {}
-        # scanned: the whole lichat://koppeln link (Olaf: „per QR-Code“)
-        accept = threading.Thread(target=lambda: result.setdefault("device", account.accept_link(Account.link_uri(url, code), poll=0.1)))
-        accept.start()
-        for _ in range(100):
-            if Account.link_state(url, code).get("username"):
-                break
-            time.sleep(0.05)
-        second = Account.link_finish(self.root / "geraete" / f"{account.username}-{name}", url, code, name)
-        accept.join(10)
-        self.assertEqual(result["device"], second.device_id)
+
+        def accept():
+            # scanned: the whole lichat://koppeln link (Olaf: „per QR-Code“)
+            request = account.request_link(new.uri, poll=0.05)
+            result["number"] = request["number"]
+            result["device"] = account.confirm_link(request, poll=0.05)
+        thread = threading.Thread(target=accept)
+        thread.start()
+        number = new.agree(poll=0.05, wait=20)
+        second = Account.link_finish(self.root / "geraete" / f"{account.username}-{name}", new, name, poll=0.05, wait=20)
+        thread.join(10)
+        self.assertEqual((result["number"], result["device"]), (number, second.device_id))
+        self.assertRegex(number, r"^\d{3} \d{3}$")
         return second
+
+    def agreed(self, account, server_of_account=None):
+        """A new device and [account] up to the number, nothing confirmed yet."""
+        new, result = Account.link_open(self.url), {}
+        def ask():
+            try:
+                result["request"] = account.request_link(new.code, poll=0.05)
+            except LiChatError as error:
+                result["error"] = str(error)
+        thread = threading.Thread(target=ask)
+        thread.start()
+        try:
+            new.agree(poll=0.05, wait=5)
+        finally:
+            thread.join(10)
+        return new, result
+
+    def test_nothing_gets_in_unconfirmed(self):
+        """6c9e0340: without „Verbinden“ no device and no history; „Nicht verbinden“ ends it on both; who knows only the
+        code cannot sign in before the real device."""
+        erika = self.person("erika")
+        self.person("bernd")
+        erika.start(["bernd"])
+        new, result = self.agreed(erika)
+        self.assertEqual(result["request"]["number"], new.number)
+        self.assertEqual(new.username, "erika")
+        path = f"/v1/kopplung/{new.code}/geraet"
+        for body in ({"identity": "QUJD" * 11}, {"geheimnis": "00" * 32}):
+            with self.assertRaises(LiChatError):
+                account_module.Server(self.url).call("POST", path, body)
+        with self.assertRaises(LiChatError):
+            Account.link_finish(self.root / "geraete" / "zu-frueh", new, wait=0.2, poll=0.05)
+        self.assertEqual((len(erika.my_devices()), erika.own_group_id()), (1, None))
+        erika.reject_link(result["request"])
+        with self.assertRaisesRegex(LiChatError, "^Das andere Gerät hat abgelehnt.$"):
+            Account.link_finish(self.root / "geraete" / "abgelehnt", new, wait=1, poll=0.05)
+        with self.assertRaisesRegex(LiChatError, "^Diesen Code gibt es nicht"):
+            erika.request_link("ABCD-EF23")
+        self.assertFalse((self.root / "geraete" / "abgelehnt").exists())
+        with self.assertRaises(LiChatError):
+            erika.confirm_link(result["request"], wait=0.2, poll=0.05)
+        self.assertEqual((len(erika.my_devices()), len(erika.profiles["geraete_ok"]), erika.own_group_id()), (1, 1, None))
+
+    def test_the_number_is_the_same_everywhere(self):
+        """The same example stands in Kotlin's AccountTest."""
+        self.assertEqual(Account.link_number("AB2C-DE3F", "erika", bytes(range(32)), "11" * 32, "22" * 32), "048 423")
+
+    def test_a_server_in_between_is_noticed(self):
+        """The key comes over the server: exchanged on the way it is refused, or the numbers differ."""
+        erika = self.person("erika")
+        from lichat.account import lichat_core
+        from lichat.account import b64
+        real = erika.server.call
+        fake = bytes(lichat_core.Device("erika").identity_key())
+
+        def only_the_key(method, path, body=None, **more):
+            answer = real(method, path, body, **more)
+            return {**answer, "identity": b64(fake)} if answer.get("identity") else answer
+        erika.server.call = only_the_key
+        new, result = self.agreed(erika)
+        self.assertIn("unterwegs verändert", result["error"])
+
+        def key_and_commitment(method, path, body=None, **more):
+            answer = real(method, path, body, **more)
+            if answer.get("festlegung"):
+                answer["festlegung"] = Account.link_commitment(fake, "11" * 32)
+            return {**answer, "identity": b64(fake), "salz": "11" * 32} if answer.get("identity") else answer
+        erika.server.call = key_and_commitment
+        new, result = self.agreed(erika)
+        self.assertNotEqual(result["request"]["number"], new.number)
+
+    def test_a_device_only_the_server_knows_stays_out(self):
+        """6c9e0340: a device the server signs in by itself comes into no conversation and gets no history."""
+        from lichat.account import lichat_core
+        from lichat.account import b64
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        second = self.link(erika)
+        strange = lichat_core.Device("erika")
+        with self.app.store.lock:
+            device, token = self.app.store._add_device("erika", b64(bytes(strange.identity_key())))
+        account_module.Server(self.url, token).call("POST", "/v1/key-packages", {"key_packages": [b64(bytes(p)) for p in strange.key_packages(9)]})
+        self.assertEqual(len(erika.directory("erika")), 3)
+        second.fetch()
+        for account in (erika, second):
+            account.sync_own_devices()
+            new = account.start(["bernd"])
+            for conversation in (cid, new):
+                self.assertNotIn(device, account.chats[conversation]["roster"]["erika"])
+                self.assertEqual(len(account.device.device_keys(bytes.fromhex(conversation), "erika")), 2)
+        # a list from before this fix: whoever was signed in by then stays
+        del erika.profiles["geraete_ok"]
+        self.assertEqual(len(erika._confirmed_keys()), 3)
+
+    def test_old_server_is_never_used_the_old_way(self):
+        erika = self.person("erika")
+        calls = []
+
+        def old(method, path, body=None, **more):
+            calls.append((method, path))
+            return {}
+        erika.server.call = old
+        with self.assertRaises(LiChatError) as caught:
+            erika.request_link("AB2C-DE3F")
+        self.assertIn("aktualisiert", str(caught.exception))
+        self.assertEqual([m for m, _ in calls], ["GET"], "nichts angenommen")
 
     def test_an_unreadable_packet_is_shown_not_swallowed(self):
         """Michelle 09.10.: a packet the core refuses (here: the same one delivered twice) leaves a grey line in its
@@ -1728,10 +1837,10 @@ class Server(Base):
 
 
 class Cli(Base):
-    def run_cli(self, profile, *args):
+    def run_cli(self, profile, *args, typed=""):
         env = dict(os.environ, XDG_DATA_HOME=str(self.root / "cli"), LICHAT_SOFORT="1")
         result = subprocess.run([sys.executable, str(ROOT / "linux" / "lichat-cli"), "--profil", profile, *args],
-                                capture_output=True, text=True, env=env, timeout=60)
+                                capture_output=True, text=True, env=env, timeout=60, input=typed)
         return result.returncode, result.stdout + result.stderr
 
     def test_warten_survives_a_server_restart(self):
@@ -1801,7 +1910,7 @@ class Cli(Base):
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         first_line = second.stdout.readline()
         code = first_line.split(":")[1].split()[0]
-        self.assertIn("in allen Gesprächen", self.run_cli("erika", "geraet-hinzufuegen", code)[1])
+        self.assertIn("in allen Gesprächen", self.run_cli("erika", "geraet-hinzufuegen", code, typed="ja\n")[1])
         self.assertIn("Gekoppelt als erika", second.communicate(timeout=30)[0])
         self.assertEqual(self.run_cli("erika", "geraete")[1].count("seit "), 2)
         self.assertIn("(Laptop)", self.run_cli("anna2", "geraete")[1])

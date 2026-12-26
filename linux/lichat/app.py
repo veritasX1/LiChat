@@ -882,7 +882,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 self.link_note.set_label(error)
                 show.set_sensitive(True)
                 return
-            url, code = result
+            link, code = result, result.code
             self.linking = code
             server.set_visible(False)
             show.set_visible(False)
@@ -890,7 +890,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
             self.link_code.set_visible(True)
             # The QR code for the phone's camera (Olaf: „per QR-Code koppeln“) – the code below it to type instead.
             from .qrcodegen import QrCode
-            qr = QrCode.encode_text(Account.link_uri(url, code), QrCode.Ecc.MEDIUM)
+            qr = QrCode.encode_text(link.uri, QrCode.Ecc.MEDIUM)
             self.link_qr = qr
 
             def draw(_area, cr, width, height):
@@ -911,26 +911,41 @@ class Window(StickerUI, Adw.ApplicationWindow):
             self.link_note.set_label("Auf deinem Handy: Einstellungen › Geräte › „Gerät hinzufügen …“ und den QR-Code scannen "
                                      "oder den Code eingeben. Er gilt 10 Minuten.\n\nWarte auf dein anderes Gerät …")
 
-            def wait():
-                end = time.time() + 600
-                while not Account.link_state(url, code).get("username"):
-                    if time.time() > end or getattr(self, "linking", None) != code:
-                        raise LiChatError("Abgelaufen – noch einmal „Code anzeigen“")
-                    time.sleep(2)
-                return Account.link_finish(folder, url, code, "Ubuntu", store.create(folder) if store else None)
+            def stopped():
+                return getattr(self, "linking", None) != code
+
+            def compare(number, error):
+                """6c9e0340: both devices show the same number – „Verbinden“ is pressed on the other one."""
+                if stopped():
+                    return
+                if error:
+                    finished(None, error)
+                    return
+                area.set_visible(False)
+                self.link_code.set_label(number)
+                self.link_code.update_property([Gtk.AccessibleProperty.LABEL], [f"Prüfzahl {number}"])
+                self.link_note.set_label(f"Konto: {link.username}\n\nZeigt dein anderes Gerät dieselbe Zahl, wähle dort „Verbinden“. "
+                                         "Ist die Zahl anders oder das Konto nicht deins, brich hier ab.")
+                Worker.wait(lambda: Account.link_finish(folder, link, "Ubuntu", store.create(folder) if store else None, stopped=stopped), finished)
 
             def finished(account, error):
                 if getattr(self, "linking", None) != code:
                     return
-                if error:
-                    self.link_note.set_label(error)
-                    return
                 self.linking = None
+                if error:                       # used up, however it ended – a new one is one click away
+                    box.remove(area)
+                    self.link_code.set_visible(False)
+                    self.link_note.set_label(error)
+                    server.set_visible(True)
+                    show.set_label("Neuen Code anzeigen")
+                    show.set_visible(True)
+                    show.set_sensitive(True)
+                    return
                 self.account = account
                 if self.settings["hintergrund"] and not self.separate:
                     autostart(True)
                 self.show_main()
-            Worker.wait(wait, finished)
+            Worker.wait(lambda: link.agree(stopped=stopped), compare)
 
         def start(*_):
             show.set_sensitive(False)
@@ -952,7 +967,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         """My devices (card da5cbfcb): this one, the others with „Abmelden“ (asked twice), „Gerät hinzufügen“ with the code
         the new device shows."""
         dialog = Adw.AlertDialog(heading="Meine Geräte",
-                                 body="Ein neues Gerät liest alles, was ab dann kommt; ältere Nachrichten bleiben hier. "
+                                 body="Ein neues Gerät bekommt deinen Verlauf und liest mit, was danach kommt. "
                                       "Gerätenamen bleiben auf dem Gerät – der Server kennt sie nicht.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -995,14 +1010,47 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 return
             add.set_sensitive(False)
             note.set_label("Warte auf das neue Gerät …")
-            Worker.wait(lambda: (account.accept_link(typed), account.my_devices())[1],
-                        lambda result, error: (add.set_sensitive(True), code.set_text(""), show(result, error),
-                                               self.fill_list(), self.show_conversation()))
+
+            def done(result, error):
+                add.set_sensitive(True)
+                code.set_text("")
+                if error:
+                    note.set_label(error)
+                else:
+                    show(result)
+                self.fill_list()
+                self.show_conversation()
+
+            def compare(request, error):
+                """6c9e0340: nothing is let in before the number was compared."""
+                if error:
+                    done(None, error)
+                    return
+                self.ask_link(request, dialog, lambda yes: (
+                    note.set_label("Verbinde …"),
+                    Worker.wait(lambda: (account.confirm_link(request), account.my_devices())[1], done)) if yes else
+                    (Worker.wait(lambda: account.reject_link(request), lambda *_: None), done(None, "Nicht verbunden.")))
+            Worker.wait(lambda: account.request_link(typed), compare)
         add.connect("clicked", link)
         code.connect("activate", link)
         self.worker.do(account.my_devices, show)
         dialog.present(self)
         self.devices_dialog = dialog
+
+    def ask_link(self, request, parent, answer):
+        """The number both devices show, „Verbinden“ only by hand – Enter and closing mean no."""
+        ask = Adw.AlertDialog(heading="Neues Gerät verbinden?",
+                              body="Vergleiche die Zahl mit der auf dem neuen Gerät. Stimmt sie überein, bekommt es deinen ganzen Verlauf. "
+                                   "Zeigt es eine andere oder keine Zahl, gehört der Code nicht zu deinem Gerät.")
+        ask.set_extra_child(Gtk.Label(label=request["number"], css_classes=["lichat-code"], selectable=False))
+        ask.add_response("nein", "Nicht verbinden")
+        ask.add_response("ja", "Verbinden")
+        ask.set_response_appearance("ja", Adw.ResponseAppearance.SUGGESTED)
+        ask.set_close_response("nein")
+        ask.set_default_response("nein")
+        ask.connect("response", lambda _dialog, response: answer(response == "ja"))
+        ask.present(parent)
+        self.link_dialog = ask
 
     def sign_in(self):
         server, invite = complete_server(self.f_server.get_text()), self.f_invite.get_text().strip()

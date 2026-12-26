@@ -122,7 +122,9 @@ auf diesem Gerät, deine Gesprächspartner sehen ihre eigenen Farben.
 ## Geräte und Sicherheit
 
 **Weiteres Gerät.** Einstellungen → Meine Geräte → Gerät hinzufügen. Das neue Gerät zeigt einen QR-Code, das alte
-scannt ihn. Jedes Gerät hat eigene Schlüssel. Beim Koppeln kommt der bisherige Verlauf einmal mit, verschlüsselt
+scannt ihn. Danach zeigen beide dieselbe sechsstellige Zahl. Vergleiche sie und tippe auf dem alten Gerät auf
+„Verbinden“. Ist die Zahl anders, tippe auf „Nicht verbinden“. Auf beiden Geräten und dem Server muss die neueste
+Fassung laufen. Jedes Gerät hat eigene Schlüssel. Beim Koppeln kommt der bisherige Verlauf einmal mit, verschlüsselt
 von Gerät zu Gerät. Danach landen neue Nachrichten auf allen Geräten.
 
 **App-Sperre (Android).** Einstellungen → App-Sperre: Fingerabdruck, Gesicht oder Bildschirmsperre. Solange gesperrt,

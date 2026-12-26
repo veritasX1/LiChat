@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -88,6 +89,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
@@ -2286,14 +2288,22 @@ fun <T> saveOnLeave(value: () -> T, stored: T, save: (T) -> Unit): LeaveSaver<T>
 
 // ---------------------------------------------------------------------------------------------- settings
 
+/** Under the code field: why it did not work (Michelle 26.12. – it said nothing at all). */
+@Composable
+private fun DeviceProblem(problem: String?) {
+    if (problem != null) BasicText(problem, style = style(13f, 400, palette().red), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Assertive })
+}
+
 const val UPDATE_SUCHT = "Suche nach Update …"
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, onPreview: (Boolean) -> Unit, onPicture: () -> Unit,
                    onUnrestrict: () -> Unit, onBack: () -> Unit, look: String = "Automatisch · Blau", onLook: () -> Unit = {}, notifying: Boolean = true, onNotifications: () -> Unit = {},
                    receipts: Boolean = false, onReceipts: (Boolean) -> Unit = {}, ownName: Pair<String, String>? = null, onName: (String, String) -> Unit = { _, _ -> },
                    typing: Boolean = false, onTyping: (Boolean) -> Unit = {},
-                   devices: List<Account.OwnDevice>? = null, linking: String? = null, onAddDevice: (String) -> Unit = {},
+                   devices: List<Account.OwnDevice>? = null, linking: String? = null, deviceProblem: String? = null, onAddDevice: (String) -> Unit = {},
                    onRemoveDevice: (String) -> Unit = {}, onScanDevice: () -> Unit = {},
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
                    updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, version: String = "", updateStatus: String? = null,
@@ -2304,7 +2314,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
     var choosingKeep by remember { mutableStateOf(false) }
     val keepNames = listOf("tag" to "1 Tag", "woche" to "1 Woche", "monat" to "1 Monat", "immer" to "Immer")
     var stickerKeep by remember { mutableStateOf(runCatching { account.stickers.index().optString("behalten", "woche") }.getOrDefault("woche")) }
-    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime)).verticalScroll(rememberScrollState())) {
         Box(Modifier.fillMaxWidth().height(52.dp)) {
             BasicText("Einstellungen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
@@ -2394,6 +2404,8 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
         // Several devices per person (card da5cbfcb): the list, „Gerät hinzufügen“ with the new device's code, sign out others.
         var adding by remember { mutableStateOf(false) }
         var code by remember { mutableStateOf("") }
+        // linked: the field closes; a wrong code stays there to be put right
+        LaunchedEffect(linking) { if (linking == null && deviceProblem == null) { adding = false; code = "" } }
         var confirm by remember { mutableStateOf<String?>(null) }
         // 32c97057: own stickers from photos go after this time without use (pinned ones and packs stay)
         Section("STICKER", footer = "Eigene Sticker aus Fotos verschwinden nach dieser Zeit ohne Benutzung – angeheftete (★) und Pakete bleiben, bis du sie entfernst.") {
@@ -2404,8 +2416,8 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                 BasicText(keepNames.toMap()[stickerKeep] ?: "1 Woche", style = style(17f, 400, colors.secondary))
             }
         }
-        Section("GERÄTE", footer = "Auf dem neuen Gerät „Mit vorhandenem Gerät verbinden“ wählen – es zeigt einen Code. Es liest alles, was ab dann " +
-            "kommt; ältere Nachrichten bleiben auf deinen bisherigen Geräten. Gerätenamen bleiben auf dem Gerät, der Server kennt sie nicht.") {
+        Section("GERÄTE", footer = "Auf dem neuen Gerät „Mit vorhandenem Gerät verbinden“ wählen – es zeigt einen Code. Es bekommt deinen Verlauf und " +
+            "liest mit, was danach kommt. Gerätenamen bleiben auf dem Gerät, der Server kennt sie nicht.") {
             devices.orEmpty().forEachIndexed { i, d ->
                 if (i > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2424,13 +2436,22 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             when {
                 linking != null -> BasicText(linking, style = style(17f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                adding -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BasicTextField(code, { code = it.uppercase().take(12) }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii), textStyle = style(17f, 400, colors.label),
-                        cursorBrush = SolidColor(colors.accent), modifier = Modifier.weight(1f).padding(vertical = 6.dp).semantics { contentDescription = "Code vom neuen Gerät" },
-                        decorationBox = { inner -> if (code.isEmpty()) BasicText("Code vom neuen Gerät", style = style(17f, 400, colors.placeholder)); inner() })
-                    TextButton("Verbinden", colors.accent, 600, enabled = code.replace("-", "").length >= 8) { adding = false; onAddDevice(code.trim()); code = "" }
+                adding -> {
+                    // the whole of it above the keyboard, not only the line with the cursor (Michelle 26.12.)
+                    val view = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                    val keyboard = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+                    LaunchedEffect(keyboard, deviceProblem) { if (keyboard > 0 || deviceProblem != null) view.bringIntoView() }
+                    Column(Modifier.bringIntoViewRequester(view)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BasicTextField(code, { code = it.uppercase().take(12) }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii), textStyle = style(17f, 400, colors.label),
+                                cursorBrush = SolidColor(colors.accent), modifier = Modifier.weight(1f).padding(vertical = 6.dp).semantics { contentDescription = "Code vom neuen Gerät" },
+                                decorationBox = { inner -> if (code.isEmpty()) BasicText("Code vom neuen Gerät", style = style(17f, 400, colors.placeholder)); inner() })
+                            TextButton("Verbinden", colors.accent, 600, enabled = code.replace("-", "").length >= 8) { onAddDevice(code.trim()) }
+                        }
+                        DeviceProblem(deviceProblem)
+                    }
                 }
-                else -> Unit
+                else -> DeviceProblem(deviceProblem)
             }
             if (linking == null && adding) {
                 Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
@@ -2513,8 +2534,30 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
 
 private const val SERVER_PLACEHOLDER = "https://…"
 
+/** „Neues Gerät verbinden?“ (6c9e0340): the number to compare with the new device; everything but „Verbinden“ means no. */
 @Composable
-fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, onLink: (String) -> Unit = {}, onLinkCancel: () -> Unit = {},
+fun LinkConfirm(number: String, onConnect: () -> Unit, onReject: () -> Unit) {
+    val colors = palette()
+    androidx.activity.compose.BackHandler(onBack = onReject)
+    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)).clickable(onClick = onReject), contentAlignment = Alignment.Center) {
+        Column(Modifier.liDialogFlaeche().padding(32.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).clickable(enabled = false) {}.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText("Neues Gerät verbinden?", style = style(17f, 600, colors.label))
+            BasicText(number, style = style(40f, 700, colors.label).copy(letterSpacing = androidx.compose.ui.unit.TextUnit(2f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                modifier = Modifier.padding(vertical = 12.dp).semantics { contentDescription = "Prüfzahl ${number.toList().joinToString(" ")}" })
+            BasicText("Vergleiche die Zahl mit der auf dem neuen Gerät. Stimmt sie überein, bekommt es deinen ganzen Verlauf. " +
+                "Zeigt es eine andere oder keine Zahl, gehört der Code nicht zu deinem Gerät.",
+                style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center))
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton("Nicht verbinden", colors.accent, 600, onClick = onReject)
+                TextButton("Verbinden", colors.accent, onClick = onConnect)
+            }
+        }
+    }
+}
+
+@Composable
+fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkNumber: Pair<String, String>? = null, onLink: (String) -> Unit = {}, onLinkCancel: () -> Unit = {},
                 suggestions: List<String> = emptyList(), scannedInvite: Pair<String, String>? = null, onScanInvite: () -> Unit = {},
                 onSignIn: (String, String, String, String, String) -> Unit) {
     val colors = palette()
@@ -2522,6 +2565,8 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, onLin
     // and nothing goes out before „Anmelden“.
     var server by remember { mutableStateOf("") }
     var linkMode by remember { mutableStateOf(false) }
+    var hadCode by remember { mutableStateOf(false) }
+    LaunchedEffect(linkCode) { if (linkCode != null) hadCode = true }
     if (linkMode || linkCode != null) {
         // A second device (card da5cbfcb): this one shows a code, the existing device accepts it – like Signal.
         Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime))
@@ -2542,8 +2587,16 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, onLin
                 val ready = !busy && io.github.veritasx1.lichat.core.completeServer(server).length > 8
                 Box(Modifier.padding(16.dp).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(if (ready) colors.mine else colors.fill)
                     .clickable(enabled = ready, role = Role.Button) { server = io.github.veritasx1.lichat.core.completeServer(server); onLink(server) }, contentAlignment = Alignment.Center) {
-                    BasicText("Code anzeigen", style = style(17f, 600, if (ready) colors.onMine else colors.tertiary))
+                    BasicText(if (hadCode) "Neuen Code anzeigen" else "Code anzeigen", style = style(17f, 600, if (ready) colors.onMine else colors.tertiary))
                 }
+            } else if (linkNumber != null) {
+                // 6c9e0340: both devices show the same number – „Verbinden“ is pressed on the other one.
+                BasicText(linkNumber.first, style = style(48f, 700, colors.label).copy(letterSpacing = androidx.compose.ui.unit.TextUnit(3f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                    modifier = Modifier.padding(16.dp).semantics { contentDescription = "Prüfzahl ${linkNumber.first.toList().joinToString(" ")}" })
+                BasicText("Konto: ${linkNumber.second}", style = style(17f, 600, colors.label), modifier = Modifier.padding(bottom = 12.dp))
+                BasicText("Zeigt dein anderes Gerät dieselbe Zahl, wähle dort „Verbinden“. Ist die Zahl anders oder das Konto nicht deins, brich hier ab.",
+                    style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp))
+                if (problem != null) BasicText(problem, style = style(13f, 400, colors.red).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(16.dp))
             } else {
                 QrCode(io.github.veritasx1.lichat.core.Account.linkUri(server, linkCode), Modifier.padding(top = 8.dp).size(220.dp)
                     .semantics { contentDescription = "QR-Code zum Koppeln" })
@@ -2554,7 +2607,7 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, onLin
                 BasicText(if (busy) "Warte auf dein anderes Gerät …" else "", style = style(15f, 400, colors.secondary), modifier = Modifier.padding(16.dp))
                 if (problem != null) BasicText(problem, style = style(13f, 400, colors.red).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(16.dp))
             }
-            TextButton("Abbrechen", colors.accent) { linkMode = false; onLinkCancel() }
+            TextButton("Abbrechen", colors.accent) { linkMode = false; hadCode = false; onLinkCancel() }
         }
         return
     }

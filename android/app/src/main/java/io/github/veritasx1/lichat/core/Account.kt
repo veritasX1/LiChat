@@ -341,6 +341,44 @@ internal fun unseal(key: ByteArray, magic: ByteArray, sealed: ByteArray): ByteAr
     return cipher.doFinal(sealed, magic.size + 12, sealed.size - magic.size - 12)
 }
 
+/** The new device's side of a link: asks for a code, then agrees on the number (see [Account.linkNumber]). */
+class NewLink(address: String) {
+    val server = Server(address)
+    private val secret = Account.random64()
+    val code: String
+    var username = ""; private set
+    var device: Device? = null; private set
+
+    init {
+        val answer = server.call("POST", "/v1/kopplung", JSONObject()
+            .put("nachweis", java.security.MessageDigest.getInstance("SHA-256").digest(secret.toByteArray()).hex()))
+        if (answer.optInt("fassung") != 2) throw LiChatException(Account.LINK_TOO_OLD)
+        code = answer.getString("code")
+    }
+
+    private val opened = System.nanoTime()
+
+    val uri get() = Account.linkUri(server.url, code)
+
+    /** The code is gone although an existing device had taken it: it said no – or its ten minutes are over. */
+    fun gone() = if (System.nanoTime() - opened < 590_000_000_000) Account.LINK_REJECTED else Account.LINK_EXPIRED
+
+    fun step(name: String, body: JSONObject): JSONObject =
+        server.call("POST", "/v1/kopplung/${URLEncoder.encode(code, "UTF-8")}/$name", body.put("geheimnis", secret))
+
+    /** Step 2: waits until an existing device took the code, then returns the number both show now. */
+    fun agree(waitS: Long = 600, pollMs: Long = 1000, stopped: () -> Boolean = { false }): String {
+        username = Account.linkWait(server, code, "username", waitS, pollMs, stopped).getString("username")
+        val mine = Device(username).also { device = it }
+        val identity = mine.identityKey()
+        val salt = Account.random64()
+        step("festlegung", JSONObject().put("festlegung", Account.linkCommitment(identity, salt)))
+        val nonce = Account.linkWait(server, code, "zufall", 60, pollMs, stopped, ::gone).getString("zufall")
+        step("schluessel", JSONObject().put("identity", b64(identity)).put("salz", salt))
+        return Account.linkNumber(code, username, identity, salt, nonce)
+    }
+}
+
 class Account(val folder: File, private val key: ByteArray) {
     val info: JSONObject
     val device: Device
@@ -443,8 +481,10 @@ class Account(val folder: File, private val key: ByteArray) {
             writePrivate(File(folder, "state.bin"), device.save(key))
             writePrivate(File(folder, "token.bin"), seal(key, TOKEN_MAGIC, JSONObject().put("token", answer.getString("token")).toString().toByteArray()))
             writePrivate(File(folder, "account.json"), info.toString(1).toByteArray())
+            val identity = b64(device.identityKey())
             device.close()
             val account = Account(folder, key)
+            account.profiles.put("geraete_ok", JSONArray().put(identity))
             account.save()
             account.server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })))
             account.server.call("PUT", "/v1/key-packages/last-resort", JSONObject().put("key_package", b64(reserve)))
@@ -501,27 +541,62 @@ class Account(val folder: File, private val key: ByteArray) {
             return (query["server"] ?: "") to code
         }
 
-        /** New device, step 1: (server url, code to show). */
-        fun linkOpen(server: String): Pair<String, String> {
-            val anonymous = Server(server)
-            return anonymous.url to anonymous.call("POST", "/v1/kopplung", JSONObject()).getString("code")
+        // Linking a second device (da5cbfcb, since 6c9e0340 bound to that device and confirmed). The new one shows a code;
+        // both then show the same six digits, made from its key, and only „Verbinden“ on the existing one lets it in. The
+        // key is fixed before the existing device adds its random value: a server in between cannot try keys until the
+        // digits match. The twin of Python's NewLink/request_link – the same texts are hashed.
+
+        const val LINK_TOO_OLD = "Dein LiChat-Server kann das sichere Koppeln noch nicht – er muss zuerst aktualisiert werden"
+        const val LINK_REJECTED = "Das andere Gerät hat abgelehnt."
+        const val LINK_EXPIRED = "Der Code ist abgelaufen."
+        const val LINK_UNKNOWN = "Diesen Code gibt es nicht oder er ist abgelaufen. Vergleiche ihn mit dem neuen Gerät oder zeige dort einen neuen an."
+
+        private fun digest(vararg lines: String) = java.security.MessageDigest.getInstance("SHA-256").digest(lines.joinToString("\n").toByteArray())
+        fun random64(): String = ByteArray(32).also { SecureRandom().nextBytes(it) }.hex()
+
+        /** The six digits both devices show. */
+        fun linkNumber(code: String, username: String, identity: ByteArray, salt: String, nonce: String): String {
+            val plain = code.uppercase().filter { it.isLetterOrDigit() }
+            val number = java.math.BigInteger(1, digest("LiChat-Kopplung-2", plain, username, b64(identity), salt, nonce).copyOf(8))
+                .mod(java.math.BigInteger.valueOf(1_000_000)).toInt()
+            return "%03d %03d".format(java.util.Locale.ROOT, number / 1000, number % 1000)
         }
 
-        /** {} while waiting, {username} once accepted, {username, device} once signed in. */
-        fun linkState(server: String, code: String): JSONObject = Server(server).call("GET", "/v1/kopplung/${URLEncoder.encode(code, "UTF-8")}")
+        fun linkCommitment(identity: ByteArray, salt: String): String = digest("LiChat-Festlegung-2", b64(identity), salt).hex()
 
-        /** New device, step 3 (after an existing device accepted): own keys for that name, signed in once. The name stays
-         *  on this device – never on the server (Michelle). */
-        fun linkFinish(folder: File, server: String, code: String, name: String, key: ByteArray): Account {
+        private fun linkPath(code: String) = "/v1/kopplung/${URLEncoder.encode(code, "UTF-8")}"
+
+        /** The link's state as soon as the other side did its step ([field] is there). */
+        fun linkWait(server: Server, code: String, field: String, waitS: Long, pollMs: Long, stopped: () -> Boolean = { false },
+                     gone: () -> String = { LINK_EXPIRED }): JSONObject {
+            val end = System.currentTimeMillis() + waitS * 1000
+            while (true) {
+                val state = linkState(server, code, gone)
+                if (state.optInt("fassung") != 2) throw LiChatException(LINK_TOO_OLD)
+                if (state.has(field)) return state
+                if (stopped()) throw LiChatException("Abgebrochen")
+                if (System.currentTimeMillis() > end) throw LiChatException("Abgelaufen – bitte noch einmal beginnen")
+                Thread.sleep(pollMs)
+            }
+        }
+
+        private fun linkState(server: Server, code: String, gone: () -> String): JSONObject = try { server.call("GET", linkPath(code)) }
+            catch (e: LiChatException) { throw if (e.message.orEmpty().endsWith("(404)")) LiChatException(gone()) else e }
+
+        /** New device, step 3: once the existing device said „Verbinden“ – signed in with the key whose number was shown.
+         *  The name stays on this device – never on the server (Michelle). */
+        fun linkFinish(folder: File, link: NewLink, name: String, waitS: Long = 600, pollMs: Long = 1000, stopped: () -> Boolean = { false },
+                       newKey: () -> ByteArray): Account {
             if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon ein Konto")
-            val anonymous = Server(server)
-            val path = "/v1/kopplung/${URLEncoder.encode(code, "UTF-8")}"
-            val username = anonymous.call("GET", path).optString("username")
-            if (username.isEmpty()) throw LiChatException("Noch nicht angenommen – auf dem anderen Gerät „Gerät hinzufügen“ und den Code eingeben")
+            linkWait(link.server, link.code, "bestaetigt", waitS, pollMs, stopped, link::gone)
+            val device = link.device ?: throw LiChatException("Noch nicht verglichen")
+            val username = link.username
+            val answer = link.step("geraet", JSONObject())
+            if (answer.getString("username") != username) throw LiChatException("Der Server nennt ein anderes Konto – nicht verbunden")
             folder.mkdirs()
-            val device = Device(username)
-            val answer = anonymous.call("POST", "$path/geraet", JSONObject().put("identity", b64(device.identityKey())))
-            val info = JSONObject().put("server", anonymous.url).put("username", username)
+            val key = newKey()
+            val identity = b64(device.identityKey())
+            val info = JSONObject().put("server", link.server.url).put("username", username)
                 .put("device", answer.getString("device"))
             val packages = device.keyPackages(SUPPLY.toUInt())
             val reserve = device.lastResortKeyPackage()
@@ -531,6 +606,7 @@ class Account(val folder: File, private val key: ByteArray) {
             device.close()
             val account = Account(folder, key)
             account.profiles.put("gekoppelt", System.currentTimeMillis() / 1000)
+            account.profiles.put("geraete_ok", JSONArray().put(identity))     // my others come with my devices' own group
             if (name.isNotBlank()) account.profiles.put("geraetename", name.trim().take(40))
             account.save()
             account.server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })))
@@ -541,26 +617,80 @@ class Account(val folder: File, private val key: ByteArray) {
 
     data class OwnDevice(val id: String, val since: Long, val isThis: Boolean, val name: String)
 
-    /** Existing device: that code is my new device – waits until it signed in, then puts it into every conversation. */
-    fun acceptLink(typed: String, waitS: Long = 600, pollMs: Long = 2000): String {
+    /** A device that wants to join: the number to compare, and the key it stands for. */
+    class LinkRequest(val code: String, val number: String, val identity: ByteArray)
+
+    /** Existing device, step 1: that code may be my new device. Nothing is let in by this – first the number is compared. */
+    fun requestLink(typed: String, waitS: Long = 60, pollMs: Long = 1000): LinkRequest {
         // typed, or the scanned lichat://koppeln link
         val code = parseLinkUri(typed)?.let { (other, code) ->
             if (other.isNotEmpty() && other.trimEnd('/') != server.url.trimEnd('/')) throw LiChatException("Das neue Gerät hat einen anderen Server gewählt")
             code
         } ?: typed.trim()
-        server.call("POST", "/v1/kopplung/annehmen", JSONObject().put("code", code))
-        val end = System.currentTimeMillis() + waitS * 1000
-        while (System.currentTimeMillis() < end) {
-            val state = server.call("GET", "/v1/kopplung/${URLEncoder.encode(code, "UTF-8")}")
-            state.optString("device").takeIf { it.isNotEmpty() }?.let {
-                syncOwnDevices()
-                ownGroup()            // my devices' private group (holds the new one now)
-                sendHistory(it)       // Olaf: „synchronisieren sich einmal und bleiben dann synchronisiert“
-                return it
-            }
-            Thread.sleep(pollMs)
+        // An old server would let the device in with the next call already.
+        if (linkState(server, code) { LINK_UNKNOWN }.optInt("fassung") != 2) throw LiChatException(LINK_TOO_OLD)
+        server.call("POST", "/v1/kopplung/annehmen", JSONObject().put("code", code).put("fassung", 2))
+        try {
+            val commitment = linkWait(server, code, "festlegung", waitS, pollMs).getString("festlegung")
+            val nonce = random64()
+            server.call("POST", "${linkPath(code)}/zufall", JSONObject().put("zufall", nonce))
+            val state = linkWait(server, code, "identity", waitS, pollMs)
+            val identity = unb64(state.getString("identity"))
+            val salt = state.optString("salz")
+            if (linkCommitment(identity, salt) != commitment)
+                throw LiChatException("Der Schlüssel des neuen Geräts wurde unterwegs verändert – nicht verbunden")
+            return LinkRequest(code, linkNumber(code, username, identity, salt, nonce), identity)
+        } catch (e: Exception) {
+            rejectLink(code)
+            throw e
         }
-        throw LiChatException("Das neue Gerät hat sich nicht gemeldet – noch einmal versuchen")
+    }
+
+    /** „Nicht verbinden“: the code is gone, the new device learns it. Without a connection it runs out by itself. */
+    fun rejectLink(code: String) {
+        try { server.call("POST", "${linkPath(code)}/ablehnen", JSONObject()) } catch (e: LiChatException) { }
+    }
+
+    /** „Verbinden“: exactly the key whose number was compared gets in, then into every conversation, and only now the
+     *  history goes to it. Returns the new device's id. */
+    fun confirmLink(request: LinkRequest, waitS: Long = 60, pollMs: Long = 1000): String {
+        val key = b64(request.identity)
+        val before = confirmedKeys()
+        synchronized(lock) { profiles.put("geraete_ok", JSONArray((before + key).distinct().sorted())); save() }
+        val id = try {
+            server.call("POST", "${linkPath(request.code)}/bestaetigen", JSONObject().put("identity", key))
+            val id = linkWait(server, request.code, "device", waitS, pollMs).getString("device")
+            if (directory(username)[id]?.contentEquals(request.identity) != true) throw LiChatException("Angemeldet hat sich ein anderes Gerät – nicht verbunden")
+            id
+        } catch (e: Exception) {
+            synchronized(lock) { profiles.put("geraete_ok", JSONArray(before)); save() }
+            throw e
+        }
+        syncOwnDevices()
+        ownGroup()            // my devices' private group (holds the new one now)
+        sendHistory(id)       // Olaf: „synchronisieren sich einmal und bleiben dann synchronisiert“
+        return id
+    }
+
+    /** Keys of my devices let in on this one. From before 6c9e0340 there is no list: those signed in by then count. */
+    fun confirmedKeys(): List<String> {
+        if (!profiles.has("geraete_ok")) {
+            val listed = directory(username).values.map { b64(it) }
+            synchronized(lock) {
+                if (!profiles.has("geraete_ok")) {
+                    profiles.put("geraete_ok", JSONArray((listed + b64(device.identityKey())).distinct().sorted()))
+                    save()
+                }
+            }
+        }
+        return profiles.getJSONArray("geraete_ok").let { a -> (0 until a.length()).map { a.getString(it) } }
+    }
+
+    /** The devices that belong into my conversations: confirmed here, or in my devices' own group (confirmed on another one
+     *  of mine). What the server lists beyond that is never taken in – it could name a device of its own. */
+    private fun myKeys(): Set<String> {
+        val group = ownGroupId()?.let { cid -> try { device.deviceKeys(cid.unhex(), username).map { b64(it) } } catch (e: CoreException) { emptyList() } }
+        return confirmedKeys().toSet() + group.orEmpty()
     }
 
     // ------------------------------------------------------------------------------------------ my devices' own group
@@ -577,7 +707,8 @@ class Account(val folder: File, private val key: ByteArray) {
         val listed = directory(username)
         val packages = mutableListOf<ByteArray>()
         val devices = mutableListOf<String>()
-        for (id in (listed.keys - deviceId).sorted()) {
+        val mine = myKeys()
+        for (id in listed.filter { (id, key) -> id != deviceId && b64(key) in mine }.keys.sorted()) {
             val claimed = server.call("POST", "/v1/key-packages/${URLEncoder.encode(username, "UTF-8")}", JSONObject().put("device", id)).getJSONArray("key_packages")
             for (i in 0 until claimed.length()) {
                 val item = claimed.getJSONObject(i)
@@ -622,7 +753,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 list.put(c, JSONObject().put("title", chat.optString("title")).put("bild", chat.opt("bild") ?: JSONObject.NULL)
                     .put("stumm", chat.optBoolean("stumm")).put("messages", chat.getJSONArray("messages")))
             }
-            val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt") }
+            val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt") }
             JSONObject().put("chats", list).put("profile", profile).toString().toByteArray()
         }
         val deflater = java.util.zip.Deflater(9)
@@ -728,6 +859,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun syncOwnDevices(): Int {
         val listed = directory(username)
         val listedKeys = listed.values.toList()
+        val mine = myKeys()
         var changed = 0
         for (cid in chats.keys().asSequence().toList()) {
             val chat = chat(cid)
@@ -749,7 +881,7 @@ class Account(val folder: File, private val key: ByteArray) {
             }
             val packages = mutableListOf<ByteArray>()
             val adding = mutableListOf<String>()
-            for (id in (listed.keys - have).sorted()) {
+            for (id in listed.filter { (id, key) -> id !in have && b64(key) in mine }.keys.sorted()) {
                 val claimed = server.call("POST", "/v1/key-packages/${URLEncoder.encode(username, "UTF-8")}", JSONObject().put("device", id))
                     .getJSONArray("key_packages")
                 for (i in 0 until claimed.length()) {

@@ -48,6 +48,10 @@ class Store:
         self.path = self.dir / "lichat.db"
         self.local = threading.local()
         self.db.execute("PRAGMA journal_mode=WAL")
+        # Codes live 10 minutes: a table from before 6c9e0340 is simply made anew.
+        columns = [row[1] for row in self.db.execute("PRAGMA table_info(links)")]
+        if columns and "proof" not in columns:
+            self.db.execute("DROP TABLE links")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, expires REAL NOT NULL, note TEXT);
             CREATE TABLE IF NOT EXISTS accounts (username TEXT PRIMARY KEY, created REAL NOT NULL);
@@ -68,7 +72,9 @@ class Store:
             -- Attachments (card 9780f3a0): encrypted on the phone, the server keeps opaque bytes – no name, no type.
             -- Linking another own device (card da5cbfcb): the new device opens a code, an existing device accepts it for
             -- its account, then the new device signs in once. 10 minutes; nothing secret is kept here.
-            CREATE TABLE IF NOT EXISTS links (code TEXT PRIMARY KEY, username TEXT, device TEXT, expires REAL NOT NULL);
+            -- Since 6c9e0340 bound to the device that asked (proof) and confirmed by the one that accepted (acceptor).
+            CREATE TABLE IF NOT EXISTS links (code TEXT PRIMARY KEY, username TEXT, device TEXT, expires REAL NOT NULL,
+                proof TEXT NOT NULL, acceptor TEXT, commitment TEXT, nonce TEXT, identity TEXT, salt TEXT, confirmed INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS attachments (
                 id TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
                 size INTEGER NOT NULL, created REAL NOT NULL);
@@ -171,39 +177,75 @@ class Store:
 
     # Linking a device (card da5cbfcb) ---------------------------------------------------------------
 
-    def link_open(self, minutes=10):
+    # Linking (6c9e0340). The new device leaves the hash of a secret when it asks for the code: only who knows the secret
+    # goes on – hearing or seeing the code is not enough. Then both sides agree on a number to compare: the new device
+    # fixes its key first (commitment), the existing one answers with a random value, only then the key is shown. So
+    # nobody in between, this server included, can try keys until the six digits match. Each step happens once.
+
+    def link_open(self, proof, minutes=10):
         """A new device asks to join an account: a code to show (QR + 8 signs), nobody's yet."""
         code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(4)) + "-" + "".join(secrets.choice(INVITE_ALPHABET) for _ in range(4))
         with self.lock:
             self.db.execute("DELETE FROM links WHERE expires < ?", (self.clock(),))
-            self.db.execute("INSERT INTO links (code, expires) VALUES (?, ?)", (code, self.clock() + minutes * 60))
+            self.db.execute("INSERT INTO links (code, expires, proof) VALUES (?, ?, ?)", (code, self.clock() + minutes * 60, proof))
         return code
 
-    def link_accept(self, code, username):
-        """An existing device of [username] says: that code is my new device. False when unknown, expired or taken."""
-        key = invite_key(code)
+    def _link_step(self, code, sql, values, where):
+        """One step of a link that is still valid – True when exactly this step was due."""
         with self.lock:
-            row = self.db.execute("SELECT username, expires FROM links WHERE code = ?", (key,)).fetchone()
-            if row is None or row[1] < self.clock() or row[0]:
-                return False
-            self.db.execute("UPDATE links SET username = ? WHERE code = ?", (username, key))
-            return True
+            done = self.db.execute(f"UPDATE links SET {sql} WHERE code = ? AND expires >= ? AND {where[0]}",
+                                   (*values, invite_key(code), self.clock(), *where[1:]))
+            return done.rowcount == 1
+
+    def link_accept(self, code, username, acceptor):
+        """An existing device of [username] says: that code may be my new device. False when unknown, expired or taken.
+        Nothing is signed in by this. There are always 5 more minutes to compare the number."""
+        return self._link_step(code, "username = ?, acceptor = ?, expires = MAX(expires, ?)",
+                               (username, acceptor, self.clock() + 300), ("username IS NULL",))
+
+    def link_commit(self, code, secret, commitment):
+        return self._link_step(code, "commitment = ?", (commitment,),
+                               ("proof = ? AND username IS NOT NULL AND commitment IS NULL", token_hash(secret)))
+
+    def link_nonce(self, code, acceptor, nonce):
+        return self._link_step(code, "nonce = ?", (nonce,), ("acceptor = ? AND commitment IS NOT NULL AND nonce IS NULL", acceptor))
+
+    def link_key(self, code, secret, identity, salt):
+        return self._link_step(code, "identity = ?, salt = ?", (identity, salt),
+                               ("proof = ? AND nonce IS NOT NULL AND identity IS NULL", token_hash(secret)))
+
+    def link_confirm(self, code, acceptor, identity):
+        """„Verbinden“ on the existing device – for exactly the key whose number was compared."""
+        return self._link_step(code, "confirmed = 1", (), ("acceptor = ? AND identity = ? AND confirmed = 0", acceptor, identity))
+
+    def link_reject(self, code, acceptor):
+        with self.lock:
+            return self.db.execute("DELETE FROM links WHERE code = ? AND acceptor = ? AND device IS NULL",
+                                   (invite_key(code), acceptor)).rowcount == 1
 
     def link_state(self, code):
-        """{} while waiting, {username} once accepted, {username, device} once the new device signed in; None if gone."""
-        row = self.db.execute("SELECT username, device, expires FROM links WHERE code = ?", (invite_key(code),)).fetchone()
-        if row is None or row[2] < self.clock():
+        """What both sides need for the next step; None if gone. Never the secret's hash."""
+        row = self.db.execute("SELECT username, commitment, nonce, identity, salt, confirmed, device, expires FROM links WHERE code = ?",
+                              (invite_key(code),)).fetchone()
+        if row is None or row[7] < self.clock():
             return None
-        return {k: v for k, v in (("username", row[0]), ("device", row[1])) if v}
+        names = ("username", "festlegung", "zufall", "identity", "salz", "bestaetigt", "device")
+        state = {k: v for k, v in zip(names, row) if v}
+        # The device is named once its key packages lie here (the last resort comes last): the other side takes it into the
+        # conversations at that moment, and without packages it stayed outside – no group, no history, no error.
+        if "device" in state and not self.db.execute("SELECT 1 FROM last_resort WHERE device = ?", (state["device"],)).fetchone():
+            del state["device"]
+        return state
 
-    def link_finish(self, code, identity):
-        """The new device signs in with its own key – once. (device, token, username) or None."""
+    def link_finish(self, code, secret):
+        """The new device signs in with the confirmed key – once. (device, token, username) or None."""
         key = invite_key(code)
         with self.lock:
-            row = self.db.execute("SELECT username, device, expires FROM links WHERE code = ?", (key,)).fetchone()
-            if row is None or row[2] < self.clock() or not row[0] or row[1]:
+            row = self.db.execute("SELECT username, identity FROM links WHERE code = ? AND expires >= ? AND proof = ? AND confirmed = 1 "
+                                  "AND device IS NULL", (key, self.clock(), token_hash(secret))).fetchone()
+            if row is None:
                 return None
-            device, token = self._add_device(row[0], identity)
+            device, token = self._add_device(row[0], row[1])
             self.db.execute("UPDATE links SET device = ? WHERE code = ?", (device, key))
             return device, token, row[0]
 
@@ -369,8 +411,8 @@ class Store:
         if written != size:
             part.unlink(missing_ok=True)
             raise EOFError("unvollständig")
-        part.rename(folder / attachment)
-        with self.lock:
+        with self.lock:      # name and row together: „forget_orphans“ in between took a finished upload for an orphan
+            part.rename(folder / attachment)
             self.db.execute("INSERT INTO attachments VALUES (?, ?, ?, ?)", (attachment, device, size, self.clock()))
         return attachment
 
@@ -412,7 +454,14 @@ class Store:
         folder = self.dir / "anhaenge"
         if not folder.exists():
             return
-        known = {row[0] for row in self.db.execute("SELECT id FROM attachments")}
-        for path in folder.iterdir():
-            if path.name not in known and not (path.name.endswith(".teil") and path.stat().st_mtime > self.clock() - 3600):
-                path.unlink(missing_ok=True)
+        with self.lock:
+            known = {row[0] for row in self.db.execute("SELECT id FROM attachments")}
+            for path in folder.iterdir():
+                if path.name in known:
+                    continue
+                try:         # an upload under way stays; the file's time is the computer's, not self.clock
+                    running = path.name.endswith(".teil") and path.stat().st_mtime > time.time() - 3600
+                except FileNotFoundError:
+                    continue
+                if not running:
+                    path.unlink(missing_ok=True)

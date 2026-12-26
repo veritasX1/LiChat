@@ -2,9 +2,12 @@
 Run:  cd server && python3 -m unittest discover -s tests -v"""
 
 import base64
+import contextlib
 import io
 import json
+import logging
 import os
+import runpy
 import sqlite3
 import sys
 import tempfile
@@ -38,6 +41,8 @@ class ApiTest(unittest.TestCase):
         self.app = create_app(self.tmp.name, clock=self.clock)
 
     def tearDown(self):
+        with self.app.purging:      # the hourly clean-up may still run beside the last request
+            pass
         self.app.store.db.close()
         self.tmp.cleanup()
 
@@ -78,24 +83,77 @@ class ApiTest(unittest.TestCase):
 
     # Registration --------------------------------------------------------------------------------
 
+    def open_link(self, secret):
+        import hashlib
+        status, opened = self.call("POST", "/v1/kopplung", {"nachweis": hashlib.sha256(secret.encode()).hexdigest()}, ip="198.51.100.9")
+        self.assertEqual((status, opened.get("fassung")), (200, 2))
+        return opened["code"]
+
+    def test_link_rejected_and_old_apps(self):
+        """6c9e0340: „Nicht verbinden“ takes the code away; an app from before never links without the confirmation; a
+        database with the old table keeps everything else."""
+        _, erika = self.account("erika")
+        _, bernd = self.account("bernd")
+        code = self.open_link("5e" * 32)
+        self.assertEqual(self.call("POST", "/v1/kopplung", {}, ip="198.51.100.9")[0], 426)
+        status, answer = self.call("POST", "/v1/kopplung/annehmen", {"code": code}, token=erika)
+        self.assertEqual(status, 426)
+        self.assertIn("aktualisieren", answer["error"])
+        self.assertEqual(self.call("GET", f"/v1/kopplung/{code}"), (200, {"fassung": 2}), "nicht angenommen")
+        self.call("POST", "/v1/kopplung/annehmen", {"code": code, "fassung": 2}, token=erika)
+        self.assertEqual(self.call("POST", f"/v1/kopplung/{code}/ablehnen", {}, token=bernd)[1], {"ok": False})
+        self.assertEqual(self.call("POST", f"/v1/kopplung/{code}/ablehnen", {}, token=erika)[1], {"ok": True})
+        self.assertEqual(self.call("GET", f"/v1/kopplung/{code}")[0], 404)
+        db = self.app.store.db
+        db.execute("DROP TABLE links")
+        db.execute("CREATE TABLE links (code TEXT PRIMARY KEY, username TEXT, device TEXT, expires REAL NOT NULL)")
+        again = type(self.app.store)(self.app.store.dir, self.clock)
+        self.assertTrue(again.link_open("aa" * 32))
+        self.assertEqual(len(again.devices("erika")), 1)
+
     def test_link_a_second_device(self):
         """Card da5cbfcb: the new device opens a code, an existing device accepts it, the new one signs in – once, in time,
         with its own key; then it is in the directory with its name, can be claimed alone and signed out from the other."""
         anna_device, erika = self.account("erika")
-        status, opened = self.call("POST", "/v1/kopplung", ip="198.51.100.9")
-        self.assertEqual(status, 200)
-        code = opened["code"]
-        self.assertEqual(self.call("GET", f"/v1/kopplung/{code}"), (200, {}))
-        self.assertEqual(self.call("POST", f"/v1/kopplung/{code}/geraet", {"identity": b64(b"neu" * 12)})[0], 409, "erst annehmen")
-        self.assertEqual(self.call("POST", "/v1/kopplung/annehmen", {"code": code.lower().replace("-", "")}, token=erika)[0], 200)
         _, bernd = self.account("bernd")
-        self.assertEqual(self.call("POST", "/v1/kopplung/annehmen", {"code": code}, token=bernd)[0], 404, "schon vergeben")
-        self.assertEqual(self.call("GET", f"/v1/kopplung/{code}"), (200, {"username": "erika"}))
-        status, signed = self.call("POST", f"/v1/kopplung/{code}/geraet", {"identity": b64(b"neu" * 12), "name": "Erika Laptop"})
+        secret, identity = "5e" * 32, b64(b"neu" * 12)
+        code = self.open_link(secret)
+        step = lambda name, body, token=None: self.call("POST", f"/v1/kopplung/{code}/{name}", body, token=token)[0]
+        state = lambda: self.call("GET", f"/v1/kopplung/{code}")[1]
+        self.assertEqual(state(), {"fassung": 2})
+        self.assertEqual(step("geraet", {"geheimnis": secret}), 409, "erst annehmen")
+        self.assertEqual(step("festlegung", {"geheimnis": secret, "festlegung": "aa" * 32}), 409, "erst annehmen")
+        self.assertEqual(self.call("POST", "/v1/kopplung/annehmen", {"code": code.lower().replace("-", ""), "fassung": 2}, token=erika)[0], 200)
+        self.assertEqual(self.call("POST", "/v1/kopplung/annehmen", {"code": code, "fassung": 2}, token=bernd)[0], 404, "schon vergeben")
+        self.assertEqual(state(), {"fassung": 2, "username": "erika"})
+        # each step in its order, once, and only by the one it belongs to
+        self.assertEqual(step("zufall", {"zufall": "bb" * 32}, erika), 409, "erst die Festlegung")
+        self.assertEqual(step("festlegung", {"geheimnis": "00" * 32, "festlegung": "aa" * 32}), 409, "nur das Gerät mit dem Geheimnis")
+        self.assertEqual(step("festlegung", {"geheimnis": secret, "festlegung": "aa" * 32}), 200)
+        self.assertEqual(step("festlegung", {"geheimnis": secret, "festlegung": "ab" * 32}), 409, "steht fest")
+        self.assertEqual(step("schluessel", {"geheimnis": secret, "identity": identity, "salz": "cc" * 32}), 409, "erst der Zufall")
+        self.assertEqual(step("zufall", {"zufall": "bb" * 32}, bernd), 409, "nur das annehmende Gerät")
+        self.assertEqual(step("zufall", {"zufall": "bb" * 32}, erika), 200)
+        self.assertEqual(step("zufall", {"zufall": "b0" * 32}, erika), 409, "einmal")
+        self.assertEqual(step("schluessel", {"geheimnis": "00" * 32, "identity": identity, "salz": "cc" * 32}), 409)
+        self.assertEqual(step("schluessel", {"geheimnis": secret, "identity": identity, "salz": "cc" * 32}), 200)
+        self.assertEqual(step("geraet", {"geheimnis": secret}), 409, "erst bestätigen")
+        self.assertEqual(step("bestaetigen", {"identity": identity}, bernd), 409)
+        self.assertEqual(step("bestaetigen", {"identity": b64(b"xyz" * 12)}, erika), 409, "nur der verglichene Schlüssel")
+        self.assertEqual(step("bestaetigen", {"identity": identity}, erika), 200)
+        # 6c9e0340: who only knows the code does not get in before the real device
+        self.assertEqual(step("geraet", {"geheimnis": "00" * 32}), 409, "nur das Gerät mit dem Geheimnis")
+        self.assertEqual(step("geraet", {"identity": b64(b"boese" * 8)}), 426, "alte Fassung")
+        self.assertEqual(len(self.call("GET", "/v1/devices", token=erika)[1]["devices"]), 1)
+        self.assertNotIn(secret, str(state()))
+        status, signed = self.call("POST", f"/v1/kopplung/{code}/geraet", {"geheimnis": secret, "name": "Erika Laptop"})
         self.assertEqual(status, 200)
         self.assertEqual(signed["username"], "erika")
-        self.assertEqual(self.call("POST", f"/v1/kopplung/{code}/geraet", {"identity": b64(b"zwei" * 12)})[0], 409, "nur einmal")
-        self.assertEqual(self.call("GET", f"/v1/kopplung/{code}")[1], {"username": "erika", "device": signed["device"]})
+        self.assertEqual(step("geraet", {"geheimnis": secret}), 409, "nur einmal")
+        self.assertEqual(step("ablehnen", {}, erika), 200)
+        self.assertNotIn("device", state(), "erst mit Schlüsselpaketen aufnehmbar")
+        self.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(b"lr")}, token=signed["token"])
+        self.assertEqual(state()["device"], signed["device"], "angemeldet bleibt angemeldet")
         directory = self.call("GET", "/v1/users/erika", token=bernd)[1]["devices"]
         self.assertEqual([d["device"] for d in directory], [anna_device, signed["device"]])
         own = self.call("GET", "/v1/devices", token=erika)[1]["devices"]
@@ -119,11 +177,11 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(self.app.store.db.execute(f"SELECT COUNT(*) FROM {table} WHERE device = ?", (signed["device"],)).fetchone()[0], 0, table)
         self.assertEqual(self.call("GET", "/v1/messages", token=signed["token"])[0], 401)
         # expiry and guessing
-        late = self.call("POST", "/v1/kopplung", ip="198.51.100.9")[1]["code"]
+        late = self.open_link(secret)
         self.clock.now += 11 * 60
-        self.assertEqual(self.call("POST", "/v1/kopplung/annehmen", {"code": late}, token=erika)[0], 404)
+        self.assertEqual(self.call("POST", "/v1/kopplung/annehmen", {"code": late, "fassung": 2}, token=erika)[0], 404)
         self.assertEqual(self.call("GET", f"/v1/kopplung/{late}")[0], 404)
-        statuses = [self.call("POST", "/v1/kopplung/annehmen", {"code": f"AAAA-AA{i:02d}"}, token=erika)[0] for i in range(12)]
+        statuses = [self.call("POST", "/v1/kopplung/annehmen", {"code": f"AAAA-AA{i:02d}", "fassung": 2}, token=erika)[0] for i in range(12)]
         self.assertEqual(statuses[-1], 429)
 
     def test_register_needs_a_valid_single_use_invite(self):
@@ -186,9 +244,9 @@ class ApiTest(unittest.TestCase):
         status, data = self.call("POST", "/v1/register", {"invite": code, "username": "erika", "vorname": "Erika", "nachname": "Müller",
                                                           "identity": b64(b"x" * 32)})
         self.assertEqual(status, 409)
-        self.assertEqual(data["vorschlaege"], ["erika.m", "a.mueller", "annamueller"])
+        self.assertEqual(data["vorschlaege"], ["erika.m", "e.mueller", "erikamueller"])
         status, data = self.call("POST", "/v1/register", {"invite": code, "username": "erika", "identity": b64(b"x" * 32)})
-        self.assertEqual(data["vorschlaege"][:2], ["anna2", "anna3"])
+        self.assertEqual(data["vorschlaege"][:2], ["erika2", "erika3"])
         status, _ = self.call("POST", "/v1/register", {"invite": code, "username": data["vorschlaege"][0], "identity": b64(b"x" * 32)})
         self.assertEqual(status, 200, "ein Vorschlag ist wirklich frei")
 
@@ -204,6 +262,34 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call("POST", "/v1/pins/einloesen", {"pin": late}, token=bernd)[0], 404, "nach 10 Minuten weg")
         statuses = [self.call("POST", "/v1/pins/einloesen", {"pin": "AAAA-AAAA"}, token=bernd)[0] for _ in range(12)]
         self.assertIn(429, statuses, "Fehlversuche gebremst")
+
+    def test_no_access_log(self):
+        """75a84fd9: paths hold user names and codes – nothing writes them down, not even when something breaks."""
+        root = os.path.join(os.path.dirname(__file__), "..", "..")
+        with open(os.path.join(root, "deploy", "Dockerfile")) as f:
+            docker = f.read()
+        self.assertNotIn("access-log", docker)
+        self.assertIn("gunicorn.conf.py", docker)
+        settings = runpy.run_path(os.path.join(root, "server", "gunicorn.conf.py"))
+        self.assertIsNone(settings["accesslog"])
+        try:
+            raise KeyError("erika.geheim")
+        except KeyError:
+            record = logging.LogRecord("gunicorn.error", 40, "", 0, "Error handling request %s", ("/v1/users/erika.geheim",), sys.exc_info())
+        settings["Nameless"]().filter(record)
+        told = logging.Formatter().format(record)
+        self.assertIn("KeyError", told)
+        self.assertNotIn("erika.geheim", told)
+        erika = self.account("erika")[1]
+
+        def broken(*_, **__):
+            raise RuntimeError("erika.geheim")
+        self.app.store.device_for_token, out = broken, io.StringIO()
+        with contextlib.redirect_stderr(out):
+            self.assertEqual(self.call("GET", "/v1/users/erika.geheim", token=erika)[0], 500)
+        self.assertIn("GET /v1/users/<", out.getvalue())
+        self.assertIn("RuntimeError", out.getvalue())
+        self.assertNotIn("erika.geheim", out.getvalue())
 
     def test_people_invite_by_qr_code(self):
         """Olaf 10.10.: someone already here makes an invitation (QR code: server + code); the new person only chooses a
@@ -534,6 +620,30 @@ class ApiTest(unittest.TestCase):
         self.app.store.purge()
         self.assertEqual(self.raw("GET", f"/v1/anhaenge/{later}", token=bernd)[0], 404)
         self.assertEqual(self.raw("GET", f"/v1/anhaenge/{normal}", token=bernd)[2], b"y")
+
+    def test_clean_up_leaves_uploads_alone(self):
+        """The clean-up beside running uploads: every finished one is still there."""
+        store = self.app.store
+        device = self.account("erika")[0]
+        stop, broken = threading.Event(), []
+
+        def clean():
+            try:
+                while not stop.is_set():
+                    store.forget_orphans()
+            except OSError as e:
+                broken.append(e)
+        cleaner = threading.Thread(target=clean)
+        cleaner.start()
+        try:
+            for _ in range(150):
+                kept = store.keep_attachment(device, io.BytesIO(b"Bild"), 4)
+                if store.attachment(kept) is None:
+                    broken.append(kept)
+        finally:
+            stop.set()
+            cleaner.join()
+        self.assertEqual(broken, [])
 
     def test_attachment_gone_after_30_days_and_with_its_device(self):
         _, erika = self.account("erika")

@@ -372,7 +372,7 @@ def main():
     until(lambda: erika.picture("erika") is not None)
     shot(window, "05-neue-nachricht.png")
     window.send()
-    until(lambda: len(erika.chats) == 2)
+    until(lambda: len(erika.chats) == 2 and window.current is not None)      # the choice follows a moment after the chat
     group = window.current
     erna.fetch()
     erna.send(group, "Ich nehme Apfelschorle mit")
@@ -477,6 +477,11 @@ def main():
     dialog_entries = [w for w in walk(window.devices_dialog) if isinstance(w, Gtk.Entry)]
     dialog_entries[0].set_text(second.link_code.get_label())
     next(w for w in walk(window.devices_dialog) if isinstance(w, Gtk.Button) and w.get_label() == "Gerät hinzufügen").emit("clicked")
+    # 6c9e0340: both show the same number, „Verbinden“ lets it in
+    until(lambda: getattr(window, "link_dialog", None) is not None and window.link_dialog.get_heading() == "Neues Gerät verbinden?", seconds=30)
+    until(lambda: second.link_code.get_label() == window.link_dialog.get_extra_child().get_label())
+    settle(0.3)
+    next(w for w in walk(window.link_dialog) if isinstance(w, Gtk.Button) and w.get_label() == "Verbinden").emit("clicked")
     until(lambda: second.account is not None and second.account.username == "erika", seconds=30)
     until(lambda: len(erika.chats[cid]["roster"]["erika"]) == 2, seconds=30)
     assert any("Dieses Gerät" in (t or "") for t in texts(window.devices_dialog))

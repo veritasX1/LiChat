@@ -4,7 +4,7 @@
 import threading
 import time
 from socketserver import ThreadingMixIn
-from wsgiref.simple_server import WSGIServer, make_server
+from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 from lichat_server.app import create_app
 
@@ -24,7 +24,12 @@ class ThreadingServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
 
 
+class Quiet(WSGIRequestHandler):
+    def log_message(self, *_):
+        """No access log here either."""
+
+
 if __name__ == "__main__":
-    with make_server("127.0.0.1", 8090, app, server_class=ThreadingServer) as server:
+    with make_server("127.0.0.1", 8090, app, server_class=ThreadingServer, handler_class=Quiet) as server:
         print("LiChat-Server auf http://127.0.0.1:8090")
         server.serve_forever()

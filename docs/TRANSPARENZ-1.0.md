@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.19) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.20) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
@@ -53,9 +53,11 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 
 ## Was der Server sieht und speichert
 
-**Er kann nicht lesen:** Inhalte von Nachrichten und Anhängen, Gruppennamen, Gruppenbilder, Profilbilder, wer eine Nachricht geschrieben hat (Sealed Sender).
+**Er kann nicht lesen:** Inhalte von Nachrichten und Anhängen, Gruppennamen, Gruppenbilder, Profilbilder.
 
-**Er sieht:** an welche Geräte ein Paket geht, wie groß es ist und wann es kommt, die Benutzernamen und die Anzahl der Geräte je Konto. IP-Adressen nutzt er nur kurz im Speicher, um Missbrauch zu bremsen. Ein Zugriffsprotokoll führt der Server nicht.
+**Er speichert nicht,** wer eine Nachricht geschickt hat. Beim Senden meldet sich dein Gerät aber mit seinem Zugangs-Token an, in diesem Moment könnte er es also wissen.
+
+**Er sieht:** an welche Geräte ein Paket geht, wie groß es ist und wann es kommt, die Benutzernamen und die Anzahl der Geräte je Konto. IP-Adressen nutzt er nur kurz im Speicher, um Missbrauch zu bremsen. Ein Zugriffsprotokoll führt der Server nicht (seit 1.0.20; davor schrieb er Pfade mit Benutzernamen und Codes in ein kleines, sich selbst überschreibendes Protokoll, ohne IP-Adressen und Inhalte). Bei einem Fehler notiert er nur die Art der Anfrage und die Stelle im Programm.
 
 **Er speichert und löscht:**
 

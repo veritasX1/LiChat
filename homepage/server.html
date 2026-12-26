@@ -86,8 +86,9 @@ sudo certbot --nginx -d chat.example.org
 von außen:</p>
 <pre><code>curl https://chat.example.org/v1/health
 </code></pre>
-<p>nginx schreibt für LiChat kein Zugriffsprotokoll (<code>access_log off</code>). Der Server selbst notiert nur Methode, Pfad und
-Status, keine IP-Adressen.</p>
+<p>nginx schreibt für LiChat kein Zugriffsprotokoll (<code>access_log off</code>). Der Server selbst führt
+auch keins. Geht etwas schief, notiert er nur, welche Art von Anfrage es war und an welcher Stelle im Programm es
+passierte, ohne Benutzernamen, Codes oder IP-Adressen.</p>
 </section><section><h2 id="5-einladen">5 · Einladen</h2>
 <p>Registrieren kann sich nur, wer eine Einladung hat. Für jede Person eine erzeugen:</p>
 <pre><code>sudo docker exec lichat-server python3 -m lichat_server.admin invite &quot;für Bernd&quot;

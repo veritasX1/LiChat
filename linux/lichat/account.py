@@ -427,6 +427,44 @@ class Server:
             raise unreachable(error) from None
 
 
+class LinkStopped(LiChatError):
+    """The person pressed „Abbrechen“ while two devices were being linked."""
+
+
+class NewLink:
+    """The new device's side of a link: asks for a code, then agrees on the number (see Account.link_number)."""
+
+    def __init__(self, server):
+        self.server, self.secret = Server(server), secrets.token_hex(32)
+        answer = self.server.call("POST", "/v1/kopplung", {"nachweis": hashlib.sha256(self.secret.encode()).hexdigest()})
+        if answer.get("fassung") != 2:
+            raise LiChatError(Account.LINK_TOO_OLD)
+        self.code, self.opened = answer["code"], time.monotonic()
+        self.device = self.username = self.number = None
+
+    @property
+    def uri(self):
+        return Account.link_uri(self.server.url, self.code)
+
+    def step(self, name, body):
+        return self.server.call("POST", f"/v1/kopplung/{urllib.parse.quote(self.code)}/{name}", {"geheimnis": self.secret, **body})
+
+    def gone(self):
+        """The code is gone although an existing device had taken it: it said no – or its ten minutes are over."""
+        return Account.LINK_REJECTED if time.monotonic() - self.opened < 590 else Account.LINK_EXPIRED
+
+    def agree(self, wait=600, poll=1.0, stopped=lambda: False):
+        """Step 2: waits until an existing device took the code, then returns the number both show now."""
+        self.username = Account.link_wait(self.server, self.code, "username", wait, poll, stopped)["username"]
+        self.device = lichat_core.Device(self.username)
+        identity, salt = bytes(self.device.identity_key()), secrets.token_hex(32)
+        self.step("festlegung", {"festlegung": Account.link_commitment(identity, salt)})
+        nonce = Account.link_wait(self.server, self.code, "zufall", 60, poll, stopped, self.gone)["zufall"]
+        self.step("schluessel", {"identity": b64(identity), "salz": salt})
+        self.number = Account.link_number(self.code, self.username, identity, salt, nonce)
+        return self.number
+
+
 class ProfileLock:
     """A lock for one profile – threads of this process (RLock) and other processes (flock on .sperre). Taking it first
     loads what another process saved meanwhile, so nobody works on an old state and overwrites the newer one."""
@@ -576,6 +614,7 @@ class Account:
         seal_file(folder / "token.bin", key, TOKEN_MAGIC, {"token": answer["token"]})
         write_private(folder / "account.json", json.dumps(info, indent=1).encode())
         account = cls(folder, None if own_key else key)
+        account.profiles["geraete_ok"] = [b64(device.identity_key())]
         account.save()
         account.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
         account.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve)})
@@ -588,40 +627,79 @@ class Account:
     # the new device makes its keys for that name and signs in once. The existing device then puts it into every
     # conversation (MLS add); it reads what comes after – older messages stay on the other devices.
 
+    # Linking a second device (da5cbfcb, since 6c9e0340 bound to that device and confirmed). The new one shows a code;
+    # both then show the same six digits, made from its key, and only „Verbinden“ on the existing one lets it in. The key
+    # is fixed before the existing device adds its random value: a server in between cannot try keys until digits match.
+    # The twin of Kotlin's NewLink/LinkRequest – the same texts are hashed.
+
+    LINK_TOO_OLD = "Dein LiChat-Server kann das sichere Koppeln noch nicht – er muss zuerst aktualisiert werden"
+    LINK_REJECTED = "Das andere Gerät hat abgelehnt."
+    LINK_EXPIRED = "Der Code ist abgelaufen."
+    LINK_UNKNOWN = "Diesen Code gibt es nicht oder er ist abgelaufen. Vergleiche ihn mit dem neuen Gerät oder zeige dort einen neuen an."
+
+    @staticmethod
+    def link_number(code, username, identity, salt, nonce):
+        """The six digits both devices show."""
+        plain = "".join(ch for ch in code.upper() if ch.isalnum())
+        text = "\n".join(["LiChat-Kopplung-2", plain, username, b64(identity), salt, nonce])
+        number = int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big") % 1_000_000
+        return f"{number // 1000:03d} {number % 1000:03d}"
+
+    @staticmethod
+    def link_commitment(identity, salt):
+        return hashlib.sha256("\n".join(["LiChat-Festlegung-2", b64(identity), salt]).encode()).hexdigest()
+
+    @staticmethod
+    def link_state(server, code, gone):
+        try:
+            return server.call("GET", f"/v1/kopplung/{urllib.parse.quote(code)}")
+        except LiChatError as e:
+            if str(e).endswith("(404)"):
+                raise LiChatError(gone()) from None
+            raise
+
+    @staticmethod
+    def link_wait(server, code, field, wait, poll, stopped=lambda: False, gone=lambda: Account.LINK_EXPIRED):
+        """The link's state as soon as the other side did its step ([field] is there)."""
+        end = time.time() + wait
+        while True:
+            state = Account.link_state(server, code, gone)
+            if state.get("fassung") != 2:
+                raise LiChatError(Account.LINK_TOO_OLD)
+            if state.get(field):
+                return state
+            if stopped():
+                raise LinkStopped("Abgebrochen")
+            if time.time() > end:
+                raise LiChatError("Abgelaufen – bitte noch einmal beginnen")
+            time.sleep(poll)
+
     @staticmethod
     def link_open(server):
-        """New device, step 1: a code to show. Returns (server url, code)."""
-        anonymous = Server(server)
-        return anonymous.url, anonymous.call("POST", "/v1/kopplung", {})["code"]
+        """New device, step 1: a code for this device alone – its secret stays here."""
+        return NewLink(server)
 
     @staticmethod
     def link_uri(server, code):
         """What the new device's QR code says (Olaf: „per QR-Code koppeln“): lichat://koppeln?server=…&code=…"""
         return f"lichat://koppeln?server={urllib.parse.quote(server, safe='')}&code={code}"
 
-    @staticmethod
-    def link_state(server, code):
-        """{} while waiting, {username} once an existing device accepted, {username, device} once signed in."""
-        return Server(server).call("GET", f"/v1/kopplung/{urllib.parse.quote(code)}")
-
     @classmethod
-    def link_finish(cls, folder, server, code, name="", key=None):
-        """New device, step 3 (after an existing device accepted): own keys for that name, signed in once."""
+    def link_finish(cls, folder, link, name="", key=None, wait=600, poll=1.0, stopped=lambda: False):
+        """New device, step 3: once the existing device said „Verbinden“ – signed in with the key whose number was shown."""
         folder = Path(folder)
         if (folder / "account.json").exists():
             raise LiChatError(f"In {folder} gibt es schon ein Konto")
-        anonymous = Server(server)
-        username = anonymous.call("GET", f"/v1/kopplung/{urllib.parse.quote(code)}").get("username")
-        if not username:
-            raise LiChatError("Noch nicht angenommen – auf dem anderen Gerät „Gerät hinzufügen“ und den Code eingeben")
+        cls.link_wait(link.server, link.code, "bestaetigt", wait, poll, stopped, link.gone)
+        device, username = link.device, link.username
+        answer = link.step("geraet", {})
+        if answer["username"] != username:
+            raise LiChatError("Der Server nennt ein anderes Konto – nicht verbunden")
         folder.mkdir(parents=True, exist_ok=True)
         os.chmod(folder, 0o700)
-        device = lichat_core.Device(username)
         own_key = key is None
         key = os.urandom(32) if own_key else key
-        answer = anonymous.call("POST", f"/v1/kopplung/{urllib.parse.quote(code)}/geraet",
-                                {"identity": b64(device.identity_key())})
-        info = {"server": anonymous.url, "username": username, "device": answer["device"]}
+        info = {"server": link.server.url, "username": username, "device": answer["device"]}
         packages = device.key_packages(SUPPLY)
         reserve = device.last_resort_key_package()
         if own_key:
@@ -631,6 +709,7 @@ class Account:
         write_private(folder / "account.json", json.dumps(info, indent=1).encode())
         account = cls(folder, None if own_key else key)
         account.profiles["gekoppelt"] = int(time.time())
+        account.profiles["geraete_ok"] = [b64(device.identity_key())]     # my others come with my devices' own group
         if name:
             account.profiles["geraetename"] = str(name)[:40]     # only here – never on the server (Michelle)
         account.save()
@@ -638,25 +717,83 @@ class Account:
         account.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve)})
         return account
 
-    def accept_link(self, code, wait=600, poll=2.0):
-        """Existing device: that code is my new device. Waits until it signed in, then puts it into every conversation.
-        Returns the new device's id. [code]: as typed, or the scanned/pasted lichat://koppeln link."""
+    def request_link(self, code, wait=60, poll=1.0, stopped=lambda: False):
+        """Existing device, step 1: that code may be my new device. Returns {code, number, identity} to compare – nothing
+        is let in by this. [code]: as typed, or the scanned/pasted lichat://koppeln link."""
         parsed = self.parse_link(code)
         if parsed and parsed["art"] == "koppeln":
             if parsed["server"] and parsed["server"].rstrip("/") != self.info["server"].rstrip("/"):
                 raise LiChatError("Das neue Gerät hat einen anderen Server gewählt")
             code = parsed["code"]
-        self.server.call("POST", "/v1/kopplung/annehmen", {"code": code})
-        end = time.time() + wait
-        while time.time() < end:
-            state = self.server.call("GET", f"/v1/kopplung/{urllib.parse.quote(code)}")
-            if state.get("device"):
-                self.sync_own_devices()
-                self.own_group()                      # my devices' private group (holds the new one now)
-                self.send_history(state["device"])    # Olaf: „synchronisieren sich einmal und bleiben dann synchronisiert“
-                return state["device"]
-            time.sleep(poll)
-        raise LiChatError("Das neue Gerät hat sich nicht gemeldet – noch einmal versuchen")
+        code = str(code).strip()
+        path = f"/v1/kopplung/{urllib.parse.quote(code)}"
+        # An old server would let the device in with the next call already.
+        if self.link_state(self.server, code, lambda: self.LINK_UNKNOWN).get("fassung") != 2:
+            raise LiChatError(self.LINK_TOO_OLD)
+        self.server.call("POST", "/v1/kopplung/annehmen", {"code": code, "fassung": 2})
+        try:
+            commitment = self.link_wait(self.server, code, "festlegung", wait, poll, stopped)["festlegung"]
+            nonce = secrets.token_hex(32)
+            self.server.call("POST", path + "/zufall", {"zufall": nonce})
+            state = self.link_wait(self.server, code, "identity", wait, poll, stopped)
+            identity = unb64(state["identity"])
+            if self.link_commitment(identity, str(state.get("salz"))) != commitment:
+                raise LiChatError("Der Schlüssel des neuen Geräts wurde unterwegs verändert – nicht verbunden")
+        except Exception:
+            self.reject_link({"code": code})
+            raise
+        return {"code": code, "identity": identity,
+                "number": self.link_number(code, self.username, identity, state["salz"], nonce)}
+
+    def reject_link(self, request):
+        """„Nicht verbinden“: the code is gone, the new device learns it."""
+        try:
+            self.server.call("POST", f"/v1/kopplung/{urllib.parse.quote(request['code'])}/ablehnen", {})
+        except LiChatError:
+            pass                                  # it runs out by itself
+
+    def confirm_link(self, request, wait=60, poll=1.0):
+        """„Verbinden“: exactly the key whose number was compared gets in, then into every conversation, and only now the
+        history goes to it. Returns the new device's id."""
+        key = b64(request["identity"])
+        self._confirmed_keys()
+        with self.lock:
+            before = list(self.profiles["geraete_ok"])
+            self.profiles["geraete_ok"] = sorted(set(before) | {key})
+            self.save()
+        path = f"/v1/kopplung/{urllib.parse.quote(request['code'])}"
+        try:
+            self.server.call("POST", path + "/bestaetigen", {"identity": key})
+            device = self.link_wait(self.server, request["code"], "device", wait, poll)["device"]
+            if self.directory(self.username).get(device) != request["identity"]:
+                raise LiChatError("Angemeldet hat sich ein anderes Gerät – nicht verbunden")
+        except Exception:
+            with self.lock:
+                self.profiles["geraete_ok"] = before
+                self.save()
+            raise
+        self.sync_own_devices()
+        self.own_group()                      # my devices' private group (holds the new one now)
+        self.send_history(device)             # Olaf: „synchronisieren sich einmal und bleiben dann synchronisiert“
+        return device
+
+    def _confirmed_keys(self):
+        """Keys of my devices let in on this one. From before 6c9e0340 there is no list: those signed in by then count."""
+        if "geraete_ok" not in self.profiles:
+            listed = {b64(k) for k in self.directory(self.username).values()}
+            with self.lock:
+                self.profiles.setdefault("geraete_ok", sorted(listed | {b64(self.device.identity_key())}))
+                self.save()
+        return self.profiles["geraete_ok"]
+
+    def _my_keys(self):
+        """The devices that belong into my conversations: confirmed here, or in my devices' own group (confirmed on another
+        one of mine). What the server lists beyond that is never taken in – it could name a device of its own."""
+        keys = {unb64(k) for k in self._confirmed_keys()}
+        cid = self.own_group_id()
+        if cid and cid in {bytes(c).hex() for c in self.device.conversations()}:
+            keys |= {bytes(k) for k in self.device.device_keys(bytes.fromhex(cid), self.username)}
+        return keys
 
     # ------------------------------------------------------------------------------------------ my devices' own group
     # A conversation of my devices only (marked „intern“, never shown): the history goes through it once when a device is
@@ -678,7 +815,8 @@ class Account:
             return cid
         listed = self.directory(self.username)
         packages, devices = [], []
-        for device in sorted(set(listed) - {self.device_id}):
+        mine = self._my_keys()
+        for device in sorted(d for d, key in listed.items() if d != self.device_id and key in mine):
             for item in self.server.call("POST", f"/v1/key-packages/{urllib.parse.quote(self.username)}", {"device": device})["key_packages"]:
                 package = unb64(item["key_package"])
                 owner, key = lichat_core.Device.key_package_owner(package)
@@ -714,7 +852,7 @@ class Account:
         with self.lock:
             archive = {"chats": {c: {k: chat.get(k) for k in ("title", "bild", "stumm", "messages")}
                                  for c, chat in self.visible_chats().items()},
-                       "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraetename", "verlauf_offen", "ausstehend", "erledigt")}}
+                       "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt")}}
         data = zlib.compress(json.dumps(archive, ensure_ascii=False).encode(), 9)
         key, nonce = os.urandom(32), os.urandom(12)
         sealed = nonce + AESGCM(key).encrypt(nonce, data, self.HISTORY_MAGIC)
@@ -794,13 +932,14 @@ class Account:
         """Every conversation holds exactly my devices from the directory: new ones are added (MLS), signed-out ones
         taken out. Cheap when nothing changed (one directory call). Returns how many conversations changed."""
         listed = self.directory(self.username)
+        mine = self._my_keys()
         changed = 0
         for cid in list(self.chats):
             chat = self.chats[cid]
             if chat.get("removed") or cid not in {bytes(c).hex() for c in self.device.conversations()}:
                 continue
             have = set(chat["roster"].get(self.username, []))
-            missing = sorted(set(listed) - have)
+            missing = sorted(d for d in set(listed) - have if listed[d] in mine)
             gone_keys = [bytes(k) for k in self.device.device_keys(bytes.fromhex(cid), self.username)
                          if bytes(k) not in set(listed.values())]
             for key in gone_keys:

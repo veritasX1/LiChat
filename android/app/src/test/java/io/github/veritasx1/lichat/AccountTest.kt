@@ -5,6 +5,7 @@ import io.github.veritasx1.lichat.core.b64
 import io.github.veritasx1.lichat.core.Server
 import io.github.veritasx1.lichat.core.KeyVault
 import io.github.veritasx1.lichat.core.LiChatException
+import io.github.veritasx1.lichat.core.NewLink
 import io.github.veritasx1.lichat.core.News
 import io.github.veritasx1.lichat.core.RESEND_S
 import io.github.veritasx1.lichat.core.TYPING_EVERY_MS
@@ -270,6 +271,50 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertFalse(File(root, "server").walk().filter { it.isFile }.any { String(it.readBytes(), Charsets.ISO_8859_1).contains("tippt") })
     }
 
+    /** A second device for [phone], as two people would: code shown, number compared, „Verbinden“. */
+    private fun link(phone: Account): Account {
+        val new = NewLink(url)
+        val folder = File(root, "${phone.username}-tablet")
+        var number = ""; var accepted = ""; var failed: Throwable? = null
+        // scanned: the whole lichat://koppeln link from the new device's QR code
+        val accept = Thread { try { val request = phone.requestLink(new.uri, pollMs = 50); number = request.number; accepted = phone.confirmLink(request, pollMs = 50) }
+            catch (e: Throwable) { failed = e } }.apply { start() }
+        val shown = new.agree(waitS = 20, pollMs = 50)
+        val tablet = Account.linkFinish(folder, new, "Tablet", waitS = 20, pollMs = 50) { KeyVault.Plain.create(folder) }
+        accept.join(20_000)
+        failed?.let { throw it }
+        assertEquals(shown to tablet.deviceId, number to accepted)
+        return tablet
+    }
+
+    /** 6c9e0340: without „Verbinden“ no device and no history; „Nicht verbinden“ ends it on both; the digits are the ones
+     *  Python makes; an old server is never used the old way. */
+    @Test
+    fun nothingGetsInUnconfirmed() {
+        val phone = person("erika")
+        assertEquals("048 423", Account.linkNumber("AB2C-DE3F", "erika", ByteArray(32) { it.toByte() }, "11".repeat(32), "22".repeat(32)))
+        val new = NewLink(url)
+        var request: Account.LinkRequest? = null
+        val ask = Thread { request = phone.requestLink(new.code, pollMs = 50) }.apply { start() }
+        val shown = new.agree(waitS = 20, pollMs = 50)
+        ask.join(20_000)
+        assertEquals(shown, request!!.number)
+        val folder = File(root, "fremd")
+        fun refused(what: () -> Unit) = try { what(); throw AssertionError("nicht erlaubt") } catch (e: LiChatException) { }
+        refused { Account.linkFinish(folder, new, "Tablet", waitS = 0, pollMs = 50) { KeyVault.Plain.create(folder) } }
+        refused { Server(url).call("POST", "/v1/kopplung/${new.code}/geraet", JSONObject().put("geheimnis", "00".repeat(32))) }
+        assertEquals(1, phone.myDevices().size)
+        phone.rejectLink(new.code)
+        fun said(what: () -> Unit) = try { what(); null } catch (e: LiChatException) { e.message }
+        assertEquals(Account.LINK_REJECTED, said { Account.linkFinish(folder, new, "Tablet", waitS = 1, pollMs = 50) { KeyVault.Plain.create(folder) } })
+        assertEquals(Account.LINK_UNKNOWN, said { phone.requestLink("ABCD-EF23") })
+        refused { phone.confirmLink(request!!, waitS = 0, pollMs = 50) }
+        assertFalse(folder.exists())
+        assertEquals(1, phone.myDevices().size)
+        assertEquals(1, phone.confirmedKeys().size)
+        assertNull(phone.ownGroupId())
+    }
+
     /** Card da5cbfcb: a second device – linked by code (Kotlin ↔ Kotlin), in every conversation, own messages everywhere;
      *  a third from the Ubuntu console; signed out from the phone. */
     /** 84732f1b: read on one device up to a message the other does not have (not decryptable there, a kind it does not
@@ -281,12 +326,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         bernd.fetch()
         bernd.send(cid, "null")
         phone.fetch()
-        val (url, code) = Account.linkOpen(url)
-        val accept = Thread { phone.acceptLink(Account.linkUri(url, code), pollMs = 100) }.apply { start() }
-        while (Account.linkState(url, code).optString("username").isEmpty()) Thread.sleep(50)
-        val tabletFolder = File(root, "erika-tablet")
-        val tablet = Account.linkFinish(tabletFolder, url, code, "Tablet", KeyVault.Plain.create(tabletFolder))
-        accept.join(10_000)
+        val tablet = link(phone)
         tablet.fetch(); bernd.fetch()
         phone.markRead(cid); tablet.fetch()
         assertEquals(0, tablet.unread(cid))
@@ -322,19 +362,12 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         bernd.fetch()
         bernd.send(cid, "Vor dem Tablet")
         phone.fetch()
-        val (url, code) = Account.linkOpen(url)
-        var accepted = ""
-        // scanned: the whole lichat://koppeln link from the new device's QR code
-        val accept = Thread { accepted = phone.acceptLink(Account.linkUri(url, code), pollMs = 100) }.apply { start() }
-        while (Account.linkState(url, code).optString("username").isEmpty()) Thread.sleep(50)
-        val tabletFolder = File(root, "erika-tablet")
-        val tablet = Account.linkFinish(tabletFolder, url, code, "Tablet", KeyVault.Plain.create(tabletFolder))
-        accept.join(10_000)
-        assertEquals(tablet.deviceId, accepted)
+        val tablet = link(phone)
         assertEquals("erika", tablet.username)
         assertEquals(listOf(false to "", true to "Tablet"), tablet.myDevices().map { it.isThis to it.name })
         // Olaf: „synchronisieren sich einmal“ – the history came along, the devices' group stays hidden
-        assertTrue(tablet.fetch().any { it.kind == News.Kind.Synced })
+        val first = tablet.fetch()
+        assertTrue("${first.map { "${it.kind} ${it.text}" }}, offen: ${tablet.profiles.has("verlauf_offen")}, Gruppe: ${tablet.ownGroupId()}", first.any { it.kind == News.Kind.Synced })
         assertTrue(tablet.chats.has(cid))
         assertEquals("Vor dem Tablet", tablet.chat(cid).getJSONArray("messages").getJSONObject(0).getString("text"))
         assertEquals(listOf(cid), tablet.visibleChats())
@@ -367,7 +400,11 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
             .redirectErrorStream(true).apply { environment()["XDG_DATA_HOME"] = File(root, "cli").absolutePath }.start()
         val reader = console.inputStream.bufferedReader()
         val consoleCode = reader.readLine().substringAfter(":").trim().substringBefore(" ")
-        phone.acceptLink(consoleCode, pollMs = 100)
+        val request = phone.requestLink(consoleCode, pollMs = 100)
+        var line = reader.readLine()
+        while (!line.startsWith("Prüfzahl")) line = reader.readLine()
+        assertTrue("Kotlin und Python zeigen dieselbe Zahl: $line / ${request.number}", request.number in line)
+        phone.confirmLink(request, pollMs = 100)
         assertTrue(reader.readText().contains("Gekoppelt als erika"))
         assertTrue(cli("anna3", "abholen").contains("Verlauf vom anderen Gerät übernommen"))     // Kotlin → Python, same format
         assertTrue(cli("anna3", "verlauf", cid.take(8)).contains("Vor dem Tablet"))

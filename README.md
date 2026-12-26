@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.19/LiChat-1.0.19.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.19<br>
-  <sub>SHA-256 91e4c20cf0cf809d1209ebc5c0df345437ceffc2e42f57063d8b8fcff21a2305</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.19"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.19<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.20/LiChat-1.0.20.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.20<br>
+  <sub>SHA-256 9ed85fd637c60cb85ddec64dd6538ae98d1325e6469f7e34b33941d6ffe741b2</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.20"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.20<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -82,7 +82,7 @@ Alle Li-Apps folgen demselben Kompass:
 | `android/` | Android-App (Kotlin, Jetpack Compose) |
 | `linux/` | Ubuntu-App (Python, GTK 4, libadwaita) und `lichat-cli` |
 | `deploy/` | Docker und nginx für den eigenen Server |
-| `docs/` | Architektur, Server-Anleitung, Hilfe, Transparenzbericht |
+| `docs/` | Architektur, Server-Anleitung, Hilfe, Transparenzbericht, [Fahrplan](docs/FAHRPLAN.md), [Konzept Serververbund](docs/SERVERVERBUND.md), [Sicherheitshinweise](docs/SICHERHEITSHINWEISE.md) |
 
 ## Bauen und testen
 
