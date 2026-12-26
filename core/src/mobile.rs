@@ -57,6 +57,23 @@ pub enum Incoming {
     Removed { conversation: Vec<u8>, by: String },
 }
 
+/// Whose turn it is to change a group, see lib.rs.
+#[derive(uniffi::Record)]
+pub struct Turn {
+    pub list: Vec<u8>,
+    pub epoch: u64,
+    pub access: Vec<u8>,
+    pub next: Option<Vec<u8>>,
+}
+
+/// What a packet shows without the keys.
+#[derive(uniffi::Record)]
+pub struct About {
+    pub conversation: Vec<u8>,
+    pub epoch: u64,
+    pub change: bool,
+}
+
 #[derive(uniffi::Object)]
 pub struct Device {
     inner: Mutex<Core>,
@@ -144,6 +161,18 @@ impl Device {
         self.with(|d| d.remove_device(&conversation, &signature_key))
     }
 
+    pub fn accept(&self, conversation: Vec<u8>) -> Result<(), CoreError> {
+        self.with(|d| d.accept(&conversation))
+    }
+
+    pub fn withdraw(&self, conversation: Vec<u8>) -> Result<(), CoreError> {
+        self.with(|d| d.withdraw(&conversation))
+    }
+
+    pub fn turn(&self, conversation: Vec<u8>) -> Result<Turn, CoreError> {
+        self.with(|d| d.turn(&conversation)).map(|t| Turn { list: t.list, epoch: t.epoch, access: t.access, next: t.next })
+    }
+
     pub fn device_keys(&self, conversation: Vec<u8>, identity: String) -> Result<Vec<Vec<u8>>, CoreError> {
         self.with(|d| d.device_keys(&conversation, &identity))
     }
@@ -165,6 +194,12 @@ impl Device {
 #[uniffi::export]
 pub fn conversation_of(packet: Vec<u8>) -> Result<Vec<u8>, CoreError> {
     Ok(Core::conversation_of(&packet)?)
+}
+
+#[uniffi::export]
+pub fn about(packet: Vec<u8>) -> Result<About, CoreError> {
+    let (conversation, epoch, change) = Core::about(&packet)?;
+    Ok(About { conversation, epoch, change })
 }
 
 /// Whose a claimed key package is (signature checked) – compared with the directory before a conversation starts.

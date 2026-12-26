@@ -27,6 +27,7 @@ fn messages_both_ways_and_key_change() {
     // Bernd renews his keys; Erika follows; both still talk and agree on the safety code.
     let before = erika.safety_code(&joined).unwrap();
     let commit = bernd.update_keys(&joined).unwrap();
+    bernd.accept(&joined).unwrap();
     assert_eq!(erika.receive(&commit).unwrap(), Received::Changed { conversation: joined.clone(), by: "bernd".into() });
     assert_ne!(erika.safety_code(&joined).unwrap(), before);
     assert_eq!(erika.safety_code(&joined).unwrap(), bernd.safety_code(&joined).unwrap());
@@ -84,6 +85,7 @@ fn group_of_three() {
     }
     // Bernd renews his keys: both others follow, the group still talks.
     let commit = bernd.update_keys(&id).unwrap();
+    bernd.accept(&id).unwrap();
     erika.receive(&commit).unwrap();
     erna.receive(&commit).unwrap();
     assert_eq!(erika.safety_code(&id).unwrap(), erna.safety_code(&id).unwrap());
@@ -161,6 +163,7 @@ fn remove_a_member() {
     erna.join(&started.welcome).unwrap();
 
     let commit = erika.remove_members(&cid, &["erna".to_string()]).unwrap();
+    erika.accept(&cid).unwrap();
     assert_eq!(erika.members(&cid).unwrap(), vec!["erika", "bernd"]);
     assert_eq!(bernd.receive(&commit).unwrap(), Received::Changed { conversation: cid.clone(), by: "erika".into() });
     assert_eq!(bernd.members(&cid).unwrap(), vec!["erika", "bernd"]);
@@ -184,6 +187,7 @@ fn add_a_member_later() {
     bernd.join(&started.welcome).unwrap();
     let before = erika.encrypt(&cid, b"vor Erna").unwrap();
     let added = erika.add_members(&cid, &erna.key_packages(1).unwrap()).unwrap();
+    erika.accept(&cid).unwrap();
     assert_eq!(bernd.receive(&added.conversation).unwrap(), Received::Changed { conversation: cid.clone(), by: "erika".into() });
     assert_eq!(erna.join(&added.welcome).unwrap(), cid);
     assert_eq!(bernd.members(&cid).unwrap(), vec!["erika", "bernd", "erna"]);
@@ -204,6 +208,7 @@ fn a_message_crossing_a_change_stays_readable() {
     bernd.join(&started.welcome).unwrap();
     let crossing = bernd.encrypt(&cid, b"zwei").unwrap();          // sent before Bernd knows of the change
     let added = erika.add_members(&cid, &erna.key_packages(1).unwrap()).unwrap();
+    erika.accept(&cid).unwrap();
     assert!(matches!(erika.receive(&crossing).unwrap(), Received::Message { payload, .. } if payload == b"zwei"));
     bernd.receive(&added.conversation).unwrap();
 }
@@ -219,6 +224,7 @@ fn two_devices_of_one_person() {
     let cid = started.conversation.clone();
     bernd.join(&started.welcome).unwrap();
     let added = phone.add_members(&cid, &laptop.key_packages(1).unwrap()).unwrap();
+    phone.accept(&cid).unwrap();
     bernd.receive(&added.conversation).unwrap();
     laptop.join(&added.welcome).unwrap();
     assert_eq!(phone.device_keys(&cid, "erika").unwrap().len(), 2);
@@ -230,6 +236,7 @@ fn two_devices_of_one_person() {
     assert!(matches!(phone.receive(&mine).unwrap(), Received::Message { sender, .. } if sender == "erika"));
     bernd.receive(&mine).unwrap();
     let commit = phone.remove_device(&cid, &laptop.identity_key()).unwrap();
+    phone.accept(&cid).unwrap();
     assert_eq!(phone.device_keys(&cid, "erika").unwrap(), vec![phone.identity_key()]);
     bernd.receive(&commit).unwrap();
     assert_eq!(laptop.receive(&commit).unwrap(), Received::Removed { conversation: cid.clone(), by: "erika".into() });
@@ -249,9 +256,11 @@ fn a_message_from_before_a_device_removal_stays_readable() {
     let cid = started.conversation.clone();
     bernd.join(&started.welcome).unwrap();
     let added = phone.add_members(&cid, &laptop.key_packages(1).unwrap()).unwrap();
+    phone.accept(&cid).unwrap();
     bernd.receive(&added.conversation).unwrap();
     laptop.join(&added.welcome).unwrap();
     let commit = phone.remove_device(&cid, &laptop.identity_key()).unwrap();
+    phone.accept(&cid).unwrap();
     let late = bernd.encrypt(&cid, b"nach dem Abmelden").unwrap(); // Bernd has not seen the commit yet
     assert!(matches!(phone.receive(&late).unwrap(), Received::Message { payload, .. } if payload == b"nach dem Abmelden"));
     bernd.receive(&commit).unwrap();
@@ -287,7 +296,9 @@ fn a_split_off_device_is_taken_in_again() {
     let old_welcome = started.welcome.clone();
     // both of Mia's devices add Xaver at once; Erika and mia2 follow mia2's commit, mia keeps its own
     let _lost = mia.add_members(&cid, &xaver.key_packages(1).unwrap()).unwrap();
+    mia.accept(&cid).unwrap();
     let won = mia2.add_members(&cid, &xaver.key_packages(1).unwrap()).unwrap();
+    mia2.accept(&cid).unwrap();
     erika.receive(&won.conversation).unwrap();
     assert!(mia.receive(&won.conversation).is_err());
     assert!(mia.receive(&erika.encrypt(&cid, b"weg").unwrap()).is_err());
@@ -299,6 +310,7 @@ fn a_split_off_device_is_taken_in_again() {
     let zora = Device::new("zora").unwrap();
     assert!(erika.take_in_again(&cid, &[zora.identity_key()], &zora.key_packages(1).unwrap()).is_err());   // not in it
     let again = erika.take_in_again(&cid, &key, &mia.key_packages(1).unwrap()).unwrap();
+    erika.accept(&cid).unwrap();
     mia2.receive(&again.conversation).unwrap();           // mia2 was fine: an ordinary commit, it stays as it is
     assert_eq!(mia.join(&again.welcome).unwrap(), cid);
     assert_eq!(erika.device_keys(&cid, "mia").unwrap().len(), 2);
@@ -322,4 +334,57 @@ fn a_welcome_elsewhere_leaves_a_conversation_alone() {
     let other = eve.start_conversation(&mia.key_packages(1).unwrap()).unwrap();
     assert_ne!(mia.join(&other.welcome).unwrap(), cid);
     assert!(mia.receive(&erika.encrypt(&cid, b"noch da").unwrap()).is_ok());
+}
+
+/// 5f2fec5e: two change the group at the same moment. Only the first change counts; the other device drops its own, takes
+/// the first over and changes the group again on top of it – nobody splits off.
+#[test]
+fn two_changes_at_once_end_in_one_group() {
+    let mut max = Device::new("max").unwrap();
+    let mut erika = Device::new("erika").unwrap();
+    let (paul, carla) = (Device::new("paul").unwrap(), Device::new("carla").unwrap());
+    let started = max.start_conversation(&erika.key_packages(1).unwrap()).unwrap();
+    let cid = started.conversation.clone();
+    erika.join(&started.welcome).unwrap();
+    let (at_max, at_erika) = (max.turn(&cid).unwrap(), erika.turn(&cid).unwrap());
+    assert_eq!((&at_max.list, at_max.epoch, &at_max.access), (&at_erika.list, at_erika.epoch, &at_erika.access));
+    assert!(at_max.next.is_none() && !at_max.list.windows(cid.len()).any(|w| w == cid));
+
+    let (pauls, carlas) = (paul.key_packages(1).unwrap(), carla.key_packages(1).unwrap());
+    let first = max.add_members(&cid, &pauls).unwrap();
+    erika.add_members(&cid, &carlas).unwrap();
+    assert_eq!(Device::about(&first.conversation).unwrap(), (cid.clone(), at_max.epoch, true));
+    // a prepared change survives a restart, and so does dropping it
+    let key = [7u8; 32];
+    let mut max = Device::load(&max.save(&key).unwrap(), &key).unwrap();
+    let promised = max.turn(&cid).unwrap().next.unwrap();
+    max.accept(&cid).unwrap();
+    erika.withdraw(&cid).unwrap();
+    let mut erika = Device::load(&erika.save(&key).unwrap(), &key).unwrap();
+    erika.receive(&first.conversation).unwrap();
+    let second = erika.add_members(&cid, &carlas).unwrap();       // the same key package: it was never used
+    let now = erika.turn(&cid).unwrap();
+    assert_eq!(now.epoch, at_max.epoch + 1);
+    use openmls_traits::{crypto::OpenMlsCrypto, types::HashType, OpenMlsProvider};
+    let provider = openmls_rust_crypto::OpenMlsRustCrypto::default();
+    assert_eq!(promised, provider.crypto().hash(HashType::Sha2_256, &now.access).unwrap());
+    erika.accept(&cid).unwrap();
+    max.receive(&second.conversation).unwrap();
+
+    let (mut paul, mut carla) = (paul, carla);
+    paul.join(&first.welcome).unwrap();
+    paul.receive(&second.conversation).unwrap();
+    carla.join(&second.welcome).unwrap();
+    let hello = carla.encrypt(&cid, b"alle da").unwrap();
+    assert!(!Device::about(&hello).unwrap().2);
+    for device in [&mut max, &mut erika, &mut paul] {
+        assert!(matches!(device.receive(&hello).unwrap(), Received::Message { payload, .. } if payload == b"alle da"));
+    }
+    // whoever was removed cannot tell the next access
+    let out = max.remove_members(&cid, &["carla".to_string()]).unwrap();
+    max.accept(&cid).unwrap();
+    let before = carla.turn(&cid).unwrap().access;
+    carla.receive(&out).unwrap();
+    assert_ne!(before, max.turn(&cid).unwrap().access);
+    assert!(carla.turn(&cid).is_err());
 }

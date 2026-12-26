@@ -129,6 +129,28 @@ impl Device {
         Ok(PyBytes::new(py, &self.inner.remove_device(conversation, signature_key).map_err(err)?))
     }
 
+    fn accept(&mut self, conversation: &[u8]) -> PyResult<()> {
+        self.inner.accept(conversation).map_err(err)
+    }
+
+    fn withdraw(&mut self, conversation: &[u8]) -> PyResult<()> {
+        self.inner.withdraw(conversation).map_err(err)
+    }
+
+    /// -> (list, epoch, access, next or None), see lib.rs
+    #[allow(clippy::type_complexity)]
+    fn turn<'py>(&self, py: Python<'py>, conversation: &[u8]) -> PyResult<(Bound<'py, PyBytes>, u64, Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>)> {
+        let turn = self.inner.turn(conversation).map_err(err)?;
+        Ok((PyBytes::new(py, &turn.list), turn.epoch, PyBytes::new(py, &turn.access), turn.next.map(|n| PyBytes::new(py, &n))))
+    }
+
+    /// -> (conversation, epoch, whether it changes the group) of a packet, without decrypting it
+    #[staticmethod]
+    fn about<'py>(py: Python<'py>, packet: &[u8]) -> PyResult<(Bound<'py, PyBytes>, u64, bool)> {
+        let (conversation, epoch, change) = Core::about(packet).map_err(err)?;
+        Ok((PyBytes::new(py, &conversation), epoch, change))
+    }
+
     fn device_keys<'py>(&self, py: Python<'py>, conversation: &[u8], identity: &str) -> PyResult<Vec<Bound<'py, PyBytes>>> {
         Ok(self.inner.device_keys(conversation, identity).map_err(err)?.iter().map(|k| PyBytes::new(py, k)).collect())
     }

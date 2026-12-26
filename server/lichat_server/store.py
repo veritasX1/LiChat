@@ -79,6 +79,11 @@ class Store:
             CREATE TABLE IF NOT EXISTS attachments (
                 id TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
                 size INTEGER NOT NULL, created REAL NOT NULL);
+            -- The order of changes to a group (5f2fec5e): per list (a hash, no name) and epoch the first change, so two at the
+            -- same moment cannot split it. zugang: hash of a secret only that epoch's devices know.
+            CREATE TABLE IF NOT EXISTS ordnung (
+                liste TEXT NOT NULL, epoche INTEGER NOT NULL, zugang TEXT NOT NULL, aenderung BLOB, erstellt REAL NOT NULL,
+                PRIMARY KEY (liste, epoche)) WITHOUT ROWID;
             -- One-time pictures (fe9f2029): gone once every other person has opened it – the server only counts names.
             CREATE TABLE IF NOT EXISTS once (
                 id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, people INTEGER NOT NULL, seen TEXT NOT NULL DEFAULT '');
@@ -369,6 +374,9 @@ class Store:
             self.db.execute("DELETE FROM invites WHERE expires < ?", (now,))
             self.db.execute("DELETE FROM invite_used WHERE expires < ?", (now,))
             self.db.execute("DELETE FROM pins WHERE expires < ?", (now,))
+            # Changes as long as unfetched messages; what only says who may change next, a year (else a quiet group is open).
+            self.db.execute("DELETE FROM ordnung WHERE erstellt < ? AND (aenderung IS NOT NULL OR erstellt < ?)",
+                            (now - KEEP_UNFETCHED, now - 365 * 86400))
             old = [row[0] for row in self.db.execute("SELECT id FROM attachments WHERE created < ?", (now - KEEP_UNFETCHED,))]
             old += [row[0] for row in self.db.execute(
                 "SELECT a.id FROM attachments a JOIN once o ON o.id = a.id WHERE a.created < ? AND a.created >= ?", (now - KEEP_ONCE, now - KEEP_UNFETCHED))]
@@ -377,6 +385,33 @@ class Store:
             self.attachment_path(attachment).unlink(missing_ok=True)
         self.forget_orphans()
         return gone
+
+    # Order of group changes (5f2fec5e) -----------------------------------------------------------
+
+    def take_turn(self, name, epoch, access, following, change):
+        """The first change of an epoch wins. None: it is this one (also when asked again – the answer may have got lost);
+        bytes: the change that was first; PermissionError: not from this epoch. [following]: the next epoch's access, so
+        whoever this change removes is out at once. An epoch nobody opened (older apps change without the list) is taken by
+        whoever comes first – the change before it, when it comes through the list, puts that right."""
+        held = hashlib.sha256(bytes.fromhex(access)).hexdigest()
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute("SELECT zugang, aenderung FROM ordnung WHERE liste = ? AND epoche = ?", (name, epoch)).fetchone()
+            if row and row[0] != held:
+                raise PermissionError
+            if row and row[1] is not None:
+                return None if row[1] == change else row[1]
+            now = self.clock()
+            self.db.execute("INSERT OR REPLACE INTO ordnung VALUES (?, ?, ?, ?, ?)", (name, epoch, held, change, now))
+            self.db.execute("DELETE FROM ordnung WHERE liste = ? AND epoche = ? AND zugang != ?", (name, epoch + 1, following))
+            self.db.execute("INSERT OR IGNORE INTO ordnung VALUES (?, ?, ?, NULL, ?)", (name, epoch + 1, following, now))
+            return None
+
+    def turn_taken(self, name, epoch, access):
+        """The change that ended this epoch, for a device that missed it – or None."""
+        row = self.db.execute("SELECT aenderung FROM ordnung WHERE liste = ? AND epoche = ? AND zugang = ?",
+                              (name, epoch, hashlib.sha256(bytes.fromhex(access)).hexdigest())).fetchone()
+        return row[0] if row else None
 
     # Contact PINs --------------------------------------------------------------------------------
 

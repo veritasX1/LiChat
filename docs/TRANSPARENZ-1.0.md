@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.21) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.23) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
@@ -59,6 +59,8 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 
 **Er sieht:** an welche Geräte ein Paket geht, wie groß es ist und wann es kommt, die Benutzernamen und die Anzahl der Geräte je Konto. IP-Adressen nutzt er nur kurz im Speicher, um Missbrauch zu bremsen. Ein Zugriffsprotokoll führt der Server nicht (seit 1.0.20; davor schrieb er Pfade mit Benutzernamen und Codes in ein kleines, sich selbst überschreibendes Protokoll, ohne IP-Adressen und Inhalte). Bei einem Fehler notiert er nur die Art der Anfrage und die Stelle im Programm.
 
+**Er ordnet Gruppenänderungen** (seit 1.0.23): Nimmst du jemanden auf oder entfernst jemanden, fragt dein Gerät den Server, ob gerade jemand anderes schneller war. So kann sich eine Gruppe nicht mehr spalten. Der Server erfährt dabei, dass dein Gerät eine Gruppe mit dieser Kennung ändert, aber nicht, was sich ändert oder wie die Gruppe heißt. Wer die Gruppe geändert hat, speichert er nicht.
+
 **Er speichert und löscht:**
 
 | Was | wie lange |
@@ -68,6 +70,7 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 | Einmal-Bilder | bis alle sie geöffnet haben, sonst 14 Tage |
 | Einladungen | 7 Tage (vom Nutzer), 14 Tage (vom Betreiber), 10 Minuten (per Ton) |
 | Wer sich mit einer Einladung per Ton angemeldet hat | 1 Stunde, nur für den Einladenden abrufbar |
+| Reihenfolge der Änderungen je Gruppe: eine Kennung ohne Namen, eine laufende Nummer, die verschlüsselte Änderung | 30 Tage, die letzte Nummer ohne Inhalt bis zu 1 Jahr |
 | Kontakt-PIN, Kopplungscode | 10 Minuten |
 | Anmeldeschlüssel der Geräte | nur als Prüfsumme |
 

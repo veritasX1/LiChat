@@ -7,6 +7,7 @@ import io.github.veritasx1.lichat.core.KeyVault
 import io.github.veritasx1.lichat.core.LiChatException
 import io.github.veritasx1.lichat.core.NewLink
 import io.github.veritasx1.lichat.core.News
+import io.github.veritasx1.lichat.core.UNREADABLE
 import io.github.veritasx1.lichat.core.RESEND_S
 import io.github.veritasx1.lichat.core.TYPING_EVERY_MS
 import io.github.veritasx1.lichat.core.Ton
@@ -293,7 +294,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
     @Test
     fun nothingGetsInUnconfirmed() {
         val phone = person("erika")
-        assertEquals("048 423", Account.linkNumber("AB2C-DE3F", "erika", ByteArray(32) { it.toByte() }, "11".repeat(32), "22".repeat(32)))
+        assertEquals("808 354", Account.linkNumber("AB2C-DE3F", "erika", ByteArray(32) { it.toByte() }, "11".repeat(32), "22".repeat(32)))
         val new = NewLink(url)
         var request: Account.LinkRequest? = null
         val ask = Thread { request = phone.requestLink(new.code, pollMs = 50) }.apply { start() }
@@ -1126,7 +1127,7 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
     fun badPacketNeverBlocks() {
         val erika = person("erika"); val bernd = person("bernd")
         val cid = erika.start(listOf("bernd")); bernd.fetch()
-        val send = Account::class.java.declaredMethods.first { it.name.startsWith("groupMessage") && !it.name.contains("default") }.apply { isAccessible = true }
+        val send = Account::class.java.declaredMethods.first { it.name == "groupMessage" }.apply { isAccessible = true }
         for (bad in listOf("""{"t":"text","text":"x","at":1e30}""", """{"t":"roster","devices":{"erika":[[1]],"bernd":[{}]}}""", """{"t":"profile","bild":7}""",
             """{"t":["text"]}""", """{"t":"quittung","art":"gelesen","mids":5}""", """{"t":"anhang","id":5,"vorschau":[1]}""",
             """{"t":"text","text":"x","dauer":[1e999]}""", """{"t":"anhang","id":"${"a".repeat(32)}","schluessel":"${b64(ByteArray(32))}","sha256":"${"b".repeat(64)}","art":"sprache","dauer":[1e999]}"""))
@@ -1279,5 +1280,107 @@ a.react("$cid", asked["mid"], "👍")
         assertEquals("juergen.gross", io.github.veritasx1.lichat.core.suggestUsername("Jürgen Groß"))
         assertEquals("jean-marie.lefevre", io.github.veritasx1.lichat.core.suggestUsername("Jean-Marie", "Lefèvre"))
     }
-}
 
+    // 5f2fec5e: whoever changes a group at the same moment ends up in the same group. (More of it: linux/tests/test_account.py)
+
+    private fun lines(a: Account, cid: String) = a.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it).optString("text") } }
+
+    private fun allTogether(cid: String, vararg people: Account) {
+        repeat(4) { people.forEach { p -> p.fetch() } }
+        people.forEach { it.send(cid, "Hallo von ${it.username}") }
+        repeat(2) { people.forEach { p -> p.fetch() } }
+        for (p in people) {
+            assertEquals(p.username, people.map { it.username }.toSet(), p.members(cid).toSet())
+            assertEquals(p.username, people[0].safetyCode(cid), p.safetyCode(cid))
+            assertEquals(p.username, people.map { it.deviceId }.toSet() - p.deviceId, p.targets(cid).toSet())
+            people.forEach { assertTrue("${p.username} liest ${it.username}", "Hallo von ${it.username}" in lines(p, cid)) }
+            assertFalse(p.username, UNREADABLE in lines(p, cid))
+            assertEquals(0, p.profiles.optJSONObject("aenderungen")?.length() ?: 0)
+            assertEquals(0, p.profiles.optJSONArray("ausstehend")?.length() ?: 0)
+        }
+    }
+
+    @Test
+    fun twoChangesAtOnceStayOneGroup() {
+        val (max, erika, otto) = listOf("max", "erika", "otto").map { person(it) }
+        val new = listOf("paul", "carla", "dora").map { person(it) }
+        val cid = max.start(listOf("erika", "otto"), "Team")
+        repeat(2) { erika.fetch(); otto.fetch(); max.fetch() }
+        val errors = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        val start = java.util.concurrent.CyclicBarrier(3)
+        listOf(max, erika, otto).zip(new).map { (p, n) -> kotlin.concurrent.thread {
+            try { start.await(); p.add(cid, listOf(n.username)) } catch (e: Throwable) { errors.add(e) }
+        } }.forEach { it.join() }
+        assertEquals(emptyList<Throwable>(), errors)
+        allTogether(cid, max, erika, otto, *new.toTypedArray())
+        for (p in listOf(max, erika, otto)) for (n in new)
+            assertEquals("${p.username}: ${lines(p, cid)}", 1, lines(p, cid).count { "${n.username} hinzugefügt" in it })
+        max.remove(cid, listOf("paul"))
+        erika.remove(cid, listOf("paul", "carla"))
+        allTogether(cid, max, erika, otto, new[2])
+        new[0].fetch()
+        assertEquals("max", new[0].chat(cid).getString("removed"))
+        assertFalse(UNREADABLE in lines(new[0], cid))
+        // back again: the same conversation, and it can be written in
+        max.add(cid, listOf("paul"))
+        allTogether(cid, max, erika, otto, new[2], new[0])
+    }
+
+    /** Broken off between the question and the answer, with and without the server having said yes. */
+    @Test
+    fun aChangeUnderWaySurvivesARestart() {
+        for (accepted in listOf(false, true)) {
+            val n = if (accepted) "2" else "1"
+            var max = person("max$n")
+            val erika = person("erika$n")
+            val paul = person("paul$n")
+            val cid = max.start(listOf("erika$n"), "Team")
+            repeat(2) { erika.fetch(); max.fetch() }
+            val token = max.server.token
+            val kept = max.server.call("GET", "/v1/users/paul$n")
+            assertTrue(kept.has("devices"))
+            // the key package is claimed, then the sign-in fails exactly at the server's list
+            max.beforeOrder = { max.server.token = "falsch" }
+            try { max.add(cid, listOf("paul$n")); org.junit.Assert.fail("ohne Server geändert") } catch (_: LiChatException) { }
+            max.server.token = token
+            val record = max.profiles.getJSONObject("aenderungen").getJSONObject(cid)
+            if (accepted) {
+                val turn = max.device.turn(cid.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+                fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+                val answer = max.server.call("POST", "/v1/ordnung/${hex(turn.list)}", JSONObject().put("epoche", turn.epoch.toLong())
+                    .put("zugang", hex(turn.access)).put("naechster", hex(turn.next!!)).put("aenderung", record.getString("commit")))
+                assertTrue(answer.getBoolean("dran"))
+            }
+            max = Account(max.folder, KeyVault.Plain.load(max.folder)!!)
+            max.send(cid, "Und weiter")                    // settles the change first
+            erika.fetch()
+            assertTrue("Und weiter" in lines(erika, cid))
+            allTogether(cid, max, erika, paul)
+        }
+    }
+
+    /** Phone and Ubuntu change the group without having heard of each other. */
+    @Test
+    fun phoneAndUbuntuChangeTheGroupAtOnce() {
+        val max = person("max")
+        assertTrue(cli("erika", "register", url, invites.removeFirst(), "erika").contains("Angemeldet"))
+        val paul = person("paul")
+        val carla = person("carla")
+        val cid = max.start(listOf("erika"), "Team")
+        cli("erika", "abholen")
+        max.fetch()
+        cli("erika", "hinzufuegen", cid.take(8), "carla")
+        max.add(cid, listOf("paul"))
+        repeat(2) { max.fetch(); paul.fetch(); carla.fetch(); cli("erika", "abholen") }
+        cli("erika", "senden", cid.take(8), "Hallo aus Ubuntu")
+        max.send(cid, "Hallo vom Handy")
+        val read = cli("erika", "abholen")
+        assertTrue(read, "Hallo vom Handy" in read)
+        for (p in listOf(max, paul, carla)) {
+            p.fetch()
+            assertTrue(p.username, "Hallo aus Ubuntu" in lines(p, cid))
+            assertFalse(p.username, UNREADABLE in lines(p, cid))
+            assertEquals(setOf("max", "erika", "paul", "carla"), p.members(cid).toSet())
+        }
+    }
+}

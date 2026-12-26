@@ -250,6 +250,60 @@ class ApiTest(unittest.TestCase):
         status, _ = self.call("POST", "/v1/register", {"invite": code, "username": data["vorschlaege"][0], "identity": b64(b"x" * 32)})
         self.assertEqual(status, 200, "ein Vorschlag ist wirklich frei")
 
+    # Order of group changes (5f2fec5e) -----------------------------------------------------------
+
+    def turn(self, token, epoch, access, following, change, path="", name="ab" * 32):
+        import hashlib
+        return self.call("POST", f"/v1/ordnung/{name}{path}", {
+            "epoche": epoch, "zugang": access * 32, "naechster": hashlib.sha256(bytes.fromhex(following * 32)).hexdigest(),
+            "aenderung": b64(change)}, token=token)
+
+    def test_only_the_first_change_of_an_epoch_counts(self):
+        (_, max_), (_, erika) = self.account("max"), self.account("erika")
+        self.assertEqual(self.turn(max_, 4, "04", "05", b"max")[1], {"dran": True, "aenderung": None})
+        self.assertEqual(self.turn(max_, 4, "04", "05", b"max")[1]["dran"], True, "die Antwort ging verloren: noch einmal gefragt")
+        self.assertEqual(self.turn(erika, 4, "04", "15", b"erika")[1], {"dran": False, "aenderung": b64(b"max")})
+        self.assertEqual(self.turn(erika, 5, "05", "06", b"erika")[1]["dran"], True)
+        self.assertEqual(self.turn(max_, 4, "04", "00", b"-", "/nachholen")[1], {"aenderung": b64(b"max")}, "wer etwas verpasst hat")
+        self.assertEqual(self.turn(max_, 6, "06", "00", b"-", "/nachholen")[1], {"aenderung": None})
+        self.assertEqual(self.turn(max_, 4, "04", "05", b"x", name="cd" * 32)[1]["dran"], True, "eine andere Gruppe")
+
+    def test_only_from_inside_the_epoch(self):
+        _, token = self.account("max")
+        self.turn(token, 4, "04", "05", b"max")
+        self.assertEqual(self.turn(token, 5, "04", "06", b"entfernt")[0], 403)      # knows the old access, not the next one
+        self.assertEqual(self.turn(token, 4, "99", "05", b"-", "/nachholen")[1], {"aenderung": None})
+        # an epoch nobody opened, taken ahead by a stranger: the change before it puts that right
+        self.assertEqual(self.turn(token, 6, "99", "98", b"fremd")[1]["dran"], True)
+        self.assertEqual(self.turn(token, 5, "05", "06", b"max")[1]["dran"], True)
+        self.assertEqual(self.turn(token, 6, "06", "07", b"max")[1]["dran"], True)
+        self.assertEqual(self.turn(None, 6, "06", "07", b"max")[0], 401)
+        for body in ({}, {"epoche": True, "zugang": "00" * 32}, {"epoche": -1, "zugang": "00" * 32}, {"epoche": 1, "zugang": "x"}):
+            self.assertEqual(self.call("POST", "/v1/ordnung/" + "ab" * 32, body, token=token)[0], 400)
+
+    def test_two_at_the_same_moment(self):
+        import threading
+        tokens = [self.account(n)[1] for n in ("max", "erika", "paul", "carla")]
+        for epoch in range(10):
+            answers, start = [], threading.Barrier(4)
+
+            def ask(token, me):
+                start.wait()
+                answers.append((me, self.turn(token, epoch, f"{epoch:02d}", f"{epoch + 1:02d}", me)[1]))
+            threads = [threading.Thread(target=ask, args=(t, b"%d" % i)) for i, t in enumerate(tokens)]
+            [t.start() for t in threads], [t.join() for t in threads]
+            first = [me for me, answer in answers if answer["dran"]]
+            self.assertEqual(len(first), 1)
+            self.assertEqual({a["aenderung"] for _, a in answers if not a["dran"]}, {b64(first[0])})
+
+    def test_the_list_forgets(self):
+        _, token = self.account("max")
+        self.turn(token, 4, "04", "05", b"max")
+        self.clock.now += 31 * 86400
+        self.app.store.purge()
+        self.assertEqual(self.turn(token, 4, "04", "05", b"-", "/nachholen")[1], {"aenderung": None})
+        self.assertEqual(self.turn(token, 5, "04", "06", b"entfernt")[0], 403, "wer als Nächstes ändern darf, bleibt stehen")
+
     def test_contact_pin_once_and_short_lived(self):
         _, erika = self.account("erika")
         _, bernd = self.account("bernd")

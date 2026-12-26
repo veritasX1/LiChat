@@ -5,7 +5,7 @@ Termine und kann sich ändern. Fehler, durch die Nachrichten verloren gehen oder
 
 ## Als Nächstes
 
-- **Neues App-Symbol:** ein eigenes Zeichen statt der Sprechblase auf Blau.
+- **Akustikkoppler:** kurze Texte als verschlüsselte Töne an ein Gerät daneben, auch ohne Netz. Ab Werk aus.
 
 ## Danach
 

@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
@@ -125,13 +126,14 @@ fun Avatar(name: String, picture: ByteArray?, size: Dp) {
     }
 }
 
-/** The app's own icon (the white speech bubble on blue), rounded like an iOS app icon. */
+/** The app's own icon (two interlocked speech bubbles, tools/symbol.py), rounded like an iOS app icon. */
 @Composable
 fun AppIcon(size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.225f))
-        .background(Brush.verticalGradient(listOf(Color(0xFF5AC8FA), Color(0xFF0A7AFF))))) {
+        .background(androidx.compose.ui.res.colorResource(io.github.veritasx1.lichat.R.color.ic_launcher_background)), contentAlignment = Alignment.Center) {
+        // 72 of the 108 are what a launcher shows of it
         Image(androidx.compose.ui.res.painterResource(io.github.veritasx1.lichat.R.drawable.ic_launcher_foreground), contentDescription = "LiChat",
-            modifier = Modifier.fillMaxSize())
+            modifier = Modifier.requiredSize(size * 1.5f))
     }
 }
 

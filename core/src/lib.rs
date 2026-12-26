@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use openmls_traits::OpenMlsProvider;
+use openmls_traits::{crypto::OpenMlsCrypto, types::HashType, OpenMlsProvider};
 
 /// X25519, AES-128-GCM, SHA-256, Ed25519 – the MLS default, available on every device.
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
@@ -88,6 +88,18 @@ pub struct Started {
     pub conversation: Vec<u8>,
     /// For the invited devices: they join with [`Device::join`].
     pub welcome: Vec<u8>,
+}
+
+/// Whose turn it is to change a group (5f2fec5e): the server keeps, per list and epoch, the first change it was given.
+/// It learns neither the group's members nor its keys: the list's name is a hash, the access comes from the epoch's
+/// secrets. Whoever was removed does not know the next one.
+pub struct Turn {
+    pub list: Vec<u8>,
+    pub epoch: u64,
+    /// Proves that this device is in the conversation, in this epoch.
+    pub access: Vec<u8>,
+    /// SHA-256 of the next epoch's access – only while a change is prepared.
+    pub next: Option<Vec<u8>>,
 }
 
 pub struct Device {
@@ -232,13 +244,16 @@ impl Device {
         group.create_message(&self.provider, &self.signer, payload).map_err(mls)?.tls_serialize_detached().map_err(mls)
     }
 
+    // Changing the group (5f2fec5e): each of the next five only prepares the change. The device keeps its state until the
+    // server's list said whose turn it is – then [`Device::accept`], or [`Device::withdraw`] and the other's change first.
+    // Before, every device took its own change over at once: two at the same moment, and the group had split for good.
+
     /// New keys for this device in the conversation (forward secrecy / healing after a compromise). The returned commit
-    /// goes to every other device of the conversation.
+    /// goes to every other device of the conversation once it is accepted.
     pub fn update_keys(&mut self, conversation: &[u8]) -> Result<Vec<u8>, Error> {
         let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
         let bundle = group.self_update(&self.provider, &self.signer, Default::default()).map_err(mls)?;
         let commit = bundle.commit().tls_serialize_detached().map_err(mls)?;
-        group.merge_pending_commit(&self.provider).map_err(mls)?;
         Ok(commit)
     }
 
@@ -252,7 +267,6 @@ impl Device {
         }
         let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
         let (commit, welcome, _info) = group.add_members(&self.provider, &self.signer, &checked).map_err(mls)?;
-        group.merge_pending_commit(&self.provider).map_err(mls)?;
         Ok(Started { conversation: commit.tls_serialize_detached().map_err(mls)?, welcome: welcome.tls_serialize_detached().map_err(mls)? })
     }
 
@@ -281,7 +295,6 @@ impl Device {
             return Err(Error::Malformed("kein solches Gerät im Gespräch".into()));
         }
         let swapped = group.swap_members(&self.provider, &self.signer, &leaves, &checked).map_err(mls)?;
-        group.merge_pending_commit(&self.provider).map_err(mls)?;
         Ok(Started {
             conversation: swapped.commit.tls_serialize_detached().map_err(mls)?,
             welcome: swapped.welcome.tls_serialize_detached().map_err(mls)?,
@@ -307,7 +320,6 @@ impl Device {
             return Err(Error::Malformed("niemand davon ist im Gespräch".into()));
         }
         let (commit, _welcome, _info) = group.remove_members(&self.provider, &self.signer, &leaves).map_err(mls)?;
-        group.merge_pending_commit(&self.provider).map_err(mls)?;
         commit.tls_serialize_detached().map_err(mls)
     }
 
@@ -325,8 +337,40 @@ impl Device {
             return Err(Error::Malformed("dieses Gerät ist nicht im Gespräch".into()));
         }
         let (commit, _welcome, _info) = group.remove_members(&self.provider, &self.signer, &leaves).map_err(mls)?;
-        group.merge_pending_commit(&self.provider).map_err(mls)?;
         commit.tls_serialize_detached().map_err(mls)
+    }
+
+    /// The prepared change holds: this device goes over to it.
+    pub fn accept(&mut self, conversation: &[u8]) -> Result<(), Error> {
+        let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
+        group.merge_pending_commit(&self.provider).map_err(mls)
+    }
+
+    /// Someone else was first: the prepared change is dropped, the state is as if it never was.
+    pub fn withdraw(&mut self, conversation: &[u8]) -> Result<(), Error> {
+        let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
+        group.clear_pending_commit(self.provider.storage()).map_err(mls)
+    }
+
+    /// Where the conversation stands, for the server's list of changes – with a prepared change also what follows it.
+    pub fn turn(&self, conversation: &[u8]) -> Result<Turn, Error> {
+        const LABEL: &str = "lichat ordnung";
+        let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
+        let crypto = self.provider.crypto();
+        let hash = |bytes: &[u8]| crypto.hash(HashType::Sha2_256, bytes).map_err(mls);
+        let access = group.export_secret(crypto, LABEL, conversation, 32).map_err(mls)?;
+        let next = match group.pending_commit() {
+            Some(change) => Some(hash(&change.export_secret(crypto, LABEL, conversation, 32).map_err(mls)?)?),
+            None => None,
+        };
+        Ok(Turn { list: hash(&[b"lichat-ordnung\0", conversation].concat())?, epoch: group.epoch().as_u64(), access, next })
+    }
+
+    /// (conversation, epoch, whether it changes the group) of a packet – readable without the keys, like the group id.
+    pub fn about(bytes: &[u8]) -> Result<(Vec<u8>, u64, bool), Error> {
+        let message = MlsMessageIn::tls_deserialize_exact(bytes).map_err(|e| Error::Malformed(format!("{e:?}")))?;
+        let protocol = message.try_into_protocol_message().map_err(|e| Error::Malformed(format!("{e:?}")))?;
+        Ok((protocol.group_id().as_slice().to_vec(), protocol.epoch().as_u64(), protocol.content_type() == ContentType::Commit))
     }
 
     /// The signature keys of a person's devices in a conversation (to see which of their devices are in it).

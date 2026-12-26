@@ -163,6 +163,7 @@ class App:
         # Claiming key packages: per claimer and user, so nobody empties a supply (3c7ea47d).
         self.claim_limit = Limiter(10, 3600, clock)
         self.send_limit = Limiter(300, 600, clock)
+        self.turn_limit = Limiter(600, 600, clock)          # order of group changes, per device
         self.auth_failures = Limiter(20, 900, clock)
         self.pin_failures = Limiter(10, 900, clock)
         self.link_limit = Limiter(20, 3600, clock)          # new link codes per address
@@ -194,6 +195,8 @@ class App:
             ("POST", r"/v1/messages", self.send, True),
             ("GET", r"/v1/messages", self.mailbox, True),
             ("POST", r"/v1/messages/ack", self.ack, True),
+            ("POST", r"/v1/ordnung/(?P<name>[0-9a-f]{64})", self.take_turn, True),
+            ("POST", r"/v1/ordnung/(?P<name>[0-9a-f]{64})/nachholen", self.turn_taken, True),
             ("GET", r"/v1/health", lambda env, body, me: {"ok": True, "version": VERSION}, False),
             ("PUT", r"/v1/anhaenge", self.put_attachment, True),
             ("POST", r"/v1/pins", self.new_pin, True),
@@ -432,6 +435,28 @@ class App:
             raise HttpError(429, "zu viele Abrufe")
         return {"key_packages": [{"device": p["device"], "key_package": b64(p["key_package"]), "last_resort": p.get("last_resort", False)}
                                  for p in self.store.claim_key_packages(name, only=str(body.get("device") or "") or None)]}
+
+    # Order of group changes (5f2fec5e): the server says whose change is first, never what it is or who is in the group.
+
+    def turn_epoch(self, body, me):
+        if not self.turn_limit.hit(me[0]):
+            raise HttpError(429, "zu viele Änderungen")
+        epoch = body.get("epoche")
+        if not isinstance(epoch, int) or isinstance(epoch, bool) or not 0 <= epoch < 2 ** 53:
+            raise HttpError(400, "Epoche ungültig")
+        return epoch, self.hex64(body, "zugang")
+
+    def take_turn(self, environ, body, me, name):
+        epoch, access = self.turn_epoch(body, me)
+        try:
+            first = self.store.take_turn(name, epoch, access, self.hex64(body, "naechster"), unb64(body.get("aenderung"), MAX_BLOB))
+        except PermissionError:
+            raise HttpError(403, "nicht aus diesem Stand")
+        return {"dran": first is None, "aenderung": b64(first) if first is not None else None}
+
+    def turn_taken(self, environ, body, me, name):
+        change = self.store.turn_taken(name, *self.turn_epoch(body, me))
+        return {"aenderung": b64(change) if change is not None else None}
 
     def send(self, environ, body, me):
         if not self.send_limit.hit(me[0]):

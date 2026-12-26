@@ -675,11 +675,15 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_lichat_core_checksum_func_about(
+    ): Int
     external fun uniffi_lichat_core_checksum_func_conversation_of(
     ): Int
     external fun uniffi_lichat_core_checksum_func_key_package_owner(
     ): Int
     external fun uniffi_lichat_core_checksum_func_ton_senden(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_accept(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_add_members(
     ): Int
@@ -715,7 +719,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_take_in_again(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_turn(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_update_keys(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_withdraw(
     ): Int
     external fun uniffi_lichat_core_checksum_method_tonempfaenger_hoeren(
     ): Int
@@ -753,6 +761,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_lichat_core_fn_constructor_device_new(`identity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_lichat_core_fn_method_device_accept(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_lichat_core_fn_method_device_add_members(`ptr`: Long,`conversation`: RustBuffer.ByValue,`keyPackages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_conversations(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -787,8 +797,12 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_take_in_again(`ptr`: Long,`conversation`: RustBuffer.ByValue,`signatureKeys`: RustBuffer.ByValue,`keyPackages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_turn(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_update_keys(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_withdraw(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_lichat_core_fn_clone_tonempfaenger(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_lichat_core_fn_free_tonempfaenger(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -796,6 +810,8 @@ internal object UniffiLib {
     external fun uniffi_lichat_core_fn_constructor_tonempfaenger_new(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_lichat_core_fn_method_tonempfaenger_hoeren(`ptr`: Long,`pcm`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_about(`packet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_conversation_of(`packet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -922,6 +938,9 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_lichat_core_checksum_func_about() and 0xFFFF) != 56931) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_func_conversation_of() and 0xFFFF) != 59548) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -929,6 +948,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_func_ton_senden() and 0xFFFF) != 64748) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_accept() and 0xFFFF) != 3528) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_add_members() and 0xFFFF) != 33113) {
@@ -982,7 +1004,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_device_take_in_again() and 0xFFFF) != 14083) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_device_turn() and 0xFFFF) != 23257) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_update_keys() and 0xFFFF) != 31931) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_withdraw() and 0xFFFF) != 15479) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_tonempfaenger_hoeren() and 0xFFFF) != 27811) {
@@ -1207,6 +1235,52 @@ public object FfiConverterUInt: FfiConverter<UInt, Int> {
 /**
  * @suppress
  */
+public object FfiConverterULong: FfiConverter<ULong, Long> {
+    override fun lift(value: Long): ULong {
+        return value.toULong()
+    }
+
+    override fun read(buf: ByteBuffer): ULong {
+        return lift(buf.getLong())
+    }
+
+    override fun lower(value: ULong): Long {
+        return value.toLong()
+    }
+
+    override fun allocationSize(value: ULong) = 8UL
+
+    override fun write(value: ULong, buf: ByteBuffer) {
+        buf.putLong(value.toLong())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterBoolean: FfiConverter<Boolean, Byte> {
+    override fun lift(value: Byte): Boolean {
+        return value.toInt() != 0
+    }
+
+    override fun read(buf: ByteBuffer): Boolean {
+        return lift(buf.get())
+    }
+
+    override fun lower(value: Boolean): Byte {
+        return if (value) 1.toByte() else 0.toByte()
+    }
+
+    override fun allocationSize(value: Boolean) = 1UL
+
+    override fun write(value: Boolean, buf: ByteBuffer) {
+        buf.put(lower(value))
+    }
+}
+
+/**
+ * @suppress
+ */
 public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
     // Note: we don't inherit from FfiConverterRustBuffer, because we use a
     // special encoding when lowering/lifting.  We can use `RustBuffer.len` to
@@ -1378,6 +1452,8 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 
 public interface DeviceInterface {
     
+    fun `accept`(`conversation`: kotlin.ByteArray)
+    
     /**
      * -> Started { conversation: the commit for the members so far, welcome: for the new devices }
      */
@@ -1418,7 +1494,11 @@ public interface DeviceInterface {
      */
     fun `takeInAgain`(`conversation`: kotlin.ByteArray, `signatureKeys`: List<kotlin.ByteArray>, `keyPackages`: List<kotlin.ByteArray>): Started
     
+    fun `turn`(`conversation`: kotlin.ByteArray): Turn
+    
     fun `updateKeys`(`conversation`: kotlin.ByteArray): kotlin.ByteArray
+    
+    fun `withdraw`(`conversation`: kotlin.ByteArray)
     
     companion object
 }
@@ -1532,6 +1612,20 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
             UniffiLib.uniffi_lichat_core_fn_clone_device(handle, status)
         }
     }
+
+    
+    @Throws(CoreException::class)override fun `accept`(`conversation`: kotlin.ByteArray)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_accept(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    
+    
 
     
     /**
@@ -1795,6 +1889,21 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
     
 
     
+    @Throws(CoreException::class)override fun `turn`(`conversation`: kotlin.ByteArray): Turn {
+            return FfiConverterTypeTurn.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_turn(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(CoreException::class)override fun `updateKeys`(`conversation`: kotlin.ByteArray): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
@@ -1807,6 +1916,20 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
     }
     )
     }
+    
+
+    
+    @Throws(CoreException::class)override fun `withdraw`(`conversation`: kotlin.ByteArray)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_withdraw(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    
     
 
     
@@ -2131,6 +2254,52 @@ public object FfiConverterTypeTonEmpfaenger: FfiConverter<TonEmpfaenger, Long> {
 
 
 
+/**
+ * What a packet shows without the keys.
+ */
+data class About (
+    var `conversation`: kotlin.ByteArray
+    , 
+    var `epoch`: kotlin.ULong
+    , 
+    var `change`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAbout: FfiConverterRustBuffer<About> {
+    override fun read(buf: ByteBuffer): About {
+        return About(
+            FfiConverterByteArray.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: About) = (
+            FfiConverterByteArray.allocationSize(value.`conversation`) +
+            FfiConverterULong.allocationSize(value.`epoch`) +
+            FfiConverterBoolean.allocationSize(value.`change`)
+    )
+
+    override fun write(value: About, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`conversation`, buf)
+            FfiConverterULong.write(value.`epoch`, buf)
+            FfiConverterBoolean.write(value.`change`, buf)
+    }
+}
+
+
+
 data class Owner (
     var `identity`: kotlin.String
     , 
@@ -2253,6 +2422,57 @@ public object FfiConverterTypeTonLink: FfiConverterRustBuffer<TonLink> {
             FfiConverterString.write(value.`server`, buf)
             FfiConverterString.write(value.`text`, buf)
             FfiConverterByteArray.write(value.`fp`, buf)
+    }
+}
+
+
+
+/**
+ * Whose turn it is to change a group, see lib.rs.
+ */
+data class Turn (
+    var `list`: kotlin.ByteArray
+    , 
+    var `epoch`: kotlin.ULong
+    , 
+    var `access`: kotlin.ByteArray
+    , 
+    var `next`: kotlin.ByteArray?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurn: FfiConverterRustBuffer<Turn> {
+    override fun read(buf: ByteBuffer): Turn {
+        return Turn(
+            FfiConverterByteArray.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Turn) = (
+            FfiConverterByteArray.allocationSize(value.`list`) +
+            FfiConverterULong.allocationSize(value.`epoch`) +
+            FfiConverterByteArray.allocationSize(value.`access`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`next`)
+    )
+
+    override fun write(value: Turn, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`list`, buf)
+            FfiConverterULong.write(value.`epoch`, buf)
+            FfiConverterByteArray.write(value.`access`, buf)
+            FfiConverterOptionalByteArray.write(value.`next`, buf)
     }
 }
 
@@ -2510,6 +2730,38 @@ public object FfiConverterTypeIncoming : FfiConverterRustBuffer<Incoming>{
 /**
  * @suppress
  */
+public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteArray?> {
+    override fun read(buf: ByteBuffer): kotlin.ByteArray? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterByteArray.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ByteArray?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterByteArray.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ByteArray?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeTonLink: FfiConverterRustBuffer<TonLink?> {
     override fun read(buf: ByteBuffer): TonLink? {
         if (buf.get().toInt() == 0) {
@@ -2591,6 +2843,18 @@ public object FfiConverterSequenceByteArray: FfiConverterRustBuffer<List<kotlin.
         }
     }
 }
+    @Throws(CoreException::class) fun `about`(`packet`: kotlin.ByteArray): About {
+            return FfiConverterTypeAbout.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_about(
+    
+        
+        FfiConverterByteArray.lower(`packet`),_status)
+}
+    )
+    }
+    
+
         /**
          * The conversation a packet belongs to, without decrypting it (to show „konnte nicht entschlüsselt werden“ there).
          */

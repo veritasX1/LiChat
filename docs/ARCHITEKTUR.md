@@ -28,6 +28,21 @@ Gerätetokens liegen nur als SHA-256 in der Datenbank.
 4. Nachrichten sind MLS-Application-Messages an alle Geräte der Gruppe (`POST /v1/messages`, `to` = Geräte-IDs).
 5. Jedes Gerät holt sein Postfach (`GET /v1/messages`) und quittiert (`POST /v1/messages/ack`).
 
+### Gruppen ändern: einer nach dem anderen
+
+Ändern zwei Geräte eine Gruppe im selben Moment, hätte jedes danach seinen eigenen Stand, und die Gruppe wäre gespalten.
+Deshalb gibt es je Gruppe eine Reihenfolge-Liste auf dem Server:
+
+1. Das Gerät bereitet die Änderung nur vor (MLS: pending commit) und merkt sie sich auch über einen Neustart.
+2. Es fragt `POST /v1/ordnung/<Kennung>` mit der Epoche, einem Zugang aus den Geheimnissen dieser Epoche, der Prüfsumme des
+   nächsten Zugangs und der verschlüsselten Änderung. Die erste Änderung einer Epoche gilt.
+3. War jemand schneller, bekommt das Gerät dessen Änderung, übernimmt sie und setzt die eigene darauf neu an.
+4. Fehlt einem Gerät eine Änderung, holt es sie mit `/nachholen`.
+
+Die Kennung ist eine Prüfsumme der Gruppen-ID. Wer entfernt wurde, kennt den nächsten Zugang nicht. Kennt der Server die Liste
+nicht (vor 1.0.23) oder passt sie nicht zum Gerät, läuft es wie früher. Ganz ausgeschlossen ist eine Spaltung erst, wenn alle
+Geräte einer Gruppe 1.0.23 haben.
+
 ## Schutz vor Missbrauch
 - Key-Packages: höchstens ein Abruf-Kontingent je Abrufer und Stunde (danach 429), dazu ein MLS-Last-Resort-Package,
   damit niemand den Vorrat eines Geräts leeren kann.

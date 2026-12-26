@@ -1419,7 +1419,7 @@ class Devices(Base):
 
     def test_the_number_is_the_same_everywhere(self):
         """The same example stands in Kotlin's AccountTest."""
-        self.assertEqual(Account.link_number("AB2C-DE3F", "erika", bytes(range(32)), "11" * 32, "22" * 32), "048 423")
+        self.assertEqual(Account.link_number("AB2C-DE3F", "erika", bytes(range(32)), "11" * 32, "22" * 32), "808 354")
 
     def test_a_server_in_between_is_noticed(self):
         """The key comes over the server: exchanged on the way it is refused, or the numbers differ."""
@@ -1482,8 +1482,8 @@ class Devices(Base):
         self.assertEqual([m for m, _ in calls], ["GET"], "nichts angenommen")
 
     def test_an_unreadable_packet_is_shown_not_swallowed(self):
-        """Michelle 09.10.: a packet the core refuses (here: the same one delivered twice) leaves a grey line in its
-        conversation instead of vanishing."""
+        """Michelle 09.10.: a packet the core refuses (here: damaged on its way) leaves a grey line in its conversation
+        instead of vanishing. The same one delivered twice was read already – no line (5f2fec5e)."""
         from lichat.account import MLS, b64
         erika, bernd = self.person("erika"), self.person("bernd")
         cid = erika.start(["bernd"])
@@ -1491,10 +1491,15 @@ class Devices(Base):
         with erika.lock:
             packet = erika.device.encrypt(bytes.fromhex(cid), erika._payload({"t": "text", "text": "einmal", "at": int(time.time())}))
             erika.save()
+            broken = bytearray(erika.device.encrypt(bytes.fromhex(cid), erika._payload({"t": "text", "text": "kaputt", "at": int(time.time())})))
+            broken[-1] ^= 1
+            erika.save()
         for _ in range(2):
             erika.server.call("POST", "/v1/messages", {"to": erika.targets(cid), "blob": b64(MLS + bytes(packet))})
         news = bernd.fetch()
-        self.assertIn("einmal", [n.get("text") for n in news])
+        self.assertEqual([n.get("text") for n in news], ["einmal"])
+        erika.server.call("POST", "/v1/messages", {"to": erika.targets(cid), "blob": b64(MLS + bytes(broken))})
+        news = bernd.fetch()
         self.assertIn("Eine Nachricht konnte nicht entschlüsselt werden.", [n.get("system") for n in news])
         self.assertEqual(bernd.chats[cid]["messages"][-1]["text"], "Eine Nachricht konnte nicht entschlüsselt werden.")
 
@@ -1508,9 +1513,11 @@ class Devices(Base):
         bernd.fetch(), erna.fetch()
         with erna.lock:                    # erna's own branch: a key change only she merged, never delivered
             erna.device.update_keys(bytes.fromhex(cid))
+            erna.device.accept(bytes.fromhex(cid))
             erna.save()
         with bernd.lock:                   # …while bernd's key change is the one everyone else took
             commit = bernd.device.update_keys(bytes.fromhex(cid))
+            bernd.device.accept(bytes.fromhex(cid))
             bernd.save()
         bernd.server.call("POST", "/v1/messages", {"to": bernd.targets(cid), "blob": b64(MLS + bytes(commit))})
         erika.fetch()
@@ -1986,6 +1993,188 @@ class UnreachableTest(unittest.TestCase):
         with self.assertRaises(LiChatError) as caught:
             account_module.Server("https://gibt-es-nicht.invalid").raw("GET", "/v1/health")
         self.assertEqual(str(caught.exception), "Server nicht gefunden. Besteht eine Internetverbindung?")
+
+
+
+class ChangesInOrder(Base):
+    """5f2fec5e: whoever changes a group at the same moment ends up in the same group – with everyone readable for everyone."""
+
+    def team(self, *names):
+        people = [self.person(n) for n in names]
+        cid = people[0].start([p.username for p in people[1:]], title="Team")
+        for _ in range(2):
+            for p in people:
+                p.fetch()
+        return cid, people
+
+    def settle(self, *people):
+        news = {p.username: [] for p in people}
+        for _ in range(4):
+            for p in people:
+                news[p.username] += p.fetch()
+        return news
+
+    def all_together(self, cid, *people):
+        """The same members, devices and keys everywhere; each reads each; nothing unreadable."""
+        news = self.settle(*people)
+        for p in people:
+            self.assertEqual(p.chats[cid]["roster"], people[0].chats[cid]["roster"], p.username)
+            self.assertEqual(p.safety_code(cid), people[0].safety_code(cid), p.username)
+            self.assertCountEqual(p.members(cid), {q.username for q in people})
+        for p in people:
+            p.send(cid, f"Hallo von {p.username} {p.device_id}")
+        later = self.settle(*people)
+        for p in people:
+            read = [m.get("text") for m in p.chats[cid]["messages"]]
+            for q in people:
+                self.assertIn(f"Hallo von {q.username} {q.device_id}", read, p.username)
+            told = [n for n in news[p.username] + later[p.username] if n.get("problem") or n.get("system") == Account.UNREADABLE]
+            self.assertEqual(told, [], p.username)
+            self.assertNotIn(Account.UNREADABLE, read)
+            self.assertFalse(p.profiles.get("aenderungen") or p.profiles.get("ausstehend"))
+
+    def test_two_add_someone_at_once(self):
+        cid, (max_, erika, otto) = self.team("max", "erika", "otto")
+        paul, carla = self.person("paul"), self.person("carla")
+        max_.add(cid, ["paul"])
+        erika.add(cid, ["carla"])           # has not fetched: her change would have split the group
+        self.assertIn("max hat paul hinzugefügt.", [m["text"] for m in erika.chats[cid]["messages"]])
+        self.all_together(cid, max_, erika, otto, paul, carla)
+        for p in (max_, otto):
+            lines = [m["text"] for m in p.chats[cid]["messages"] if m.get("system")]
+            self.assertEqual(lines.count("erika hat carla hinzugefügt."), 1, lines)
+        self.assertEqual([m["text"] for m in otto.chats[cid]["messages"]].count("max hat paul hinzugefügt."), 1)
+
+    def test_really_at_the_same_moment(self):
+        cid, people = self.team("max", "erika", "otto")
+        new = [self.person(n) for n in ("paul", "carla", "dora")]
+        start, errors = threading.Barrier(3), []
+
+        def go(p, name):
+            try:
+                start.wait()
+                p.add(cid, [name])
+            except Exception as error:
+                errors.append(error)
+        threads = [threading.Thread(target=go, args=(p, n.username)) for p, n in zip(people, new)]
+        [t.start() for t in threads], [t.join() for t in threads]
+        self.assertEqual(errors, [])
+        self.all_together(cid, *people, *new)
+
+    def test_the_same_person_added_twice_and_removed_twice(self):
+        cid, (max_, erika) = self.team("max", "erika")
+        paul = self.person("paul")
+        max_.add(cid, ["paul"])
+        erika.add(cid, ["paul"])
+        self.assertEqual(len(erika.device.device_keys(bytes.fromhex(cid), "paul")), 1)
+        self.all_together(cid, max_, erika, paul)
+        max_.remove(cid, ["paul"])
+        erika.remove(cid, ["paul"])
+        self.all_together(cid, max_, erika)
+        paul.fetch()
+        self.assertEqual(paul.chats[cid]["removed"], "max")
+
+    def test_removed_while_changing(self):
+        cid, (max_, erika, otto) = self.team("max", "erika", "otto")
+        self.person("paul")
+        max_.remove(cid, ["erika"])
+        with self.assertRaisesRegex(LiChatError, "nicht mehr in diesem Gespräch"):
+            erika.add(cid, ["paul"])
+        self.assertEqual(erika.chats[cid]["removed"], "max")
+        self.all_together(cid, max_, otto)
+        erika.fetch()
+        self.assertNotIn(Account.UNREADABLE, [m["text"] for m in erika.chats[cid]["messages"]])
+
+    def lose(self, account, path, before=False):
+        """The next call to [path] gets lost: before it reaches the server, or only its answer."""
+        real, done = account.server.call, []
+
+        def call(method, where, body=None, **more):
+            if not done and where.startswith(path):
+                done.append(1)
+                if not before:
+                    real(method, where, body, **more)
+                raise LiChatError("Server nicht erreichbar")
+            return real(method, where, body, **more)
+        account.server.call = call
+
+    def test_lost_answer_and_restart(self):
+        for before in (False, True):
+            with self.subTest(before=before):
+                a, b, c = ("max1", "erika1", "paul1") if before else ("max", "erika", "paul")
+                cid, (max_, erika) = self.team(a, b)
+                paul = self.person(c)
+                self.lose(max_, "/v1/ordnung/", before)
+                with self.assertRaises(LiChatError):
+                    max_.add(cid, [c])
+                max_ = self.reopen(max_)                        # ended in the middle
+                self.assertTrue(max_.profiles["aenderungen"])
+                max_.send(cid, "Und weiter")                    # settles the change first
+                erika.fetch()
+                self.assertIn("Und weiter", [m["text"] for m in erika.chats[cid]["messages"]])
+                self.all_together(cid, max_, erika, paul)
+
+    def test_the_winner_vanishes_before_telling(self):
+        """The change is on the list, but nobody got it by mail: the next change (or message) goes on from it."""
+        cid, (max_, erika, otto) = self.team("max", "erika", "otto")
+        paul, carla = self.person("paul"), self.person("carla")
+        real, max_.server.call = max_.server.call, None
+
+        def no_mail(method, where, body=None, **more):
+            if where == "/v1/messages" and method == "POST":
+                raise LiChatError("Server nicht erreichbar")
+            return real(method, where, body, **more)
+        max_.server.call = no_mail
+        max_.add(cid, ["paul"])
+        self.assertTrue(max_.profiles["ausstehend"])
+        erika.add(cid, ["carla"])
+        erika.send(cid, "Hört ihr mich?")
+        otto.fetch()
+        self.assertIn("Hört ihr mich?", [m["text"] for m in otto.chats[cid]["messages"]])
+        max_.server.call = real                                 # back again: its mail still goes out
+        max_ = self.reopen(max_)
+        self.all_together(cid, max_, erika, otto, paul, carla)
+
+    def test_a_missed_change_is_fetched(self):
+        cid, (max_, erika, otto) = self.team("max", "erika", "otto")
+        paul = self.person("paul")
+        max_.add(cid, ["paul"])
+        with self.app.store.lock:                               # the change never arrives at otto
+            self.app.store.db.execute("DELETE FROM messages WHERE id = (SELECT MIN(id) FROM messages WHERE device = ?)", (otto.device_id,))
+        self.all_together(cid, max_, erika, otto, paul)
+
+    def test_own_devices_and_leaving_at_once(self):
+        cid, (max_, erika, otto) = self.team("max", "erika", "otto")
+        paul = self.person("paul")
+        otto.leave(cid)
+        erika.add(cid, ["paul"])
+        self.settle(max_, erika, paul)                          # erika takes otto out
+        self.all_together(cid, max_, erika, paul)
+
+    def test_a_server_without_the_list(self):
+        self.app.routes = [r for r in self.app.routes if "ordnung" not in str(r[1])]
+        if hasattr(self.app, "patterns"):
+            self.app.patterns = [r for r in self.app.patterns if "ordnung" not in str(r[1])]
+        cid, (max_, erika) = self.team("max", "erika")
+        paul = self.person("paul")
+        max_.add(cid, ["paul"])
+        self.all_together(cid, max_, erika, paul)
+        max_.remove(cid, ["paul"])
+        self.all_together(cid, max_, erika)
+
+    def test_a_list_that_does_not_fit_never_blocks(self):
+        """Someone wrote nonsense for an epoch nobody had opened: the group can still be changed."""
+        cid, (max_, erika) = self.team("max", "erika")
+        paul, carla = self.person("paul"), self.person("carla")
+        name, epoch, access, _ = max_.device.turn(bytes.fromhex(cid))
+        self.app.store.take_turn(bytes(name).hex(), epoch, "99" * 32, "98" * 32, b"Unsinn")
+        max_.add(cid, ["paul"])
+        self.settle(max_, erika, paul)
+        self.app.store.db.execute("DELETE FROM ordnung")       # and one that knows the access
+        name, epoch, access, _ = max_.device.turn(bytes.fromhex(cid))
+        self.app.store.take_turn(bytes(name).hex(), epoch, bytes(access).hex(), "98" * 32, b"Unsinn")
+        max_.add(cid, ["carla"])
+        self.all_together(cid, max_, erika, paul, carla)
 
 
 if __name__ == "__main__":

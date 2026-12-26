@@ -1,5 +1,6 @@
 package io.github.veritasx1.lichat
 
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -1238,6 +1239,35 @@ httpd.serve_forever()
         shot("9c-sticker-aus-foto") { io.github.veritasx1.lichat.ui.StickerMaker(photo, onCancel = {}, onDone = { _, _ -> }) }
         compose.onNodeWithText("Das Bild hat ein falsches Karo", substring = true).assertExists()
         compose.onNodeWithText("Fertig").assertExists()
+    }
+
+    /** The app icon as the system draws it (6b7128dc): in the round and the square cut-out, in one colour, in the status bar. */
+    @Test
+    fun symbol() = shot("app-symbol") {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
+            val canvas = drawContext.canvas.nativeCanvas
+            val icon = context.getDrawable(R.mipmap.ic_launcher) as android.graphics.drawable.AdaptiveIconDrawable
+            canvas.drawColor(android.graphics.Color.rgb(120, 120, 130))
+            val size = this.size.width.toInt() / 2 - 40
+            fun cut(x: Int, y: Int, radius: Float, draw: (android.graphics.Rect) -> Unit) {
+                canvas.save()
+                canvas.clipPath(android.graphics.Path().apply { addRoundRect(x.toFloat(), y.toFloat(), (x + size).toFloat(), (y + size).toFloat(), radius, radius, android.graphics.Path.Direction.CW) })
+                val edge = size / 4       // 108 drawn, 72 of them seen
+                draw(android.graphics.Rect(x - edge, y - edge, x + size + edge, y + size + edge))
+                canvas.restore()
+            }
+            for ((i, radius) in listOf(size / 2f, size * 0.225f).withIndex()) {
+                val x = 20 + i * (size + 40)
+                cut(x, 40, radius) { r -> listOf(icon.background, icon.foreground).forEach { it.bounds = r; it.draw(canvas) } }
+                cut(x, size + 100, radius) { r -> canvas.drawColor(android.graphics.Color.rgb(40, 60, 90)); icon.monochrome!!.let { it.bounds = r; it.draw(canvas) } }
+            }
+            var x = 20
+            for (px in listOf(size, 24 * 3, 24 * 2, 24)) {
+                context.getDrawable(R.drawable.ic_stat_lichat)!!.apply { setBounds(x, 2 * size + 160, x + px, 2 * size + 160 + px); draw(canvas) }
+                x += px + 30
+            }
+        }
     }
 
     @Test
