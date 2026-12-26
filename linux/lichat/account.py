@@ -1267,6 +1267,9 @@ class Account:
             if blob[:1] != MLS or not change or bytes(conversation).hex() != cid:
                 return False
             received = self.device.receive(blob[1:])
+        except PermissionError as error:
+            self._aside.append(self._not_taken(cid, str(error), blob))
+            return False
         except Exception:
             return False
         self.profiles.get("aenderungen", {}).pop(cid, None)
@@ -2033,12 +2036,13 @@ class Account:
         self._tell_own_devices({"t": "einstellungen", "lesebestaetigungen": bool(on)})
 
     # ------------------------------------------------------------------------------------------ by sound (f0e9923d)
-    # Offered in every chat with one other person, only this device can hide it (68425a40). Without a network one side may not
+    # Offered in every chat with up to seven others, only this device can hide it (68425a40). Without a network one side may not
     # have heard of the group's last change yet, and an epoch that is over cannot be derived again. So its key is kept
     # (profiles["koppler"]) for a week – never once a device was taken out: that one still knows it, and may stand in earshot.
 
     SOUND_CHARS = 300
     SOUND_BYTES = 700             # six parts of 118, less the mid
+    SOUND_PEOPLE = 8              # each of them answers in turn
     SOUND_EPOCHS = 4
     SOUND_KEEP_S = 7 * 86400
 
@@ -2055,9 +2059,40 @@ class Account:
             self._keep_sound_keys()
             self.save()
 
-    def sound_possible(self, cid):
+    def sound_possible(self, cid, way="ton"):
+        """Groups only by sound: Bluetooth links two devices, light would take minutes."""
         chat = self.chats.get(cid) or {}
-        return bool(self.sound_on and chat and not chat.get("removed") and not chat.get("intern") and len(self.members(cid)) == 2)
+        return bool(self.sound_on and chat and not chat.get("removed") and not chat.get("intern")
+                    and 2 <= len(self.members(cid)) <= (self.SOUND_PEOPLE if way == "ton" else 2))
+
+    def sound_too_many(self, cid):
+        """A group in which nothing but its size is in the way."""
+        chat = self.chats.get(cid) or {}
+        return bool(self.sound_on and chat and not chat.get("removed") and not chat.get("intern") and len(self.members(cid)) > self.SOUND_PEOPLE)
+
+    def _sound_epoch(self, cid, kept):
+        """For the core. My other devices are left out: one lying next to me would answer for the others."""
+        me = bytes(self.device.identity_key()).hex()
+        return (kept["epoche"], unb64(kept["schluessel"]), [bytes.fromhex(d) for d, name in kept["geraete"].items() if name != self.username or d == me],
+                bytes.fromhex(cid) if len(set(kept["geraete"].values())) > 2 else None)
+
+    def sound_turn(self, cid, epoch, sender=None):
+        """Who answers [sender] (a device; None: me) when: (how many are before me, how many answer at all) – or None: not in it any
+        more. Every device works out the same order. For my own the first number is my place among all."""
+        with self.lock:
+            devices = next((e["geraete"] for e in ((self.profiles.get("koppler") or {}).get(cid) or {}).get("epochen", []) if e["epoche"] == epoch), {})
+            me = bytes(self.device.identity_key()).hex()
+            who = devices.get(bytes(sender).hex() if sender else me)
+            order = sorted(d for d, name in devices.items() if name != who)
+            if who is None or (sender and me not in order):
+                return None
+            return (order if sender else sorted(devices)).index(me), len(order)
+
+    def sound_names(self, cid, epoch, devices=None):
+        """User names behind these devices, each once; None: everybody else in that epoch."""
+        with self.lock:
+            known = next((e["geraete"] for e in ((self.profiles.get("koppler") or {}).get(cid) or {}).get("epochen", []) if e["epoche"] == epoch), {})
+            return sorted({name for d, name in known.items() if name != self.username and (devices is None or d in {bytes(x).hex() for x in devices})})
 
     def _keep_sound_keys(self):
         if not self.sound_on:
@@ -2094,11 +2129,10 @@ class Account:
         """What an open „Per Ton“ window listens and sounds with (core). [way]: „ton“ or „funk“ (9dc45951, funk.py) – the same
         keys, counters and packets, only what carries them differs."""
         with self.lock:
-            if not self.sound_possible(cid):
-                raise LiChatError("Die Akustikkopplung geht nur in Gesprächen mit einer Person")
+            if not self.sound_possible(cid, way):
+                raise LiChatError(f"Die Akustikkopplung geht bis {self.SOUND_PEOPLE} Personen" if way == "ton" else "Das geht nur in Gesprächen mit einer Person")
             self._keep_sound_keys()
-            epochs = [(e["epoche"], unb64(e["schluessel"]), [bytes.fromhex(d) for d in e["geraete"]])
-                      for e in self.profiles["koppler"][cid]["epochen"]]
+            epochs = [self._sound_epoch(cid, e) for e in self.profiles["koppler"][cid]["epochen"]]
         try:
             return lichat_core.Koppler(epochs, self.device.identity_key(), way == "ton")
         except ValueError as error:
@@ -2117,8 +2151,10 @@ class Account:
                 old = next((e for e in mine["epochen"] if e["epoche"] == epoch and str(epoch) in mine["zaehler"]), None)
                 if old is None:
                     raise LiChatError("Das lässt sich nicht als Ton senden")
-                core = lichat_core.Koppler([(epoch, unb64(old["schluessel"]), [bytes.fromhex(d) for d in old["geraete"]])], self.device.identity_key(), way == "ton")
+                core = lichat_core.Koppler([self._sound_epoch(cid, old)], self.device.identity_key(), way == "ton")
             counter = int(mine["zaehler"].get(str(epoch), 0))
+            if len(set(next(e["geraete"] for e in mine["epochen"] if e["epoche"] == epoch).values())) > 2:
+                payload = bytes(self.device.sound_sign(bytes.fromhex(cid), epoch, counter, payload))
             parts = [bytes(p) for p in (core.senden if way == "ton" else core.pakete)(counter, payload)]
         except (ValueError, OverflowError) as error:
             raise LiChatError("Das lässt sich nicht als Ton senden") from error
@@ -2129,7 +2165,7 @@ class Account:
         """The same message in an older epoch: nobody answered, the other side may not know the newest one yet."""
         with self.lock:
             message = self.find_message(cid, mid)
-            if message is None or not self.sound_possible(cid):
+            if message is None or not self.sound_possible(cid, way):
                 raise LiChatError("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
             out = self._sound_parts(cid, core, bytes.fromhex(mid) + message["text"].encode(), epoch, way)
             self.save()
@@ -2141,11 +2177,11 @@ class Account:
         text = text.strip()
         if not text:
             raise LiChatError("Leere Nachricht")
-        if len(text) > self.SOUND_CHARS or len(text.encode()) > self.SOUND_BYTES:
+        if len(text) > self.SOUND_CHARS or len(text.encode()) > self.SOUND_BYTES - (64 if len(self.members(cid)) > 2 else 0):          # the signature
             raise LiChatError(f"Zu lang für Töne – höchstens {self.SOUND_CHARS} Zeichen")
         mid = secrets.token_hex(8)
         with self.lock:
-            if not self.sound_possible(cid):
+            if not self.sound_possible(cid, way):
                 raise LiChatError("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
             mine = self.profiles["koppler"][cid]
             epochs = [e["epoche"] for e in mine["epochen"] if str(e["epoche"]) in mine["zaehler"]]
@@ -3077,7 +3113,9 @@ class Account:
                     # Replayed, forged or from an epoch long gone: the core refused it. Or a wrong type inside (5ba0ae61) –
                     # whatever one packet does, the mailbox goes on: noted, acknowledged, never tried again. Not swallowed (Michelle 09.10.): its
                     # conversation shows a grey line, so nobody believes a message never came.
-                    news.append(self._unreadable(tag, body, error))
+                    line = self._unreadable(tag, body, error)
+                    if line:
+                        news.append(line)
                 done.append(item["id"])
                 if self.profiles.get("verlauf_offen") and not owed and item is not waiting[-1]:
                     more = True
@@ -3110,6 +3148,8 @@ class Account:
             return []
         try:
             received = self.device.receive(blob[1:])
+        except PermissionError as error:
+            return [self._not_taken(bytes(lichat_core.Device.conversation_of(blob[1:])).hex(), str(error), blob)]
         except Exception:
             conversation, epoch, _ = lichat_core.Device.about(blob[1:])
             cid = bytes(conversation).hex()
@@ -3466,6 +3506,17 @@ class Account:
         return at
 
     UNREADABLE = "Eine Nachricht konnte nicht entschlüsselt werden."
+    FROM_OUTSIDE = "Ein fremdes Gerät wollte ohne Einladung in dieses Gespräch. LiChat hat das nicht zugelassen."
+
+    def _not_taken(self, cid, by, blob):
+        """The core did not take over a change (lib.rs, Rejected): another name for the member [by], or "" from outside. One
+        line; the device goes on without it, that member's cannot be read here any more."""
+        self._know(blob)          # it comes by mail and from the server's list
+        chat, text = self.chats.setdefault(cid, {"title": "", "roster": {}, "messages": []}), self.FROM_OUTSIDE
+        if by:
+            text = f"{self.display(by)} wollte hier einen anderen Namen annehmen. LiChat hat das nicht übernommen. Weitere Nachrichten von diesem Gerät sind hier nicht lesbar."
+            chat["abgelehnt"] = {"von": by, "zeile": int(time.time())}
+        return {"chat": cid, "system": self._system(chat, text)["text"]}
 
     def _unreadable(self, tag, body, error):
         try:
@@ -3473,6 +3524,12 @@ class Account:
         except Exception:
             cid = None
         if cid in self.chats:
+            refused_one = self.chats[cid].get("abgelehnt")
+            if refused_one and refused_one["von"] in self.members(cid):
+                # _not_taken() has said why; every receipt of that device would be another line
+                if time.time() - refused_one["zeile"] < 3600:
+                    return None
+                refused_one["zeile"] = int(time.time())
             line = self._system(self.chats[cid], self.UNREADABLE)
             return {"chat": cid, "system": line["text"]}
         return {"chat": None, "problem": f"Paket verworfen: {error}"}

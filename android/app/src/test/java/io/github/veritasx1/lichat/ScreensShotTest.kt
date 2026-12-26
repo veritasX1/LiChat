@@ -959,6 +959,33 @@ httpd.serve_forever()
                 bar = { io.github.veritasx1.lichat.ui.TonLeiste("Erika", note, levels, explain, {}, if (again) ({}) else null) }, ready = !again, close = {}, send = send))
         }
 
+    /** 68425a40: a group – what was heard, not „Angekommen“. */
+    @Test
+    fun soundGroup() = shot("0k-gruppe-bestaetigt") {
+        ChatScreen(erika, group, 0, null, {}, {}, { _, _ -> }, sound = io.github.veritasx1.lichat.ui.TonModus(
+            bar = { io.github.veritasx1.lichat.ui.TonLeiste("Ausflug", "Bestätigung gehört: Erika, Max. Alle anderen bekommen sie über das Netz.", List(60) { 0.1f }, false, {}) }, ready = true, close = {}) { _, _ -> })
+    }
+
+    @Test
+    fun soundGroupOpen() = shot("0k-gruppe-offen", dark = true) {
+        ChatScreen(erika, group, 0, null, {}, {}, { _, _ -> }, sound = io.github.veritasx1.lichat.ui.TonModus(
+            bar = { io.github.veritasx1.lichat.ui.TonLeiste("Ausflug", "Hört zu …", emptyList(), true, {}, about = io.github.veritasx1.lichat.ui.TON_GRUPPE) }, ready = true, close = {}) { _, _ -> })
+    }
+
+    @Test
+    fun soundGroupOffer() {
+        shot("0k-gruppe-angebot") { ChatScreen(erika, group, 0, "Keine Verbindung zum Server. LiChat versucht es gleich wieder.", {}, {}, { _, _ -> }, offerSound = {}) }
+        compose.onNodeWithText("Bluetooth").assertDoesNotExist()
+        compose.onNodeWithText("Kein Netz. Ist jemand aus", substring = true).assertExists()
+    }
+
+    @Test
+    fun soundGroupTooBig() {
+        shot("0k-gruppe-zu-gross") { io.github.veritasx1.lichat.ui.AttachmentSheet({}, {}, {}, onCamera = {}, onSticker = {}, onAudio = {}, onMorse = {}, onMorseTone = {}, soundTooMany = true) }
+        compose.onNodeWithText("Geht bis 8 Personen").assertExists()
+        compose.onNodeWithText("Akustikkopplung").assertIsNotEnabled()
+    }
+
     /** A tap plays it; the input is emptied only once it is on its way. */
     @Test
     fun soundTalk() {

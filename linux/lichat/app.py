@@ -1570,6 +1570,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         by_radio = Gtk.Button(label="Bluetooth", css_classes=["flat", "lichat-sound-sign"], valign=Gtk.Align.CENTER)
         by_radio.connect("clicked", lambda *_: self.talk_by_sound(True))
         self.sound_offer.append(by_radio)
+        self.sound_offer_radio = by_radio          # not in groups
         offer = Gtk.Button(label="Akustikkopplung", css_classes=["flat", "lichat-sound-sign"], valign=Gtk.Align.CENTER)
         offer.connect("clicked", lambda *_: self.talk_by_sound())
         self.sound_offer.append(offer)
@@ -2784,7 +2785,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
         cid = self.current
         on = self.offline and not self.composing and cid is not None and getattr(self, "sound_bar", None) is None and self.account.sound_possible(cid)
         if on:
-            self.sound_offer_text.set_label(f"Kein Netz. Ist {self.account.title(cid)} in der Nähe?")
+            self.sound_offer_text.set_label(f"Kein Netz. Ist jemand aus „{self.account.title(cid)}“ in der Nähe?" if len(self.account.members(cid)) > 2
+                                            else f"Kein Netz. Ist {self.account.title(cid)} in der Nähe?")
+            self.sound_offer_radio.set_visible(self.account.sound_possible(cid, "funk"))
         self.sound_offer.set_visible(on)
 
     def fetched(self, news):
@@ -3929,6 +3932,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
             row.update_property([Gtk.AccessibleProperty.LABEL], [f"{label}, {about}" if about else label])
             row.connect("clicked", lambda *_: (popover.popdown(), action()))
             entries.append(row)
+            return row
         if self.current == CALLS and not self.composing:
             entry("Rundruf per Bluetooth", "bluetooth-active-symbolic", "blue", lambda: self.talk_by_sound(way="ruf-funk"), "Für alle in der Nähe")
             entry("Rundruf mit Tönen", "lichat-akustik-symbolic", "teal", lambda: self.talk_by_sound(way="ruf-ton"), "Für alle hörbar")
@@ -3942,11 +3946,16 @@ class Window(StickerUI, Adw.ApplicationWindow):
             entry("Sticker", "emoji-people-symbolic", "green", lambda: self.sticker_drawer(button))     # 32c97057
             entry("Audio", "audio-input-microphone-symbolic", "orange", self.record)
         entry("Dateien", "x-office-document-symbolic", "indigo", self.choose_attachment)
-        if not self.composing and self.account.sound_possible(self.current):
+        two = not self.composing and self.account.sound_possible(self.current, "funk")          # the other ways only link two
+        if two:
             entry("Bluetooth", "bluetooth-active-symbolic", "blue", lambda: self.talk_by_sound(True), "Schnell, verschlüsselt")          # 9dc45951
+        if not self.composing and self.account.sound_possible(self.current):
             entry("Akustikkopplung", "lichat-akustik-symbolic", "teal", self.talk_by_sound, "Mit Tönen, verschlüsselt")        # f0e9923d
+        elif not self.composing and self.account.sound_too_many(self.current):
+            entry("Akustikkopplung", "lichat-akustik-symbolic", "teal", lambda: None, f"Geht bis {self.account.SOUND_PEOPLE} Personen").set_sensitive(False)
+        if two:
             entry("Lichtkopplung", LIGHT_SIGN, "orange", lambda: self.talk_by_sound(way="licht"), "Mit Lichtblitzen, verschlüsselt")
-        if not self.composing and self.settings["funkgeraet"] and self.account.sound_possible(self.current):
+        if two and self.settings["funkgeraet"]:
             entry("Meshtastic", MESH_SIGN, "green", lambda: self.talk_by_sound(way="mesh"), "Über Funkgeräte, verschlüsselt")
         if not self.composing and self.account.sound_on:
             entry("Morsen mit Licht", MORSE_SIGN, "orange", lambda: self.talk_by_sound(way="morse"), "Für alle sichtbar")
@@ -3995,7 +4004,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
                             else "Unverschlüsselt: Jeder, der das Licht sieht, kann mitlesen, und niemand kann sicher sagen, wer blinkt. " + licht.FLASHES if morse
                             else f"Schaltet die Lichtkopplung auch im Gespräch auf dem Gerät von {account.title(cid)} ein. Dein Bildschirm blinkt, alle sehen es, lesen kann nur "
                             "dieses Gespräch." if light else f"Schaltet Bluetooth auch im Gespräch auf dem Handy von {account.title(cid)} ein. Ohne Koppeln, lesen kann nur dieses "
-                            "Gespräch. Zwei Rechner finden sich so nicht." if radio else f"Schaltet die Akustikkopplung auch auf dem Gerät von {account.title(cid)} ein. Alle in Hörweite hören die Töne, "
+                            "Gespräch. Zwei Rechner finden sich so nicht." if radio else "Schaltet die Akustikkopplung auch auf den anderen Geräten in dieser Gruppe ein. "
+                            "Alle in Hörweite hören die Töne, lesen kann sie nur diese Gruppe. Die Geräte bestätigen nacheinander." if len(account.members(cid)) > 2
+                            else f"Schaltet die Akustikkopplung auch auf dem Gerät von {account.title(cid)} ein. Alle in Hörweite hören die Töne, "
                             "lesen kann sie nur dieses Gespräch.", wrap=True, xalign=0, css_classes=["lichat-subtitle"])
         box.append(explain)
         level = Gtk.LevelBar(max_value=1.0, css_classes=["lichat-level"], visible=not radio and not camera and not far)

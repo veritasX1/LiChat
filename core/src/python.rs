@@ -6,8 +6,12 @@ use pyo3::types::PyBytes;
 
 use crate::{Device as Core, Error, Received};
 
+/// PermissionError(whose, or ""): a change that is not taken over (lib.rs, Rejected).
 fn err(e: Error) -> PyErr {
-    PyValueError::new_err(e.to_string())
+    match e {
+        Error::Rejected(by) => pyo3::exceptions::PyPermissionError::new_err(by),
+        e => PyValueError::new_err(e.to_string()),
+    }
 }
 
 fn key(bytes: &[u8]) -> PyResult<[u8; 32]> {
@@ -174,6 +178,11 @@ impl Device {
         Ok((epoch, PyBytes::new(py, &key), devices.iter().map(|d| PyBytes::new(py, d)).collect()))
     }
 
+    /// [body] with this device's signature behind it, for a group's messages as sound.
+    fn sound_sign<'py>(&self, py: Python<'py>, conversation: &[u8], epoch: u64, counter: u16, body: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.sound_sign(conversation, epoch, counter, body).map_err(err)?))
+    }
+
     fn safety_code<'py>(&self, py: Python<'py>, conversation: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
         Ok(PyBytes::new(py, &self.inner.safety_code(conversation).map_err(err)?))
     }
@@ -215,11 +224,13 @@ struct Koppler {
 
 #[pymethods]
 impl Koppler {
+    /// epochs: (number, key, devices, the conversation in a group, else None), the newest first.
     /// [ton] False: for another carrier (Bluetooth, light), then only the packet functions work.
     #[new]
     #[pyo3(signature = (epochs, me, ton = true))]
-    fn new(epochs: Vec<(u64, Vec<u8>, Vec<Vec<u8>>)>, me: Vec<u8>, ton: bool) -> PyResult<Self> {
-        let epochs = epochs.into_iter().map(|(epoch, key, devices)| crate::koppler::Epoch { epoch, key, devices }).collect();
+    #[allow(clippy::type_complexity)]
+    fn new(epochs: Vec<(u64, Vec<u8>, Vec<Vec<u8>>, Option<Vec<u8>>)>, me: Vec<u8>, ton: bool) -> PyResult<Self> {
+        let epochs = epochs.into_iter().map(|(epoch, key, devices, group)| crate::koppler::Epoch { epoch, key, devices, group }).collect();
         let ear = if ton { Some(crate::ton::Listener::new().ok_or_else(|| PyValueError::new_err("Es wird schon gelauscht"))?) } else { None };
         Ok(Self { inner: crate::koppler::Koppler::new(epochs, me), ear, receiving: false })
     }
@@ -265,7 +276,7 @@ impl Koppler {
     }
 
     /// The next piece of the microphone: ("teil", epoch, device, counter, have, count, last) · ("nachricht", epoch, device,
-    /// counter, payload) · ("antwort", epoch, counter, missing) · first of all ("ton", began) when a sound begins or is over
+    /// counter, payload) · ("antwort", epoch, counter, missing, device) · first of all ("ton", began) when a sound begins or is over
     fn hoeren<'py>(&mut self, py: Python<'py>, pcm: &[u8]) -> PyResult<Vec<Bound<'py, PyAny>>> {
         use crate::koppler::Heard;
         let Some(ear) = self.ear.as_mut() else { return Ok(Vec::new()) };
@@ -288,7 +299,7 @@ fn event<'py>(py: Python<'py>, heard: crate::koppler::Heard) -> PyResult<Bound<'
             ("teil", epoch, PyBytes::new(py, &device), counter, have, count, last).into_pyobject(py)?.into_any(),
         Heard::Message { epoch, device, counter, payload } =>
             ("nachricht", epoch, PyBytes::new(py, &device), counter, PyBytes::new(py, &payload)).into_pyobject(py)?.into_any(),
-        Heard::Answer { epoch, counter, missing } => ("antwort", epoch, counter, missing).into_pyobject(py)?.into_any(),
+        Heard::Answer { epoch, device, counter, missing } => ("antwort", epoch, counter, missing, PyBytes::new(py, &device)).into_pyobject(py)?.into_any(),
     })
 }
 

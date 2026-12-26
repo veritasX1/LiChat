@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "linux"))
 sys.path.insert(0, str(ROOT / "server"))
 
 from lichat import account as account_module  # noqa: E402
-from lichat.account import Account, LiChatError  # noqa: E402
+from lichat.account import MLS, Account, LiChatError, b64, lichat_core  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
 
@@ -2095,6 +2095,73 @@ class ChangesInOrder(Base):
             lines = [m["text"] for m in p.chats[cid]["messages"] if m.get("system")]
             self.assertEqual(lines.count("erika hat carla hinzugefügt."), 1, lines)
         self.assertEqual([m["text"] for m in otto.chats[cid]["messages"]].count("max hat paul hinzugefügt."), 1)
+
+    def names(self):
+        """Erika's device is one from umbenennen.json (core/src/adresse_test.rs), in a group with max and moritz."""
+        data = json.loads((Path(__file__).parent / "umbenennen.json").read_text())
+        max_, erika, moritz = [self.person(n) for n in ("max", "erika", "moritz")]
+        cid = data["gespraech"]
+        erika.device = lichat_core.Device.load(bytes.fromhex(data["erika"]), b"\7" * 32)
+        erika.chats[cid] = {"title": "Team", "roster": {p.username: [p.device_id] for p in (max_, erika, moritz)}, "messages": []}
+        erika.save()
+        calls, real = [], erika.server.call
+        erika.server.call = lambda *a, **k: (calls.append(a[:2]), real(*a, **k))[1]
+        def mail(packet):
+            max_.server.call("POST", "/v1/messages", {"to": [erika.device_id], "blob": b64(MLS + bytes.fromhex(packet))})
+        def lines():
+            return [m["text"] for m in erika.chats[cid]["messages"]]
+        return cid, erika, max_, data, mail, lines, calls
+
+    def test_another_name_is_not_taken_over(self):
+        cid, erika, max_, data, mail, lines, calls = self.names()
+        told = "moritz wollte hier einen anderen Namen annehmen. LiChat hat das nicht übernommen. Weitere Nachrichten von diesem Gerät sind hier nicht lesbar."
+        mail(data["umbenennen"])
+        self.assertEqual([n["system"] for n in erika.fetch() if n.get("system")], [told])
+        self.assertEqual(erika.members(cid), ["max", "erika", "moritz"])
+        for packet in data["danach"][1:]:
+            mail(packet)
+        mail(data["umbenennen"])
+        calls.clear()
+        for _ in range(3):
+            erika.fetch()
+        self.assertEqual(lines(), [told], "eine Zeile, nicht eine je Paket")
+        self.assertLess(len(calls), 40, calls)
+        again = self.reopen(erika)
+        again.fetch()
+        self.assertEqual([m["text"] for m in again.chats[cid]["messages"]], [told])
+        # later once more, in case it is something else
+        erika.chats[cid]["abgelehnt"]["zeile"] -= 3601
+        mail(data["danach"][0])
+        erika.fetch()
+        self.assertEqual(lines(), [told, Account.UNREADABLE])
+
+    def test_another_name_on_the_servers_list(self):
+        """It took its place there: my own change goes on without it, and taking that person out works."""
+        cid, erika, max_, data, mail, lines, calls = self.names()
+        listing, epoch, access, _ = erika.device.turn(bytes.fromhex(cid))
+        max_.server.call("POST", f"/v1/ordnung/{bytes(listing).hex()}", {"epoche": epoch, "zugang": bytes(access).hex(),
+                                                                          "naechster": "ab" * 32, "aenderung": b64(MLS + bytes.fromhex(data["umbenennen"]))})
+        mail(data["danach"][0])                  # one after it: looks for what is missing
+        erika.fetch()
+        self.assertEqual(len(lines()), 1)
+        self.assertIn("anderen Namen", lines()[0])
+        erika.send(cid, "Hallo")
+        calls.clear()
+        erika.remove(cid, ["moritz"])
+        self.assertLess(len(calls), 20, calls)
+        self.assertEqual(erika.members(cid), ["max", "erika"])
+        self.assertFalse(erika.profiles.get("aenderungen"))
+        for _ in range(3):
+            erika.fetch()
+        self.assertEqual(sum("anderen Namen" in t for t in lines()), 1)
+
+    def test_nobody_comes_in_from_outside(self):
+        cid, erika, max_, data, mail, lines, calls = self.names()
+        mail(data["von_aussen"]), mail(data["von_aussen"])
+        erika.fetch(), erika.fetch()
+        self.assertEqual(lines(), [Account.FROM_OUTSIDE])
+        self.assertEqual(erika.members(cid), ["max", "erika", "moritz"])
+        erika.send(cid, "Hallo")
 
     def test_really_at_the_same_moment(self):
         cid, people = self.team("max", "erika", "otto")

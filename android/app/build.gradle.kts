@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.veritasx1.lichat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "1.0.37"
+        versionCode = 41
+        versionName = "1.0.39"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf((project.findProperty("abi") as String?) ?: "arm64-v8a") }          // -Pabi=x86_64: the emulator
@@ -46,10 +46,12 @@ android {
             // -Pmessung: the same test app, but not debuggable – only so its CPU load counts (07ecc820: debug code is interpreted)
             isDebuggable = !project.hasProperty("messung")
             versionNameSuffix = "-test"
-            manifestPlaceholders["appLabel"] = "LiChat Test"
+            manifestPlaceholders["appLabel"] = "Test LiChat"
+            manifestPlaceholders["testVor"] = "Test: "
         }
         release {
             manifestPlaceholders["appLabel"] = "LiChat"
+            manifestPlaceholders["testVor"] = ""
             buildConfigField("String", "UPDATE_QUELLE", "\"https://lisoftware.de/lichat/download/\"")
             signingConfig = if (keystoreProperties.isNotEmpty()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             // Not shrunk for now: JNA and the uniffi bindings work by reflection – safe first, smaller later.
@@ -57,6 +59,9 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+
+    // Karte 68be1961: graues Symbol mit Band „TEST“ (src/testfassung, erzeugt von testfassung.py) für alles, was neben der echten App liegt
+    sourceSets.getByName("debug").res.srcDir("src/testfassung/res")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

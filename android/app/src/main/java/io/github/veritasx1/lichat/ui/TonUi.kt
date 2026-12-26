@@ -161,7 +161,9 @@ fun tonModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onCh
     DisposableEffect(ended) { view.keepScreenOn = !ended; onDispose { view.keepScreenOn = false } }
     LeavingStops { talk.close(); if (!ended) { note = "Angehalten."; busy = false; ended = true; levels.clear() } }
     val close = { talk.close(); onClose() }
-    return TonModus(bar = { TonLeiste(account.title(cid), note, levels, !used, close, if (ended) ({ round++ }) else null) },
+    return TonModus(bar = { 
+        if (account.members(cid).size > 2) TonLeiste(account.title(cid), note, levels, !used, close, if (ended) ({ round++ }) else null, about = TON_GRUPPE)
+        else TonLeiste(account.title(cid), note, levels, !used, close, if (ended) ({ round++ }) else null) },
         ready = !busy && !ended, close = close) { text, taken ->
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val long = text.trim().let { it.codePointCount(0, it.length) }
@@ -223,12 +225,12 @@ fun MeshLeiste(who: String, note: String, explain: Boolean, onClose: () -> Unit,
 
 /** Without a network the conversation offers the ways that go without – only offers, a tap starts one (Olaf 26.12., 68425a40). */
 @Composable
-fun TonAngebot(who: String, onStart: () -> Unit, onRadio: (() -> Unit)? = null) {
+fun TonAngebot(who: String, onStart: () -> Unit, onRadio: (() -> Unit)? = null, group: Boolean = false) {
     val colors = palette()
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(colors.fill).padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         GlyphIcon(Glyph.Handset, colors.accent, 24.dp)
-        BasicText("Kein Netz. Ist $who in der Nähe?", style = style(15f, 400, colors.label), modifier = Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)
+        BasicText(if (group) "Kein Netz. Ist jemand aus „$who“ in der Nähe?" else "Kein Netz. Ist $who in der Nähe?", style = style(15f, 400, colors.label), modifier = Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite })
         Column(horizontalAlignment = Alignment.End) {
             onRadio?.let { TextButton("Bluetooth", colors.accent, 600, onClick = it) }
@@ -236,6 +238,9 @@ fun TonAngebot(who: String, onStart: () -> Unit, onRadio: (() -> Unit)? = null) 
         }
     }
 }
+
+const val TON_GRUPPE = "Schaltet die Akustikkopplung auch auf den anderen Geräten in dieser Gruppe ein. Alle in Hörweite hören die Töne, lesen kann sie nur " +
+    "diese Gruppe. Die Geräte bestätigen nacheinander."
 
 /** The bar above the input: that this conversation sounds now, what is going on, and the way out. */
 @Composable

@@ -43,6 +43,10 @@ Die Kennung ist eine Prüfsumme der Gruppen-ID. Wer entfernt wurde, kennt den n�
 nicht (vor 1.0.23) oder passt sie nicht zum Gerät, läuft es wie früher. Ganz ausgeschlossen ist eine Spaltung erst, wenn alle
 Geräte einer Gruppe 1.0.23 haben.
 
+Bei jeder Änderung prüft der Kern die Namen (seit 1.0.39). Ein Mitglied kann in einer Gruppe nicht den Namen wechseln, vorgesehen ist nur ein
+späterer Zusatz `@server`. Einen Beitritt von außen ohne Einladung nimmt der Kern nicht an. Eine abgelehnte Änderung steht als graue Zeile im
+Gespräch.
+
 ### Akustikkopplung (Nachrichten als Ton)
 
 Eine MLS-Nachricht ist für 140 Byte je Ton zu groß. Deshalb kommt ein Schlüssel aus dem MLS-Exporter („lichat koppler“, neu mit
@@ -51,7 +55,18 @@ klingt. Eine vergangene Epoche lässt sich nicht neu ableiten. Damit sich zwei G
 Änderung kennt, hebt jedes Gerät bis zu drei vorige Schlüssel höchstens eine Woche auf, aber nie über das Entfernen eines Geräts
 hinweg. Gesendet wird zuerst in der neuesten Epoche, ohne Bestätigung in der nächstälteren, danach in der, in der die andere Seite
 zu hören war.
-Das beweist, dass die Nachricht aus dem Gespräch stammt, aber nicht, von welchem Gerät. Darum gibt es sie nur zu zweit.
+Das beweist, dass die Nachricht aus dem Gespräch stammt, aber nicht, von welchem Gerät. Zu zweit genügt das.
+
+In Gruppen (bis 8 Personen) hängt an jeder Nachricht eine Ed25519-Unterschrift des Geräteschlüssels, 64 Byte, mitverschlüsselt. Sie gilt für
+Zweck, Gesprächskennung, Epoche, Gerät, Zähler, Nachrichtenkennung und Text (`koppler::signed`). Gruppenpakete haben eigene Kennungen
+(0x23, 0x24), eine Nachricht ohne Unterschrift gilt dort nie. Ob eine Epoche zu einer Gruppe gehört, steht bei der Epoche: Wer die dritte
+Person noch nicht kennt, wird in der älteren Epoche zu zweit erreicht. Eigene andere Geräte zählen nicht als Gegenüber.
+
+Bestätigt wird nacheinander, in der Reihenfolge der Geräteschlüssel. Für jedes Gerät davor wartet ein Gerät 1,8 Sekunden Stille oder das Ende
+von dessen Ton. Der Sender sammelt, was wem fehlt, und spielt es einmal für alle. Hören zwei gleichzeitig Sendende voneinander nichts, wartet jeder
+so viele Schritte, wie sein Platz in der Liste angibt. Wer eine Nachricht überhört hat und sich innerhalb einer Minute meldet, bekommt sie einmal
+nachgereicht. Bestätigungen sind nicht unterschrieben, darum nur „Bestätigung gehört“ und keine Häkchen.
+
 Innerhalb einer Epoche gibt es keine Vorwärtssicherheit.
 
 ### Andere Träger: Bluetooth

@@ -18,6 +18,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -54,7 +56,7 @@ class Q(WSGIRequestHandler):
     def log_message(self, *a): pass
 app = create_app("${File(root, "server").absolutePath}")
 httpd = make_server("127.0.0.1", 0, app, server_class=T, handler_class=Q)
-print(httpd.server_port, *[app.store.create_invite() for _ in range(8)], flush=True)
+print(httpd.server_port, *[app.store.create_invite() for _ in range(10)], flush=True)
 httpd.serve_forever()
 """
         server = ProcessBuilder("python3", "-c", script).redirectErrorStream(true).start()
@@ -1373,6 +1375,42 @@ a.react("$cid", asked["mid"], "👍")
         allTogether(cid, max, erika, otto, new[2], new[0])
     }
 
+    /** Changes that are not taken over, made by core/src/adresse_test.rs. The same as in linux/tests/test_account.py. */
+    @Test
+    fun namesAreCheckedInGroups() {
+        val data = JSONObject(File(repo, "linux/tests/umbenennen.json").readText())
+        fun bytes(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val people = listOf("max", "erika", "moritz").map { person(it) }
+        val (max, erika) = people
+        val cid = data.getString("gespraech")
+        Account::class.java.getDeclaredField("device").apply { isAccessible = true }
+            .set(erika, uniffi.lichat_core.Device.load(bytes(data.getString("erika")), ByteArray(32) { 7 }))
+        val roster = JSONObject(); people.forEach { roster.put(it.username, org.json.JSONArray().put(it.deviceId)) }
+        erika.javaClass.getDeclaredField("chats").apply { isAccessible = true }.get(erika)
+            .let { it as JSONObject }.put(cid, JSONObject().put("title", "Team").put("roster", roster).put("messages", org.json.JSONArray()))
+        fun wire(hex: String) = java.util.Base64.getEncoder().encodeToString(byteArrayOf('M'.code.toByte()) + bytes(hex))
+        fun mail(hex: String) = max.server.call("POST", "/v1/messages", JSONObject().put("to", org.json.JSONArray().put(erika.deviceId)).put("blob", wire(hex)))
+        val told = "moritz wollte hier einen anderen Namen annehmen. LiChat hat das nicht übernommen. Weitere Nachrichten von diesem Gerät sind hier nicht lesbar."
+        mail(data.getString("von_aussen"))
+        erika.fetch()
+        assertEquals(listOf(io.github.veritasx1.lichat.core.FROM_OUTSIDE), lines(erika, cid))
+        // the place on the server's list is taken by it, too
+        val turn = uniffi.lichat_core.Device.load(bytes(data.getString("erika")), ByteArray(32) { 7 }).turn(bytes(cid))
+        fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+        max.server.call("POST", "/v1/ordnung/${hex(turn.list)}", JSONObject().put("epoche", turn.epoch.toLong()).put("zugang", hex(turn.access))
+            .put("naechster", "ab".repeat(32)).put("aenderung", wire(data.getString("umbenennen"))))
+        mail(data.getString("umbenennen"))
+        for (i in 0 until 3) mail(data.getJSONArray("danach").getString(i))
+        repeat(4) { erika.fetch() }
+        assertEquals("eine Zeile, nicht eine je Paket", listOf(io.github.veritasx1.lichat.core.FROM_OUTSIDE, told), lines(erika, cid))
+        assertEquals(listOf("max", "erika", "moritz"), erika.members(cid))
+        erika.remove(cid, listOf("moritz"))
+        assertEquals(listOf("max", "erika"), erika.members(cid))
+        erika.send(cid, "Hallo")
+        repeat(3) { erika.fetch() }
+        assertEquals(1, lines(erika, cid).count { "anderen Namen" in it })
+    }
+
     /** Broken off between the question and the answer, with and without the server having said yes. */
     @Test
     fun aChangeUnderWaySurvivesARestart() {
@@ -1477,6 +1515,153 @@ a.react("$cid", asked["mid"], "👍")
         fun talk(account: Account, cid: String, said: MutableList<String>) = io.github.veritasx1.lichat.core.TonGespraech(account, cid,
             show = { text, _ -> said.add(text) }, news = {}, over = { said.add(it ?: "") }, device = Seite(),
             later = { ms, what -> val entry = ms to what; timers.add(entry); { timers.remove(entry) } }, work = { it() }, main = { it() }).also { it.open() }
+    }
+
+    /** 68425a40: a room in real time without waiting – every microphone hears what the others sound, 100 ms at a time. More of it
+     *  in linux/tests/test_koppler.py. */
+    private class Halle {
+        var now = 0L
+        var next = 0L
+        val due = sortedMapOf<Pair<Long, Long>, () -> Unit>(compareBy({ it.first }, { it.second }))
+        val sides = mutableListOf<Platz>()
+        val played = mutableListOf<Pair<Long, Int>>()
+        var lose: (sound: Int, side: Platz) -> Boolean = { _, _ -> false }
+
+        fun later(ms: Long, what: () -> Unit): () -> Unit { val key = (now + ms) to next++; due[key] = what; return { due.remove(key) } }
+
+        fun tick() {
+            val air = sides.filter { it.sound != null }.map { side ->
+                val piece = side.sound!!.let { it.copyOfRange(side.at, minOf(side.at + 9600, it.size)).copyOf(9600) }
+                side.at += 9600
+                Triple(side, side.n, piece)
+            }
+            for (side in sides) {
+                val core = side.core ?: continue
+                if (side.sound != null) continue
+                val loud = air.filter { it.first !== side && !lose(it.second, side) }.map { java.nio.ByteBuffer.wrap(it.third).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer() }
+                val mixed = java.nio.ByteBuffer.allocate(9600).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                for (i in 0 until 4800) mixed.putShort(loud.sumOf { it.get(i).toInt() }.coerceIn(-32768, 32767).toShort())
+                val events = core.hoeren(mixed.array())
+                if (events.isNotEmpty()) side.heard(events)
+            }
+            for (side in sides) if (side.sound != null && side.at >= side.sound!!.size) { side.sound = null; side.done(null) }
+            now += 100
+            while (due.isNotEmpty() && due.firstKey().first <= now) due.remove(due.firstKey())!!.invoke()
+        }
+
+        inner class Platz(val name: String) : io.github.veritasx1.lichat.core.TonGeraet {
+            var core: uniffi.lichat_core.Koppler? = null
+            var heard: (List<uniffi.lichat_core.Gehoert>) -> Unit = {}
+            var sound: ByteArray? = null
+            var at = 0; var n = 0
+            var done: (String?) -> Unit = {}
+            init { sides.add(this) }
+            override fun play(pcm: ByteArray, done: (String?) -> Unit) {
+                n = played.size; played.add(now to n); at = 0; this.done = done
+                sound = ByteArray(38400) + pcm + ByteArray(19200)
+            }
+            override fun listen(core: uniffi.lichat_core.Koppler, heard: (List<uniffi.lichat_core.Gehoert>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) { this.core = core; this.heard = heard }
+            override fun stop() { core = null; sound = null }
+        }
+
+        fun talk(account: Account, cid: String, said: MutableList<String>) = io.github.veritasx1.lichat.core.TonGespraech(account, cid,
+            show = { text, _ -> said.add(text) }, news = {}, over = { said.add(it ?: "") }, device = Platz(account.username),
+            later = ::later, work = { it() }, main = { it() }).also { it.open() }
+
+        fun quiet(talks: List<io.github.veritasx1.lichat.core.TonGespraech>) {
+            val begun = now
+            var still = 0
+            while (still < 150) {
+                assertTrue("kommt zur Ruhe", now - begun < 240_000)
+                tick()
+                still = if (talks.any { it.busy }) 0 else still + 1
+            }
+        }
+    }
+
+    private fun groupBySound(vararg names: String): Pair<List<Account>, String> {
+        val people = names.map { person(it) }
+        val cid = people[0].start(names.drop(1), "Ausflug")
+        repeat(2) { people.forEach { it.fetch() } }
+        return people to cid
+    }
+
+    @Test
+    fun aGroupAnswersInTurn() {
+        val (people, cid) = groupBySound("max", "erika", "moritz", "paul")
+        val token = people[0].server.token
+        people[0].server.token = "falsch"
+        val hall = Halle(); val said = people.map { mutableListOf<String>() }
+        val talks = people.mapIndexed { i, p -> hall.talk(p, cid, said[i]) }
+        talks[0].send("Treffen um acht am Bahnhof")
+        hall.quiet(talks)
+        assertEquals("Bestätigung gehört: erika, moritz, paul.", said[0].last())
+        assertTrue(said[0].any { it.startsWith("Wird gesendet") && "Mit den Bestätigungen bis zu" in it })
+        assertEquals("eine Nachricht, drei Bestätigungen", 4, hall.played.size)
+        for (i in 1..3) {
+            assertEquals(listOf("Treffen um acht am Bahnhof"), spoken(people[i], cid))
+            assertEquals("max", people[i].last(cid).getString("from"))
+            assertEquals("Nachricht empfangen und bestätigt.", said[i].last())
+        }
+        assertFalse("keine Häkchen für Töne", people[0].last(cid).has("ton_da"))
+        assertNotEquals("zugestellt", people[0].tick(cid, people[0].last(cid)).first)
+        talks.forEach { it.close() }
+        people[0].server.token = token
+        people[0].resendFailed()
+        people.drop(1).forEach { it.fetch(); assertEquals("nur einmal", listOf("Treffen um acht am Bahnhof"), spoken(it, cid)) }
+    }
+
+    @Test
+    fun aGroupHearsMissingPartsOnceAndWhoIsAwayCostsNoRound() {
+        val (people, cid) = groupBySound("max", "erika", "moritz", "paul")
+        val hall = Halle(); val said = people.map { mutableListOf<String>() }
+        val talks = people.take(3).mapIndexed { i, p -> hall.talk(p, cid, said[i]) }        // Paul does not listen
+        val text = "Eine lange Nachricht, die in mehreren Teilen klingt. ".repeat(4).trim()
+        hall.lose = { n, _ -> n == 0 && hall.now < 5000 }
+        talks[0].send(text)
+        hall.quiet(talks)
+        assertEquals("Bestätigung gehört: erika, moritz. Alle anderen bekommen sie über das Netz.", said[0].last())
+        for (i in 1..2) assertEquals(listOf(text), spoken(people[i], cid))
+        assertEquals("Nachricht, 2 Bestätigungen, der fehlende Teil, 2 Bestätigungen", 6, hall.played.size)
+        talks.forEach { it.close() }
+    }
+
+    @Test
+    fun aGroupWithTwoAtOnceAndOneTakenOut() {
+        val (people, cid) = groupBySound("max", "erika", "moritz")
+        val hall = Halle(); val said = people.map { mutableListOf<String>() }
+        val talks = people.mapIndexed { i, p -> hall.talk(p, cid, said[i]) }
+        talks[0].send("Von Max"); talks[1].send("Von Erika")
+        hall.quiet(talks)
+        assertEquals(hall.played[0].first, hall.played[1].first)
+        assertEquals(setOf("Von Max", "Von Erika"), spoken(people[2], cid).toSet())
+        assertTrue("Von Max" in spoken(people[1], cid) && "Von Erika" in spoken(people[0], cid))
+        // Erika was here a moment ago: what she missed altogether sounds once more
+        val n0 = hall.played.size
+        hall.lose = { n, side -> n == n0 && side.name == "erika" }
+        talks[0].send("Hallo")
+        hall.quiet(talks)
+        assertEquals("Bestätigung gehört: erika, moritz.", said[0].last())
+        assertEquals("Hallo", spoken(people[1], cid).last())
+        talks.forEach { it.close() }
+        people[0].remove(cid, listOf("moritz"))
+        people.forEach { it.fetch() }
+        assertFalse(people[2].soundPossible(cid))
+        assertThrows(LiChatException::class.java) { people[2].soundOpen(cid) }
+        assertTrue("wieder zu zweit", people[0].soundPossible(cid, "funk"))
+    }
+
+    @Test
+    fun aGroupOnlyBySoundAndOnlyUpToEight() {
+        val (people, cid) = groupBySound("max", "erika", "moritz")
+        assertTrue(people[0].soundPossible(cid)); assertFalse(people[0].soundPossible(cid, "funk")); assertFalse(people[0].soundTooMany(cid))
+        assertThrows(LiChatException::class.java) { people[0].soundOpen(cid, "funk") }
+        val core = people[0].soundOpen(cid)
+        assertThrows(LiChatException::class.java) { people[0].soundSend(cid, "🙂".repeat(160), core) }
+        core.close()
+        people[0].add(cid, listOf("paul", "emil", "frida", "greta", "hanna", "ida").map { person(it).username })
+        assertTrue(people[0].soundTooMany(cid)); assertFalse(people[0].soundPossible(cid))
+        assertThrows(LiChatException::class.java) { people[0].soundOpen(cid) }
     }
 
     /** 9dc45951: the air between two phones; more of it in linux/tests/test_funk.py. */
@@ -1994,7 +2179,7 @@ a.react("$cid", asked["mid"], "👍")
             try { again.soundSend(cid, bad, core); org.junit.Assert.fail(bad.take(5)) } catch (_: LiChatException) { }
         person("paul")
         again.add(cid, listOf("paul"))
-        assertFalse(again.soundPossible(cid))
+        assertTrue(again.soundPossible(cid))
         try { again.soundSend(cid, "Hallo", core); org.junit.Assert.fail("zu dritt") } catch (_: LiChatException) { }
         core.close()
         again.soundOn = false

@@ -44,6 +44,8 @@ pub enum Error {
     UnknownConversation,
     /// MLS refused (wrong epoch, wrong key, replay …).
     Mls(String),
+    /// A change that is valid MLS, but not taken over here: another name for a member (whose), or nobody's invitation ("").
+    Rejected(String),
 }
 
 impl std::fmt::Display for Error {
@@ -110,6 +112,13 @@ pub struct Turn {
     pub next: Option<Vec<u8>>,
 }
 
+/// „erika“ may become „erika@chat.example.org“, nothing else.
+fn same_person(before: &[u8], after: &[u8]) -> bool {
+    before == after || (!before.contains(&b'@') && after.strip_prefix(before).and_then(|rest| rest.strip_prefix(b"@")).is_some_and(|server| {
+        !server.is_empty() && server.iter().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b':'))
+    }))
+}
+
 pub struct Device {
     provider: OpenMlsRustCrypto,
     signer: SignatureKeyPair,
@@ -163,6 +172,13 @@ impl Device {
             .build(CIPHERSUITE, &self.provider, &self.signer, self.credential.clone())
             .map_err(mls)?;
         bundle.key_package().tls_serialize_detached().map_err(mls)
+    }
+
+    /// [body] and this device's signature under it, for a group's messages as sound (koppler.rs).
+    pub fn sound_sign(&self, conversation: &[u8], epoch: u64, counter: u16, body: &[u8]) -> Result<Vec<u8>, Error> {
+        use openmls_traits::signatures::Signer;
+        let signature = self.signer.sign(&koppler::signed(conversation, epoch, &self.identity_key(), counter, body)).map_err(|e| Error::Malformed(format!("{e:?}")))?;
+        Ok([body, &signature].concat())
     }
 
     /// Whose a claimed key package is: (user name, public signature key) after checking its signature. The app compares
@@ -414,7 +430,12 @@ impl Device {
         let conversation = protocol.group_id().as_slice().to_vec();
         let group = self.conversations.get_mut(&conversation).ok_or(Error::UnknownConversation)?;
         let processed = group.process_message(&self.provider, protocol).map_err(mls)?;
-        let sender = BasicCredential::try_from(processed.credential().clone())
+        let before = processed.credential().clone();
+        // Who is not in the conversation has no say in it: people come in by an invitation from inside only.
+        if !matches!(processed.sender(), Sender::Member(_)) {
+            return Err(Error::Rejected(String::new()));
+        }
+        let sender = BasicCredential::try_from(before.clone())
             .map(|c| String::from_utf8_lossy(c.identity()).into_owned())
             .unwrap_or_default();
         match processed.into_content() {
@@ -422,6 +443,14 @@ impl Device {
                 Ok(Received::Message { conversation, sender, payload: message.into_bytes() })
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
+                // Names are checked with every change; MLS leaves that to the application. Only the address may come behind
+                // the name (8cfc426b).
+                if let Some(leaf) = staged.update_path_leaf_node() {
+                    let name = |c: &Credential| BasicCredential::try_from(c.clone()).map(|c| c.identity().to_vec()).map_err(|e| Error::Malformed(format!("{e:?}")));
+                    if !same_person(&name(&before)?, &name(leaf.credential())?) {
+                        return Err(Error::Rejected(sender));
+                    }
+                }
                 let removed = staged.self_removed();
                 group.merge_staged_commit(&self.provider, *staged).map_err(mls)?;
                 if removed {
@@ -431,7 +460,8 @@ impl Device {
                 }
                 Ok(Received::Changed { conversation, by: sender })
             }
-            _ => Ok(Received::Changed { conversation, by: sender }),
+            // proposals on their own: no LiChat sends them
+            _ => Err(Error::Rejected(sender)),
         }
     }
 
@@ -546,3 +576,6 @@ impl Device {
         Ok(group.epoch_authenticator().as_slice().to_vec())
     }
 }
+
+#[cfg(test)]
+mod adresse_test;

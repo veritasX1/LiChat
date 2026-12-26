@@ -735,6 +735,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_sound_key(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_sound_sign(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_start_conversation(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_take_in_again(
@@ -874,6 +876,8 @@ internal object UniffiLib {
     external fun uniffi_lichat_core_fn_method_device_save(`ptr`: Long,`keyBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_sound_key(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_sound_sign(`ptr`: Long,`conversation`: RustBuffer.ByValue,`epoch`: Long,`counter`: Short,`body`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_start_conversation(`ptr`: Long,`keyPackages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1182,6 +1186,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_sound_key() and 0xFFFF) != 44488) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_sound_sign() and 0xFFFF) != 59210) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_start_conversation() and 0xFFFF) != 37641) {
@@ -2084,6 +2091,11 @@ public interface DeviceInterface {
      */
     fun `soundKey`(`conversation`: kotlin.ByteArray): TonEpoche
     
+    /**
+     * [body] with this device's signature behind it, for a group's messages as sound.
+     */
+    fun `soundSign`(`conversation`: kotlin.ByteArray, `epoch`: kotlin.ULong, `counter`: kotlin.UShort, `body`: kotlin.ByteArray): kotlin.ByteArray
+    
     fun `startConversation`(`keyPackages`: List<kotlin.ByteArray>): Started
     
     /**
@@ -2480,6 +2492,27 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
         it,
         
         FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * [body] with this device's signature behind it, for a group's messages as sound.
+     */
+    @Throws(CoreException::class)override fun `soundSign`(`conversation`: kotlin.ByteArray, `epoch`: kotlin.ULong, `counter`: kotlin.UShort, `body`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_sound_sign(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),
+        FfiConverterULong.lower(`epoch`),
+        FfiConverterUShort.lower(`counter`),
+        FfiConverterByteArray.lower(`body`),_status)
 }
     }
     )
@@ -4440,6 +4473,11 @@ data class TonEpoche (
     var `key`: kotlin.ByteArray
     , 
     var `devices`: List<kotlin.ByteArray>
+    , 
+    /**
+     * More than two people in it: the conversation.
+     */
+    var `gruppe`: kotlin.ByteArray?
     
 ){
     
@@ -4459,19 +4497,22 @@ public object FfiConverterTypeTonEpoche: FfiConverterRustBuffer<TonEpoche> {
             FfiConverterULong.read(buf),
             FfiConverterByteArray.read(buf),
             FfiConverterSequenceByteArray.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
         )
     }
 
     override fun allocationSize(value: TonEpoche) = (
             FfiConverterULong.allocationSize(value.`epoch`) +
             FfiConverterByteArray.allocationSize(value.`key`) +
-            FfiConverterSequenceByteArray.allocationSize(value.`devices`)
+            FfiConverterSequenceByteArray.allocationSize(value.`devices`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`gruppe`)
     )
 
     override fun write(value: TonEpoche, buf: ByteBuffer) {
             FfiConverterULong.write(value.`epoch`, buf)
             FfiConverterByteArray.write(value.`key`, buf)
             FfiConverterSequenceByteArray.write(value.`devices`, buf)
+            FfiConverterOptionalByteArray.write(value.`gruppe`, buf)
     }
 }
 
@@ -4657,6 +4698,17 @@ sealed class CoreException: kotlin.Exception() {
             get() = "reason=${ `reason` }"
     }
     
+    /**
+     * A change that is not taken over, see lib.rs: whose, or "" from outside.
+     */
+    class Rejected(
+        
+        val `by`: kotlin.String
+        ) : CoreException() {
+        override val message
+            get() = "by=${ `by` }"
+    }
+    
 
     
 
@@ -4686,6 +4738,9 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             4 -> CoreException.Refused(
                 FfiConverterString.read(buf),
                 )
+            5 -> CoreException.Rejected(
+                FfiConverterString.read(buf),
+                )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -4711,6 +4766,11 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 4UL
                 + FfiConverterString.allocationSize(value.`reason`)
             )
+            is CoreException.Rejected -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`by`)
+            )
         }
     }
 
@@ -4733,6 +4793,11 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             is CoreException.Refused -> {
                 buf.putInt(4)
                 FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+            is CoreException.Rejected -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.`by`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -4911,6 +4976,7 @@ sealed class Gehoert {
     
     data class Antwort(
         val `epoch`: kotlin.ULong, 
+        val `device`: kotlin.ByteArray, 
         val `counter`: kotlin.UShort, 
         val `missing`: kotlin.UByte) : Gehoert()
         
@@ -4955,6 +5021,7 @@ public object FfiConverterTypeGehoert : FfiConverterRustBuffer<Gehoert>{
                 )
             4 -> Gehoert.Antwort(
                 FfiConverterULong.read(buf),
+                FfiConverterByteArray.read(buf),
                 FfiConverterUShort.read(buf),
                 FfiConverterUByte.read(buf),
                 )
@@ -4997,6 +5064,7 @@ public object FfiConverterTypeGehoert : FfiConverterRustBuffer<Gehoert>{
             (
                 4UL
                 + FfiConverterULong.allocationSize(value.`epoch`)
+                + FfiConverterByteArray.allocationSize(value.`device`)
                 + FfiConverterUShort.allocationSize(value.`counter`)
                 + FfiConverterUByte.allocationSize(value.`missing`)
             )
@@ -5031,6 +5099,7 @@ public object FfiConverterTypeGehoert : FfiConverterRustBuffer<Gehoert>{
             is Gehoert.Antwort -> {
                 buf.putInt(4)
                 FfiConverterULong.write(value.`epoch`, buf)
+                FfiConverterByteArray.write(value.`device`, buf)
                 FfiConverterUShort.write(value.`counter`, buf)
                 FfiConverterUByte.write(value.`missing`, buf)
                 Unit

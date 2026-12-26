@@ -1,12 +1,15 @@
 """Card f0e9923d: messages by sound. The room is a list of samples between two accounts – real tones out of the core, no
 loudspeaker, no microphone, invented people. Waiting times are cut down to a hundredth."""
+import random
 import unittest
+from array import array
 
 import gi
 
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib  # noqa: E402
 
+import test_account  # noqa: E402
 from test_account import Base  # noqa: E402
 
 from lichat import koppler  # noqa: E402
@@ -312,21 +315,328 @@ class Koppler(Base):
         again.set_sound_on(True)
         self.assertEqual(again.sound_send(cid, "z", core)["counter"], second["counter"] + len(second["parts"]))
 
-    def test_only_when_on_and_only_with_one_person(self):
+    def test_only_when_on(self):
         cid, max_, erika = self.pair()
         self.person("paul")
         group = max_.start(["erika", "paul"], title="Team")
-        self.assertFalse(max_.sound_possible(group))
-        self.assertRaises(LiChatError, max_.sound_open, group)
-        max_._keep_sound_keys()
-        self.assertNotIn(group, max_.profiles["koppler"])
+        self.assertTrue(max_.sound_possible(group))
+        self.assertFalse(max_.sound_possible(group, "funk"), "Bluetooth und Licht nur zu zweit")
+        self.assertRaises(LiChatError, max_.sound_open, group, "funk")
         core = max_.sound_open(cid)
         for bad in ("", "x" * 301, "🙂" * 200):
             self.assertRaises(LiChatError, max_.sound_send, cid, bad, core)
-        max_.add(cid, ["paul"])
+        max_.add(cid, ["paul"])                        # changed while it is open
         self.assertRaises(LiChatError, max_.sound_send, cid, "Hallo", core)
         max_.set_sound_on(False)
         self.assertFalse(max_.sound_possible(cid))
+
+
+class Clock:
+    """GLib's timers without waiting: a second is as long as the work in it."""
+    def __init__(self):
+        self.now, self.due, self.n = 0, {}, 0
+
+    def timeout_add(self, ms, what):
+        self.n += 1
+        self.due[self.n] = (self.now + ms, ms, what)
+        return self.n
+
+    def source_remove(self, n):
+        self.due.pop(n, None)
+
+    def tick(self, ms):
+        self.now += ms
+        while True:
+            late = min(((at, n) for n, (at, _ms, _w) in self.due.items() if at <= self.now), default=None)
+            if late is None:
+                return
+            _at, ms_, what = self.due.pop(late[1])
+            if what():
+                self.due[late[1]] = (self.now + ms_, ms_, what)
+
+
+class Hall:
+    """A room in real time: every microphone hears the sum of what sounds, 100 ms at a time, and nothing while its own device sounds."""
+    PIECE = 9600
+
+    def __init__(self, clock):
+        self.clock, self.sides, self.played = clock, [], []
+        self.over = 0                                    # how long two sounded at once
+        self.lose = lambda n, side: False                 # whether this side hears nothing of the n-th sound
+
+    def side(self, name):
+        side = Spot(self, name)
+        self.sides.append(side)
+        return side
+
+    def tick(self):
+        air = {}
+        for side in self.sides:
+            if side.sound is not None:
+                n, pcm, at = side.sound
+                air[side] = (n, array("h", pcm[at:at + self.PIECE].ljust(self.PIECE, b"\0")))
+                side.sound = (n, pcm, at + self.PIECE)
+        self.over += sum(any(piece) for _n, piece in air.values()) > 1
+        for side in self.sides:
+            if side.core is None or side.deaf:
+                continue
+            loud = [piece for other, (n, piece) in air.items() if other is not side and not self.lose(n, side)]
+            mixed = loud[0] if len(loud) == 1 else array("h", (max(-32768, min(32767, sum(v))) for v in zip(*loud))) if loud else array("h", bytes(self.PIECE))
+            events = side.core.hoeren(mixed.tobytes())
+            if events:
+                side.heard(events)
+        for side in self.sides:
+            if side.sound is not None and side.sound[2] >= len(side.sound[1]):
+                side.sound, done = None, side.done
+                done(None)
+        self.clock.tick(100)
+
+
+class Spot:
+    def __init__(self, hall, name):
+        self.hall, self.name, self.core, self.deaf, self.sound = hall, name, None, False, None
+        self.slow = lambda: 0                        # ms until this loudspeaker begins
+
+    def start(self, heard, over, level, seconds=None, ear=None):
+        self.core, self.heard = ear, heard
+
+    def play(self, pcm, done):
+        self.done, self.sound = done, (len(self.hall.played), bytes(self.slow() * 96) + koppler.ton.QUIET * 2 + bytes(pcm) + koppler.ton.QUIET, 0)
+        self.hall.played.append((self.hall.clock.now, self.name))
+
+    def stop(self):
+        if self.sound is None or self.core is not None:
+            self.core = None
+        self.sound = None
+
+
+class Gruppe(Koppler):
+    """68425a40: several people in one room, with the real waiting times."""
+    for _name in [n for n in dir(Koppler) if n.startswith("test_")]:
+        locals()[_name] = None
+
+    def setUp(self):
+        super().setUp()
+        for n, ms in self.times.items():
+            setattr(koppler, n, ms)
+        self.clock = Clock()
+        koppler.GLib, self.glib = self.clock, koppler.GLib
+        self.addCleanup(setattr, koppler, "GLib", self.glib)
+        self.hall = Hall(self.clock)
+        random.seed(1)
+
+    def people(self, *names):
+        all_ = [self.person(n) for n in names]
+        cid = all_[0].start(list(names[1:]), title="Ausflug")
+        for _ in range(2):
+            for one in all_:
+                one.fetch()
+        return cid, all_
+
+    def talks(self, cid, accounts):
+        out = []
+        for account in accounts:
+            side, said, news = self.hall.side(account.username), [], []
+            talk = koppler.Talk(account, cid, lambda t, busy, said=said: said.append(t), news.extend, said.append, lambda job: job(), player=side, ear=side)
+            talk.said, talk.got = said, news
+            talk.open()
+            self.addCleanup(talk.close)
+            out.append(talk)
+        return out
+
+    def quiet(self, talks, seconds=240, still_for=30):
+        """Until nobody does anything any more."""
+        begun, still = self.clock.now, 0
+        while still < still_for:
+            self.assertLess(self.clock.now - begun, seconds * 1000, [t.said[-3:] for t in talks])
+            self.hall.tick()
+            still = 0 if any(t.busy and t.core for t in talks) else still + 1
+        return (self.clock.now - begun) / 1000
+
+    def test_everybody_answers_in_turn(self):
+        cid, people = self.people("max", "erika", "moritz", "paul")
+        back = [self.offline(p) for p in people]
+        talks = self.talks(cid, people)
+        talks[0].send("Treffen um acht am Bahnhof")
+        said = next(t for t in talks[0].said if t.startswith("Wird gesendet"))
+        seconds = self.quiet(talks)
+        self.assertEqual(talks[0].said[-1], "Bestätigung gehört: erika, moritz, paul.")
+        for one, talk in zip(people[1:], talks[1:]):
+            self.assertEqual(self.texts(one, cid), ["Treffen um acht am Bahnhof"])
+            self.assertEqual(one.chats[cid]["messages"][-1]["from"], "max")
+            self.assertEqual(talk.said[-1], "Nachricht empfangen und bestätigt.")
+        self.assertEqual(len(self.hall.played), 4, "eine Nachricht, drei Bestätigungen, keine übereinander")
+        most = int(said.split("bis zu ")[1].split()[0])
+        self.assertLess(seconds - 3, most, "so lange wie angesagt")
+        self.assertGreater(seconds - 3, most * 0.5)
+        print(f"Vier Personen: {seconds - 3:.0f} s, angesagt: {said}")
+        # no ticks for it: „Zugestellt“ comes over the network
+        mine = people[0].chats[cid]["messages"][-1]
+        self.assertNotIn("ton_da", mine)
+        self.assertNotEqual(people[0].tick(cid, mine)[0], "zugestellt")
+        for undo in back:
+            undo()
+        people[0].resend_failed()
+        for one in people[1:]:
+            one.fetch()
+            self.assertEqual(self.texts(one, cid), ["Treffen um acht am Bahnhof"], "nur einmal")
+
+    def test_loudspeakers_that_take_their_time(self):
+        """Up to 0.7 s later than asked, another every time: still nobody sounds over somebody else."""
+        cid, people = self.people("max", "erika", "moritz", "paul", "emil")
+        talks = self.talks(cid, people)
+        for t in talks:
+            t.player.slow = lambda: random.randrange(0, 700, 10)
+        for n in range(12):
+            listening = random.sample(range(1, 5), 3)
+            for i in range(1, 5):
+                talks[i].player.deaf = i not in listening
+            talks[0].send(f"Nummer {n}")
+            self.quiet(talks)
+            self.assertEqual(talks[0].said[-1], f"Bestätigung gehört: {', '.join(sorted(people[i].username for i in listening))}. Alle anderen bekommen sie über das Netz.")
+        self.assertEqual(self.hall.over, 0, "nie zwei zugleich")
+
+    def test_who_does_not_listen_costs_little(self):
+        cid, people = self.people("max", "erika", "moritz", "paul", "emil", "frida")
+        talks = self.talks(cid, [people[0], people[3]])
+        talks[0].send("Hallo")
+        most = int(next(t for t in talks[0].said if t.startswith("Wird gesendet")).split("bis zu ")[1].split()[0])
+        self.assertLess(self.quiet(talks) - 3, most, "auch wenn Paul als Letzter an der Reihe ist")
+        self.assertEqual(talks[0].said[-1], "Bestätigung gehört: paul. Alle anderen bekommen sie über das Netz.")
+
+    def test_missing_parts_sound_once_for_all(self):
+        cid, people = self.people("max", "erika", "moritz")
+        for lost in ({"erika"}, {"erika", "moritz"}):
+            self.hall.played.clear()
+            self.hall.sides.clear()
+            talks = self.talks(cid, people)
+            text = f"Eine lange Nachricht an {len(lost)}, die in mehreren Teilen klingt. " * 4
+            parts, real = [], talks[0].player.play
+            talks[0].player.play = lambda pcm, done, real=real, parts=parts: (parts.append(len(pcm)), real(pcm, done))
+            # the ear is shut for the first five seconds: the first part is gone
+            began = self.clock.now
+            self.hall.lose = lambda n, side, lost=lost, began=began: n == 0 and side.name in lost and self.clock.now < began + 5000
+            talks[0].send(text)
+            self.quiet(talks)
+            self.assertEqual(talks[0].said[-1], "Bestätigung gehört: erika, moritz.")
+            for one in people[1:]:
+                self.assertEqual(self.texts(one, cid)[-1], text.strip())
+            self.assertEqual(len(parts), 2)
+            self.assertLess(parts[1], parts[0] * 0.7, "nur der fehlende Teil")
+            for t in talks:
+                t.close()
+
+    def test_two_begin_at_the_same_moment(self):
+        """Loudspeakers begin up to 0.6 s apart. Neither hears the other's first try, and the others may hear neither."""
+        cid, people = self.people("max", "erika", "moritz", "paul")
+        for n in range(20):
+            talks = self.talks(cid, people)
+            for t in talks:
+                t.player.slow = lambda: random.randrange(0, 600, 10)
+            both = (f"Von Max {n}", f"Von Erika {n}")
+            before = len(self.hall.played)
+            talks[0].send(both[0]), talks[1].send(both[1])
+            self.quiet(talks, still_for=150)
+            self.assertEqual(self.hall.played[before][0], self.hall.played[before + 1][0], "wirklich gleichzeitig")
+            for one in people:
+                self.assertEqual(sorted(self.texts(one, cid)[-2:]), sorted(both), (n, one.username))
+            self.assertTrue(any("Bestätigung gehört: erika, moritz, paul." == s for s in talks[0].said), talks[0].said[-6:])
+            for t in talks:
+                t.close()
+            self.hall.sides.clear()
+
+    def test_who_was_here_and_heard_nothing_gets_it_once_more(self):
+        cid, people = self.people("max", "erika", "moritz")
+        talks = self.talks(cid, people)
+        talks[1].send("Bin da")
+        self.quiet(talks)
+        first = len(self.hall.played)
+        self.hall.lose = lambda n, side: n == first and side.name == "erika"
+        talks[0].send("Hallo")
+        self.quiet(talks)
+        self.assertEqual(talks[0].said[-1], "Bestätigung gehört: erika, moritz.")
+        self.assertEqual(self.texts(people[1], cid), ["Bin da", "Hallo"])
+        # gone for good: one more try, after that it is not waited for
+        talks[1].close()
+        for want in (4, 2):                              # two tries, each answered by Moritz – then only one
+            before = len(self.hall.played)
+            talks[0].send(f"Noch {want}")
+            self.quiet(talks)
+            self.assertEqual(talks[0].said[-1], "Bestätigung gehört: moritz. Alle anderen bekommen sie über das Netz.")
+            self.assertEqual(len(self.hall.played) - before, want)
+
+    def test_a_second_device_answers_but_is_named_once(self):
+        cid, people = self.people("max", "erika", "moritz")
+        second = test_account.Devices.link(self, people[1])
+        for _ in range(2):
+            for one in (*people, second):
+                one.fetch()
+        talks = self.talks(cid, [*people, second])
+        talks[0].send("Hallo")
+        self.quiet(talks)
+        self.assertEqual(talks[0].said[-1], "Bestätigung gehört: erika, moritz.")
+        self.assertEqual(len(self.hall.played), 4)
+        # Erika sends: her own second device keeps out of it
+        self.hall.played.clear()
+        talks[1].send("Ich auch")
+        self.quiet(talks)
+        self.assertEqual(talks[1].said[-1], "Bestätigung gehört: max, moritz.")
+        self.assertEqual(len(self.hall.played), 3)
+
+    def test_taken_out_while_it_sounds(self):
+        cid, people = self.people("max", "erika", "moritz", "paul")
+        talks = self.talks(cid, people)
+        talks[0].send("Geheimnis")
+        for _ in range(10):
+            self.hall.tick()
+        people[0].remove(cid, ["paul"])
+        for one in people:
+            one.fetch()
+        self.quiet(talks)
+        self.assertNotIn("paul", talks[0].said[-1])
+        self.assertRaises(LiChatError, talks[0].send, "Paul hört nicht mehr mit")
+        for t in talks[:3]:
+            t.close()
+        self.hall.sides = [s for s in self.hall.sides if s.name == "paul"]
+        again = self.talks(cid, people[:3])
+        before = len(self.texts(people[3], cid))
+        again[0].send("Ohne Paul")
+        self.quiet(again)
+        self.assertEqual(again[0].said[-1], "Bestätigung gehört: erika, moritz.")
+        self.assertEqual(len(self.texts(people[3], cid)), before)
+
+    def test_somebody_does_not_know_the_third_person_yet(self):
+        """Max took Paul in, Erika has not heard of it: for her it is still a conversation with one person."""
+        max_, erika = self.person("max"), self.person("erika")
+        self.person("paul")
+        cid = max_.start(["erika"])
+        for _ in range(2):
+            erika.fetch(), max_.fetch()
+        max_.add(cid, ["paul"])
+        talks = self.talks(cid, [max_, erika])
+        talks[0].send("Hallo")
+        self.quiet(talks)
+        self.assertEqual(self.texts(erika, cid), ["Hallo"])
+        self.assertEqual(talks[0].said[-1], "Bestätigung gehört: erika. Alle anderen bekommen sie über das Netz.")
+
+    def test_a_recording_and_too_many_people(self):
+        cid, people = self.people("max", "erika", "moritz")
+        core = people[0].sound_open(cid)
+        out = people[0].sound_send(cid, "Hallo", core)
+        ear = people[1].sound_open(cid)
+        heard = [e for i in range(0, len(out["parts"][0] + HISS), 9600) for e in ear.hoeren((out["parts"][0] + HISS)[i:i + 9600]) if e[0] == "nachricht"][0]
+        self.assertTrue(people[1].sound_received(cid, *heard[1:]))
+        self.assertIsNone(people[1].sound_received(cid, *heard[1:]))
+        for bad in ("x" * 301, "🙂" * 160):
+            self.assertRaises(LiChatError, people[0].sound_send, cid, bad, core)
+        self.assertFalse(people[0].sound_too_many(cid))
+        others = [self.person(n).username for n in ("paul", "emil", "frida", "greta", "hanna", "ida")]
+        people[0].add(cid, others)
+        self.assertTrue(people[0].sound_too_many(cid))
+        self.assertFalse(people[0].sound_possible(cid))
+        self.assertRaises(LiChatError, people[0].sound_open, cid)
+        people[0].fetch()
+        self.assertEqual(people[0].profiles["koppler"][cid]["epochen"], [])
 
 
 if __name__ == "__main__":

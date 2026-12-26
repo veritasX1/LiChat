@@ -898,7 +898,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         else if (morsen == p.cid) io.github.veritasx1.lichat.ui.morseModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { morsen = null })
                         else if (morseton == p.cid) io.github.veritasx1.lichat.ui.morseModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { morseton = null }, ton = true) else null,
                     offerSound = if (offline && soundOn && acc.soundPossible(p.cid)) ({ startSound(p.cid) }) else null,
-                    offerRadio = if (radio) ({ startRadio(p.cid) }) else null,
+                    offerRadio = if (radio && acc.soundPossible(p.cid, "funk")) ({ startRadio(p.cid) }) else null,
                     onBack = { page = Page.List }, onInfo = { page = Page.Info(p.cid) },
                     onSend = { text, replyTo -> val begun = acc.draft(p.cid); work({
                         val quote = acc.draftQuote(p.cid)                // f036: a private answer to a group message
@@ -1047,15 +1047,15 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             onSound = chatId()?.takeIf { cid -> calls || account?.soundPossible(cid) == true }?.let { cid -> {
                 sheet = false
                 startSound(cid)
-            } }, onRadio = chatId()?.takeIf { cid -> radio && (calls || account?.soundPossible(cid) == true) }?.let { cid -> { sheet = false; startRadio(cid) } },
-            onMesh = chatId()?.takeIf { cid -> meshRadio.isNotEmpty() && account?.soundPossible(cid) == true }?.let { cid -> {
+            } }, onRadio = chatId()?.takeIf { cid -> radio && (calls || account?.soundPossible(cid, "funk") == true) }?.let { cid -> { sheet = false; startRadio(cid) } },
+            onMesh = chatId()?.takeIf { cid -> meshRadio.isNotEmpty() && account?.soundPossible(cid, "funk") == true }?.let { cid -> {
                 sheet = false
                 if (meshRadio != io.github.veritasx1.lichat.core.Meshtastic.BLUETOOTH || io.github.veritasx1.lichat.core.Bluetooth.allowed(context)) startMesh(cid)
                 else meshAllowed.launch(io.github.veritasx1.lichat.core.Bluetooth.permissions.toTypedArray())
             } },
-            onLight = chatId()?.takeIf { cid -> lamp && account?.soundPossible(cid) == true }?.let { cid -> { sheet = false; startLight(cid) } },
+            onLight = chatId()?.takeIf { cid -> lamp && account?.soundPossible(cid, "funk") == true }?.let { cid -> { sheet = false; startLight(cid) } },
             onMorse = chatId()?.takeIf { lamp && (soundOn || calls) }?.let { cid -> { sheet = false; startLight(cid, morse = true) } },
-            onMorseTone = chatId()?.takeIf { soundOn || calls }?.let { cid -> { sheet = false; startSound(cid, morse = true) } }, calls = calls) }
+            onMorseTone = chatId()?.takeIf { soundOn || calls }?.let { cid -> { sheet = false; startSound(cid, morse = true) } }, calls = calls, soundTooMany = chatId()?.let { account?.soundTooMany(it) } == true) }
         LaunchedEffect(page) { if ((page as? Page.Chat)?.cid != koppler) koppler = null; if ((page as? Page.Chat)?.cid != funk) funk = null; if ((page as? Page.Chat)?.cid != mesh) mesh = null; if ((page as? Page.Chat)?.cid != licht) licht = null; if ((page as? Page.Chat)?.cid != morsen) morsen = null; if ((page as? Page.Chat)?.cid != morseton) morseton = null }       // only in its own conversation
         account?.let { acc ->
             li.material.LiErscheinen(stickers) { io.github.veritasx1.lichat.ui.StickerDrawer(acc, version, onSend = { sendSticker(it) },

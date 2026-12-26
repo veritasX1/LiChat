@@ -678,7 +678,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             }
         }
         sound?.bar?.invoke()          // f0e9923d: this conversation sounds now
-        if (sound == null && offerSound != null) TonAngebot(account.title(cid), offerSound, offerRadio)
+        if (sound == null && offerSound != null) TonAngebot(account.title(cid), offerSound, offerRadio, group = account.members(cid).size > 2)
         LaunchedEffect(sound != null) { if (sound != null) { replyTo = null; editing = null } }
         LaunchedEffect(replyTo, editing) { if (replyTo != null || editing != null) sound?.close?.invoke() }      // those go over the network
         // „Rundruf“ without a way chosen: „Senden“ asks for it, the text stays
@@ -2020,7 +2020,9 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
                     onAudio: (() -> Unit)? = null, onSticker: (() -> Unit)? = null, onSound: (() -> Unit)? = null, onRadio: (() -> Unit)? = null,
                     onMesh: (() -> Unit)? = null, onLight: (() -> Unit)? = null, onMorse: (() -> Unit)? = null, onMorseTone: (() -> Unit)? = null,
                     /** „Rundruf“: only the ways to everybody. */
-                    calls: Boolean = false) {
+                    calls: Boolean = false,
+                    /** The group is too big for sounds: the entry stays and says so. */
+                    soundTooMany: Boolean = false) {
     // f0-01/30a02f81, like Messages since iOS 17: the chat fades behind, above the input a list of round coloured symbols
     // with their names, left-aligned – no „Abbrechen“, a tap beside it or „zurück“ closes it.
     val colors = palette()
@@ -2031,8 +2033,8 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
         Column(Modifier.liMenueFlaeche().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)).padding(start = 20.dp, bottom = 76.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             @Composable
-            fun entry(label: String, glyph: Glyph, tint: Color, about: String? = null, onClick: () -> Unit) {
-                Row(Modifier.clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick).padding(end = 16.dp),
+            fun entry(label: String, glyph: Glyph, tint: Color, about: String? = null, on: Boolean = true, onClick: () -> Unit) {
+                Row(Modifier.alpha(if (on) 1f else 0.5f).clip(RoundedCornerShape(26.dp)).clickable(on, role = Role.Button, onClick = onClick).padding(end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) { GlyphIcon(glyph, Color.White, 24.dp) }
                     Column(Modifier.padding(start = 14.dp)) {
@@ -2042,10 +2044,10 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
                 }
             }
             if (calls) {
-                onRadio?.let { entry("Rundruf per Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), "Für alle in der Nähe", it) }
-                onSound?.let { entry("Rundruf mit Tönen", Glyph.Handset, Color(0xFF30B0C7), "Für alle hörbar", it) }
-                onMorse?.let { entry("Morsen mit Licht", Glyph.Morse, Color(0xFFFF9F0A), "Für alle sichtbar", it) }
-                onMorseTone?.let { entry("Morsen mit Ton", Glyph.Morse, Color(0xFF30B0C7), "Für alle hörbar", it) }
+                onRadio?.let { entry("Rundruf per Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), "Für alle in der Nähe", onClick = it) }
+                onSound?.let { entry("Rundruf mit Tönen", Glyph.Handset, Color(0xFF30B0C7), "Für alle hörbar", onClick = it) }
+                onMorse?.let { entry("Morsen mit Licht", Glyph.Morse, Color(0xFFFF9F0A), "Für alle sichtbar", onClick = it) }
+                onMorseTone?.let { entry("Morsen mit Ton", Glyph.Morse, Color(0xFF30B0C7), "Für alle hörbar", onClick = it) }
                 return@Column
             }
             onCamera?.let { entry("Kamera", Glyph.Camera, Color(0xFF8E8E93), onClick = it) }
@@ -2053,12 +2055,13 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
             onSticker?.let { entry("Sticker", Glyph.Sticker, Color(0xFFFF2D55), onClick = it) }
             onAudio?.let { entry("Audio", Glyph.Mic, Color(0xFFFF9500), onClick = it) }
             entry("Dateien", Glyph.Document, Color(0xFF5856D6), onClick = onFile)
-            onRadio?.let { entry("Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), "Schnell, verschlüsselt", it) }
-            onSound?.let { entry("Akustikkopplung", Glyph.Handset, Color(0xFF30B0C7), "Mit Tönen, verschlüsselt", it) }
-            onLight?.let { entry("Lichtkopplung", Glyph.Torch, Color(0xFFFF9F0A), "Mit Lichtblitzen, verschlüsselt", it) }
-            onMesh?.let { entry("Meshtastic", Glyph.Mesh, Color(0xFF34C759), "Über Funkgeräte, verschlüsselt", it) }
-            onMorse?.let { entry("Morsen mit Licht", Glyph.Morse, Color(0xFFFF9F0A), "Für alle sichtbar", it) }
-            onMorseTone?.let { entry("Morsen mit Ton", Glyph.Morse, Color(0xFF30B0C7), "Für alle hörbar", it) }
+            onRadio?.let { entry("Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), "Schnell, verschlüsselt", onClick = it) }
+            onSound?.let { entry("Akustikkopplung", Glyph.Handset, Color(0xFF30B0C7), "Mit Tönen, verschlüsselt", onClick = it) }
+            if (soundTooMany) entry("Akustikkopplung", Glyph.Handset, Color(0xFF30B0C7), "Geht bis ${io.github.veritasx1.lichat.core.SOUND_PEOPLE} Personen", on = false) {}
+            onLight?.let { entry("Lichtkopplung", Glyph.Torch, Color(0xFFFF9F0A), "Mit Lichtblitzen, verschlüsselt", onClick = it) }
+            onMesh?.let { entry("Meshtastic", Glyph.Mesh, Color(0xFF34C759), "Über Funkgeräte, verschlüsselt", onClick = it) }
+            onMorse?.let { entry("Morsen mit Licht", Glyph.Morse, Color(0xFFFF9F0A), "Für alle sichtbar", onClick = it) }
+            onMorseTone?.let { entry("Morsen mit Ton", Glyph.Morse, Color(0xFF30B0C7), "Für alle hörbar", onClick = it) }
         }
     }
 }

@@ -65,7 +65,7 @@
         <activity-alias
             android:name=".StickerImport"
             android:exported="true"
-            android:label="Als Sticker zu LiChat"
+            android:label="${testVor}Als Sticker zu LiChat"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

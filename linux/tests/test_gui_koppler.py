@@ -123,6 +123,52 @@ def main():
     win.talk_by_sound()
     win.start_reply(max_.chats[cid]["messages"][-1])
     assert win.sound_bar is None and win.reply_to, "eine Antwort geht über das Netz"
+
+    # 68425a40: a group. Three people: only sounds; more than eight: the entry says why not
+    for name in ("moritz", "paul", "emil", "frida", "greta", "hanna", "ida"):
+        Account.register(Path(SCRATCH) / name, url, server.store.create_invite(), name)
+    moritz = Account(Path(SCRATCH) / "moritz")
+    group = max_.start(["erika", "moritz"], title="Ausflug")
+    for _ in range(2):
+        for one in (erika, moritz, max_):
+            one.fetch()
+    other.close()
+    win.fill_list()
+    win.open_chat(group)
+    settle(0.5)
+    win.no_way("Keine Verbindung zum Server. LiChat versucht es gleich wieder.")
+    settle(0.3)
+    assert "jemand aus „Ausflug“" in win.sound_offer_text.get_label() and not win.sound_offer_radio.get_visible()
+    picture(win, "koppler-gruppe-angebot.png")
+    win.fetched([])
+    menu, found = entries()
+    assert "Akustikkopplung" in found and "Bluetooth" not in found and "Lichtkopplung" not in found and "Morsen mit Ton" in found
+    menu.popdown()
+    win.talk_by_sound()
+    settle(0.3)
+    picture(win, "koppler-gruppe-offen.png")
+    talks = []
+    for one in (erika, moritz):
+        ear = room.side()
+        talks.append(koppler.Talk(one, group, lambda *_: None, lambda _n: None, lambda *_: None, lambda job: job(), player=ear, ear=ear))
+        talks[-1].open()
+    win.input.set_text("Treffen um acht")
+    said = []
+    win.sound_note.connect("notify::label", lambda *_: said.append(win.sound_note.get_label()))
+    win.sound_send.emit("clicked")
+    until(lambda: win.sound_note.get_label() == "Bestätigung gehört: erika, moritz.", 40)
+    assert any("Mit den Bestätigungen bis zu" in s for s in said), said
+    assert [m["text"] for m in moritz.chats[group]["messages"] if m.get("from")] == ["Treffen um acht"]
+    settle(0.5)
+    picture(win, "koppler-gruppe-bestaetigt.png")
+    for talk in talks:
+        talk.close()
+    win.leave_sound()
+    max_.add(group, ["paul", "emil", "frida", "greta", "hanna", "ida"])
+    menu, found = entries()
+    assert "Geht bis 8 Personen" in found and not found["Akustikkopplung"].get_ancestor(Gtk.Button).get_sensitive()
+    picture(win, "koppler-gruppe-zu-gross.png")
+    menu.popdown()
     print("ALLES OK", flush=True)
 
 

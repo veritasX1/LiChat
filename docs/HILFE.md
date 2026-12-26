@@ -76,13 +76,19 @@ Nähe können mitlesen, und niemand kann sicher sagen, wer ruft. Schreib also ni
 in einer Minute an, lässt LiChat die übrigen aus.
 
 **Akustikkopplung: Nachrichten als Ton.** Kurze Texte bis 300 Zeichen gehen auch als Töne an ein Gerät daneben, sogar ganz
-ohne Netz und ohne Vorbereitung. In jedem Gespräch mit einer Person steht unter „+“ der Eintrag „Akustikkopplung“. Hat dein
+ohne Netz und ohne Vorbereitung. In jedem Gespräch mit einer Person und in kleinen Gruppen steht unter „+“ der Eintrag „Akustikkopplung“. Hat dein
 Gerät kein Netz, bietet das Gespräch sie von selbst an. Sie beginnt immer erst, wenn du darauf tippst. Tippt beide darauf, legt
 die Geräte nah zueinander und stellt die Medienlautstärke hoch. Über dem Eingabefeld zeigt eine Leiste, dass dieses Gespräch gerade
 Töne benutzt. Schreib wie sonst und tippe auf Senden. Kurze Nachrichten dauern ein paar Sekunden, lange bis zu einer
 Minute. Das andere Gerät bestätigt mit einem kurzen Ton. „Fertig“, ein anderes Gespräch oder zwei Minuten Ruhe beenden die
 Akustikkopplung, das Mikrofon ist nur bis dahin an. Sobald wieder Netz da ist, geht die Nachricht zusätzlich den normalen
 Weg und erscheint trotzdem nur einmal. Wer den Eintrag nicht möchte, blendet ihn in den Einstellungen aus (Ubuntu: Menü ⋮).
+
+**Akustikkopplung in Gruppen.** Bis 8 Personen geht das auch in einer Gruppe, dort nur mit Tönen, nicht per Bluetooth oder Licht. Alle in der Nähe
+tippen in der Gruppe auf „Akustikkopplung“. Die Geräte bestätigen nacheinander, vor dem Senden steht in der Leiste, wie lange es höchstens dauert.
+Danach steht dort zum Beispiel „Bestätigung gehört: Erika, Max“. Wer nicht in der Nähe ist, bekommt die Nachricht über das Netz.
+Die Häkchen an der Nachricht ändern sich durch Töne nicht, „Zugestellt“ kommt erst über das Netz. Senden zwei gleichzeitig, wiederholen
+die Geräte es von selbst nacheinander. Bei mehr als 8 Personen ist der Eintrag grau.
 
 ## Gespräche
 

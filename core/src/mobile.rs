@@ -13,6 +13,8 @@ pub enum CoreError {
     UnknownConversation,
     /// MLS refused (wrong epoch, replay …).
     Refused { reason: String },
+    /// A change that is not taken over, see lib.rs: whose, or "" from outside.
+    Rejected { by: String },
 }
 
 impl std::fmt::Display for CoreError {
@@ -30,6 +32,7 @@ impl From<Error> for CoreError {
             Error::InvalidKeyPackage(reason) => CoreError::InvalidKeyPackage { reason },
             Error::UnknownConversation => CoreError::UnknownConversation,
             Error::Mls(reason) => CoreError::Refused { reason },
+            Error::Rejected(by) => CoreError::Rejected { by },
         }
     }
 }
@@ -171,7 +174,12 @@ impl Device {
 
     /// This epoch's key for messages as sound (koppler.rs).
     pub fn sound_key(&self, conversation: Vec<u8>) -> Result<TonEpoche, CoreError> {
-        self.with(|d| d.sound_key(&conversation)).map(|(epoch, key, devices)| TonEpoche { epoch, key, devices })
+        self.with(|d| d.sound_key(&conversation)).map(|(epoch, key, devices)| TonEpoche { epoch, key, devices, gruppe: None })
+    }
+
+    /// [body] with this device's signature behind it, for a group's messages as sound.
+    pub fn sound_sign(&self, conversation: Vec<u8>, epoch: u64, counter: u16, body: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+        self.with(|d| d.sound_sign(&conversation, epoch, counter, &body))
     }
 
     pub fn turn(&self, conversation: Vec<u8>) -> Result<Turn, CoreError> {
@@ -267,6 +275,8 @@ pub struct TonEpoche {
     pub epoch: u64,
     pub key: Vec<u8>,
     pub devices: Vec<Vec<u8>>,
+    /// More than two people in it: the conversation.
+    pub gruppe: Option<Vec<u8>>,
 }
 
 #[derive(uniffi::Enum)]
@@ -275,7 +285,7 @@ pub enum Gehoert {
     Ton { an: bool },
     Teil { epoch: u64, device: Vec<u8>, counter: u16, have: u8, count: u8, last: bool },
     Nachricht { epoch: u64, device: Vec<u8>, counter: u16, payload: Vec<u8> },
-    Antwort { epoch: u64, counter: u16, missing: u8 },
+    Antwort { epoch: u64, device: Vec<u8>, counter: u16, missing: u8 },
 }
 
 /// „Akustikkoppler“: one open screen. The epochs newest first.
@@ -500,7 +510,7 @@ impl Auge {
 impl Koppler {
     #[uniffi::constructor]
     pub fn new(epochs: Vec<TonEpoche>, me: Vec<u8>) -> Result<Self, CoreError> {
-        let epochs = epochs.into_iter().map(|e| crate::koppler::Epoch { epoch: e.epoch, key: e.key, devices: e.devices }).collect();
+        let epochs = epochs.into_iter().map(|e| crate::koppler::Epoch { epoch: e.epoch, key: e.key, devices: e.devices, group: e.gruppe }).collect();
         let ear = crate::ton::Listener::new().ok_or_else(|| CoreError::Malformed { reason: "Es wird schon gelauscht".into() })?;
         Ok(Self { inner: Mutex::new((crate::koppler::Koppler::new(epochs, me), Some(ear), false)) })
     }
@@ -508,7 +518,7 @@ impl Koppler {
     /// For another carrier than sound (Bluetooth, light): only the packet functions work.
     #[uniffi::constructor]
     pub fn ohne_ton(epochs: Vec<TonEpoche>, me: Vec<u8>) -> Self {
-        let epochs = epochs.into_iter().map(|e| crate::koppler::Epoch { epoch: e.epoch, key: e.key, devices: e.devices }).collect();
+        let epochs = epochs.into_iter().map(|e| crate::koppler::Epoch { epoch: e.epoch, key: e.key, devices: e.devices, group: e.gruppe }).collect();
         Self { inner: Mutex::new((crate::koppler::Koppler::new(epochs, me), None, false)) }
     }
 
@@ -575,6 +585,6 @@ fn gehoert(heard: crate::koppler::Heard) -> Gehoert {
     match heard {
         Heard::Part { epoch, device, counter, have, count, last } => Gehoert::Teil { epoch, device, counter, have, count, last },
         Heard::Message { epoch, device, counter, payload } => Gehoert::Nachricht { epoch, device, counter, payload },
-        Heard::Answer { epoch, counter, missing } => Gehoert::Antwort { epoch, counter, missing },
+        Heard::Answer { epoch, device, counter, missing } => Gehoert::Antwort { epoch, device, counter, missing },
     }
 }

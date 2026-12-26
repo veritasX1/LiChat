@@ -100,9 +100,12 @@ const val SOUND_CHARS = 300
 /** The conversation „Rundruf“, never the id of a real group (those are 16 bytes). The same as in Ubuntu. */
 val CALLS = "rundruf".toByteArray().joinToString("") { "%02x".format(it) }
 private const val SOUND_BYTES = 700      // six parts of 118, less the mid
+/** Each of them answers in turn. */
+const val SOUND_PEOPLE = 8
 private const val SOUND_EPOCHS = 4
 private const val SOUND_KEEP_S = 7 * 86_400
 const val UNREADABLE = "Eine Nachricht konnte nicht entschlüsselt werden."
+const val FROM_OUTSIDE = "Ein fremdes Gerät wollte ohne Einladung in dieses Gespräch. LiChat hat das nicht zugelassen."
 const val TAKEN_IN_AGAIN = "Wieder ins Gespräch aufgenommen – neue Nachrichten sind ab hier lesbar."
 const val EDIT_WINDOW_S = 15 * 60L   // like iOS: edit for 15 minutes …
 const val EDIT_MAX = 5               // … at most five times
@@ -1179,7 +1182,8 @@ class Account(val folder: File, private val key: ByteArray) {
             val what = about(body)
             if (blob[0] != MLS || !what.change || what.conversation.hex() != cid) return null
             device.receive(body)
-        } catch (e: Exception) { return null }
+        } catch (e: CoreException.Rejected) { aside.add(notTaken(cid, e.by, blob, 0.0)); return null }
+        catch (e: Exception) { return null }
         profiles.optJSONObject("aenderungen")?.remove(cid)
         know(blob)                // it still comes by mail, too
         aside.addAll(take(received, System.currentTimeMillis() / 1000.0))
@@ -1946,7 +1950,7 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     // ------------------------------------------------------------------------------------------ by sound (f0e9923d)
-    // Offered in every chat with one other person, only this device can hide it (68425a40). Without a network one side may not
+    // Offered in every chat with up to seven others, only this device can hide it (68425a40). Without a network one side may not
     // have heard of the group's last change yet, and an epoch that is over cannot be derived again. So its key is kept
     // (profiles["koppler"]) for a week – never once a device was taken out: that one still knows it, and may stand in earshot.
     // The same as in linux/lichat/account.py.
@@ -1963,9 +1967,36 @@ class Account(val folder: File, private val key: ByteArray) {
             save()
         }
 
-    fun soundPossible(cid: String): Boolean = soundOn && synchronized(lock) {
-        chats.has(cid) && chat(cid).let { it.optString("removed").isEmpty() && !it.optBoolean("intern") } && members(cid).size == 2
+    /** Groups only by sound: Bluetooth links two devices, light would take minutes. */
+    fun soundPossible(cid: String, way: String = "ton"): Boolean = soundOn && soundPeople(cid) in 2..(if (way == "ton") SOUND_PEOPLE else 2)
+
+    /** A group in which nothing but its size is in the way. */
+    fun soundTooMany(cid: String): Boolean = soundOn && soundPeople(cid) > SOUND_PEOPLE
+
+    private fun soundPeople(cid: String): Int = synchronized(lock) {
+        if (chats.has(cid) && chat(cid).let { it.optString("removed").isEmpty() && !it.optBoolean("intern") }) members(cid).size else 0
     }
+
+    private fun soundDevices(cid: String, epoch: ULong): Map<String, String> = synchronized(lock) {
+        val all = profiles.optJSONObject("koppler")?.optJSONObject(cid)?.optJSONArray("epochen") ?: return emptyMap()
+        val devices = objects(all).firstOrNull { it.getLong("epoche") == epoch.toLong() }?.getJSONObject("geraete") ?: return emptyMap()
+        devices.keys().asSequence().associateWith { devices.getString(it) }
+    }
+
+    /** Who answers [sender] (a device; null: me) when: (how many are before me, how many answer at all) – or null: not in it any
+     *  more. Every device works out the same order. For my own the first number is my place among all. */
+    fun soundTurn(cid: String, epoch: ULong, sender: String? = null): Pair<Int, Int>? {
+        val devices = soundDevices(cid, epoch)
+        val me = device.identityKey().hex()
+        val who = devices[sender ?: me] ?: return null
+        val order = devices.keys.filter { devices[it] != who }.sorted()
+        if (sender != null && me !in order) return null
+        return (if (sender != null) order else devices.keys.sorted()).indexOf(me) to order.size
+    }
+
+    /** User names behind these devices, each once. */
+    fun soundNames(cid: String, epoch: ULong, of: Collection<String>? = null): Set<String> =
+        soundDevices(cid, epoch).filter { (key, name) -> name != username && (of == null || key in of) }.values.toSortedSet()
 
     private fun objects(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }
 
@@ -2010,9 +2041,9 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What an open „Per Ton“ screen listens and sounds with (core). [way]: „ton“ or „funk“ (9dc45951, Funk.kt) – the same keys,
      *  counters and packets, only what carries them differs. */
     fun soundOpen(cid: String, way: String = "ton"): uniffi.lichat_core.Koppler = synchronized(lock) {
-        if (!soundPossible(cid)) throw LiChatException("Die Akustikkopplung geht nur in Gesprächen mit einer Person")
+        if (!soundPossible(cid, way)) throw LiChatException(if (way == "ton") "Die Akustikkopplung geht bis $SOUND_PEOPLE Personen" else "Das geht nur in Gesprächen mit einer Person")
         keepSoundKeys()
-        val epochs = objects(profiles.getJSONObject("koppler").getJSONObject(cid).getJSONArray("epochen")).map(::soundEpoch)
+        val epochs = objects(profiles.getJSONObject("koppler").getJSONObject(cid).getJSONArray("epochen")).map { soundEpoch(cid, it) }
         if (way != "ton") return uniffi.lichat_core.Koppler.ohneTon(epochs, device.identityKey())
         try { uniffi.lichat_core.Koppler(epochs, device.identityKey()) } catch (e: CoreException) { throw LiChatException("Es wird schon gelauscht", detail = e.toString()) }
     }
@@ -2028,27 +2059,36 @@ class Account(val folder: File, private val key: ByteArray) {
         val cannot = "Das lässt sich nicht als Ton senden"
         val counters = mine.getJSONObject("zaehler")
         val counter: Int
+        val group = objects(mine.getJSONArray("epochen")).firstOrNull { it.getLong("epoche") == epoch.toLong() }?.let(::soundGroup) == true
+        fun signed(counter: Int) = if (group) device.soundSign(cid.unhex(), epoch, counter.toUShort(), payload) else payload
         val parts = try {
             if (epoch == here.epoch) {
                 counter = counters.optInt(epoch.toString(), 0)
                 if (counter > 0xFFFF) throw LiChatException(cannot)
-                if (way == "ton") core.senden(counter.toUShort(), payload) else core.pakete(counter.toUShort(), payload)
+                if (way == "ton") core.senden(counter.toUShort(), signed(counter)) else core.pakete(counter.toUShort(), signed(counter))
             } else {
                 keepSoundKeys()                       // a week over, a device taken out: not in that one any more
                 val old = objects(mine.getJSONArray("epochen")).firstOrNull { it.getLong("epoche") == epoch.toLong() }
                 if (old == null || !counters.has(epoch.toString())) throw LiChatException(cannot)
                 counter = counters.getInt(epoch.toString())
                 if (counter > 0xFFFF) throw LiChatException(cannot)
-                if (way == "ton") uniffi.lichat_core.Koppler(listOf(soundEpoch(old)), device.identityKey()).use { it.senden(counter.toUShort(), payload) }
-                else uniffi.lichat_core.Koppler.ohneTon(listOf(soundEpoch(old)), device.identityKey()).use { it.pakete(counter.toUShort(), payload) }
+                if (way == "ton") uniffi.lichat_core.Koppler(listOf(soundEpoch(cid, old)), device.identityKey()).use { it.senden(counter.toUShort(), signed(counter)) }
+                else uniffi.lichat_core.Koppler.ohneTon(listOf(soundEpoch(cid, old)), device.identityKey()).use { it.pakete(counter.toUShort(), signed(counter)) }
             }
         } catch (e: CoreException) { throw LiChatException(cannot, detail = e.toString()) }
         counters.put(epoch.toString(), counter + parts.size)
         return SoundOut(mid, parts, counter.toUShort(), epoch, epochs.ifEmpty { listOf(epoch) })
     }
 
-    private fun soundEpoch(e: JSONObject) =
-        uniffi.lichat_core.TonEpoche(e.getLong("epoche").toULong(), unb64(e.getString("schluessel")), e.getJSONObject("geraete").keys().asSequence().map { it.unhex() }.toList())
+    private fun soundGroup(e: JSONObject) = e.getJSONObject("geraete").let { all -> all.keys().asSequence().map { all.getString(it) }.toSet().size > 2 }
+
+    /** For the core. My other devices are left out: one lying next to me would answer for the others. */
+    private fun soundEpoch(cid: String, e: JSONObject): uniffi.lichat_core.TonEpoche {
+        val all = e.getJSONObject("geraete")
+        val me = device.identityKey().hex()
+        return uniffi.lichat_core.TonEpoche(e.getLong("epoche").toULong(), unb64(e.getString("schluessel")),
+            all.keys().asSequence().filter { all.getString(it) != username || it == me }.map { it.unhex() }.toList(), if (soundGroup(e)) cid.unhex() else null)
+    }
 
     /** The same message in an older epoch: nobody answered, the other side may not know the newest one yet. */
     fun soundAgain(cid: String, mid: String, core: uniffi.lichat_core.Koppler, epoch: ULong): SoundOut = synchronized(lock) {
@@ -2062,11 +2102,11 @@ class Account(val folder: File, private val key: ByteArray) {
     fun soundSend(cid: String, text: String, core: uniffi.lichat_core.Koppler, known: ULong? = null, way: String = "ton"): SoundOut {
         val clean = text.trim()
         if (clean.isEmpty()) throw LiChatException("Leere Nachricht")
-        if (clean.codePointCount(0, clean.length) > SOUND_CHARS || clean.toByteArray().size > SOUND_BYTES)
+        if (clean.codePointCount(0, clean.length) > SOUND_CHARS || clean.toByteArray().size > SOUND_BYTES - (if (members(cid).size > 2) 64 else 0))         // the signature
             throw LiChatException("Zu lang für Töne – höchstens $SOUND_CHARS Zeichen")
         val mid = newMid()
         return synchronized(lock) {
-            if (!soundPossible(cid)) throw LiChatException("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
+            if (!soundPossible(cid, way)) throw LiChatException("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
             val mine = profiles.getJSONObject("koppler").getJSONObject(cid)
             var epochs = objects(mine.getJSONArray("epochen")).map { it.getLong("epoche") }.filter { mine.getJSONObject("zaehler").has(it.toString()) }.map { it.toULong() }
             if (known != null && known in epochs) epochs = listOf(known)
@@ -2752,7 +2792,7 @@ class Account(val folder: File, private val key: ByteArray) {
                             }
                             news.addAll(earlyOnes(cid))
                         }
-                        MLS -> when (val got = receivePacket(blob, mark)) {
+                        MLS -> when (val got = receivePacket(blob, mark, received)) {
                             is Got.News -> news.addAll(got.news.map { it.copy(received = received) })
                             is Got.Ahead -> behind = got.cid
                         }
@@ -2763,10 +2803,10 @@ class Account(val folder: File, private val key: ByteArray) {
                     // whatever one packet does, the mailbox goes on: noted, acknowledged, never tried again. Not swallowed (Michelle 09.10.): its
                     // conversation shows a grey line, so nobody believes a message never came.
                     val cid = if (blob.firstOrNull() == MLS) runCatching { conversationOf(blob.copyOfRange(1, blob.size)).hex() }.getOrNull() else null
-                    if (cid != null && chats.has(cid)) {
+                    if (cid != null && chats.has(cid)) { if (!saidAlready(cid)) {
                         system(chat(cid), UNREADABLE)
                         news.add(News(cid, News.Kind.System, text = UNREADABLE, received = received))
-                    } else news.add(News(null, News.Kind.Problem, text = "Paket verworfen"))
+                    } } else news.add(News(null, News.Kind.Problem, text = "Paket verworfen"))
                 }
                 if (behind != null) { marks.remove(marks.length() - 1); break }      // it stays at the server until I am there
                 done.put(item.getLong("id"))
@@ -2787,16 +2827,38 @@ class Account(val folder: File, private val key: ByteArray) {
         return news to more
     }
 
+    /** The core did not take over a change (lib.rs, Rejected): another name for the member [by], or "" from outside. One line; the
+     *  device goes on without it, that member's cannot be read here any more. */
+    private fun notTaken(cid: String, by: String, blob: ByteArray, received: Double): News {
+        know(blob)                // it comes by mail and from the server's list
+        val text = if (by.isEmpty()) FROM_OUTSIDE
+            else "${display(by)} wollte hier einen anderen Namen annehmen. LiChat hat das nicht übernommen. Weitere Nachrichten von diesem Gerät sind hier nicht lesbar."
+        if (by.isNotEmpty()) chat(cid).put("abgelehnt", JSONObject().put("von", by).put("zeile", System.currentTimeMillis() / 1000))
+        system(chat(cid), text)
+        return News(cid, News.Kind.System, text = text, received = received)
+    }
+
+    /** notTaken() has said why; every receipt of that device would be another line. */
+    private fun saidAlready(cid: String): Boolean {
+        val refused = chat(cid).optJSONObject("abgelehnt")?.takeIf { it.optString("von") in members(cid) } ?: return false
+        val now = System.currentTimeMillis() / 1000
+        if (now - refused.optLong("zeile") < 3600) return true
+        refused.put("zeile", now)
+        return false
+    }
+
     private sealed class Got {
         class News(val news: List<io.github.veritasx1.lichat.core.News>) : Got()
         /** From an epoch this device has not reached: the change in between is on the server's list. */
         class Ahead(val cid: String) : Got()
     }
 
-    private fun receivePacket(blob: ByteArray, mark: String = ""): Got {
+    private fun receivePacket(blob: ByteArray, mark: String = "", at: Double = 0.0): Got {
         if (known(blob)) return Got.News(emptyList())
         val body = blob.copyOfRange(1, blob.size)
-        val received = try { device.receive(body) } catch (e: Exception) {
+        val received = try { device.receive(body) } catch (e: CoreException.Rejected) {
+            return Got.News(listOf(notTaken(conversationOf(body).hex(), e.by, blob, at)))
+        } catch (e: Exception) {
             val what = about(body)
             val cid = what.conversation.hex()
             val here = turnOf(cid)
