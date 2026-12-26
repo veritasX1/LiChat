@@ -1458,6 +1458,93 @@ a.react("$cid", asked["mid"], "👍")
             later = { ms, what -> val entry = ms to what; timers.add(entry); { timers.remove(entry) } }, work = { it() }, main = { it() }).also { it.open() }
     }
 
+    /** 9dc45951: the air between two phones; more of it in linux/tests/test_funk.py. */
+    private class Luft {
+        val sides = mutableListOf<Traeger>()
+        val queue = ArrayDeque<() -> Unit>()
+        val timers = mutableListOf<Pair<Long, () -> Unit>>()
+        val sent = mutableListOf<ByteArray>()
+        var lose: (Int) -> Boolean = { false }
+
+        inner class Traeger : io.github.veritasx1.lichat.core.Traeger {
+            var core: uniffi.lichat_core.Koppler? = null
+            var linked: (ULong?) -> Unit = {}
+            var got: (ByteArray) -> Unit = {}
+            init { sides.add(this) }
+            override fun start(core: uniffi.lichat_core.Koppler, linked: (ULong?) -> Unit, got: (ByteArray) -> Unit, over: (String) -> Unit) { this.core = core; this.linked = linked; this.got = got }
+            override fun send(packet: ByteArray) {
+                sent.add(packet)
+                if (!lose(sent.lastIndex)) queue.add { sides.filter { it !== this && it.core != null }.forEach { it.got(packet) } }
+            }
+            override fun stop() { core = null }
+        }
+
+        fun meet() {
+            val (a, b) = sides.map { s -> s.core!!.treffpunkt(5uL).associate { it.id.toList() to it.epoch } }
+            val epoch = a.filterKeys { it in b }.values.max()
+            sides.forEach { it.linked(epoch) }
+        }
+
+        fun until(ready: () -> Boolean) {
+            var steps = 0
+            while (!ready() && steps++ < 300) (queue.removeFirstOrNull() ?: timers.minByOrNull { it.first }?.also { timers.remove(it) }?.second ?: break)()
+            assertTrue(ready())
+        }
+
+        fun talk(account: Account, cid: String, said: MutableList<String>) = io.github.veritasx1.lichat.core.FunkGespraech(account, cid,
+            show = { text, _ -> said.add(text) }, news = {}, over = { said.add(it ?: "") }, carrier = Traeger(),
+            later = { ms, what -> val entry = ms to what; timers.add(entry); { timers.remove(entry) } }, work = { it() }, main = { it() }).also { it.open() }
+    }
+
+    @Test
+    fun radioWithoutANetworkAndOnceWithIt() {
+        val (max, erika, cid) = twoBySound()
+        val token = max.server.token
+        max.server.token = "falsch"
+        val air = Luft(); val a = mutableListOf<String>(); val b = mutableListOf<String>()
+        val here = air.talk(max, cid, a); val there = air.talk(erika, cid, b)
+        assertTrue("noch niemand da", here.busy)
+        air.meet()
+        val long = "Grüße, 🙂 bis später! ".repeat(12).trim()
+        air.lose = { it == 1 || it == 4 }
+        here.send(long)
+        air.until { "Angekommen." in a }
+        assertEquals(listOf(long), spoken(erika, cid))
+        there.send("Danke")
+        air.until { "Angekommen." in b }
+        assertEquals(listOf(long, "Danke"), spoken(max, cid))
+        assertTrue(air.sent.all { it.size <= 140 })
+        here.close(); there.close()
+        max.server.token = token                      // the network is back: the same messages, once each
+        max.resendFailed(); max.fetch(); erika.fetch()
+        assertEquals(2, spoken(erika, cid).size); assertEquals(2, spoken(max, cid).size)
+        val shown = erika.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }.filter { it.optString("text") == long }
+        assertTrue(shown.single().optBoolean("funk") && !shown.single().optBoolean("ton"))
+    }
+
+    @Test
+    fun radioLostGoesOverTheNetwork() {
+        val (max, erika, cid) = twoBySound()
+        val air = Luft(); val a = mutableListOf<String>()
+        val here = air.talk(max, cid, a); val there = air.talk(erika, cid, mutableListOf())
+        air.meet()
+        air.lose = { true }
+        here.send("Hallo")
+        air.sides[0].linked(null)
+        assertTrue(here.busy && a.last().startsWith("Verbindung weg"))
+        erika.fetch()
+        assertEquals(listOf("Hallo"), spoken(erika, cid))
+        here.close(); there.close()
+    }
+
+    /** The same ids on both systems, or nobody ever finds anybody. */
+    @Test
+    fun radioIdsAreTheSameEverywhere() {
+        val id = ByteArray(16) { it.toByte() }
+        assertEquals("00010203-0405-0607-0809-0a0b0c0d0e0f", io.github.veritasx1.lichat.core.Bluetooth.uuid(id).toString())
+        assertEquals("00010203-0405-0607-0809-0a0b0c0d0e0e", io.github.veritasx1.lichat.core.Bluetooth.characteristic(io.github.veritasx1.lichat.core.Bluetooth.uuid(id)).toString())
+    }
+
     private fun spoken(p: Account, cid: String) = p.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }
         .filter { it.optString("from").isNotEmpty() }.map { it.optString("text") }
 

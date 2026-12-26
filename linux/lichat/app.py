@@ -1337,7 +1337,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         menu.append("Darstellung …", "win.darstellung")
         menu.append("Lesebestätigungen senden", "win.lesebestaetigungen")
         menu.append("Tipp-Anzeige senden", "win.tippanzeige")
-        menu.append("Akustikkopplung unter „+“ anbieten", "win.koppler")
+        menu.append("Wege ohne Netz unter „+“ anbieten", "win.koppler")
         menu.append("Name ändern …", "win.name")
         menu.append("Meine Geräte …", "win.geraete")
         menu.append("Profilbild wählen …", "win.bild")
@@ -1481,6 +1481,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.sound_offer.append(Gtk.Image(icon_name="lichat-akustik-symbolic", pixel_size=20, css_classes=["lichat-sound-sign"]))
         self.sound_offer_text = Gtk.Label(xalign=0, hexpand=True, wrap=True, accessible_role=Gtk.AccessibleRole.STATUS)
         self.sound_offer.append(self.sound_offer_text)
+        by_radio = Gtk.Button(label="Bluetooth", css_classes=["flat", "lichat-sound-sign"], valign=Gtk.Align.CENTER)
+        by_radio.connect("clicked", lambda *_: self.talk_by_sound(True))
+        self.sound_offer.append(by_radio)
         offer = Gtk.Button(label="Akustikkopplung", css_classes=["flat", "lichat-sound-sign"], valign=Gtk.Align.CENTER)
         offer.connect("clicked", lambda *_: self.talk_by_sound())
         self.sound_offer.append(offer)
@@ -1908,8 +1911,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 self.bubbles.append(Gtk.Label(label=f"↩ {who}{where}: {said}", css_classes=["lichat-quote"], wrap=True,
                                               max_width_chars=44, lines=2, ellipsize=Pango.EllipsizeMode.END, xalign=0,
                                               halign=Gtk.Align.END if mine else Gtk.Align.START))
-            if m.get("ton"):
-                self.bubbles.append(Gtk.Label(label="∿ Akustikkopplung", css_classes=["lichat-forwarded"],
+            if m.get("ton") or m.get("funk"):
+                self.bubbles.append(Gtk.Label(label="∿ Akustikkopplung" if m.get("ton") else "Per Bluetooth", css_classes=["lichat-forwarded"],
                                               halign=Gtk.Align.END if mine else Gtk.Align.START))
             if m.get("weitergeleitet"):
                 self.bubbles.append(Gtk.Label(label="↪ Weitergeleitet", css_classes=["lichat-forwarded"],
@@ -3814,31 +3817,35 @@ class Window(StickerUI, Adw.ApplicationWindow):
             entry("Audio", "audio-input-microphone-symbolic", "orange", self.record)
         entry("Dateien", "x-office-document-symbolic", "indigo", self.choose_attachment)
         if not self.composing and self.account.sound_possible(self.current):
+            entry("Bluetooth", "bluetooth-active-symbolic", "blue", lambda: self.talk_by_sound(True))          # 9dc45951
             entry("Akustikkopplung", "lichat-akustik-symbolic", "teal", self.talk_by_sound)        # f0e9923d
         self.plus_menu = popover          # for the GUI test
         popover.popup()
         return popover
 
-    def talk_by_sound(self):
+    def talk_by_sound(self, radio=False):
         """„Akustikkoppler“ (f0e9923d): this conversation sounds instead of using the network (Olaf 26.12.: transcript and input
-        stay as they are, sending plays it). A bar says so all the time. Microphone and tones run only until leave_sound()."""
+        stay as they are, sending plays it). A bar says so all the time. Microphone and tones run only until leave_sound().
+        [radio]: by Bluetooth instead (9dc45951)."""
+        from . import bluetooth, funk
         from .koppler import Talk
         self.leave_sound()
         account, cid = self.account, self.current
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=16, margin_end=16, margin_top=4, margin_bottom=6, css_classes=["lichat-sound-bar"])
         head = Gtk.Box(spacing=10)
-        head.append(Gtk.Image(icon_name="lichat-akustik-symbolic", pixel_size=22, css_classes=["lichat-sound-sign"]))
-        head.append(Gtk.Label(label="Akustikkopplung", css_classes=["lichat-name", "lichat-sound-sign"]))
+        head.append(Gtk.Image(icon_name="bluetooth-active-symbolic" if radio else "lichat-akustik-symbolic", pixel_size=22, css_classes=["lichat-sound-sign"]))
+        head.append(Gtk.Label(label="Bluetooth" if radio else "Akustikkopplung", css_classes=["lichat-name", "lichat-sound-sign"]))
         note = Gtk.Label(wrap=True, xalign=0, hexpand=True, accessible_role=Gtk.AccessibleRole.STATUS)
         done = Gtk.Button(label="Fertig", css_classes=["flat"], valign=Gtk.Align.START)
         done.connect("clicked", lambda *_: self.leave_sound())
         head.append(note)
         head.append(done)
         box.append(head)
-        explain = Gtk.Label(label=f"Schaltet die Akustikkopplung auch auf dem Gerät von {account.title(cid)} ein. Alle in Hörweite hören die Töne, "
+        explain = Gtk.Label(label=f"Schaltet Bluetooth auch im Gespräch auf dem Handy von {account.title(cid)} ein. Ohne Koppeln, lesen kann nur dieses "
+                            "Gespräch. Zwei Rechner finden sich so nicht." if radio else f"Schaltet die Akustikkopplung auch auf dem Gerät von {account.title(cid)} ein. Alle in Hörweite hören die Töne, "
                             "lesen kann sie nur dieses Gespräch.", wrap=True, xalign=0, css_classes=["lichat-subtitle"])
         box.append(explain)
-        level = Gtk.LevelBar(max_value=1.0, css_classes=["lichat-level"])
+        level = Gtk.LevelBar(max_value=1.0, css_classes=["lichat-level"], visible=not radio)
         for name in (Gtk.LEVEL_BAR_OFFSET_LOW, Gtk.LEVEL_BAR_OFFSET_HIGH, Gtk.LEVEL_BAR_OFFSET_FULL):
             level.remove_offset_value(name)
         box.append(level)
@@ -3859,7 +3866,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
             level.set_value(0)
             self.sound_send.set_sensitive(False)
             again.set_visible(True)
-        talk = Talk(account, cid, show, news, over, lambda job: Worker.wait(job, lambda *_: news([])), lambda loud: level.set_value(loud ** 0.5))
+        def job(what):
+            Worker.wait(what, lambda *_: news([]))
+        talk = funk.Talk(account, cid, show, news, over, job, bluetooth.Bluetooth()) if radio \
+            else Talk(account, cid, show, news, over, job, lambda loud: level.set_value(loud ** 0.5))
 
         def listen_again(*_):
             try:
@@ -3867,7 +3877,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 again.set_visible(False)
             except LiChatError as error:
                 note.set_label(str(error))
-        again = Gtk.Button(label="Wieder zuhören", halign=Gtk.Align.START, visible=False)
+        again = Gtk.Button(label="Noch einmal suchen" if radio else "Wieder zuhören", halign=Gtk.Align.START, visible=False)
         again.connect("clicked", listen_again)
         box.append(again)
         try:
@@ -3878,13 +3888,15 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.end_reply()
         self.sound_talk, self.sound_note, self.sound_again, self.sound_bar = talk, note, again, box
         self.pane.insert_child_after(box, self.reply_line)
-        self.sound_look(True)
+        self.sound_look(True, radio)
         self.input.grab_focus()
 
-    def sound_look(self, on):
+    def sound_look(self, on, radio=False):
         """The input while a conversation sounds: a loudspeaker to send with, no attachment and no recording."""
         self.sound_send.set_visible(on)
-        self.input.placeholder.set_label("Nachricht als Ton" if on else "LiChat")
+        self.sound_send.set_icon_name("bluetooth-active-symbolic" if radio else "lichat-akustik-symbolic")
+        self.sound_send.update_property([Gtk.AccessibleProperty.LABEL], ["Per Bluetooth senden" if radio else "Als Ton senden"])
+        self.input.placeholder.set_label("LiChat" if not on else "Nachricht per Bluetooth" if radio else "Nachricht als Ton")
         self.attach_button.set_visible(not on)
         self.offer_sound()
         self.show_mic()
@@ -3894,7 +3906,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         if not text or talk.core is None:
             return
         if len(text) > self.account.SOUND_CHARS:
-            self.sound_note.set_label(f"Zu lang für Töne: {len(text)} von höchstens {self.account.SOUND_CHARS} Zeichen.")
+            self.sound_note.set_label(f"Zu lang: {len(text)} von höchstens {self.account.SOUND_CHARS} Zeichen.")
             return
         try:
             talk.send(text)

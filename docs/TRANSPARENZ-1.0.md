@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.29) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.31) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
@@ -38,6 +38,7 @@ Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf de
 | Akku-Optimierung ausnehmen | damit Nachrichten im Ruhezustand ankommen | einmal, du kannst ablehnen |
 | Mikrofon | Sprachnachrichten, „Akustisch empfangen“ (höchstens 60 Sekunden, ohne Aufnahme), Akustikkopplung (nur solange sie im Gespräch eingeschaltet ist, ohne Aufnahme) | erst beim Tippen darauf |
 | Kamera | QR-Code scannen, Foto aufnehmen | erst bei Benutzung, Kamera ist optional |
+| Geräte in der Nähe (Android 12+), Bluetooth (bis Android 11) | kurze Nachrichten per Bluetooth, nur solange es im Gespräch eingeschaltet ist; nie zur Ortsbestimmung | erst beim Tippen darauf |
 | Bildschirmfoto erkennen (Android 14+) | Hinweis, wenn jemand ein Einmal-Bild abfotografiert | nie gefragt (Systemrecht) |
 | Pakete installieren, Updates ohne Rückfrage | eine neue LiChat-Version einspielen, sonst nichts | beim ersten Update fragt Android nach |
 | Biometrie | App-Sperre mit Fingerabdruck oder Bildschirmsperre | nur wenn du die App-Sperre einschaltest |
@@ -60,6 +61,8 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 **Er sieht:** an welche Geräte ein Paket geht, wie groß es ist und wann es kommt, die Benutzernamen und die Anzahl der Geräte je Konto. IP-Adressen nutzt er nur kurz im Speicher, um Missbrauch zu bremsen. Ein Zugriffsprotokoll führt der Server nicht (seit 1.0.20; davor schrieb er Pfade mit Benutzernamen und Codes in ein kleines, sich selbst überschreibendes Protokoll, ohne IP-Adressen und Inhalte). Bei einem Fehler notiert er nur die Art der Anfrage und die Stelle im Programm.
 
 **Akustikkopplung** (Mikrofon und Töne erst nach deinem Tippen darauf): Die Nachrichten sind auch als Ton Ende-zu-Ende-verschlüsselt. Alle in Hörweite können die Töne aufnehmen, aber nicht lesen. Eine abgespielte Aufnahme erkennt LiChat und verwirft sie. Der Schlüssel wechselt mit jeder Änderung des Gesprächs, nicht mit jeder Nachricht: Wer später dein entsperrtes Gerät in die Hand bekommt, könnte Aufnahmen aus dieser Zeit entschlüsseln. Ändert sich ein Gespräch zu zweit, zum Beispiel durch ein neues Gerät, hebt LiChat den vorigen Schlüssel bis zu einer Woche auf dem Gerät auf, höchstens drei davon. Sonst könnten sich zwei Geräte ohne Netz nicht verstehen, wenn nur eines von der Änderung weiß. Wird ein Gerät entfernt, löscht LiChat die alten Schlüssel, sobald es davon erfährt. Danach geht die Nachricht auch über den Server, wie jede andere.
+
+**Bluetooth ohne Netz** (erst nach deinem Tippen darauf): Die Nachrichten sind genauso verschlüsselt wie bei der Akustikkopplung, mit denselben Schlüsseln. Dein Handy sendet dabei nur eine Zufallskennung aus, die aus dem Schlüssel des Gesprächs entsteht und alle 15 Minuten wechselt. Einen Namen sendet es nicht mit, und Android wechselt die Funkadresse von selbst. Trotzdem gilt: Wer in Reichweite ist, sieht, dass ein Gerät funkt. Wer sich gezielt damit verbindet, kann den Bluetooth-Namen deines Handys auslesen, den Android jedem verbundenen Gerät nennt. Ein Rechner mit Ubuntu sucht nur und kündigt sich nie an, zeigt beim Verbinden aber seine feste Bluetooth-Adresse. Nach „Fertig“ ist der Funk von LiChat aus.
 
 **Kontakte teilen:** Wer deinen Kontakt hat, kann ihn an andere weitergeben: Benutzername, Server und den Fingerabdruck deiner Schlüssel, nie deinen Namen oder dein Bild. Du erfährst davon nichts. Beim Empfänger gilt er immer als ungeprüft.
 

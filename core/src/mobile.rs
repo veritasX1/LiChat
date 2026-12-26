@@ -281,7 +281,7 @@ pub enum Gehoert {
 /// „Akustikkoppler“: one open screen. The epochs newest first.
 #[derive(uniffi::Object)]
 pub struct Koppler {
-    inner: Mutex<(crate::koppler::Koppler, crate::ton::Listener, bool)>,
+    inner: Mutex<(crate::koppler::Koppler, Option<crate::ton::Listener>, bool)>,
 }
 
 #[uniffi::export]
@@ -290,7 +290,34 @@ impl Koppler {
     pub fn new(epochs: Vec<TonEpoche>, me: Vec<u8>) -> Result<Self, CoreError> {
         let epochs = epochs.into_iter().map(|e| crate::koppler::Epoch { epoch: e.epoch, key: e.key, devices: e.devices }).collect();
         let ear = crate::ton::Listener::new().ok_or_else(|| CoreError::Malformed { reason: "Es wird schon gelauscht".into() })?;
-        Ok(Self { inner: Mutex::new((crate::koppler::Koppler::new(epochs, me), ear, false)) })
+        Ok(Self { inner: Mutex::new((crate::koppler::Koppler::new(epochs, me), Some(ear), false)) })
+    }
+
+    /// For another carrier than sound (Bluetooth, light): only the packet functions work.
+    #[uniffi::constructor]
+    pub fn ohne_ton(epochs: Vec<TonEpoche>, me: Vec<u8>) -> Self {
+        let epochs = epochs.into_iter().map(|e| crate::koppler::Epoch { epoch: e.epoch, key: e.key, devices: e.devices }).collect();
+        Self { inner: Mutex::new((crate::koppler::Koppler::new(epochs, me), None, false)) }
+    }
+
+    /// The message's packets for any other carrier; the same counters, the same bytes.
+    pub fn pakete(&self, counter: u16, payload: Vec<u8>) -> Result<Vec<Vec<u8>>, CoreError> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).0.parts(counter, &payload)
+            .ok_or_else(|| CoreError::Malformed { reason: "Zu lang".into() })
+    }
+
+    pub fn antwort_paket(&self, epoch: u64, device: Vec<u8>, counter: u16, missing: u8) -> Option<Vec<u8>> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).0.answer(epoch, &device, counter, missing)
+    }
+
+    /// A packet that came in another way than by sound.
+    pub fn empfangen(&self, packet: Vec<u8>) -> Option<Gehoert> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).0.hear(&packet).map(gehoert)
+    }
+
+    /// Where to meet by radio in this quarter of an hour, newest epoch first.
+    pub fn treffpunkt(&self, slot: u64) -> Vec<Treffpunkt> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).0.meeting(slot).into_iter().map(|(epoch, id)| Treffpunkt { epoch, id }).collect()
     }
 
     pub fn epoche(&self) -> Option<u64> {
@@ -315,16 +342,27 @@ impl Koppler {
     }
 
     pub fn hoeren(&self, pcm: Vec<u8>) -> Vec<Gehoert> {
-        use crate::koppler::Heard;
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let packets = inner.1.packets(&pcm);
-        let now = inner.1.receiving();
+        let Some(ear) = inner.1.as_mut() else { return Vec::new() };
+        let packets = ear.packets(&pcm);
+        let now = ear.receiving();
         let edge = (now != inner.2).then_some(Gehoert::Ton { an: now });
         inner.2 = now;
-        edge.into_iter().chain(packets.iter().filter_map(|p| inner.0.hear(p)).map(|h| match h {
-            Heard::Part { epoch, device, counter, have, count, last } => Gehoert::Teil { epoch, device, counter, have, count, last },
-            Heard::Message { epoch, device, counter, payload } => Gehoert::Nachricht { epoch, device, counter, payload },
-            Heard::Answer { epoch, counter, missing } => Gehoert::Antwort { epoch, counter, missing },
-        })).collect()
+        edge.into_iter().chain(packets.iter().filter_map(|p| inner.0.hear(p)).map(gehoert)).collect()
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct Treffpunkt {
+    pub epoch: u64,
+    pub id: Vec<u8>,
+}
+
+fn gehoert(heard: crate::koppler::Heard) -> Gehoert {
+    use crate::koppler::Heard;
+    match heard {
+        Heard::Part { epoch, device, counter, have, count, last } => Gehoert::Teil { epoch, device, counter, have, count, last },
+        Heard::Message { epoch, device, counter, payload } => Gehoert::Nachricht { epoch, device, counter, payload },
+        Heard::Answer { epoch, counter, missing } => Gehoert::Antwort { epoch, counter, missing },
     }
 }

@@ -96,7 +96,7 @@ SCREEN_EFFECTS = {"konfetti", "ballons", "liebe", "feuerwerk"}
 TEXT_EFFECTS = {"gross", "klein", "schuetteln", "nicken", "zittern"}
 # Flags a message carries end to end (card 49bec05f): weitergeleitet (f043), schutz = the sender asks not to forward
 # or share it (f044 – a courtesy between LiChat apps, not a lock: a screenshot still works), lautlos (f021).
-FLAGS = ("lautlos", "weitergeleitet", "schutz", "ton")
+FLAGS = ("lautlos", "weitergeleitet", "schutz", "ton", "funk")
 WAVE_MAX = 100             # bars in a voice message's wave at most (1a682a79)
 PHOTO_PX = 2048
 KINDS = ("bild", "video", "sprache", "datei", "sticker")
@@ -2078,8 +2078,9 @@ class Account:
             if changed:
                 self.save()
 
-    def sound_open(self, cid):
-        """What an open „Per Ton“ window listens and sounds with (core)."""
+    def sound_open(self, cid, way="ton"):
+        """What an open „Per Ton“ window listens and sounds with (core). [way]: „ton“ or „funk“ (9dc45951, funk.py) – the same
+        keys, counters and packets, only what carries them differs."""
         with self.lock:
             if not self.sound_possible(cid):
                 raise LiChatError("Die Akustikkopplung geht nur in Gesprächen mit einer Person")
@@ -2087,11 +2088,11 @@ class Account:
             epochs = [(e["epoche"], unb64(e["schluessel"]), [bytes.fromhex(d) for d in e["geraete"]])
                       for e in self.profiles["koppler"][cid]["epochen"]]
         try:
-            return lichat_core.Koppler(epochs, self.device.identity_key())
+            return lichat_core.Koppler(epochs, self.device.identity_key(), way == "ton")
         except ValueError as error:
             raise LiChatError(str(error)) from error
 
-    def _sound_parts(self, cid, core, payload, epoch=None):
+    def _sound_parts(self, cid, core, payload, epoch=None, way="ton"):
         """Sounds of [payload] in one epoch (None: this one). The counters are used up before anything sounds – the caller saves."""
         mine = self.profiles["koppler"][cid]
         here, key, _devices = self.device.sound_key(bytes.fromhex(cid))
@@ -2104,25 +2105,25 @@ class Account:
                 old = next((e for e in mine["epochen"] if e["epoche"] == epoch and str(epoch) in mine["zaehler"]), None)
                 if old is None:
                     raise LiChatError("Das lässt sich nicht als Ton senden")
-                core = lichat_core.Koppler([(epoch, unb64(old["schluessel"]), [bytes.fromhex(d) for d in old["geraete"]])], self.device.identity_key())
+                core = lichat_core.Koppler([(epoch, unb64(old["schluessel"]), [bytes.fromhex(d) for d in old["geraete"]])], self.device.identity_key(), way == "ton")
             counter = int(mine["zaehler"].get(str(epoch), 0))
-            parts = [bytes(p) for p in core.senden(counter, payload)]
+            parts = [bytes(p) for p in (core.senden if way == "ton" else core.pakete)(counter, payload)]
         except (ValueError, OverflowError) as error:
             raise LiChatError("Das lässt sich nicht als Ton senden") from error
         mine["zaehler"][str(epoch)] = counter + len(parts)
         return {"parts": parts, "counter": counter, "epoch": epoch}
 
-    def sound_again(self, cid, mid, core, epoch):
+    def sound_again(self, cid, mid, core, epoch, way="ton"):
         """The same message in an older epoch: nobody answered, the other side may not know the newest one yet."""
         with self.lock:
             message = self.find_message(cid, mid)
             if message is None or not self.sound_possible(cid):
                 raise LiChatError("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
-            out = self._sound_parts(cid, core, bytes.fromhex(mid) + message["text"].encode(), epoch)
+            out = self._sound_parts(cid, core, bytes.fromhex(mid) + message["text"].encode(), epoch, way)
             self.save()
         return out
 
-    def sound_send(self, cid, text, core, known=None):
+    def sound_send(self, cid, text, core, known=None, way="ton"):
         """The bubble and its sounds → {"mid", "parts", "counter", "epoch", "epochs"}; [known]: the epoch the other side was
         heard in. "epochs": those worth a try, this one first. Saved before anything sounds: never two texts under one counter."""
         text = text.strip()
@@ -2138,9 +2139,9 @@ class Account:
             epochs = [e["epoche"] for e in mine["epochen"] if str(e["epoche"]) in mine["zaehler"]]
             if known in epochs:
                 epochs = [known]
-            out = self._sound_parts(cid, core, bytes.fromhex(mid) + text.encode(), epochs[0] if epochs else None)
+            out = self._sound_parts(cid, core, bytes.fromhex(mid) + text.encode(), epochs[0] if epochs else None, way)
             self.chats[cid]["messages"].append({"from": self.username, "text": text, "at": int(time.time()), "mid": mid,
-                                                "status": "wartet", "ton": True})
+                                                "status": "wartet", way: True})
             self.save()
         return {"mid": mid, **out, "epochs": epochs or [out["epoch"]]}
 
@@ -2161,7 +2162,7 @@ class Account:
         except LiChatError:
             pass                      # resend_failed takes it along later
 
-    def sound_received(self, cid, epoch, device, counter, payload):
+    def sound_received(self, cid, epoch, device, counter, payload, way="ton"):
         """A message heard → news for the user; None: it was here already, somebody plays a recording."""
         with self.lock:
             mine = self.profiles["koppler"][cid]
@@ -2176,7 +2177,7 @@ class Account:
                 text = ""
             news = []
             if len(payload) > 8 and text:
-                content = {"t": "text", "text": text, "at": int(time.time()), "mid": payload[:8].hex(), "ton": True}
+                content = {"t": "text", "text": text, "at": int(time.time()), "mid": payload[:8].hex(), way: True}
                 news = self._take({"kind": "message", "conversation": bytes.fromhex(cid), "sender": sender, "payload": json.dumps(content).encode()})
             self.save()
             return news

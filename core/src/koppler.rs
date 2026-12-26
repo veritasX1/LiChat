@@ -9,6 +9,9 @@
 //! A counter is used once: the app stores it before anything sounds. The same packet may sound again (it is the same
 //! bytes), a different text never under the same counter – that would break AES-GCM.
 //!
+//! The packets do not know what carries them (9dc45951): sound, Bluetooth, light. A counter belongs to the packet, not to the
+//! carrier – the same bytes may go every way, and whoever hears them twice shows them once.
+//!
 //! Part: head (version, 1) · epoch (its last byte) · who (1) · counter (2) · number and count (1) · ciphertext, tag (16)
 //! Answer: head (version, 2) · epoch · who answers (1) · counter of the first part (2) · which parts are missing (1) · tag
 
@@ -76,6 +79,12 @@ impl Koppler {
     /// One byte that names a device in this epoch, without telling the room which one.
     fn name(&self, epoch: &Epoch, device: &[u8]) -> Option<u8> {
         self.derive(epoch, b"wer", device, &[], 1).map(|b| b[0])
+    }
+
+    /// Where the devices of this conversation find each other by radio: one id per epoch for a quarter of an hour ([slot]).
+    /// Without the key it is a random number – nobody can tell which conversation it is, or that two of them belong together.
+    pub fn meeting(&self, slot: u64) -> Vec<(u64, Vec<u8>)> {
+        self.epochs.iter().filter_map(|e| Some((e.epoch, self.derive(e, b"treffpunkt", &[], &slot.to_be_bytes(), 16)?))).collect()
     }
 
     fn seal(&self, epoch: &Epoch, what: &[u8], device: &[u8], head: &[u8], data: &[u8]) -> Option<Vec<u8>> {
@@ -227,6 +236,18 @@ mod tests {
         assert_eq!(max.parts(1, b""), None);
         assert_eq!(max.parts(1, &[1; ROOM * PARTS + 1]), None);
         assert_eq!(max.parts(u16::MAX, b"Hallo"), None);
+    }
+
+    #[test]
+    fn both_meet_at_the_same_place_and_nobody_else_knows_it() {
+        let (max, erika) = pair();
+        let (a, b) = (max.meeting(100), erika.meeting(100));
+        assert_eq!(a.iter().map(|m| m.0).collect::<Vec<_>>(), [7, 6]);
+        assert_eq!(a[0], b[1], "dieselbe Epoche, derselbe Ort");
+        assert_ne!(a[0].1, a[1].1);
+        assert_ne!(a[0].1, max.meeting(101)[0].1, "wechselt");
+        let stranger = Koppler::new(vec![Epoch { epoch: 7, key: vec![9; 32], devices: vec![] }], vec![1; 32]);
+        assert_ne!(a[0].1, stranger.meeting(100)[0].1);
     }
 
     /// No two packets share their key: another counter, sender or kind is another ciphertext of the same text.

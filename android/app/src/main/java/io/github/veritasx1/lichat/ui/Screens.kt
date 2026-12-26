@@ -374,7 +374,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onReact: (String, String) -> Unit = { _, _ -> }, onEdit: (String, String) -> Unit = { _, _ -> },
                onUnsend: (String) -> Unit = {}, onDelete: (String) -> Unit = {},
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
-               sound: TonModus? = null, offerSound: (() -> Unit)? = null) {
+               sound: TonModus? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null) {
     val colors = palette()
     var forwarding by remember(cid) { mutableStateOf<JSONObject?>(null) }     // f043: which chat it goes to
     var infoFor by remember(cid) { mutableStateOf<JSONObject?>(null) }        // f057
@@ -524,7 +524,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 }
                 if (!mine && isGroup && previous?.optString("from") != m.optString("from"))
                     BasicText(account.display(m.optString("from")), style = style(11f, 400, colors.secondary), modifier = Modifier.padding(start = 12.dp, top = 6.dp))
-                if (m.optBoolean("ton")) BasicText("∿ Akustikkopplung", style = style(12f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                if (m.optBoolean("ton") || m.optBoolean("funk")) BasicText(if (m.optBoolean("ton")) "∿ Akustikkopplung" else "Per Bluetooth", style = style(12f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                     textAlign = if (mine) TextAlign.End else TextAlign.Start), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp))
                 if (m.optBoolean("weitergeleitet")) BasicText("↪ Weitergeleitet", style = style(12f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                     textAlign = if (mine) TextAlign.End else TextAlign.Start), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp))
@@ -672,7 +672,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             }
         }
         sound?.bar?.invoke()          // f0e9923d: this conversation sounds now
-        if (sound == null && offerSound != null) TonAngebot(account.title(cid), offerSound)
+        if (sound == null && offerSound != null) TonAngebot(account.title(cid), offerSound, offerRadio)
         LaunchedEffect(sound != null) { if (sound != null) { replyTo = null; editing = null } }
         LaunchedEffect(replyTo, editing) { if (replyTo != null || editing != null) sound?.close?.invoke() }      // those go over the network
         if (chat.optString("removed").isEmpty()) androidx.compose.runtime.key(cid) { InputBar({ text ->
@@ -1880,13 +1880,13 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
             BasicTextField(field, { field = it; if (it.text.isNotEmpty()) actions.typing() }, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, autoCorrectEnabled = true), textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
                 modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 40.dp, top = 8.dp, bottom = 8.dp).semantics { contentDescription = "Nachricht" }
                     .let { m -> actions.keyboardSticker?.let { take -> m.stickerReceiver(take) } ?: m },
-                decorationBox = { inner -> Box { if (text.isEmpty()) BasicText(if (sound != null) "Nachricht als Ton" else if (actions.staged.isEmpty()) "LiChat" else "Text zum Foto", style = style(17f, 400, colors.placeholder)); inner() } })
+                decorationBox = { inner -> Box { if (text.isEmpty()) BasicText(if (sound != null) sound.placeholder else if (actions.staged.isEmpty()) "LiChat" else "Text zum Foto", style = style(17f, 400, colors.placeholder)); inner() } })
             }
             if (sound != null) {
                 val can = sound.ready && text.isNotBlank()
                 Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(28.dp).clip(CircleShape).background(if (can) colors.mine else colors.fill)
-                    .clickable(enabled = can, role = Role.Button) { sound.send(text) { setText("") } }.semantics { contentDescription = "Als Ton senden" },
-                    contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Handset, if (can) colors.onMine else colors.secondary, 18.dp) }
+                    .clickable(enabled = can, role = Role.Button) { sound.send(text) { setText("") } }.semantics { contentDescription = sound.label },
+                    contentAlignment = Alignment.Center) { GlyphIcon(sound.glyph, if (can) colors.onMine else colors.secondary, 18.dp) }
             }
             else if (text.isNotBlank() || actions.staged.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(28.dp).clip(CircleShape).background(colors.mine)
                 // f020/f021, like Telegram and iOS: holding ↑ offers „Lautlos senden“ and „Später senden“
@@ -2007,7 +2007,7 @@ fun sizeText(size: Long): String = when {
 /** The ⊕ choices, as an action sheet from the bottom with „Abbrechen“ (iOS 18). */
 @Composable
 fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Unit, onCamera: (() -> Unit)? = null,
-                    onAudio: (() -> Unit)? = null, onSticker: (() -> Unit)? = null, onSound: (() -> Unit)? = null) {
+                    onAudio: (() -> Unit)? = null, onSticker: (() -> Unit)? = null, onSound: (() -> Unit)? = null, onRadio: (() -> Unit)? = null) {
     // f0-01/30a02f81, like Messages since iOS 17: the chat fades behind, above the input a list of round coloured symbols
     // with their names, left-aligned – no „Abbrechen“, a tap beside it or „zurück“ closes it.
     val colors = palette()
@@ -2030,6 +2030,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
             onSticker?.let { entry("Sticker", Glyph.Sticker, Color(0xFFFF2D55), it) }
             onAudio?.let { entry("Audio", Glyph.Mic, Color(0xFFFF9500), it) }
             entry("Dateien", Glyph.Document, Color(0xFF5856D6), onFile)
+            onRadio?.let { entry("Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), it) }
             onSound?.let { entry("Akustikkopplung", Glyph.Handset, Color(0xFF30B0C7), it) }
         }
     }
@@ -2490,9 +2491,9 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             SwitchRow("Tipp-Anzeige senden", typing, onTyping)
         }
         // f0e9923d: only adds an entry to the ⊕ menu, nothing sounds or listens from here
-        Section("AKUSTIKKOPPLUNG", footer = "Kurze Texte als Töne an ein Gerät daneben, auch ohne Netz. In Einzelgesprächen unter „+“, Mikrofon und " +
-            "Töne erst nach dem Tippen darauf. Ende-zu-Ende-verschlüsselt.") {
-            SwitchRow("Akustikkopplung anbieten", sound, onSound)
+        Section("OHNE NETZ", footer = "Kurze Texte an ein Gerät in der Nähe, per Bluetooth oder als Töne. In Einzelgesprächen unter „+“. Bluetooth, " +
+            "Mikrofon und Töne erst nach dem Tippen darauf. Ende-zu-Ende-verschlüsselt.") {
+            SwitchRow("Wege ohne Netz anbieten", sound, onSound)
         }
         // 8abf9eea: like iOS Messages (full quality unless „Bildmodus mit niedriger Qualität“) and Telegram/WhatsApp HD
         Section("FOTOS", footer = "Hohe Qualität sendet Fotos bis 4096 Pixel, sonst bis 2048 Pixel (spart Daten). Ort, Kamera und Aufnahmezeit " +

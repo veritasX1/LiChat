@@ -585,12 +585,14 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     }
     fun startCamera() {
         cameraForPhoto = true
+        problem = null
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED) openCamera() else camera.launch(Manifest.permission.CAMERA)
     }
     fun startScan(purpose: String) {
         scanFor = purpose
         cameraForPhoto = false
+        problem = null
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED) scanning = true else camera.launch(Manifest.permission.CAMERA)
     }
@@ -610,16 +612,29 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     }
     // f0e9923d „Akustisch senden“: the conversation it is open for
     var koppler by remember { mutableStateOf<String?>(null) }
+    var funk by remember { mutableStateOf<String?>(null) }          // 9dc45951: the same by Bluetooth
     var soundOn by remember { mutableStateOf(account?.soundOn ?: true) }
     val kopplerMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) koppler = chatId() else problem = "LiChat darf das Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
     }
     fun startSound(cid: String) {
+        funk = null
+        problem = null          // „darf nicht“ from before
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED) koppler = cid else kopplerMicrophone.launch(Manifest.permission.RECORD_AUDIO)
     }
+    val funkAllowed = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.all { it }) funk = chatId() else problem = "LiChat darf Geräte in der Nähe nicht finden – in den Android-Einstellungen erlauben."
+    }
+    fun startRadio(cid: String) {
+        koppler = null
+        problem = null
+        if (io.github.veritasx1.lichat.core.Bluetooth.allowed(context)) funk = cid
+        else funkAllowed.launch(io.github.veritasx1.lichat.core.Bluetooth.permissions.toTypedArray())
+    }
+    val radio = remember { io.github.veritasx1.lichat.core.Bluetooth.there(context) }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecording() else problem = "LiChat darf das Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
+        if (granted) { problem = null; startRecording() } else problem = "LiChat darf das Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
     }
     val actions = AttachmentActions(
         contact = { offered = it },
@@ -846,8 +861,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     work({ acc.markRead(p.cid) }) { _, _ -> }
                 }
                 ChatScreen(acc, p.cid, version, problem,
-                    sound = if (koppler == p.cid) io.github.veritasx1.lichat.ui.tonModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { koppler = null }) else null,
+                    sound = if (koppler == p.cid) io.github.veritasx1.lichat.ui.tonModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { koppler = null })
+                        else if (funk == p.cid) io.github.veritasx1.lichat.ui.funkModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { funk = null }) else null,
                     offerSound = if (offline && soundOn && acc.soundPossible(p.cid)) ({ startSound(p.cid) }) else null,
+                    offerRadio = if (radio) ({ startRadio(p.cid) }) else null,
                     onBack = { page = Page.List }, onInfo = { page = Page.Info(p.cid) },
                     onSend = { text, replyTo -> val begun = acc.draft(p.cid); work({
                         val quote = acc.draftQuote(p.cid)                // f036: a private answer to a group message
@@ -993,8 +1010,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             onSound = chatId()?.takeIf { cid -> account?.soundPossible(cid) == true }?.let { cid -> {
                 sheet = false
                 startSound(cid)
-            } }) }
-        LaunchedEffect(page) { if ((page as? Page.Chat)?.cid != koppler) koppler = null }       // only in its own conversation
+            } }, onRadio = chatId()?.takeIf { cid -> radio && account?.soundPossible(cid) == true }?.let { cid -> { sheet = false; startRadio(cid) } }) }
+        LaunchedEffect(page) { if ((page as? Page.Chat)?.cid != koppler) koppler = null; if ((page as? Page.Chat)?.cid != funk) funk = null }       // only in its own conversation
         account?.let { acc ->
             li.material.LiErscheinen(stickers) { io.github.veritasx1.lichat.ui.StickerDrawer(acc, version, onSend = { sendSticker(it) },
                 onFromPhoto = { pickStickerPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },

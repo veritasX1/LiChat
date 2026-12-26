@@ -1,6 +1,7 @@
 package io.github.veritasx1.lichat
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.graphics.nativeCanvas
@@ -975,12 +976,31 @@ httpd.serve_forever()
     fun soundOffer() {
         var started = 0
         shot("0f-koppler-angebot") {
-            ChatScreen(erika, erika.visibleChats().first(), 0, "Keine Verbindung zum Server. LiChat versucht es gleich wieder.", {}, {}, { _, _ -> }, offerSound = { started++ })
+            ChatScreen(erika, erika.visibleChats().first(), 0, "Keine Verbindung zum Server. LiChat versucht es gleich wieder.", {}, {}, { _, _ -> }, offerSound = { started++ }, offerRadio = { started += 10 })
         }
         assertEquals(0, started)
         compose.onNodeWithText("Akustikkopplung").performClick()
         assertEquals(1, started)
+        compose.onNodeWithText("Bluetooth").performClick()
+        assertEquals(11, started)
     }
+
+    /** 9dc45951: the same conversation by Bluetooth. */
+    private fun radioChat(name: String, dark: Boolean, note: String, explain: Boolean, ready: Boolean) = shot(name, dark = dark) {
+        ChatScreen(erika, erika.visibleChats().first(), 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, sound = io.github.veritasx1.lichat.ui.TonModus(
+            bar = { io.github.veritasx1.lichat.ui.FunkLeiste("Erika", note, explain, {}) }, ready = ready, close = {}, glyph = io.github.veritasx1.lichat.ui.Glyph.Bluetooth,
+            placeholder = "Nachricht per Bluetooth", label = "Per Bluetooth senden") { _, _ -> })
+    }
+
+    @Test
+    fun radioTalk() {
+        radioChat("0g-funk", false, "Verbunden.", false, true)
+        compose.onNodeWithContentDescription("Nachricht").performTextInput("Um acht?")
+        compose.onNodeWithContentDescription("Per Bluetooth senden").assertIsEnabled()
+    }
+
+    @Test
+    fun radioTalkDark() = radioChat("0g-funk-dunkel", true, "Sucht in der Nähe …", true, false)
 
     @Test
     fun soundTalkDark() = soundChat("0f-koppler-dunkel", true, "Hört zu …", emptyList(), true)

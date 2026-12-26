@@ -209,16 +209,18 @@ impl TonEmpfaenger {
 #[pyclass]
 struct Koppler {
     inner: crate::koppler::Koppler,
-    ear: crate::ton::Listener,
+    ear: Option<crate::ton::Listener>,
     receiving: bool,
 }
 
 #[pymethods]
 impl Koppler {
+    /// [ton] False: for another carrier (Bluetooth, light), then only the packet functions work.
     #[new]
-    fn new(epochs: Vec<(u64, Vec<u8>, Vec<Vec<u8>>)>, me: Vec<u8>) -> PyResult<Self> {
+    #[pyo3(signature = (epochs, me, ton = true))]
+    fn new(epochs: Vec<(u64, Vec<u8>, Vec<Vec<u8>>)>, me: Vec<u8>, ton: bool) -> PyResult<Self> {
         let epochs = epochs.into_iter().map(|(epoch, key, devices)| crate::koppler::Epoch { epoch, key, devices }).collect();
-        let ear = crate::ton::Listener::new().ok_or_else(|| PyValueError::new_err("Es wird schon gelauscht"))?;
+        let ear = if ton { Some(crate::ton::Listener::new().ok_or_else(|| PyValueError::new_err("Es wird schon gelauscht"))?) } else { None };
         Ok(Self { inner: crate::koppler::Koppler::new(epochs, me), ear, receiving: false })
     }
 
@@ -237,6 +239,27 @@ impl Koppler {
         self.inner.answer(epoch, device, counter, missing).and_then(|p| crate::ton::tones(&p)).map(|pcm| PyBytes::new(py, &pcm))
     }
 
+    /// The message's packets for any other carrier; the same counters, the same bytes.
+    fn pakete<'py>(&self, py: Python<'py>, counter: u16, payload: &[u8]) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+        self.inner.parts(counter, payload)
+            .map(|parts| parts.iter().map(|p| PyBytes::new(py, p)).collect())
+            .ok_or_else(|| PyValueError::new_err("Zu lang"))
+    }
+
+    fn antwort_paket<'py>(&self, py: Python<'py>, epoch: u64, device: &[u8], counter: u16, missing: u8) -> Option<Bound<'py, PyBytes>> {
+        self.inner.answer(epoch, device, counter, missing).map(|p| PyBytes::new(py, &p))
+    }
+
+    /// A packet that came in another way than by sound: the same events as hoeren(), without „ton“.
+    fn empfangen<'py>(&mut self, py: Python<'py>, packet: &[u8]) -> PyResult<Option<Bound<'py, PyAny>>> {
+        self.inner.hear(packet).map(|h| event(py, h)).transpose()
+    }
+
+    /// [(epoch, 16 bytes)]: where to meet by radio in this quarter of an hour.
+    fn treffpunkt<'py>(&self, py: Python<'py>, slot: u64) -> Vec<(u64, Bound<'py, PyBytes>)> {
+        self.inner.meeting(slot).into_iter().map(|(epoch, id)| (epoch, PyBytes::new(py, &id))).collect()
+    }
+
     fn fehlt(&self, epoch: u64, device: &[u8], counter: u16) -> Option<u8> {
         self.inner.missing(epoch, device, counter)
     }
@@ -245,21 +268,28 @@ impl Koppler {
     /// counter, payload) · ("antwort", epoch, counter, missing) · first of all ("ton", began) when a sound begins or is over
     fn hoeren<'py>(&mut self, py: Python<'py>, pcm: &[u8]) -> PyResult<Vec<Bound<'py, PyAny>>> {
         use crate::koppler::Heard;
-        let heard: Vec<Heard> = py.detach(|| self.ear.packets(pcm).iter().filter_map(|p| self.inner.hear(p)).collect());
+        let Some(ear) = self.ear.as_mut() else { return Ok(Vec::new()) };
+        let inner = &mut self.inner;
+        let heard: Vec<Heard> = py.detach(|| ear.packets(pcm).iter().filter_map(|p| inner.hear(p)).collect());
         let mut out = Vec::new();
-        if self.ear.receiving() != self.receiving {
+        if ear.receiving() != self.receiving {
             self.receiving = !self.receiving;
             out.push(("ton", self.receiving).into_pyobject(py)?.into_any());
         }
-        for h in heard { out.push(match h {
-            Heard::Part { epoch, device, counter, have, count, last } =>
-                ("teil", epoch, PyBytes::new(py, &device), counter, have, count, last).into_pyobject(py)?.into_any(),
-            Heard::Message { epoch, device, counter, payload } =>
-                ("nachricht", epoch, PyBytes::new(py, &device), counter, PyBytes::new(py, &payload)).into_pyobject(py)?.into_any(),
-            Heard::Answer { epoch, counter, missing } => ("antwort", epoch, counter, missing).into_pyobject(py)?.into_any(),
-        }) }
+        for h in heard { out.push(event(py, h)?) }
         Ok(out)
     }
+}
+
+fn event<'py>(py: Python<'py>, heard: crate::koppler::Heard) -> PyResult<Bound<'py, PyAny>> {
+    use crate::koppler::Heard;
+    Ok(match heard {
+        Heard::Part { epoch, device, counter, have, count, last } =>
+            ("teil", epoch, PyBytes::new(py, &device), counter, have, count, last).into_pyobject(py)?.into_any(),
+        Heard::Message { epoch, device, counter, payload } =>
+            ("nachricht", epoch, PyBytes::new(py, &device), counter, PyBytes::new(py, &payload)).into_pyobject(py)?.into_any(),
+        Heard::Answer { epoch, counter, missing } => ("antwort", epoch, counter, missing).into_pyobject(py)?.into_any(),
+    })
 }
 
 #[pymodule]

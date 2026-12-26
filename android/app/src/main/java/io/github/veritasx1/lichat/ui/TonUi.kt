@@ -120,7 +120,8 @@ private fun tonKind(kind: String) = when (kind) { "einladung" -> "eine Einladung
 
 /** „Akustikkoppler“ (f0e9923d): a conversation that sounds instead of using the network (Olaf 26.12.: transcript and input stay
  *  as they are, a tap on „Senden“ plays it). A bar says so all the time, and „Senden“ carries the same sign. */
-class TonModus(val bar: @Composable () -> Unit, val ready: Boolean, val close: () -> Unit,
+class TonModus(val bar: @Composable () -> Unit, val ready: Boolean, val close: () -> Unit, val glyph: Glyph = Glyph.Handset,
+               val placeholder: String = "Nachricht als Ton", val label: String = "Als Ton senden",
                /** taken: it is on its way as sound – only then the input is emptied. */
                val send: (text: String, taken: () -> Unit) -> Unit)
 
@@ -173,37 +174,79 @@ fun tonModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onCh
     }
 }
 
-/** Without a network the conversation offers the acoustic way – only offers, a tap starts it (Olaf 26.12., 68425a40). */
+/** The same by Bluetooth (9dc45951): the radio is on only while this is on screen. */
 @Composable
-fun TonAngebot(who: String, onStart: () -> Unit) {
+fun funkModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onChanged: () -> Unit, onClose: () -> Unit,
+              carrier: (() -> io.github.veritasx1.lichat.core.Traeger)? = null): TonModus {
+    val context = LocalContext.current
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(true) }
+    var ended by remember { mutableStateOf(false) }
+    var used by remember { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
+    val talk = remember(cid, round) {
+        io.github.veritasx1.lichat.core.FunkGespraech(account, cid, show = { what, going -> note = what; busy = going },
+            news = { used = true; onChanged() }, over = { reason -> note = reason ?: ""; busy = false; ended = true },
+            carrier = carrier?.invoke() ?: io.github.veritasx1.lichat.core.Bluetooth(context.applicationContext))
+    }
+    DisposableEffect(talk) { ended = false; busy = true; talk.open(); onDispose { talk.close() } }
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(ended) { view.keepScreenOn = !ended; onDispose { view.keepScreenOn = false } }
+    LeavingStops { talk.close(); if (!ended) { note = "Angehalten."; busy = false; ended = true } }
+    val close = { talk.close(); onClose() }
+    return TonModus(bar = { FunkLeiste(account.title(cid), note, !used, close, if (ended) ({ round++ }) else null) }, ready = !busy && !ended, close = close,
+        glyph = Glyph.Bluetooth, placeholder = "Nachricht per Bluetooth", label = "Per Bluetooth senden") { text, taken ->
+        val long = text.trim().let { it.codePointCount(0, it.length) }
+        when {
+            busy || ended -> {}
+            long > io.github.veritasx1.lichat.core.SOUND_CHARS -> note = "Zu lang: $long von höchstens ${io.github.veritasx1.lichat.core.SOUND_CHARS} Zeichen."
+            else -> talk.send(text, taken)
+        }
+    }
+}
+
+@Composable
+fun FunkLeiste(who: String, note: String, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null) =
+    TonLeiste(who, note, null, explain, onClose, onAgain, "Bluetooth", Glyph.Bluetooth, "Noch einmal suchen",
+        "Schaltet Bluetooth auch im Gespräch auf dem Gerät von $who ein. Ohne Koppeln, lesen kann nur dieses Gespräch." +
+            if (android.os.Build.VERSION.SDK_INT < 31) " Dieses Handy wird nur gefunden, selbst suchen kann es nicht." else "")
+
+/** Without a network the conversation offers the ways that go without – only offers, a tap starts one (Olaf 26.12., 68425a40). */
+@Composable
+fun TonAngebot(who: String, onStart: () -> Unit, onRadio: (() -> Unit)? = null) {
     val colors = palette()
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(colors.fill).padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         GlyphIcon(Glyph.Handset, colors.accent, 24.dp)
         BasicText("Kein Netz. Ist $who in der Nähe?", style = style(15f, 400, colors.label), modifier = Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite })
-        TextButton("Akustikkopplung", colors.accent, 600, onClick = onStart)
+        Column(horizontalAlignment = Alignment.End) {
+            onRadio?.let { TextButton("Bluetooth", colors.accent, 600, onClick = it) }
+            TextButton("Akustikkopplung", colors.accent, 600, onClick = onStart)
+        }
     }
 }
 
 /** The bar above the input: that this conversation sounds now, what is going on, and the way out. */
 @Composable
-fun TonLeiste(who: String, note: String, levels: List<Float>, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null) {
+fun TonLeiste(who: String, note: String, levels: List<Float>?, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null,
+              title: String = "Akustikkopplung", glyph: Glyph = Glyph.Handset, again: String = "Wieder zuhören",
+              about: String = "Schaltet die Akustikkopplung auch auf dem Gerät von $who ein. Alle in Hörweite hören die Töne, lesen kann sie nur dieses Gespräch.") {
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(colors.fill).padding(start = 14.dp, end = 6.dp, bottom = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlyphIcon(Glyph.Handset, colors.accent, 26.dp)
+            GlyphIcon(glyph, colors.accent, 26.dp)
             Column(Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 4.dp)) {
-                BasicText("Akustikkopplung", style = style(15f, 600, colors.accent))
+                BasicText(title, style = style(15f, 600, colors.accent))
                 BasicText(note, style = style(15f, 400, colors.label), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             TextButton("Fertig", colors.accent, 600, onClick = onClose)
         }
-        if (explain) BasicText("Schaltet die Akustikkopplung auch auf dem Gerät von $who ein. Alle in Hörweite hören die Töne, lesen kann sie nur dieses Gespräch.",
+        if (explain) BasicText(about,
             style = style(13f, 400, colors.secondary), modifier = Modifier.padding(end = 8.dp, bottom = 4.dp))
-        if (onAgain != null) Row { Spacer(Modifier.width(24.dp)); TextButton("Wieder zuhören", colors.accent, 600, onClick = onAgain) }
-        else androidx.compose.foundation.Canvas(Modifier.padding(end = 8.dp, top = 4.dp).fillMaxWidth().height(24.dp).clearAndSetSemantics {}) {
+        if (onAgain != null) Row { Spacer(Modifier.width(24.dp)); TextButton(again, colors.accent, 600, onClick = onAgain) }
+        else if (levels != null) androidx.compose.foundation.Canvas(Modifier.padding(end = 8.dp, top = 4.dp).fillMaxWidth().height(24.dp).clearAndSetSemantics {}) {
             val step = size.width / 60
             for (i in 0 until 60) {
                 val loud = kotlin.math.sqrt(levels.getOrElse(levels.size - 60 + i) { 0f }).coerceIn(0f, 1f)

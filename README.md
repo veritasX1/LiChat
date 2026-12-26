@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.29/LiChat-1.0.29.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.29<br>
-  <sub>SHA-256 6894de12dc45296b1d0888bd0c1d00bc24a7197cf1793095fa90276ce1c50c9d</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.29"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.29<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.31/LiChat-1.0.31.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.31<br>
+  <sub>SHA-256 ba719c89bd62528556f581deec183cd18ce66b203bef0dc43b3ea01452930b76</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.31"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.31<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 

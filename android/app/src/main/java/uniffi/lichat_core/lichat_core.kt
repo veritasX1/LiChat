@@ -731,13 +731,21 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_koppler_antwort(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_koppler_antwort_paket(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_koppler_empfangen(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_koppler_epoche(
     ): Int
     external fun uniffi_lichat_core_checksum_method_koppler_fehlt(
     ): Int
     external fun uniffi_lichat_core_checksum_method_koppler_hoeren(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_koppler_pakete(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_koppler_senden(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_koppler_treffpunkt(
     ): Int
     external fun uniffi_lichat_core_checksum_method_tonempfaenger_hoeren(
     ): Int
@@ -746,6 +754,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_lichat_core_checksum_constructor_device_new(
     ): Int
     external fun uniffi_lichat_core_checksum_constructor_koppler_new(
+    ): Int
+    external fun uniffi_lichat_core_checksum_constructor_koppler_ohne_ton(
     ): Int
     external fun uniffi_lichat_core_checksum_constructor_tonempfaenger_new(
     ): Int
@@ -829,7 +839,13 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_lichat_core_fn_constructor_koppler_new(`epochs`: RustBuffer.ByValue,`me`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_lichat_core_fn_constructor_koppler_ohne_ton(`epochs`: RustBuffer.ByValue,`me`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
     external fun uniffi_lichat_core_fn_method_koppler_antwort(`ptr`: Long,`epoch`: Long,`device`: RustBuffer.ByValue,`counter`: Short,`missing`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_koppler_antwort_paket(`ptr`: Long,`epoch`: Long,`device`: RustBuffer.ByValue,`counter`: Short,`missing`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_koppler_empfangen(`ptr`: Long,`packet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_koppler_epoche(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -837,7 +853,11 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_koppler_hoeren(`ptr`: Long,`pcm`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_koppler_pakete(`ptr`: Long,`counter`: Short,`payload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_koppler_senden(`ptr`: Long,`counter`: Short,`payload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_koppler_treffpunkt(`ptr`: Long,`slot`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_clone_tonempfaenger(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
@@ -1058,6 +1078,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_koppler_antwort() and 0xFFFF) != 63289) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_koppler_antwort_paket() and 0xFFFF) != 55257) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_koppler_empfangen() and 0xFFFF) != 27273) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_koppler_epoche() and 0xFFFF) != 5935) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1067,7 +1093,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_koppler_hoeren() and 0xFFFF) != 51069) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_koppler_pakete() and 0xFFFF) != 41475) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_koppler_senden() and 0xFFFF) != 36570) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_koppler_treffpunkt() and 0xFFFF) != 14848) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_tonempfaenger_hoeren() and 0xFFFF) != 27811) {
@@ -1080,6 +1112,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_constructor_koppler_new() and 0xFFFF) != 6139) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_constructor_koppler_ohne_ton() and 0xFFFF) != 36667) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_constructor_tonempfaenger_new() and 0xFFFF) != 64183) {
@@ -2218,6 +2253,13 @@ public interface KopplerInterface {
     
     fun `antwort`(`epoch`: kotlin.ULong, `device`: kotlin.ByteArray, `counter`: kotlin.UShort, `missing`: kotlin.UByte): kotlin.ByteArray?
     
+    fun `antwortPaket`(`epoch`: kotlin.ULong, `device`: kotlin.ByteArray, `counter`: kotlin.UShort, `missing`: kotlin.UByte): kotlin.ByteArray?
+    
+    /**
+     * A packet that came in another way than by sound.
+     */
+    fun `empfangen`(`packet`: kotlin.ByteArray): Gehoert?
+    
     fun `epoche`(): kotlin.ULong?
     
     fun `fehlt`(`epoch`: kotlin.ULong, `device`: kotlin.ByteArray, `counter`: kotlin.UShort): kotlin.UByte?
@@ -2225,9 +2267,19 @@ public interface KopplerInterface {
     fun `hoeren`(`pcm`: kotlin.ByteArray): List<Gehoert>
     
     /**
+     * The message's packets for any other carrier; the same counters, the same bytes.
+     */
+    fun `pakete`(`counter`: kotlin.UShort, `payload`: kotlin.ByteArray): List<kotlin.ByteArray>
+    
+    /**
      * The message's sounds, one per part; uses up as many counters.
      */
     fun `senden`(`counter`: kotlin.UShort, `payload`: kotlin.ByteArray): List<kotlin.ByteArray>
+    
+    /**
+     * Where to meet by radio in this quarter of an hour, newest epoch first.
+     */
+    fun `treffpunkt`(`slot`: kotlin.ULong): List<Treffpunkt>
     
     companion object
 }
@@ -2363,6 +2415,40 @@ open class Koppler: Disposable, AutoCloseable, KopplerInterface
     }
     
 
+    override fun `antwortPaket`(`epoch`: kotlin.ULong, `device`: kotlin.ByteArray, `counter`: kotlin.UShort, `missing`: kotlin.UByte): kotlin.ByteArray? {
+            return FfiConverterOptionalByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_koppler_antwort_paket(
+        it,
+        
+        FfiConverterULong.lower(`epoch`),
+        FfiConverterByteArray.lower(`device`),
+        FfiConverterUShort.lower(`counter`),
+        FfiConverterUByte.lower(`missing`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * A packet that came in another way than by sound.
+     */override fun `empfangen`(`packet`: kotlin.ByteArray): Gehoert? {
+            return FfiConverterOptionalTypeGehoert.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_koppler_empfangen(
+        it,
+        
+        FfiConverterByteArray.lower(`packet`),_status)
+}
+    }
+    )
+    }
+    
+
     override fun `epoche`(): kotlin.ULong? {
             return FfiConverterOptionalULong.lift(
     callWithHandle {
@@ -2408,6 +2494,25 @@ open class Koppler: Disposable, AutoCloseable, KopplerInterface
 
     
     /**
+     * The message's packets for any other carrier; the same counters, the same bytes.
+     */
+    @Throws(CoreException::class)override fun `pakete`(`counter`: kotlin.UShort, `payload`: kotlin.ByteArray): List<kotlin.ByteArray> {
+            return FfiConverterSequenceByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_koppler_pakete(
+        it,
+        
+        FfiConverterUShort.lower(`counter`),
+        FfiConverterByteArray.lower(`payload`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The message's sounds, one per part; uses up as many counters.
      */
     @Throws(CoreException::class)override fun `senden`(`counter`: kotlin.UShort, `payload`: kotlin.ByteArray): List<kotlin.ByteArray> {
@@ -2426,16 +2531,47 @@ open class Koppler: Disposable, AutoCloseable, KopplerInterface
     
 
     
-
-    
-
-
-    
-    
     /**
-     * @suppress
-     */
-    companion object
+     * Where to meet by radio in this quarter of an hour, newest epoch first.
+     */override fun `treffpunkt`(`slot`: kotlin.ULong): List<Treffpunkt> {
+            return FfiConverterSequenceTypeTreffpunkt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_koppler_treffpunkt(
+        it,
+        
+        FfiConverterULong.lower(`slot`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    companion object {
+        
+    /**
+     * For another carrier than sound (Bluetooth, light): only the packet functions work.
+     */ fun `ohneTon`(`epochs`: List<TonEpoche>, `me`: kotlin.ByteArray): Koppler {
+            return FfiConverterTypeKoppler.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_constructor_koppler_ohne_ton(
+    
+        
+        FfiConverterSequenceTypeTonEpoche.lower(`epochs`),
+        FfiConverterByteArray.lower(`me`),_status)
+}
+    )
+    }
+    
+
+        
+    }
     
 }
 
@@ -2987,6 +3123,44 @@ public object FfiConverterTypeTonLink: FfiConverterRustBuffer<TonLink> {
             FfiConverterString.write(value.`server`, buf)
             FfiConverterString.write(value.`text`, buf)
             FfiConverterByteArray.write(value.`fp`, buf)
+    }
+}
+
+
+
+data class Treffpunkt (
+    var `epoch`: kotlin.ULong
+    , 
+    var `id`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTreffpunkt: FfiConverterRustBuffer<Treffpunkt> {
+    override fun read(buf: ByteBuffer): Treffpunkt {
+        return Treffpunkt(
+            FfiConverterULong.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Treffpunkt) = (
+            FfiConverterULong.allocationSize(value.`epoch`) +
+            FfiConverterByteArray.allocationSize(value.`id`)
+    )
+
+    override fun write(value: Treffpunkt, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`epoch`, buf)
+            FfiConverterByteArray.write(value.`id`, buf)
     }
 }
 
@@ -3597,6 +3771,38 @@ public object FfiConverterOptionalTypeTonLink: FfiConverterRustBuffer<TonLink?> 
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeGehoert: FfiConverterRustBuffer<Gehoert?> {
+    override fun read(buf: ByteBuffer): Gehoert? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeGehoert.read(buf)
+    }
+
+    override fun allocationSize(value: Gehoert?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeGehoert.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Gehoert?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeGehoert.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
     override fun read(buf: ByteBuffer): List<kotlin.String> {
         val len = buf.getInt()
@@ -3699,6 +3905,34 @@ public object FfiConverterSequenceTypeTonEpoche: FfiConverterRustBuffer<List<Ton
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeTonEpoche.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTreffpunkt: FfiConverterRustBuffer<List<Treffpunkt>> {
+    override fun read(buf: ByteBuffer): List<Treffpunkt> {
+        val len = buf.getInt()
+        return List<Treffpunkt>(len) {
+            FfiConverterTypeTreffpunkt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Treffpunkt>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTreffpunkt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Treffpunkt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTreffpunkt.write(it, buf)
         }
     }
 }

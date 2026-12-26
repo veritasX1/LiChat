@@ -54,6 +54,17 @@ zu hören war.
 Das beweist, dass die Nachricht aus dem Gespräch stammt, aber nicht, von welchem Gerät. Darum gibt es sie nur zu zweit.
 Innerhalb einer Epoche gibt es keine Vorwärtssicherheit.
 
+### Andere Träger: Bluetooth
+
+Die Pakete (höchstens 140 Byte) wissen nicht, was sie trägt. `Funk.kt` und `funk.py` senden sie über einen austauschbaren Träger,
+mit denselben Schlüsseln, Zählern und Bestätigungen wie der Ton. Ein Zähler gehört zum Paket, nicht zum Träger.
+
+Bluetooth LE: Das Handy kündigt eine Dienstkennung an, HKDF aus dem Schlüssel der Epoche und der laufenden Viertelstunde
+(`Koppler::meeting`). Gesucht wird nach allen bekannten Epochen und den Viertelstunden davor und danach. Die gefundene Kennung sagt
+beiden, welche Epoche sie gemeinsam haben. Der Dienst hat ein Merkmal (Kennung mit gedrehtem letztem Bit) zum Schreiben und
+Benachrichtigen. Kein Koppeln, die Funkverbindung selbst gilt als unsicher. Ubuntu sucht nur: BlueZ kündigt sich mit der festen
+Adresse des Rechners an.
+
 ## Schutz vor Missbrauch
 - Key-Packages: höchstens ein Abruf-Kontingent je Abrufer und Stunde (danach 429), dazu ein MLS-Last-Resort-Package,
   damit niemand den Vorrat eines Geräts leeren kann.

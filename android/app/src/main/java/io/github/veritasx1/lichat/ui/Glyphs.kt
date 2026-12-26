@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
 /** LiChat's symbols – the same drawings as LiMail (Li-Gestaltung), drawn in the manner of SF Symbols (regular weight, round ends) – no Apple artwork. */
-enum class Glyph { Handset, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save }
+enum class Glyph { Handset, Bluetooth, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -142,6 +142,7 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
             path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(s, s) })
             drawPath(path, color, style = Stroke(width = 1.7f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
+        Glyph.Bluetooth -> line(6.8f to 7.8f, 17.2f to 16.2f, 12f to 20.6f, 12f to 3.4f, 17.2f to 7.8f, 6.8f to 16.2f)
         Glyph.Megaphone -> {
             line(7f to 9f, 17.5f to 4.5f, 17.5f to 19.5f, 7f to 15f, 7f to 9f)
             box(3.2f, 9f, 3.8f, 6f, 1.2f)

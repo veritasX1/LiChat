@@ -39,6 +39,13 @@ LiChat-Gespräch, akustisch oder als Link. Deinen eigenen Kontakt teilst du gena
 einer PIN als weiterem Weg. Geteilt werden nur Benutzername, Server und der Fingerabdruck der Schlüssel. Wer einen Kontakt von
 dir bekommt, wird vor dem Hinzufügen gefragt, und der Kontakt gilt dort als ungeprüft, auch wenn du ihn geprüft hast.
 
+**Bluetooth ohne Netz.** Kurze Texte bis 300 Zeichen gehen auch per Bluetooth an ein Gerät in der Nähe, lautlos und
+in etwa einer Sekunde. Tippt beide im selben Gespräch unter „+“ auf „Bluetooth“. Die Geräte finden sich von selbst, ein Koppeln in
+den Einstellungen ist nicht nötig. Hat dein Gerät kein Netz, bietet das Gespräch auch diesen Weg an. Bluetooth muss eingeschaltet
+sein, Android fragt beim ersten Mal, ob LiChat Geräte in der Nähe finden darf. LiChat funkt nur, solange die Leiste über dem
+Eingabefeld zu sehen ist. „Fertig“, ein anderes Gespräch oder zehn Minuten Ruhe beenden es. Zwei Rechner finden sich so nicht,
+ebenso zwei Handys mit Android 11 oder älter. Dafür gibt es die Akustikkopplung.
+
 **Akustikkopplung: Nachrichten als Ton.** Kurze Texte bis 300 Zeichen gehen auch als Töne an ein Gerät daneben, sogar ganz
 ohne Netz und ohne Vorbereitung. In jedem Gespräch mit einer Person steht unter „+“ der Eintrag „Akustikkopplung“. Hat dein
 Gerät kein Netz, bietet das Gespräch sie von selbst an. Sie beginnt immer erst, wenn du darauf tippst. Tippt beide darauf, legt
