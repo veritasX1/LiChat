@@ -2021,16 +2021,18 @@ class Account:
         self._tell_own_devices({"t": "einstellungen", "lesebestaetigungen": bool(on)})
 
     # ------------------------------------------------------------------------------------------ by sound (f0e9923d)
-    # Off by default, only for this device. While on, the last epochs' keys of chats with one other person are kept
-    # (profiles["koppler"]): without a network one side may not have heard of the group's last change yet.
+    # Offered in every chat with one other person, only this device can hide it (68425a40). Without a network one side may not
+    # have heard of the group's last change yet, and an epoch that is over cannot be derived again. So its key is kept
+    # (profiles["koppler"]) for a week – never once a device was taken out: that one still knows it, and may stand in earshot.
 
     SOUND_CHARS = 300
     SOUND_BYTES = 700             # six parts of 118, less the mid
     SOUND_EPOCHS = 4
+    SOUND_KEEP_S = 7 * 86400
 
     @property
     def sound_on(self):
-        return bool(self.profiles.get("koppler_an", False))
+        return bool(self.profiles.get("koppler_an", True))
 
     def set_sound_on(self, on):
         with self.lock:
@@ -2060,13 +2062,18 @@ class Account:
                     continue
                 mine = kept.setdefault(cid, {"epochen": [], "zaehler": {}, "gehoert": []})
                 epoch, key, _devices = self.device.sound_key(bytes.fromhex(cid))
-                if any(e["epoche"] == epoch and e["schluessel"] == b64(bytes(key)) for e in mine["epochen"]):
-                    continue
                 devices = {bytes(k).hex(): name for name in self.members(cid) for k in self.device.device_keys(bytes.fromhex(cid), name)}
-                mine["epochen"] = [{"epoche": epoch, "schluessel": b64(bytes(key)), "geraete": devices}] + \
-                    [e for e in mine["epochen"] if e["epoche"] < epoch][:self.SOUND_EPOCHS - 1]
-                over = [e["epoche"] for e in mine["epochen"]]
+                now = int(time.time())
+                before = [{**e, "vorbei": e.get("vorbei", now)} for e in mine["epochen"] if e["epoche"] < epoch and set(e["geraete"]) <= set(devices)]
+                epochs = [{"epoche": epoch, "schluessel": b64(bytes(key)), "geraete": devices}] + \
+                    [e for e in before if abs(now - e["vorbei"]) < self.SOUND_KEEP_S][:self.SOUND_EPOCHS - 1]
+                if epochs == mine["epochen"]:
+                    continue
+                mine["epochen"] = epochs
+                over = [e["epoche"] for e in epochs]
                 mine["gehoert"] = [h for h in mine["gehoert"] if h[0] in over]
+                # one without a counter was never begun here: 1.0.28 forgot those of older epochs, nothing is written in them
+                mine["zaehler"] = {str(epoch): 0, **{e: n for e, n in mine["zaehler"].items() if int(e) in over}}
                 changed = True
             if changed:
                 self.save()
@@ -2084,9 +2091,40 @@ class Account:
         except ValueError as error:
             raise LiChatError(str(error)) from error
 
-    def sound_send(self, cid, text, core):
-        """The bubble and its sounds → {"mid", "parts", "counter", "epoch"}. The counters are used up (and saved) before
-        anything sounds: never two texts under one."""
+    def _sound_parts(self, cid, core, payload, epoch=None):
+        """Sounds of [payload] in one epoch (None: this one). The counters are used up before anything sounds – the caller saves."""
+        mine = self.profiles["koppler"][cid]
+        here, key, _devices = self.device.sound_key(bytes.fromhex(cid))
+        if not mine["epochen"] or here != mine["epochen"][0]["epoche"] or b64(bytes(key)) != mine["epochen"][0]["schluessel"] or core.epoche() != here:
+            raise LiChatError("Das Gespräch hat sich gerade geändert – beende die Akustikkopplung und schalte sie noch einmal ein")
+        epoch = here if epoch is None else epoch
+        try:
+            if epoch != here:
+                self._keep_sound_keys()             # a week over, a device taken out: not in that one any more
+                old = next((e for e in mine["epochen"] if e["epoche"] == epoch and str(epoch) in mine["zaehler"]), None)
+                if old is None:
+                    raise LiChatError("Das lässt sich nicht als Ton senden")
+                core = lichat_core.Koppler([(epoch, unb64(old["schluessel"]), [bytes.fromhex(d) for d in old["geraete"]])], self.device.identity_key())
+            counter = int(mine["zaehler"].get(str(epoch), 0))
+            parts = [bytes(p) for p in core.senden(counter, payload)]
+        except (ValueError, OverflowError) as error:
+            raise LiChatError("Das lässt sich nicht als Ton senden") from error
+        mine["zaehler"][str(epoch)] = counter + len(parts)
+        return {"parts": parts, "counter": counter, "epoch": epoch}
+
+    def sound_again(self, cid, mid, core, epoch):
+        """The same message in an older epoch: nobody answered, the other side may not know the newest one yet."""
+        with self.lock:
+            message = self.find_message(cid, mid)
+            if message is None or not self.sound_possible(cid):
+                raise LiChatError("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
+            out = self._sound_parts(cid, core, bytes.fromhex(mid) + message["text"].encode(), epoch)
+            self.save()
+        return out
+
+    def sound_send(self, cid, text, core, known=None):
+        """The bubble and its sounds → {"mid", "parts", "counter", "epoch", "epochs"}; [known]: the epoch the other side was
+        heard in. "epochs": those worth a try, this one first. Saved before anything sounds: never two texts under one counter."""
         text = text.strip()
         if not text:
             raise LiChatError("Leere Nachricht")
@@ -2097,20 +2135,14 @@ class Account:
             if not self.sound_possible(cid):
                 raise LiChatError("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
             mine = self.profiles["koppler"][cid]
-            epoch = mine["epochen"][0]["epoche"]
-            here, key, _devices = self.device.sound_key(bytes.fromhex(cid))
-            if here != epoch or b64(bytes(key)) != mine["epochen"][0]["schluessel"] or core.epoche() != epoch:
-                raise LiChatError("Das Gespräch hat sich gerade geändert – beende die Akustikkopplung und schalte sie noch einmal ein")
-            counter = int(mine["zaehler"].get(str(epoch), 0))
-            try:
-                parts = [bytes(p) for p in core.senden(counter, bytes.fromhex(mid) + text.encode())]
-            except (ValueError, OverflowError) as error:
-                raise LiChatError("Das lässt sich nicht als Ton senden") from error
-            mine["zaehler"] = {str(epoch): counter + len(parts)}      # an epoch that is over is never written in again
+            epochs = [e["epoche"] for e in mine["epochen"] if str(e["epoche"]) in mine["zaehler"]]
+            if known in epochs:
+                epochs = [known]
+            out = self._sound_parts(cid, core, bytes.fromhex(mid) + text.encode(), epochs[0] if epochs else None)
             self.chats[cid]["messages"].append({"from": self.username, "text": text, "at": int(time.time()), "mid": mid,
                                                 "status": "wartet", "ton": True})
             self.save()
-        return {"mid": mid, "parts": parts, "counter": counter, "epoch": epoch}
+        return {"mid": mid, **out, "epochs": epochs or [out["epoch"]]}
 
     def sound_done(self, cid, mid, arrived):
         """The sounds are over: the same message (same mid) also goes the usual way – to everyone's other devices, and to the

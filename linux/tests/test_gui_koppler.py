@@ -50,10 +50,23 @@ def main():
         found = {w.get_label(): w for w in walk(menu) if isinstance(w, Gtk.Label)}
         return menu, found
     menu, found = entries()
-    assert "Akustikkopplung" not in found, "ab Werk aus"
+    assert "Akustikkopplung" in found, "ab Werk angeboten"
+    menu.popdown()
+    win.no_way("Server: gerade beschäftigt (503)")
+    assert not win.sound_offer.get_visible()
+    win.no_way("Keine Verbindung zum Server. LiChat versucht es gleich wieder.")
+    settle(0.4)
+    assert win.sound_offer.get_mapped() and "erika" in win.sound_offer_text.get_label() and getattr(win, "sound_bar", None) is None
+    picture(win, "koppler-angebot.png")
+    win.lookup_action("koppler").change_state(app_module.GLib.Variant.new_boolean(False))
+    until(lambda: not win.sound_offer.get_visible(), 10)
+    menu, found = entries()
+    assert "Akustikkopplung" not in found
     menu.popdown()
     win.lookup_action("koppler").change_state(app_module.GLib.Variant.new_boolean(True))
-    until(lambda: max_.sound_possible(cid), 10)
+    until(lambda: win.sound_offer.get_visible(), 10)
+    win.fetched([])
+    assert not win.sound_offer.get_visible()
     menu, found = entries()
     assert "Akustikkopplung" in found
     picture(win, "koppler-menue.png")

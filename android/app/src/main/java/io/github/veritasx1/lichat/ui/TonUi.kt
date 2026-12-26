@@ -173,6 +173,19 @@ fun tonModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onCh
     }
 }
 
+/** Without a network the conversation offers the acoustic way – only offers, a tap starts it (Olaf 26.12., 68425a40). */
+@Composable
+fun TonAngebot(who: String, onStart: () -> Unit) {
+    val colors = palette()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(colors.fill).padding(start = 14.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        GlyphIcon(Glyph.Handset, colors.accent, 24.dp)
+        BasicText("Kein Netz. Ist $who in der Nähe?", style = style(15f, 400, colors.label), modifier = Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite })
+        TextButton("Akustikkopplung", colors.accent, 600, onClick = onStart)
+    }
+}
+
 /** The bar above the input: that this conversation sounds now, what is going on, and the way out. */
 @Composable
 fun TonLeiste(who: String, note: String, levels: List<Float>, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null) {

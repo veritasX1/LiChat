@@ -1337,7 +1337,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         menu.append("Darstellung …", "win.darstellung")
         menu.append("Lesebestätigungen senden", "win.lesebestaetigungen")
         menu.append("Tipp-Anzeige senden", "win.tippanzeige")
-        menu.append("Akustikkopplung: Nachrichten als Ton", "win.koppler")
+        menu.append("Akustikkopplung unter „+“ anbieten", "win.koppler")
         menu.append("Name ändern …", "win.name")
         menu.append("Meine Geräte …", "win.geraete")
         menu.append("Profilbild wählen …", "win.bild")
@@ -1355,7 +1355,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         typing = Gio.SimpleAction.new_stateful("tippanzeige", None, GLib.Variant.new_boolean(self.account.typing_indicator))
         typing.connect("change-state", self.on_typing_setting)
         self.add_action(typing)
-        # Messages by sound (f0e9923d): off by default, only for this device – it only adds an entry to the „+“ menu.
+        # Messages by sound (f0e9923d, 68425a40): offered from the start, only this device can hide it – nothing sounds or listens before a tap there.
         sound = Gio.SimpleAction.new_stateful("koppler", None, GLib.Variant.new_boolean(self.account.sound_on))
         sound.connect("change-state", self.on_sound_setting)
         self.add_action(sound)
@@ -1476,6 +1476,15 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.pane.append(overlay)
         self.notice = Gtk.Label(css_classes=["lichat-notice"], visible=False, margin_bottom=4)
         self.pane.append(self.notice)
+        self.offline = False
+        self.sound_offer = Gtk.Box(spacing=10, margin_start=16, margin_end=16, margin_top=4, margin_bottom=2, visible=False, css_classes=["lichat-sound-bar"])
+        self.sound_offer.append(Gtk.Image(icon_name="lichat-akustik-symbolic", pixel_size=20, css_classes=["lichat-sound-sign"]))
+        self.sound_offer_text = Gtk.Label(xalign=0, hexpand=True, wrap=True, accessible_role=Gtk.AccessibleRole.STATUS)
+        self.sound_offer.append(self.sound_offer_text)
+        offer = Gtk.Button(label="Akustikkopplung", css_classes=["flat", "lichat-sound-sign"], valign=Gtk.Align.CENTER)
+        offer.connect("clicked", lambda *_: self.talk_by_sound())
+        self.sound_offer.append(offer)
+        self.pane.append(self.sound_offer)
         self.reply_to = None
         self.editing = None
         self.reply_line = Gtk.Box(spacing=8, margin_start=16, margin_end=16, margin_top=4, visible=False, css_classes=["lichat-replying"])
@@ -1532,7 +1541,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
             self.add_shortcuts()
         self.fill_list()
         self.show_conversation()
-        self.listener = Listener(self.account, self.fetched, self.show_notice, self.resent)
+        self.listener = Listener(self.account, self.fetched, self.no_way, self.resent)
         # f020/f021: right click in the input – „Lautlos senden“, „Später senden …“
         sending = Gio.SimpleActionGroup()
         for name, action in (("lautlos", lambda *_: self.send(silent=True)), ("spaeter", lambda *_: self.ask_later())):
@@ -1807,6 +1816,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
             self.leave_sound()
         if getattr(self, "mic", None) is not None:
             self.show_mic()
+        self.offer_sound()
         self.switch_draft()
         self.close_menus("open_menu", "versions_menu", "sticker_menu")
         if self.composing or self.current != self.spoilers_in:
@@ -2663,8 +2673,24 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.show_conversation()
         return False
 
+    def no_way(self, text):
+        self.show_notice(text)
+        self.offline = not re.search(r"\(\d{3}\)$", text)          # a server that answers is not „kein Netz“
+        self.offer_sound()
+
+    def offer_sound(self):
+        """Without a network the conversation offers the acoustic way – only offers, a tap starts it (Olaf 26.12., 68425a40)."""
+        cid = self.current
+        on = self.offline and not self.composing and cid is not None and getattr(self, "sound_bar", None) is None and self.account.sound_possible(cid)
+        if on:
+            self.sound_offer_text.set_label(f"Kein Netz. Ist {self.account.title(cid)} in der Nähe?")
+        self.sound_offer.set_visible(on)
+
     def fetched(self, news):
         self.show_notice("")
+        if self.offline:
+            self.offline = False
+            self.offer_sound()
         if not news:
             return
         self.fill_list()
@@ -3860,6 +3886,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.sound_send.set_visible(on)
         self.input.placeholder.set_label("Nachricht als Ton" if on else "LiChat")
         self.attach_button.set_visible(not on)
+        self.offer_sound()
         self.show_mic()
 
     def send_by_sound(self):
@@ -4108,7 +4135,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
     def on_sound_setting(self, action, value):
         action.set_state(value)
         account = self.account
-        self.worker.do(lambda: account.set_sound_on(value.get_boolean()), lambda *_: None)
+        self.worker.do(lambda: account.set_sound_on(value.get_boolean()), lambda *_: self.offer_sound())
 
     def edit_name(self):
         """Vorname and Nachname as they should be shown – sent end-to-end into every conversation."""

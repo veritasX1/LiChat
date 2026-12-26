@@ -40,13 +40,13 @@ einer PIN als weiterem Weg. Geteilt werden nur Benutzername, Server und der Fing
 dir bekommt, wird vor dem Hinzufügen gefragt, und der Kontakt gilt dort als ungeprüft, auch wenn du ihn geprüft hast.
 
 **Akustikkopplung: Nachrichten als Ton.** Kurze Texte bis 300 Zeichen gehen auch als Töne an ein Gerät daneben, sogar ganz
-ohne Netz. Schaltet es beide in den Einstellungen ein (Ubuntu: Menü ⋮), am besten solange ihr noch Netz habt. In
-Gesprächen mit einer Person steht dann unter „+“ der Eintrag „Akustikkopplung“. Tippt ihn beide an, legt die Geräte nah
-zueinander und stellt die Medienlautstärke hoch. Über dem Eingabefeld zeigt eine Leiste, dass dieses Gespräch gerade
+ohne Netz und ohne Vorbereitung. In jedem Gespräch mit einer Person steht unter „+“ der Eintrag „Akustikkopplung“. Hat dein
+Gerät kein Netz, bietet das Gespräch sie von selbst an. Sie beginnt immer erst, wenn du darauf tippst. Tippt beide darauf, legt
+die Geräte nah zueinander und stellt die Medienlautstärke hoch. Über dem Eingabefeld zeigt eine Leiste, dass dieses Gespräch gerade
 Töne benutzt. Schreib wie sonst und tippe auf Senden. Kurze Nachrichten dauern ein paar Sekunden, lange bis zu einer
 Minute. Das andere Gerät bestätigt mit einem kurzen Ton. „Fertig“, ein anderes Gespräch oder zwei Minuten Ruhe beenden die
 Akustikkopplung, das Mikrofon ist nur bis dahin an. Sobald wieder Netz da ist, geht die Nachricht zusätzlich den normalen
-Weg und erscheint trotzdem nur einmal.
+Weg und erscheint trotzdem nur einmal. Wer den Eintrag nicht möchte, blendet ihn in den Einstellungen aus (Ubuntu: Menü ⋮).
 
 ## Gespräche
 

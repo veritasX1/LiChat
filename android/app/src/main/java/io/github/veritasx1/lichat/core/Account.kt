@@ -96,6 +96,7 @@ val EVERYONE = setOf("alle", "all")
 const val SOUND_CHARS = 300
 private const val SOUND_BYTES = 700      // six parts of 118, less the mid
 private const val SOUND_EPOCHS = 4
+private const val SOUND_KEEP_S = 7 * 86_400
 const val UNREADABLE = "Eine Nachricht konnte nicht entschlüsselt werden."
 const val TAKEN_IN_AGAIN = "Wieder ins Gespräch aufgenommen – neue Nachrichten sind ab hier lesbar."
 const val EDIT_WINDOW_S = 15 * 60L   // like iOS: edit for 15 minutes …
@@ -1927,15 +1928,16 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     // ------------------------------------------------------------------------------------------ by sound (f0e9923d)
-    // Off by default, only for this device. While on, the last epochs' keys of chats with one other person are kept
-    // (profiles["koppler"]): without a network one side may not have heard of the group's last change yet.
+    // Offered in every chat with one other person, only this device can hide it (68425a40). Without a network one side may not
+    // have heard of the group's last change yet, and an epoch that is over cannot be derived again. So its key is kept
+    // (profiles["koppler"]) for a week – never once a device was taken out: that one still knows it, and may stand in earshot.
     // The same as in linux/lichat/account.py.
 
-    /** A message as sounds; [epoch] and [counter] are what the answer names. */
-    class SoundOut(val mid: String, val parts: List<ByteArray>, val counter: UShort, val epoch: ULong)
+    /** A message as sounds; [epoch] and [counter] are what the answer names, [epochs] those worth a try, this one first. */
+    class SoundOut(val mid: String, val parts: List<ByteArray>, val counter: UShort, val epoch: ULong, val epochs: List<ULong>)
 
     var soundOn: Boolean
-        get() = profiles.optBoolean("koppler_an", false)
+        get() = profiles.optBoolean("koppler_an", true)
         set(on) = synchronized(lock) {
             profiles.put("koppler_an", on)
             if (!on) profiles.optJSONObject("koppler")?.let { all -> all.keys().forEach { all.getJSONObject(it).put("epochen", JSONArray()) } }   // which counters were used stays
@@ -1965,13 +1967,21 @@ class Account(val folder: File, private val key: ByteArray) {
                 val now = device.soundKey(cid.unhex())
                 val epoch = now.epoch.toLong()
                 val before = objects(mine.getJSONArray("epochen"))
-                if (before.any { it.getLong("epoche") == epoch && it.getString("schluessel") == b64(now.key) }) continue
+                val time = System.currentTimeMillis() / 1000
                 val devices = JSONObject()
                 for (name in members(cid)) for (key in device.deviceKeys(cid.unhex(), name)) devices.put(key.hex(), name)
                 val epochs = listOf(JSONObject().put("epoche", epoch).put("schluessel", b64(now.key)).put("geraete", devices)) +
-                    before.filter { it.getLong("epoche") < epoch }.take(SOUND_EPOCHS - 1)
+                    before.filter { e -> e.getLong("epoche") < epoch && e.getJSONObject("geraete").keys().asSequence().all { devices.has(it) } &&
+                        kotlin.math.abs(time - e.optLong("vorbei", time)) < SOUND_KEEP_S }.take(SOUND_EPOCHS - 1)
+                if (epochs.size == before.size && epochs.zip(before).withIndex().all { (i, both) -> both.first.getLong("epoche") == both.second.getLong("epoche") &&
+                        both.first.getString("schluessel") == both.second.getString("schluessel") && (i == 0 || both.second.has("vorbei")) }) continue
+                epochs.drop(1).forEach { if (!it.has("vorbei")) it.put("vorbei", time) }
                 mine.put("epochen", JSONArray(epochs))
                 val still = epochs.map { it.getLong("epoche").toString() }
+                // one without a counter was never begun here: 1.0.28 forgot those of older epochs, nothing is written in them
+                val counters = mine.getJSONObject("zaehler")
+                counters.keys().asSequence().toList().forEach { if (it !in still) counters.remove(it) }
+                if (!counters.has(epoch.toString())) counters.put(epoch.toString(), 0)
                 mine.put("gehoert", JSONArray(strings(mine.getJSONArray("gehoert")).filter { it.substringBefore(':') in still }))
                 changed = true
             }
@@ -1983,14 +1993,52 @@ class Account(val folder: File, private val key: ByteArray) {
     fun soundOpen(cid: String): uniffi.lichat_core.Koppler = synchronized(lock) {
         if (!soundPossible(cid)) throw LiChatException("Die Akustikkopplung geht nur in Gesprächen mit einer Person")
         keepSoundKeys()
-        val epochs = objects(profiles.getJSONObject("koppler").getJSONObject(cid).getJSONArray("epochen")).map { e ->
-            uniffi.lichat_core.TonEpoche(e.getLong("epoche").toULong(), unb64(e.getString("schluessel")), e.getJSONObject("geraete").keys().asSequence().map { it.unhex() }.toList())
-        }
+        val epochs = objects(profiles.getJSONObject("koppler").getJSONObject(cid).getJSONArray("epochen")).map(::soundEpoch)
         try { uniffi.lichat_core.Koppler(epochs, device.identityKey()) } catch (e: CoreException) { throw LiChatException("Es wird schon gelauscht", detail = e.toString()) }
     }
 
-    /** The bubble and its sounds. The counters are used up (and saved) before anything sounds: never two texts under one. */
-    fun soundSend(cid: String, text: String, core: uniffi.lichat_core.Koppler): SoundOut {
+    /** Sounds of [payload] in one epoch (null: this one). The counters are used up before anything sounds – the caller saves. */
+    private fun soundParts(cid: String, core: uniffi.lichat_core.Koppler, mid: String, payload: ByteArray, wanted: ULong?, epochs: List<ULong>): SoundOut {
+        val mine = profiles.getJSONObject("koppler").getJSONObject(cid)
+        val newest = mine.getJSONArray("epochen").optJSONObject(0)
+        val here = device.soundKey(cid.unhex())
+        if (newest == null || newest.getLong("epoche") != here.epoch.toLong() || newest.getString("schluessel") != b64(here.key) || core.epoche() != here.epoch)
+            throw LiChatException("Das Gespräch hat sich gerade geändert – beende die Akustikkopplung und schalte sie noch einmal ein")
+        val epoch = wanted ?: here.epoch
+        val cannot = "Das lässt sich nicht als Ton senden"
+        val counters = mine.getJSONObject("zaehler")
+        val counter: Int
+        val parts = try {
+            if (epoch == here.epoch) {
+                counter = counters.optInt(epoch.toString(), 0)
+                if (counter > 0xFFFF) throw LiChatException(cannot)
+                core.senden(counter.toUShort(), payload)
+            } else {
+                keepSoundKeys()                       // a week over, a device taken out: not in that one any more
+                val old = objects(mine.getJSONArray("epochen")).firstOrNull { it.getLong("epoche") == epoch.toLong() }
+                if (old == null || !counters.has(epoch.toString())) throw LiChatException(cannot)
+                counter = counters.getInt(epoch.toString())
+                if (counter > 0xFFFF) throw LiChatException(cannot)
+                uniffi.lichat_core.Koppler(listOf(soundEpoch(old)), device.identityKey()).use { it.senden(counter.toUShort(), payload) }
+            }
+        } catch (e: CoreException) { throw LiChatException(cannot, detail = e.toString()) }
+        counters.put(epoch.toString(), counter + parts.size)
+        return SoundOut(mid, parts, counter.toUShort(), epoch, epochs.ifEmpty { listOf(epoch) })
+    }
+
+    private fun soundEpoch(e: JSONObject) =
+        uniffi.lichat_core.TonEpoche(e.getLong("epoche").toULong(), unb64(e.getString("schluessel")), e.getJSONObject("geraete").keys().asSequence().map { it.unhex() }.toList())
+
+    /** The same message in an older epoch: nobody answered, the other side may not know the newest one yet. */
+    fun soundAgain(cid: String, mid: String, core: uniffi.lichat_core.Koppler, epoch: ULong): SoundOut = synchronized(lock) {
+        val message = findMessage(cid, mid)
+        if (message == null || !soundPossible(cid)) throw LiChatException("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
+        soundParts(cid, core, mid, mid.unhex() + message.getString("text").toByteArray(), epoch, listOf(epoch)).also { save() }
+    }
+
+    /** The bubble and its sounds; [known]: the epoch the other side was heard in. Saved before anything sounds: never two texts
+     *  under one counter. */
+    fun soundSend(cid: String, text: String, core: uniffi.lichat_core.Koppler, known: ULong? = null): SoundOut {
         val clean = text.trim()
         if (clean.isEmpty()) throw LiChatException("Leere Nachricht")
         if (clean.codePointCount(0, clean.length) > SOUND_CHARS || clean.toByteArray().size > SOUND_BYTES)
@@ -1999,20 +2047,13 @@ class Account(val folder: File, private val key: ByteArray) {
         return synchronized(lock) {
             if (!soundPossible(cid)) throw LiChatException("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
             val mine = profiles.getJSONObject("koppler").getJSONObject(cid)
-            val newest = mine.getJSONArray("epochen").getJSONObject(0)
-            val here = device.soundKey(cid.unhex())
-            val epoch = here.epoch
-            if (newest.getLong("epoche") != epoch.toLong() || newest.getString("schluessel") != b64(here.key) || core.epoche() != epoch)
-                throw LiChatException("Das Gespräch hat sich gerade geändert – beende die Akustikkopplung und schalte sie noch einmal ein")
-            val counter = mine.getJSONObject("zaehler").optInt(epoch.toString(), 0)
-            if (counter > 0xFFFF) throw LiChatException("Das lässt sich nicht als Ton senden")
-            val parts = try { core.senden(counter.toUShort(), mid.unhex() + clean.toByteArray()) }
-                catch (e: CoreException) { throw LiChatException("Das lässt sich nicht als Ton senden", detail = e.toString()) }
-            mine.put("zaehler", JSONObject().put(epoch.toString(), counter + parts.size))     // an epoch that is over is never written in again
+            var epochs = objects(mine.getJSONArray("epochen")).map { it.getLong("epoche") }.filter { mine.getJSONObject("zaehler").has(it.toString()) }.map { it.toULong() }
+            if (known != null && known in epochs) epochs = listOf(known)
+            val out = soundParts(cid, core, mid, mid.unhex() + clean.toByteArray(), epochs.firstOrNull(), epochs)
             chat(cid).getJSONArray("messages").put(JSONObject().put("from", username).put("text", clean).put("at", System.currentTimeMillis() / 1000)
                 .put("mid", mid).put("status", "wartet").put("ton", true))
             save()
-            SoundOut(mid, parts, counter.toUShort(), epoch)
+            out
         }
     }
 

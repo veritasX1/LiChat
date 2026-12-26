@@ -1556,6 +1556,47 @@ a.react("$cid", asked["mid"], "👍")
         assertTrue(said.last().contains("Zwei Minuten Ruhe"))
     }
 
+    /** 68425a40: Max knows a change of the group Erika has not heard of, both without a network. */
+    @Test
+    fun soundFindsTheOlderEpoch() {
+        val (max, erika, cid) = twoBySound()
+        max.soundOpen(cid).close()
+        val mine = max.profiles.getJSONObject("koppler").getJSONObject(cid)
+        link(max)                            // a second device of Max joins every conversation
+        max.fetch()
+        val token = max.server.token
+        max.server.token = "falsch"; erika.server.token = "falsch"
+        val room = Raum(); val a = mutableListOf<String>(); val b = mutableListOf<String>()
+        val here = room.talk(max, cid, a); val there = room.talk(erika, cid, b)
+        assertEquals(2, mine.getJSONArray("epochen").length())
+        here.send("Hörst du mich?")
+        room.until { "Angekommen." in a }
+        assertEquals(listOf("Hörst du mich?"), spoken(erika, cid))
+        there.send("Ja")
+        room.until { "Angekommen." in b }
+        val played = room.played.size
+        a.clear()
+        here.send("Gut")
+        room.until { "Angekommen." in a }
+        assertEquals("gleich im richtigen Stand", 2, room.played.size - played)
+        here.close(); there.close()
+        max.server.token = token
+        // what a removed device still knows is not used any more
+        mine.getJSONArray("epochen").getJSONObject(1).getJSONObject("geraete").put("ab".repeat(32), "erika")
+        max.soundOpen(cid).close()
+        assertEquals(1, mine.getJSONArray("epochen").length())
+        assertEquals(1, mine.getJSONObject("zaehler").length())
+    }
+
+    @Test
+    fun soundOfferedFromTheStart() {
+        val max = person("max"); person("erika")
+        val cid = max.start(listOf("erika"))
+        assertTrue(max.soundPossible(cid))
+        max.soundOn = false
+        assertFalse(reopen(max).soundPossible(cid))
+    }
+
     @Test
     fun soundCountersAndLimits() {
         val (max, _, cid) = twoBySound()

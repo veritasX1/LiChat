@@ -970,6 +970,18 @@ httpd.serve_forever()
         compose.onNodeWithText("Um acht?").assertDoesNotExist()
     }
 
+    /** 68425a40: without a network only an offer. */
+    @Test
+    fun soundOffer() {
+        var started = 0
+        shot("0f-koppler-angebot") {
+            ChatScreen(erika, erika.visibleChats().first(), 0, "Keine Verbindung zum Server. LiChat versucht es gleich wieder.", {}, {}, { _, _ -> }, offerSound = { started++ })
+        }
+        assertEquals(0, started)
+        compose.onNodeWithText("Akustikkopplung").performClick()
+        assertEquals(1, started)
+    }
+
     @Test
     fun soundTalkDark() = soundChat("0f-koppler-dunkel", true, "Hört zu …", emptyList(), true)
 

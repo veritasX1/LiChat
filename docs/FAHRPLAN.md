@@ -5,7 +5,7 @@ Termine und kann sich ändern. Fehler, durch die Nachrichten verloren gehen oder
 
 ## Als Nächstes
 
-- **Akustikkopplung:** kurze Texte als verschlüsselte Töne an ein Gerät daneben, auch ohne Netz. Ab Werk aus.
+- **Akustikkopplung:** kurze Texte als verschlüsselte Töne an ein Gerät daneben, auch ohne Netz. In jedem Gespräch zu zweit unter „+“.
 
 ## Danach
 

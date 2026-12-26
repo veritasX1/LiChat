@@ -374,7 +374,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onReact: (String, String) -> Unit = { _, _ -> }, onEdit: (String, String) -> Unit = { _, _ -> },
                onUnsend: (String) -> Unit = {}, onDelete: (String) -> Unit = {},
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
-               sound: TonModus? = null) {
+               sound: TonModus? = null, offerSound: (() -> Unit)? = null) {
     val colors = palette()
     var forwarding by remember(cid) { mutableStateOf<JSONObject?>(null) }     // f043: which chat it goes to
     var infoFor by remember(cid) { mutableStateOf<JSONObject?>(null) }        // f057
@@ -672,6 +672,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             }
         }
         sound?.bar?.invoke()          // f0e9923d: this conversation sounds now
+        if (sound == null && offerSound != null) TonAngebot(account.title(cid), offerSound)
         LaunchedEffect(sound != null) { if (sound != null) { replyTo = null; editing = null } }
         LaunchedEffect(replyTo, editing) { if (replyTo != null || editing != null) sound?.close?.invoke() }      // those go over the network
         if (chat.optString("removed").isEmpty()) androidx.compose.runtime.key(cid) { InputBar({ text ->
@@ -2489,9 +2490,9 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             SwitchRow("Tipp-Anzeige senden", typing, onTyping)
         }
         // f0e9923d: only adds an entry to the ⊕ menu, nothing sounds or listens from here
-        Section("AKUSTIKKOPPLUNG", footer = "Ergänzt das Menü „+“ in Einzelgesprächen um „Akustikkopplung“: kurze Texte als Töne an ein Gerät " +
-            "daneben, auch ohne Netz. Ende-zu-Ende-verschlüsselt. Beide müssen es einschalten, am besten solange ihr noch Netz habt.") {
-            SwitchRow("Akustikkopplung", sound, onSound)
+        Section("AKUSTIKKOPPLUNG", footer = "Kurze Texte als Töne an ein Gerät daneben, auch ohne Netz. In Einzelgesprächen unter „+“, Mikrofon und " +
+            "Töne erst nach dem Tippen darauf. Ende-zu-Ende-verschlüsselt.") {
+            SwitchRow("Akustikkopplung anbieten", sound, onSound)
         }
         // 8abf9eea: like iOS Messages (full quality unless „Bildmodus mit niedriger Qualität“) and Telegram/WhatsApp HD
         Section("FOTOS", footer = "Hohe Qualität sendet Fotos bis 4096 Pixel, sonst bis 2048 Pixel (spart Daten). Ort, Kamera und Aufnahmezeit " +

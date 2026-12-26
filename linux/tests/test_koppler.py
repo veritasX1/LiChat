@@ -227,6 +227,77 @@ class Koppler(Base):
         self.run_until(lambda: "Angekommen." in b.said)
         self.assertIn("Ich weiß von nichts", self.texts(max_, cid))
 
+    def change(self, account, cid):
+        account._change(cid, lambda: {
+            "commit": account.device.update_keys(bytes.fromhex(cid)), "rest": account.targets(cid), "roster": dict(account.chats[cid]["roster"])})
+        account.fetch()
+
+    def test_the_newer_side_finds_the_older_epoch(self):
+        """68425a40: Max knows two changes more than Erika, both without a network."""
+        cid, max_, erika = self.pair()
+        for account in (max_, erika):
+            account._keep_sound_keys()
+        self.change(max_, cid)
+        self.change(max_, cid)
+        back = [self.offline(max_), self.offline(erika)]
+        a, b = self.talk(max_, cid), self.talk(erika, cid)
+        self.assertEqual(len(max_.profiles["koppler"][cid]["epochen"]), 3)
+        a.send("Hörst du mich?")
+        self.run_until(lambda: "Angekommen." in a.said)
+        self.assertEqual(self.texts(erika, cid), ["Hörst du mich?"])
+        b.send("Ja")
+        self.run_until(lambda: "Angekommen." in b.said)
+        played = len(self.room.played)
+        a.send("Gut")
+        self.run_until(lambda: self.texts(erika, cid)[-1] == "Gut" and a.said[-1] == "Angekommen.")
+        self.assertEqual(len(self.room.played) - played, 2, "gleich im richtigen Stand: einmal gesendet, einmal bestätigt")
+        a.close(), b.close()
+        [f() for f in back]
+        max_.resend_failed(), erika.resend_failed()
+        for _ in range(3):
+            max_.fetch(), erika.fetch()
+        for p in (max_, erika):
+            self.assertEqual(self.texts(p, cid), ["Hörst du mich?", "Ja", "Gut"])
+
+    def test_old_keys_go_after_a_week_and_with_a_device(self):
+        cid, max_, erika = self.pair()
+        max_._keep_sound_keys()
+        self.change(max_, cid)
+        mine = max_.profiles["koppler"][cid]
+        self.assertEqual(len(mine["epochen"]), 2)
+        new, old = mine["epochen"]
+        core = max_.sound_open(cid)
+        mid = max_.sound_send(cid, "Hallo", core)["mid"]
+        first = max_.sound_again(cid, mid, core, old["epoche"])
+        self.assertEqual(max_.sound_again(cid, mid, core, old["epoche"])["counter"], first["counter"] + len(first["parts"]))
+        forgotten = mine["zaehler"].pop(str(old["epoche"]))             # what 1.0.28 left behind: how far it had come is unknown
+        self.assertRaises(LiChatError, max_.sound_again, cid, mid, core, old["epoche"])
+        self.assertEqual(max_.sound_send(cid, "Hallo", core)["epochs"], [new["epoche"]])
+        mine["zaehler"][str(old["epoche"])] = forgotten
+        kept = dict(old, geraete=dict(old["geraete"]))
+        old["geraete"]["ab" * 32] = "erika"                              # a device that is not in the conversation any more
+        self.assertRaises(LiChatError, max_.sound_again, cid, mid, core, old["epoche"])
+        self.assertEqual([e["epoche"] for e in mine["epochen"]], [new["epoche"]])
+        mine["epochen"].append(dict(kept, vorbei=kept["vorbei"] - 8 * 86400))
+        max_._keep_sound_keys()
+        self.assertEqual([e["epoche"] for e in mine["epochen"]], [new["epoche"]])
+
+    def test_offered_from_the_start(self):
+        max_, erika = self.person("max"), self.person("erika")
+        cid = max_.start(["erika"])
+        self.assertTrue(max_.sound_possible(cid))
+        max_.set_sound_on(False)
+        self.assertFalse(Account(max_.folder).sound_possible(cid))
+
+    def test_arrived_stays(self):
+        cid, max_, erika = self.pair()
+        a = self.talk(max_, cid)
+        a.show("Angekommen.", False)
+        a._heard([("ton", False)])
+        self.assertEqual(a.said[-1], "Angekommen.")
+        a._heard([("ton", True), ("ton", False)])
+        self.assertEqual(a.said[-1], "Hört zu …")
+
     def test_counters_are_never_used_twice(self):
         cid, max_, erika = self.pair()
         core = max_.sound_open(cid)

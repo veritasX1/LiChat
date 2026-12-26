@@ -254,6 +254,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     val connected by Hub.connected.collectAsState()
     // Back online: a „no connection“ line is out of date – what failed is sent again by the service (8e7a493b, 72c8a716).
     LaunchedEffect(connected) { if (connected && problem in UNREACHABLE) problem = null }
+    var offline by remember { mutableStateOf(false) }          // not just while connecting, and not when the server answers with an error
+    LaunchedEffect(connected, serverProblem) {
+        if (connected) offline = false else { kotlinx.coroutines.delay(4_000); offline = serverProblem != null && !Regex("\\(\\d{3}\\)$").containsMatchIn(serverProblem!!) }
+    }
     var busy by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<Page>(Page.List) }
     val seen = remember { mutableStateMapOf<String, Int>() }
@@ -606,9 +610,13 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     }
     // f0e9923d „Akustisch senden“: the conversation it is open for
     var koppler by remember { mutableStateOf<String?>(null) }
-    var soundOn by remember { mutableStateOf(account?.soundOn ?: false) }
+    var soundOn by remember { mutableStateOf(account?.soundOn ?: true) }
     val kopplerMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) koppler = chatId() else problem = "LiChat darf das Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
+    }
+    fun startSound(cid: String) {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) koppler = cid else kopplerMicrophone.launch(Manifest.permission.RECORD_AUDIO)
     }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecording() else problem = "LiChat darf das Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
@@ -839,6 +847,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 }
                 ChatScreen(acc, p.cid, version, problem,
                     sound = if (koppler == p.cid) io.github.veritasx1.lichat.ui.tonModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { koppler = null }) else null,
+                    offerSound = if (offline && soundOn && acc.soundPossible(p.cid)) ({ startSound(p.cid) }) else null,
                     onBack = { page = Page.List }, onInfo = { page = Page.Info(p.cid) },
                     onSend = { text, replyTo -> val begun = acc.draft(p.cid); work({
                         val quote = acc.draftQuote(p.cid)                // f036: a private answer to a group message
@@ -983,8 +992,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             onSticker = { sheet = false; stickers = true },
             onSound = chatId()?.takeIf { cid -> account?.soundPossible(cid) == true }?.let { cid -> {
                 sheet = false
-                if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                    android.content.pm.PackageManager.PERMISSION_GRANTED) koppler = cid else kopplerMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                startSound(cid)
             } }) }
         LaunchedEffect(page) { if ((page as? Page.Chat)?.cid != koppler) koppler = null }       // only in its own conversation
         account?.let { acc ->

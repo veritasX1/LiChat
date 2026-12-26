@@ -47,7 +47,10 @@ Geräte einer Gruppe 1.0.23 haben.
 
 Eine MLS-Nachricht ist für 140 Byte je Ton zu groß. Deshalb kommt ein Schlüssel aus dem MLS-Exporter („lichat koppler“, neu mit
 jeder Epoche), daraus einer je Gerät und Zähler für AES-128-GCM (`core/src/koppler.rs`). Der Zähler wird gespeichert, bevor etwas
-klingt. Jedes Gerät hebt die Schlüssel der letzten vier Epochen auf, falls die andere Seite ohne Netz eine Änderung verpasst hat.
+klingt. Eine vergangene Epoche lässt sich nicht neu ableiten. Damit sich zwei Geräte verstehen, von denen nur eines die letzte
+Änderung kennt, hebt jedes Gerät bis zu drei vorige Schlüssel höchstens eine Woche auf, aber nie über das Entfernen eines Geräts
+hinweg. Gesendet wird zuerst in der neuesten Epoche, ohne Bestätigung in der nächstälteren, danach in der, in der die andere Seite
+zu hören war.
 Das beweist, dass die Nachricht aus dem Gespräch stammt, aber nicht, von welchem Gerät. Darum gibt es sie nur zu zweit.
 Innerhalb einer Epoche gibt es keine Vorwärtssicherheit.
 

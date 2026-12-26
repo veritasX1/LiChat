@@ -32,6 +32,8 @@ class Talk:
         self.incoming = False        # a sound has begun, nobody knows yet what it says
         self.playing = False
         self.timers = {}
+        self.partner = None          # the epoch the other side was heard in
+        self.begun = False           # „Ein Ton kommt an …“ stands there
 
     # ---------------------------------------------------------------- open and close
 
@@ -95,7 +97,8 @@ class Talk:
         """Only from a held button. LiChatError: too long, not possible now."""
         if self.busy:
             raise LiChatError("Einen Moment, es läuft gerade eine Übertragung")
-        self.sending = {**self.account.sound_send(self.cid, text, self.core), "tries": 1}
+        sound = self.account.sound_send(self.cid, text, self.core, self.partner)
+        self.sending = {**sound, "tries": 1, "begun": {sound["epoch"]: sound}}
         self.news([])
         self._parts(range(len(self.sending["parts"])))
 
@@ -105,11 +108,27 @@ class Talk:
         self._play(sound, lambda: (self.show("Wartet auf die Bestätigung …", True), self._after("antwort", WAIT_MS, self._silence)))
 
     def _silence(self):
-        if self.sending and self.sending["tries"] < TRIES:
-            self.sending["tries"] += 1
-            self._parts([len(self.sending["parts"]) - 1])        # the other side answers again to any part it knows
-        elif self.sending:
+        going = self.sending
+        if not going:
+            return
+        if going["tries"] >= TRIES + len(going["epochs"]) - 1:
             self._finish(False)
+            return
+        going["tries"] += 1
+        # nobody answers: perhaps the other side does not know the group's last change yet – the next older epoch (68425a40)
+        epochs = going["epochs"]
+        epoch = epochs[(epochs.index(going["epoch"]) + 1) % len(epochs)]
+        if epoch not in going["begun"]:
+            try:
+                going["begun"][epoch] = self.account.sound_again(self.cid, going["mid"], self.core, epoch)
+                going.update(going["begun"][epoch])
+                self._parts(range(len(going["parts"])))
+                return
+            except LiChatError:
+                epochs.remove(epoch)
+                epoch = going["epoch"]
+        going.update({k: going["begun"][epoch][k] for k in ("parts", "counter", "epoch")})
+        self._parts([len(going["parts"]) - 1])                   # the other side answers again to any part it knows
 
     def _finish(self, arrived):
         mid, self.sending = self.sending["mid"], None
@@ -164,6 +183,7 @@ class Talk:
                     self.known.discard(key)
                     self._idle()
                     continue
+                self.partner = epoch                         # my answer to it in the same one
                 self.show("Nachricht empfangen.", True)
                 self.news(news)
                 self._answer_soon(key, ANSWER_MS)
@@ -174,7 +194,11 @@ class Talk:
         if began and self.sending and not self.playing:
             self._after("antwort", WAIT_MS, self._silence)            # that may be the answer
         if self.sending is None and self.coming is None and not self.playing and "bestaetigen" not in self.timers:
-            self.show("Ein Ton kommt an …" if began else "Hört zu …", began)
+            if began:
+                self.show("Ein Ton kommt an …", True)
+            elif self.begun:                                          # „Angekommen.“ stays (Michelle 26.12.)
+                self.show("Hört zu …", False)
+            self.begun = began
 
     def _answer_soon(self, key, ms):
         self._after("bestaetigen", ms, lambda: self._answer(key))
@@ -203,6 +227,8 @@ class Talk:
         if not going or (epoch, counter) != (going["epoch"], going["counter"]) or self.playing:
             return
         self._cancel("antwort")
+        self.partner = epoch
+        going["epochs"] = [epoch]
         again = [i for i in range(len(going["parts"])) if missing >> i & 1]
         if not again:
             self._finish(True)

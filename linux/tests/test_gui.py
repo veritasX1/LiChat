@@ -699,7 +699,7 @@ def main():
     while child is not None:
         labels.append(child.get_child().get_last_child().get_label())
         child = child.get_next_sibling()
-    assert labels == ["Fotos", "Sticker", "Audio", "Dateien"], labels
+    assert labels == ["Fotos", "Sticker", "Audio", "Dateien", "Akustikkopplung"], labels
     shot(menu, "08c-plus-menue.png")
     menu.popdown()
     settle(0.2)

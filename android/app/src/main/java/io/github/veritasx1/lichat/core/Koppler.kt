@@ -44,7 +44,11 @@ class TonGespraech(
 
     private data class Key(val epoch: ULong, val device: String, val counter: UShort)
 
-    private class Sending(val sound: Account.SoundOut) { var tries = 1 }
+    private class Sending(var sound: Account.SoundOut) {
+        var tries = 1
+        var epochs = sound.epochs
+        val begun = mutableMapOf(sound.epoch to sound)
+    }
 
     private var core: Koppler? = null
     private var closed = false
@@ -54,6 +58,8 @@ class TonGespraech(
     private val known = mutableSetOf<Key>()
     private var playing = false
     private var incoming = false          // a sound has begun, nobody knows yet what it says
+    private var partner: ULong? = null    // the epoch the other side was heard in
+    private var begun = false             // „Ein Ton kommt an …“ stands there
     private val timers = mutableMapOf<String, () -> Unit>()
 
     val busy get() = core == null || playing || preparing || sending != null || coming != null || incoming
@@ -104,7 +110,7 @@ class TonGespraech(
         preparing = true
         show("Einen Moment …", true)
         work {
-            val made = runCatching { account.soundSend(cid, text, core) }
+            val made = runCatching { account.soundSend(cid, text, core, partner) }
             main {
                 preparing = false
                 val out = made.getOrNull()
@@ -129,8 +135,23 @@ class TonGespraech(
 
     private fun silence() {
         val going = sending ?: return
-        if (going.tries++ < TRIES) parts(going, listOf(going.sound.parts.lastIndex))     // the other side answers again to any part it knows
-        else finish(going, false)
+        if (going.tries++ >= TRIES + going.epochs.size - 1) return finish(going, false)
+        // nobody answers: perhaps the other side does not know the group's last change yet – the next older epoch (68425a40)
+        val epoch = going.epochs[(going.epochs.indexOf(going.sound.epoch) + 1) % going.epochs.size]
+        val before = going.begun[epoch]
+        if (before != null) {
+            going.sound = before
+            return parts(going, listOf(before.parts.lastIndex))                 // the other side answers again to any part it knows
+        }
+        val core = core ?: return
+        work {
+            val made = runCatching { account.soundAgain(cid, going.sound.mid, core, epoch) }.getOrNull()
+            main {
+                if (closed || sending !== going) return@main
+                if (made == null) { going.epochs -= epoch; parts(going, listOf(going.sound.parts.lastIndex)) }
+                else { going.begun[epoch] = made; going.sound = made; parts(going, made.parts.indices.toList()) }
+            }
+        }
     }
 
     private fun finish(going: Sending, arrived: Boolean) {
@@ -178,6 +199,7 @@ class TonGespraech(
                             if (closed) return@main
                             if (got == null) { rest(); show("Hört zu …", false); return@main }     // an old recording
                             known.add(key)
+                            partner = event.epoch             // my answer to it in the same one
                             show("Nachricht empfangen.", true)
                             answerSoon(key, times.answer)
                         }
@@ -191,7 +213,11 @@ class TonGespraech(
     private fun sound(began: Boolean) {
         incoming = began
         if (began && sending != null && !playing) after("antwort", times.wait) { silence() }            // that may be the answer
-        if (sending == null && coming == null && !playing && !preparing && "bestaetigen" !in timers) show(if (began) "Ein Ton kommt an …" else "Hört zu …", began)
+        if (sending == null && coming == null && !playing && !preparing && "bestaetigen" !in timers) {
+            if (began) show("Ein Ton kommt an …", true)
+            else if (begun) show("Hört zu …", false)                // „Angekommen.“ stays (Michelle 26.12.)
+            begun = began
+        }
     }
 
     private fun answerSoon(key: Key, ms: Long) = after("bestaetigen", ms) { answer(key) }
@@ -215,6 +241,8 @@ class TonGespraech(
         val going = sending ?: return
         if (playing || event.epoch != going.sound.epoch || event.counter != going.sound.counter) return
         timers.remove("antwort")?.invoke()
+        partner = event.epoch
+        going.epochs = listOf(event.epoch)
         val again = going.sound.parts.indices.filter { event.missing.toInt() shr it and 1 == 1 }
         when {
             again.isEmpty() -> finish(going, true)
