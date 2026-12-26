@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.18/LiChat-1.0.18.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.18<br>
-  <sub>SHA-256 62028925478b8faa5a21ba667124891a6253af750cbec3724776c8c093ac145a</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.18"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.18<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.19/LiChat-1.0.19.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.19<br>
+  <sub>SHA-256 91e4c20cf0cf809d1209ebc5c0df345437ceffc2e42f57063d8b8fcff21a2305</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.19"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.19<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -98,6 +98,8 @@ cd android && ./gradlew assembleRelease                # Android-App
 ## Lizenz
 
 GNU General Public License, Version 3 ([LICENSE](LICENSE)) für Server, Kern, Ubuntu- und Android-App.
+Die Paletten unter „Weitere Farben“ stammen aus dem GNOME-Terminal [Ptyxis](https://gitlab.gnome.org/chergert/ptyxis)
+(GPL-3.0-or-later), umgerechnet für Sprechblasen.
 Der Verlauf dieses Repos wurde bereinigt, um private Daten zu schützen.
 
 ---

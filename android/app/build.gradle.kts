@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.veritasx1.lichat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.0.18"
+        versionCode = 21
+        versionName = "1.0.19"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -74,6 +74,8 @@ android {
         "../../../LiMaterial/kern/src",
         "../../../LiMaterial/compose/src",
     )
+    // The colour combinations (card e18e7a37), the same file as on Ubuntu
+    sourceSets["main"].assets.srcDir("../../shared/farben")
 
     buildFeatures {
         compose = true

@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 25. Dezember 2026 (Android und Ubuntu 1.0.18) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.19) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 

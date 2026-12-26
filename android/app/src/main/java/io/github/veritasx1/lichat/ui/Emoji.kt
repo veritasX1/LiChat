@@ -157,16 +157,16 @@ fun EmojiPicker(onPick: (String) -> Unit, modifier: Modifier = Modifier) {
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Column(modifier.clip(RoundedCornerShape(16.dp)).background(colors.cell).clickable(enabled = false) {}.padding(10.dp)) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.fill).padding(horizontal = 10.dp, vertical = 8.dp)) {
-            BasicTextField(query, { query = it }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Done), textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.blue),
+            BasicTextField(query, { query = it }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Done), textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
                 // „Fertig“ closes the keyboard and leaves the picker open (like iOS)
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { keyboard?.hide() }),
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Emoji suchen" },
-                decorationBox = { inner -> if (query.isEmpty()) BasicText("Emoji suchen", style = style(17f, 400, colors.tertiary)); inner() })
+                decorationBox = { inner -> if (query.isEmpty()) BasicText("Emoji suchen", style = style(17f, 400, colors.placeholder)); inner() })
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
             (listOf(-1 to "🕘") + EMOJI_CATEGORIES.mapIndexed { i, c -> i to c.symbol }).forEach { (i, symbol) ->
                 BasicText(symbol, style = style(22f).copy(textAlign = TextAlign.Center),
-                    modifier = Modifier.size(40.dp).clip(CircleShape).background(if (category == i) colors.blue.copy(alpha = 0.2f) else Color.Transparent)
+                    modifier = Modifier.size(40.dp).clip(CircleShape).background(if (category == i) colors.accent.copy(alpha = 0.2f) else Color.Transparent)
                         .clickable { category = i; query = "" }.padding(top = 6.dp)
                         .semantics { contentDescription = if (i == -1) "Zuletzt benutzt" else EMOJI_CATEGORIES[i].name })
             }

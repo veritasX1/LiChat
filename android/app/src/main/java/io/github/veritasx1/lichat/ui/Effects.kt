@@ -243,12 +243,12 @@ fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
                 var peeking by androidx.compose.runtime.remember(chosen, replay) { mutableStateOf(false) }
                 LaunchedEffect(peeking) { if (peeking) { kotlinx.coroutines.delay(3000); peeking = false } }
                 val ink = if (chosen == "tinte") rememberInk(peeking) else null
-                androidx.compose.foundation.text.BasicText(text, style = style(17f, 400, if (ink == null || ink.letters) Color.White else Color.Transparent), maxLines = 6,
+                androidx.compose.foundation.text.BasicText(text, style = style(17f, 400, if (ink == null || ink.letters) colors.onMine else Color.Transparent), maxLines = 6,
                     onTextLayout = { ink?.layout = it },
                     modifier = Modifier.bubbleEffect(chosen, "vorschau").textEffect(chosen)
-                        .clip(RoundedCornerShape(18.dp)).background(colors.blue)
+                        .clip(RoundedCornerShape(18.dp)).background(colors.mine)
                         .then(if (ink != null) Modifier.clickable { peeking = !peeking } else Modifier).padding(horizontal = 12.dp, vertical = 7.dp)
-                        .then(if (ink != null) Modifier.ink(ink, listOf(androidx.compose.ui.text.TextRange(0, text.length)), Color.White) else Modifier)
+                        .then(if (ink != null) Modifier.ink(ink, listOf(androidx.compose.ui.text.TextRange(0, text.length)), colors.onMine) else Modifier)
                         .semantics { contentDescription = "Vorschau: $text mit ${io.github.veritasx1.lichat.core.EFFECTS[chosen]}" })
             }
             androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().heightIn(max = maxOf(room - 140.dp, room / 2))
@@ -268,10 +268,10 @@ fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
                     .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onCancel).semantics { contentDescription = "Abbrechen" },
                     contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, Color.White, 18.dp) }
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                androidx.compose.foundation.layout.Box(Modifier.size(44.dp).clip(CircleShape).background(colors.blue)
+                androidx.compose.foundation.layout.Box(Modifier.size(44.dp).clip(CircleShape).background(colors.mine)
                     .clickable(role = androidx.compose.ui.semantics.Role.Button) { onSend(chosen) }
                     .semantics { contentDescription = "Mit ${io.github.veritasx1.lichat.core.EFFECTS[chosen]} senden" },
-                    contentAlignment = Alignment.Center) { GlyphIcon(Glyph.ArrowUp, Color.White, 22.dp) }
+                    contentAlignment = Alignment.Center) { GlyphIcon(Glyph.ArrowUp, colors.onMine, 22.dp) }
             }
         }
         if (chosen in SCREEN_EFFECTS) ScreenEffect(chosen, replay) {}

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsOff
@@ -334,7 +336,7 @@ httpd.serve_forever()
         compose.onNodeWithText("Zurücksetzen").performClick()
         org.junit.Assert.assertEquals("bernd", reset)
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Bild")).performClick()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Foto, tippen zum Schließen")).assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Schließen")).assertIsDisplayed()
         erika.setContactPicture("bernd", null)
     }
 
@@ -1147,4 +1149,96 @@ httpd.serve_forever()
 
     @Test
     fun explain() = shot("8-erklaerung") { ChatList(erika, 0, emptyMap(), null, false, {}, {}, {}, {}); Explain({}, {}) }
+
+    /** Card e18e7a37: every own combination and some of the palettes, light and dark. */
+    @Test
+    fun colourCombinations() {
+        val schemes = io.github.veritasx1.lichat.ui.Schemes.of(org.robolectric.RuntimeEnvironment.getApplication())
+        var look by androidx.compose.runtime.mutableStateOf("blau" to false)
+        var page by androidx.compose.runtime.mutableStateOf(0)
+        compose.setContent {
+            CompositionLocalProvider(LocalPalette provides io.github.veritasx1.lichat.ui.paletteFor(org.robolectric.RuntimeEnvironment.getApplication(), look.first, look.second)) {
+                when (page) {
+                    0 -> ChatList(erika, 0, mapOf(group to 1), null, true, {}, {}, {}, {})
+                    1 -> ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> })
+                    2 -> SettingsScreen(erika, true, false, {}, {}, {}, {})
+                    else -> io.github.veritasx1.lichat.ui.LookScreen("auto", look.first, look.second, {}, {}, {})
+                }
+            }
+        }
+        for (id in schemes.own.map { it.id } + schemes.more.filterIndexed { i, _ -> i % 35 == 3 }.map { it.id }) for (dark in listOf(false, true)) for (p in 0..3) {
+            look = id to dark; page = p
+            compose.waitForIdle()
+            if (out != null) captureScreenRoboImage("$out/farben/$id-${if (dark) "dunkel" else "hell"}-$p.png")
+        }
+    }
+
+    @Test
+    fun lookPage() {
+        var mode by androidx.compose.runtime.mutableStateOf("auto")
+        var chosen by androidx.compose.runtime.mutableStateOf("blau")
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        compose.setContent {
+            CompositionLocalProvider(LocalPalette provides io.github.veritasx1.lichat.ui.paletteFor(context, chosen, mode == "dunkel")) {
+                io.github.veritasx1.lichat.ui.LookScreen(mode, chosen, mode == "dunkel", { mode = it }, { chosen = it }, {})
+            }
+        }
+        compose.onNodeWithText("Dunkel").performClick()
+        assertEquals("dunkel", mode)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Petrol")).performClick()
+        assertEquals("petrol", chosen)
+        val list = compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
+        list.performScrollToNode(androidx.compose.ui.test.hasText("Weitere Farben anzeigen"))
+        compose.onNodeWithText("Weitere Farben anzeigen").performClick()
+        list.performScrollToNode(androidx.compose.ui.test.hasContentDescription("Palette suchen"))
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Palette suchen")).performTextInput("dracula")
+        compose.waitForIdle()
+        list.performScrollToNode(androidx.compose.ui.test.hasContentDescription("Dracula"))
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Dracula")).performClick()
+        assertEquals("ptyxis-dracula", chosen)
+        if (out != null) captureScreenRoboImage("$out/farben/seite-suche.png")
+    }
+
+    /** Olaf 26.12.: the own name was lost without the keyboard's ✓ – kept on leaving the fields, the page or LiChat, sent once. */
+    @Test
+    fun namesAreKeptOnLeaving() {
+        val sent = mutableListOf<String>()
+        var page by androidx.compose.runtime.mutableStateOf("einstellungen")
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            val registry = androidx.lifecycle.LifecycleRegistry.createUnsafe(this)
+            override val lifecycle get() = registry
+        }
+        owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+        @Suppress("DEPRECATION")
+        compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false), androidx.compose.ui.platform.LocalLifecycleOwner provides owner) {
+            when (page) {
+                "einstellungen" -> SettingsScreen(erika, false, false, {}, {}, {}, {}, onName = { f, l -> sent += "$f|$l" })
+                "gruppe" -> Details(erika, group, 0, {}, {}, io.github.veritasx1.lichat.ui.GroupActions(rename = { sent += it }))
+            }
+        } }
+        fun field(name: String) = compose.onNode(androidx.compose.ui.test.hasContentDescription(name) and androidx.compose.ui.test.hasSetTextAction())
+        field("Vorname").performTextInput("Erika")
+        field("Nachname").performTextInput("Mustermann")
+        compose.waitForIdle()
+        assertEquals("zwischen den Feldern noch nichts", emptyList<String>(), sent)
+        compose.onNodeWithText("Mustermann").performImeAction()      // ✓ leaves the fields
+        compose.waitForIdle()
+        assertEquals(listOf("Erika|Mustermann"), sent)
+        page = "liste"; compose.waitForIdle()
+        assertEquals("beim Schließen nicht noch einmal", 1, sent.size)
+        sent.clear(); page = "einstellungen"; compose.waitForIdle()
+        page = "liste"; compose.waitForIdle()
+        assertEquals("ohne Änderung nichts", emptyList<String>(), sent)
+        page = "einstellungen"; compose.waitForIdle()
+        field("Vorname").performTextInput("Max")
+        compose.waitForIdle()
+        compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
+        assertEquals("im Hintergrund", listOf("Max|"), sent)
+        page = "liste"; compose.waitForIdle()
+        assertEquals("nicht zweimal", 1, sent.size)
+        sent.clear(); page = "gruppe"; compose.waitForIdle()
+        field("Gruppenname").performTextInput("Neu ")
+        page = "liste"; compose.waitForIdle()
+        assertEquals(1, sent.size); assertTrue(sent[0], "Neu" in sent[0])
+    }
 }

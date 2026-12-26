@@ -81,6 +81,16 @@ object Settings {
     /** 9f07ed48: look for updates on lisoftware.de by itself (release build only) – on by default, like Signal's APK. */
     fun updates(context: Context) = prefs(context).getBoolean("updates", true)
     fun setUpdates(context: Context, on: Boolean) = prefs(context).edit().putBoolean("updates", on).apply()
+    /** Darstellung (e18e7a37), only on this phone: „auto“, „hell“ or „dunkel“, and the colour combination's id. */
+    fun appearance(context: Context) = prefs(context).getString("erscheinungsbild", "auto") ?: "auto"
+    fun setAppearance(context: Context, mode: String) {
+        prefs(context).edit().putString("erscheinungsbild", mode).apply()
+        // Android 12+: the start window and the system's dialogs follow too – for LiChat alone, the phone's setting stays
+        if (Build.VERSION.SDK_INT >= 31) context.getSystemService(android.app.UiModeManager::class.java)?.setApplicationNightMode(
+            when (mode) { "hell" -> android.app.UiModeManager.MODE_NIGHT_NO; "dunkel" -> android.app.UiModeManager.MODE_NIGHT_YES; else -> android.app.UiModeManager.MODE_NIGHT_AUTO })
+    }
+    fun colors(context: Context) = prefs(context).getString("farben", "blau") ?: "blau"
+    fun setColors(context: Context, id: String) = prefs(context).edit().putString("farben", id).apply()
     fun lockAfter(context: Context) = prefs(context).getInt("sperre_nach", 0)
     fun setLockAfter(context: Context, seconds: Int) = prefs(context).edit().putInt("sperre_nach", seconds).apply()
     /** A lock needs a screen lock on the phone (PIN, pattern, password) – else there is nothing to unlock with. */

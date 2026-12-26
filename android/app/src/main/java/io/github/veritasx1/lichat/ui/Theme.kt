@@ -10,27 +10,135 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.veritasx1.lichat.R
 
+/** One version of a colour combination: ground, text, the others' bubble, my bubble with its text, accent for links and signs. */
+class Shades(val dark: Boolean, val ground: Color, val text: Color, val theirs: Color, val mine: Color, val onMine: Color, val accent: Color)
+
+/** A colour combination of „Darstellung“ (card e18e7a37). Blau has no versions here: it is LiChat's own look. One with a
+ *  single version is used in both appearances; bars and controls then follow whether that version is dark. */
+class Scheme(val id: String, val name: String, val light: Shades?, val dark: Shades?, val foreign: Boolean = false) {
+    fun shades(darkWanted: Boolean) = if (darkWanted) dark ?: light else light ?: dark
+    /** What a preview card shows. */
+    fun preview(darkWanted: Boolean) = shades(darkWanted)
+        ?: Palette(darkWanted).run { Shades(dark, background, label, theirs, mine, onMine, accent) }
+}
+
+/** shared/farben/farben.json, the same file as on Ubuntu: LiChat's own seven and the palettes of the terminal Ptyxis (GPL-3+). */
+class Schemes(json: String) {
+    private val root = org.json.JSONObject(json)
+    private fun read(list: String, foreign: Boolean) = root.getJSONArray(list).let { all -> List(all.length()) { i ->
+        val e = all.getJSONObject(i)
+        fun version(name: String) = e.optJSONObject(name)?.let { v ->
+            fun color(key: String) = Color(0xFF000000 or v.getString(key).drop(1).toLong(16))
+            Shades(name == "dunkel", color("grund"), color("text"), color("fremd"), color("eigen"), color("eigentext"), color("akzent"))
+        }
+        Scheme(e.getString("id"), e.getString("name"), version("hell"), version("dunkel"), foreign)
+    } }
+    val own = read("kombinationen", false)
+    val more = read("paletten", true)
+    fun find(id: String) = own.firstOrNull { it.id == id } ?: more.firstOrNull { it.id == id } ?: own.first()
+
+    companion object {
+        @Volatile private var loaded: Schemes? = null
+        fun of(context: android.content.Context) = loaded
+            ?: Schemes(context.assets.open("farben.json").use { it.readBytes().decodeToString() }).also { loaded = it }
+    }
+}
+
+/** The palette for a chosen combination; with Blau the file is not even read. */
+fun paletteFor(context: android.content.Context, id: String, darkWanted: Boolean): Palette {
+    if (id == "blau") return Palette(darkWanted)
+    val scheme = Schemes.of(context).find(id)
+    val shades = scheme.shades(darkWanted) ?: return Palette(darkWanted)
+    return Palette(shades.dark, shades, scheme.foreign)
+}
+
+/** Automatisch, Hell, Dunkel – as stored and as shown. */
+val APPEARANCES = listOf("auto" to "Automatisch", "hell" to "Hell", "dunkel" to "Dunkel")
+
 /** Colors and type like Messages on iOS 18 (no Liquid Glass): Apple's system colors, blue bubbles for LiChat, grey for
- *  the others, Inter (close to SF Pro) – the values of ~/Team/LI-GESTALTUNG.md. */
-class Palette(val dark: Boolean) {
-    val background = if (dark) Color.Black else Color.White
-    val grouped = if (dark) Color.Black else Color(0xFFF2F2F7)
-    val cell = if (dark) Color(0xFF1C1C1E) else Color.White
-    val label = if (dark) Color.White else Color.Black
-    val secondary = if (dark) Color(0x99EBEBF5) else Color(0x993C3C43)
-    val tertiary = if (dark) Color(0x4DEBEBF5) else Color(0x4D3C3C43)
-    val separator = if (dark) Color(0xFF38383A) else Color(0xFFC6C6C8)
+ *  the others, Inter (close to SF Pro) – the values of ~/Team/LI-GESTALTUNG.md. With another combination ground, bars and
+ *  cells are mixed from its ground and the others' bubble, as in linux/lichat/farben.py; warning red, switch green and the
+ *  ⊕ menu stay (on a foreign palette the red only moves as far as it must to be readable). */
+class Palette(val dark: Boolean, private val shades: Shades? = null, foreign: Boolean = false) {
+    /** Another combination than Blau: all text reaches 4.5:1 there. */
+    val tinted = shades != null
+    private fun pick(own: Color, tint: (Shades) -> Color) = if (shades == null) own else tint(shades)
+    private fun between(s: Shades, part: Float) = mixed(s.ground, s.theirs, part)
+
+    val background = pick(if (dark) Color.Black else Color.White) { it.ground }
+    val grouped = pick(if (dark) Color.Black else Color(0xFFF2F2F7)) { if (dark) it.ground else between(it, 0.6f) }
+    val cell = pick(if (dark) Color(0xFF1C1C1E) else Color.White) { if (dark) between(it, 0.7f) else Color.White }
+    /** The others' bubbles. */
+    val theirs = pick(if (dark) Color(0xFF26252A) else Color(0xFFE9E9EB)) { it.theirs }
+    /** Tool bars (matt, the same as LiMail and LiCal). */
+    val bar = pick(if (dark) Color(0xFF121212) else Color(0xFFF9F9F9)) { between(it, if (dark) 0.35f else 0.25f) }
     val fill = if (dark) Color(0x3D767680) else Color(0x1F767680)
-    val blue = if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
-    val red = if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
+    /** Everything text stands on, the grey of search fields included. */
+    val surfaces = listOf(background, grouped, cell, theirs, bar).let { all -> all + listOf(background, grouped, cell).map { over(fill, it) } }
+
+    val label = pick(if (dark) Color.White else Color.Black) { readable(it.text, surfaces) }
+    val secondary = pick(if (dark) Color(0x99EBEBF5) else Color(0x993C3C43)) { quieter(label, it.ground, surfaces) }
+    val tertiary = pick(if (dark) Color(0x4DEBEBF5) else Color(0x4D3C3C43)) { label.copy(alpha = 0.3f) }
+    /** The words in an empty field. */
+    val placeholder = if (tinted) secondary else tertiary
+    val separator = pick(if (dark) Color(0xFF38383A) else Color(0xFFC6C6C8)) { mixed(it.theirs, label, 0.12f) }
+    /** Links, text buttons, signs, the unread dot, the cursor. */
+    val accent = pick(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) { it.accent }
+    /** My bubbles and filled buttons; [onMine] stands on it – white, on many palettes black. */
+    val mine = pick(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) { it.mine }
+    val onMine = pick(Color.White) { it.onMine }
+    /** The accent where the ground is black in both appearances (Markieren). */
+    val accentOnBlack = if (tinted) readable(accent, listOf(Color.Black)) else accent
+    /** ✓✓ „gelesen“: a grey accent (Graphit) would look like „zugestellt“, so there it stays blue. */
+    val read = if (tinted && maxOf(accent.red, accent.green, accent.blue) - minOf(accent.red, accent.green, accent.blue) < 0.16f)
+        (if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) else accent
+    val red = (if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)).let { if (foreign) readable(it, surfaces) else it }
     val green = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
     val orange = if (dark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
-    /** The others' bubbles. */
-    val theirs = if (dark) Color(0xFF26252A) else Color(0xFFE9E9EB)
-    /** Tool bars (matt, the same as LiMail and LiCal). */
-    val bar = if (dark) Color(0xFF121212) else Color(0xFFF9F9F9)
+    /** A pressed row. */
+    val pressed = pick(if (dark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6)) { mixed(it.theirs, label, 0.1f) }
     val avatarTop = Color(0xFFA5ABB8)
     val avatarBottom = Color(0xFF858994)
+
+    /** Quieter text in a bubble: outside of Blau it keeps its full colour, or it falls below 4.5:1. */
+    fun quiet(mine: Boolean, alpha: Float) = (if (mine) onMine else label).let { if (tinted) it else it.copy(alpha = alpha) }
+    /** A patch under text in a bubble (code, 1,5×) – away from the text's colour, so it stays readable. */
+    fun patch(mine: Boolean, alpha: Float): Color {
+        val text = if (mine) onMine else label
+        return if (!tinted) text.copy(alpha = alpha) else (if (luminance(text) > 0.18f) Color.Black else Color.White).copy(alpha = alpha)
+    }
+}
+
+/** Straight between two sRGB colours. */
+fun mixed(a: Color, b: Color, part: Float) =
+    Color(a.red + (b.red - a.red) * part, a.green + (b.green - a.green) * part, a.blue + (b.blue - a.blue) * part)
+
+fun over(top: Color, below: Color) = mixed(below, top.copy(alpha = 1f), top.alpha)
+
+private fun luminance(c: Color): Float {
+    fun part(v: Float) = if (v <= 0.03928f) v / 12.92f else Math.pow((v + 0.055) / 1.055, 2.4).toFloat()
+    return 0.2126f * part(c.red) + 0.7152f * part(c.green) + 0.0722f * part(c.blue)
+}
+
+/** Contrast as in WCAG 2, 1 to 21. */
+fun contrast(a: Color, b: Color): Float {
+    val x = luminance(a); val y = luminance(b)
+    return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f)
+}
+
+private const val READABLE = 4.5f
+
+/** [color], moved towards white or black only as far as it takes to be readable on all [grounds]. */
+fun readable(color: Color, grounds: List<Color>): Color {
+    val pole = listOf(Color.White, Color.Black).maxBy { p -> grounds.minOf { contrast(p, it) } }
+    for (i in 0..50) mixed(color, pole, i / 50f).let { c -> if (grounds.all { contrast(c, it) >= READABLE }) return c }
+    return pole
+}
+
+/** The secondary text: [label] moved up to 40 % towards the ground, as far as it stays readable. */
+fun quieter(label: Color, ground: Color, grounds: List<Color>): Color {
+    for (i in 20 downTo 1) mixed(label, ground, i / 50f).let { c -> if (grounds.all { contrast(c, it) >= READABLE }) return c }
+    return label
 }
 
 val LocalPalette = staticCompositionLocalOf { Palette(false) }

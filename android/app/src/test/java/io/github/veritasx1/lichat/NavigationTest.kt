@@ -12,6 +12,7 @@ class NavigationTest {
         assertEquals(listOf(Page.List, Page.Chat("a")), stack(Page.Chat("a")))
         assertEquals(listOf(Page.List, Page.Chat("a"), Page.Info("a")), stack(Page.Info("a")))
         assertEquals(listOf(Page.List, Page.Settings), stack(Page.Settings))
+        assertEquals(listOf(Page.List, Page.Settings, Page.Look), stack(Page.Look))
         assertEquals(listOf(Page.List), stack(Page.New))
     }
 

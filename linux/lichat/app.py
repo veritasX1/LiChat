@@ -31,8 +31,9 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango, PangoCairo  # noqa: E402
 
+from . import farben  # noqa: E402
 from .calc import suggestion  # noqa: E402
 from .formatting import formatted, preview_text  # noqa: E402
 from .ink import InkBubble, seconds_shown  # noqa: E402
@@ -50,7 +51,7 @@ AUTOSTART = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") /
 # phone (Olaf 09.10. 19:16: „einverstanden“). True opens them here too, in memory only, never as a file.
 ONCE_ON_DESKTOP = False
 
-DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False}
+DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False, "erscheinungsbild": "auto", "farben": "blau"}
 GAP = 15 * 60          # a time stamp over the bubbles after this much quiet (like Messages)
 BUBBLE_PIXELS = 720    # the longer side of a photo kept for its bubble
 IMAGES_KEPT = 40       # photos of other chats that stay ready after a switch
@@ -62,10 +63,32 @@ def data_folder():
     return base / "lichat" / "konto"
 
 
+quote_alpha = 70       # quotes in a bubble are a little paler; outside of Blau not, or they fall below 4.5:1
+colors_css = None       # the provider with the values of style.css's colours (farben.py)
+
+
 def load_css():
+    global colors_css
+    colors_css = Gtk.CssProvider()
+    show_colors("blau", Adw.StyleManager.get_default().get_dark())
     provider = Gtk.CssProvider()
     provider.load_from_path(str(HERE / "style.css"))
-    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    for p in (colors_css, provider):
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def show_colors(key, dark):
+    """The chosen combination, at once and for LiChat only."""
+    global quote_alpha
+    quote_alpha = 70 if farben.tones(key, dark) is None else 100
+    css = farben.css(key, dark, variables=(Adw.get_major_version(), Adw.get_minor_version()) >= (1, 6))
+    colors_css.load_from_data(css, -1) if Gtk.get_minor_version() < 12 else colors_css.load_from_string(css)
+
+
+def lc(widget, name):
+    """A named colour of style.css, for what is drawn by hand."""
+    found, color = widget.get_style_context().lookup_color(name)
+    return (color.red, color.green, color.blue) if found else (0.0, 0.48, 1.0)
 
 
 def initials(name):
@@ -272,7 +295,7 @@ def bubble_markup(text, revealed=False, covered=False, alpha=1):
         for tag in tags:
             piece = f"<{tag}>{piece}</{tag}>"
         if "zitat" in here:
-            piece = f'<span alpha="70%">{piece}</span>'
+            piece = f'<span alpha="{quote_alpha}%">{piece}</span>'
         if "spoiler" in here and not revealed:
             piece = f'<span fgalpha="{alpha}" underline="none">{piece}</span>'
         if link is not None:
@@ -283,7 +306,74 @@ def bubble_markup(text, revealed=False, covered=False, alpha=1):
     return "".join(out)
 
 
-def typing_dots(dark=False, group=False):
+def redraw(widget):
+    """What is drawn by hand (ticks, waves, dots) does not notice new colours by itself."""
+    if isinstance(widget, Gtk.DrawingArea):
+        widget.queue_draw()
+    child = widget.get_first_child()
+    while child is not None:
+        redraw(child)
+        child = child.get_next_sibling()
+
+
+class LookCard(Gtk.Button):
+    """Darstellung (e18e7a37): a small conversation in a combination's own colours, its name below, the chosen one checked."""
+
+    def __init__(self, on_choose):
+        super().__init__(css_classes=["flat", "lichat-look-card"])
+        self.key, self.colors = "blau", None
+        self.chosen = False
+        self.area = Gtk.DrawingArea(content_width=92, content_height=62, hexpand=True)
+        self.area.set_draw_func(self.draw)
+        self.name = Gtk.Label(ellipsize=Pango.EllipsizeMode.END, max_width_chars=16)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        box.append(self.area)
+        box.append(self.name)
+        self.set_child(box)
+        self.connect("clicked", lambda *_: on_choose(self.key))
+
+    def show(self, key, chosen, dark):
+        self.key = key
+        self.mark(chosen, dark)
+
+    def mark(self, chosen, dark):
+        combination = farben.find(self.key)
+        self.chosen, self.colors = self.key == chosen, farben.preview(combination, dark)
+        self.name.set_label(("✓ " if self.chosen else "") + combination["name"])
+        self.set_tooltip_text(combination["name"])
+        self.update_property([Gtk.AccessibleProperty.LABEL], [combination["name"] + (", ausgewählt" if self.chosen else "")])
+        (self.add_css_class if self.chosen else self.remove_css_class)("lichat-look-on")
+        self.area.queue_draw()
+
+    def draw(self, area, cr, w, h):
+        ground, text, theirs, mine, on_mine = (tuple(v / 255 for v in c) for c in self.colors)
+
+        def plate(x, y, width, height, radius):
+            cr.new_sub_path()
+            for cx, cy, turn in ((x + width - radius, y + radius, -1), (x + width - radius, y + height - radius, 0),
+                                 (x + radius, y + height - radius, 1), (x + radius, y + radius, 2)):
+                cr.arc(cx, cy, radius, turn * math.pi / 2, (turn + 1) * math.pi / 2)
+            cr.close_path()
+        plate(1, 1, w - 2, h - 2, 9)
+        cr.set_source_rgb(*ground)
+        cr.fill_preserve()
+        cr.set_source_rgba(*(lc(area, "lc_accent") if self.chosen else (0.5, 0.5, 0.5)), 1 if self.chosen else 0.35)
+        cr.set_line_width(2 if self.chosen else 1)
+        cr.stroke()
+        for words, back, fore, right, y in (("Kommst du?", theirs, text, False, 8), ("Ja, gleich!", mine, on_mine, True, 33)):
+            layout = area.create_pango_layout(words)
+            layout.set_font_description(Pango.FontDescription("Inter 8"))
+            wide, tall = layout.get_pixel_size()
+            x = w - wide - 24 if right else 8
+            plate(x, y, wide + 16, 21, 10)
+            cr.set_source_rgb(*back)
+            cr.fill()
+            cr.set_source_rgb(*fore)
+            cr.move_to(x + 8, y + (21 - tall) / 2)
+            PangoCairo.show_layout(cr, layout)
+
+
+def typing_dots(dark=False, group=False, tones=None):
     """„… tippt“ as Olaf chose it (884f7c8a): alone a thought bubble – the wave in a grey capsule with two small circles at
     its lower left; in a group a smaller wave (the line „X schreibt …“ above it comes from the window). The wave: each dot
     in turn darker (#B0B2B4 → #606060) and ~38 % bigger, peaks at 380/580/760 ms, a cycle of 1.84 s with a rest. Without
@@ -293,6 +383,9 @@ def typing_dots(dark=False, group=False):
     capsule = (0.15, 0.145, 0.165) if dark else (0.925, 0.925, 0.925)
     rest = (0.42, 0.42, 0.45) if dark else (0.69, 0.70, 0.71)
     peak = (0.90, 0.90, 0.92) if dark else (0.376, 0.376, 0.376)
+    if tones:      # another combination than Blau (e18e7a37): the others' bubble and its text
+        capsule, text = (tuple(v / 255 for v in tones[k]) for k in ("theirs", "text"))
+        rest, peak = (tuple(c + (t - c) * part for c, t in zip(capsule, text)) for part in (0.35, 0.8))
     moving = Gtk.Settings.get_default().get_property("gtk-enable-animations")
     start = GLib.get_monotonic_time()
 
@@ -337,7 +430,7 @@ def list_typing(label):
         selected = (row_of := area.get_ancestor(Gtk.ListBoxRow)) is not None and row_of.is_selected()
         for i, top in enumerate((380, 580, 760)):
             strength = max(0.0, 1 - abs(t - top) / 200) if moving else 0.5 - 0.5 * math.cos(2 * math.pi * t / 1840)
-            cr.set_source_rgba(*((1.0, 1.0, 1.0) if selected else (0.0, 0.48, 1.0)), 0.45 + 0.55 * strength)
+            cr.set_source_rgba(*lc(area, "lc_on_mine" if selected else "lc_accent"), 0.45 + 0.55 * strength)
             cr.arc(4 + i * 9, h / 2 - (3 * strength if moving else 0), 3, 0, 2 * math.pi)
             cr.fill()
     area.set_draw_func(draw)
@@ -520,6 +613,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.gif_data = {}         # attachment id → GIF bytes (to run on in a rebuilt bubble)
         self.listener = None
         self.settings = self.load_settings()
+        self.following = self.forced = self.wanted = False
+        self.tones = None
         self.connect("close-request", self.on_close)
         manager = Adw.StyleManager.get_default()
         manager.connect("notify::dark", lambda *_: self.follow_appearance())
@@ -554,11 +649,127 @@ class Window(StickerUI, Adw.ApplicationWindow):
         if self.listener:
             self.listener.running = False
 
+    def wants_dark(self):
+        """Dark as chosen, or as the system has it – a palette with one version may still show the other."""
+        return self.wanted
+
+    def light_text(self, mine):
+        """Is the text in this bubble light? (What is drawn by hand there follows it.)"""
+        if self.tones is None:
+            return mine or self.has_css_class("lichat-dark")
+        return farben.luminance(self.tones["on_mine" if mine else "text"]) > 0.18
+
     def follow_appearance(self):
-        if Adw.StyleManager.get_default().get_dark():
-            self.add_css_class("lichat-dark")
-        else:
-            self.remove_css_class("lichat-dark")
+        """Darstellung (e18e7a37): the appearance is forced for LiChat alone, the system's setting is never touched."""
+        manager, mode, key = Adw.StyleManager.get_default(), self.settings["erscheinungsbild"], self.settings["farben"]
+        if self.following:
+            return            # our own set_color_scheme below
+        self.following = True
+        if mode == "auto" and self.forced:
+            manager.set_color_scheme(Adw.ColorScheme.DEFAULT)      # first the system's own answer
+        self.wanted = wanted = manager.get_dark() if mode == "auto" else mode == "dunkel"
+        dark = farben.is_dark(key, wanted)
+        # A palette with one version decides itself; „Automatisch“ stays open to the system otherwise.
+        self.forced = mode != "auto" or dark != wanted
+        if self.forced:
+            manager.set_color_scheme(Adw.ColorScheme.FORCE_DARK if dark else Adw.ColorScheme.FORCE_LIGHT)
+        self.following = False
+        (self.add_css_class if dark else self.remove_css_class)("lichat-dark")
+        self.tones = farben.tones(key, wanted)
+        show_colors(key, wanted)
+        if getattr(self, "list", None) is not None and self.account is not None:
+            self.fill_list()                 # „Entwurf:“ and „Angeheftet“ carry their colour in the text
+            self.show_pinned()
+        redraw(self)
+
+    def choose_look(self, name, value):
+        before = quote_alpha
+        self.set_setting(name, value)
+        self.follow_appearance()
+        if quote_alpha != before and self.account is not None and self.current:
+            self.show_conversation()         # the quotes' paleness is part of the text
+
+    def show_look(self):
+        """Einstellungen › Darstellung: appearance, LiChat's own combinations, the many palettes with a search."""
+        dialog = Adw.Dialog(title="Darstellung", content_width=780, content_height=620)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=18, margin_end=18, margin_top=6, margin_bottom=18)
+        modes = Gtk.Box(css_classes=["linked"], halign=Gtk.Align.CENTER)
+        first = None
+        for key, name in farben.APPEARANCES:
+            button = Gtk.ToggleButton(label=name, active=self.settings["erscheinungsbild"] == key, group=first, width_request=120)
+            first = first or button
+            button.connect("toggled", lambda b, k=key: b.get_active() and (self.choose_look("erscheinungsbild", k), refresh()))
+            modes.append(button)
+        page.append(modes)
+        note = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, css_classes=["lichat-subtitle"])
+        page.append(note)
+        cards = []
+
+        def refresh():
+            chosen = farben.find(self.settings["farben"])
+            single = farben.is_foreign(chosen) and not ("hell" in chosen and "dunkel" in chosen)
+            note.set_label(f"„{chosen['name']}“ gibt es nur in einer Fassung – sie gilt in Hell und Dunkel." if single
+                           else "Gilt nur für LiChat auf diesem Rechner. Automatisch folgt dem System.")
+            for card in cards:
+                card.mark(self.settings["farben"], self.wants_dark())
+
+        def grid(model):
+            factory = Gtk.SignalListItemFactory()
+
+            def setup(_factory, item):
+                card = LookCard(lambda key: (self.choose_look("farben", key), refresh()))
+                cards.append(card)
+                item.set_child(card)
+                item.set_activatable(False)
+                item.set_selectable(False)
+                item.set_focusable(False)
+
+            factory.connect("setup", setup)
+            factory.connect("bind", lambda _f, item: item.get_child().show(item.get_item().get_string(), self.settings["farben"], self.wants_dark()))
+            factory.connect("teardown", lambda _f, item: item.get_child() in cards and cards.remove(item.get_child()))
+            return Gtk.GridView(model=Gtk.NoSelection(model=model), factory=factory, min_columns=2, max_columns=6, css_classes=["lichat-look-grid"])
+
+        own, more = farben.table()
+        flow = Gtk.FlowBox(min_children_per_line=3, max_children_per_line=7, homogeneous=True, selection_mode=Gtk.SelectionMode.NONE)
+        for combination in own:
+            card = LookCard(lambda key: (self.choose_look("farben", key), refresh()))
+            card.show(combination["id"], self.settings["farben"], self.wants_dark())
+            cards.append(card)
+            flow.append(card)
+            card.get_parent().set_focusable(False)
+        page.append(flow)
+        shown = Gtk.StringList.new([c["id"] for c in more])
+        search = Gtk.SearchEntry(placeholder_text="Palette suchen")
+        search.connect("search-changed", lambda e: shown.splice(0, shown.get_n_items(), [c["id"] for c in farben.search(e.get_text())]))
+        # only this list scrolls: its cards are built as they come into view
+        scroller = Gtk.ScrolledWindow(child=grid(shown), vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        many = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=farben.is_foreign(farben.find(self.settings["farben"])))
+        many.append(search)
+        many.append(scroller)
+        many.append(Gtk.Label(label=f"{len(more)} Paletten aus dem GNOME-Terminal Ptyxis (GPL-3)", css_classes=["lichat-subtitle"]))
+        toggle = Gtk.Button(css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER)
+
+        def label():
+            toggle.set_label("Weitere Farben ausblenden" if many.get_visible() else "Weitere Farben anzeigen")
+
+        def open_many(*_):
+            many.set_visible(not many.get_visible())
+            label()
+        toggle.connect("clicked", open_many)
+        label()
+        if more:
+            page.append(toggle)
+            page.append(many)
+        view = Adw.ToolbarView(content=page)
+        view.add_top_bar(Adw.HeaderBar())
+        dialog.set_child(view)
+        dialog.many, dialog.palette_search, dialog.palettes, dialog.cards, dialog.more_button = many, search, shown, cards, toggle
+        manager = Adw.StyleManager.get_default()
+        handler = manager.connect_after("notify::dark", lambda *_: refresh())
+        dialog.connect("closed", lambda *_: manager.disconnect(handler))
+        refresh()
+        self.look_dialog = dialog
+        dialog.present(self)
 
     # ------------------------------------------------------------------------------------------ account
 
@@ -939,6 +1150,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         menu = Gio.Menu()
         menu.append("Im Hintergrund empfangen und beim Anmelden starten", "win.hintergrund")
         menu.append("Absender und Text in Mitteilungen zeigen", "win.vorschau")
+        menu.append("Darstellung …", "win.darstellung")
         menu.append("Lesebestätigungen senden", "win.lesebestaetigungen")
         menu.append("Tipp-Anzeige senden", "win.tippanzeige")
         menu.append("Name ändern …", "win.name")
@@ -961,6 +1173,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
         devices_action = Gio.SimpleAction.new("geraete", None)
         devices_action.connect("activate", lambda *_: self.show_devices())
         self.add_action(devices_action)
+        look = Gio.SimpleAction.new("darstellung", None)
+        look.connect("activate", lambda *_: self.show_look())
+        self.add_action(look)
         name_action = Gio.SimpleAction.new("name", None)
         name_action.connect("activate", lambda *_: self.edit_name())
         self.add_action(name_action)
@@ -1306,7 +1521,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 line = Gtk.Label(label=preview, css_classes=["lichat-preview"], xalign=0, wrap=True, lines=2,
                                  ellipsize=Pango.EllipsizeMode.END, max_width_chars=30, natural_wrap_mode=Gtk.NaturalWrapMode.WORD)
                 if drafted:
-                    line.set_markup(f'<span foreground="#ff3b30">Entwurf:</span> {GLib.markup_escape_text(' '.join(self.account.draft(cid).split()))}')     # one line, breaks as spaces (Michelle)
+                    line.set_markup(f'<span foreground="{farben.named(self.settings["farben"], self.wants_dark())["lc_red"]}">Entwurf:</span> {GLib.markup_escape_text(' '.join(self.account.draft(cid).split()))}')     # one line, breaks as spaces (Michelle)
                 text.append(line)
             box.append(text)
             row.set_child(box)
@@ -1596,7 +1811,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
             # „…“ in a grey bubble, in a group with who it is (card 884f7c8a); gone a few seconds after the last sign.
             if group:
                 self.bubbles.append(Gtk.Label(label=typing_label([self.account.display(u) for u in typing]), css_classes=["lichat-sender"], xalign=0))
-            dots = typing_dots(self.has_css_class("lichat-dark"), group)
+            dots = typing_dots(self.has_css_class("lichat-dark"), group, self.tones)
             dots.update_property([Gtk.AccessibleProperty.LABEL], [f"{', '.join(self.account.display(u) for u in typing)} tippt"])
             self.bubbles.append(dots)
             if self.typing_timer:
@@ -2459,7 +2674,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.pin_bar.set_visible(pinned is not None)
         if pinned is not None:
             label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["lichat-pin-text"])
-            label.set_markup(f'<span foreground="#0a7aff" weight="bold">Angeheftet</span>  {GLib.markup_escape_text(Account.describe(pinned))}')
+            label.set_markup(f'<span foreground="{farben.named(self.settings["farben"], self.wants_dark())["lc_pinned"]}" weight="bold">Angeheftet</span>  {GLib.markup_escape_text(Account.describe(pinned))}')
             self.pin_label.set_child(label)
             self.pin_label.update_property([Gtk.AccessibleProperty.LABEL], [f"Angeheftet: {Account.describe(pinned)}"])
 
@@ -2575,7 +2790,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         if not ranges:
             return label
         ink = InkBubble(label, lambda alpha: bubble_markup(text, alpha is None, whole, alpha or 1), ranges,
-                        self.spoiler_shown(message), lambda: mine or self.has_css_class("lichat-dark"))
+                        self.spoiler_shown(message), lambda: self.light_text(mine))
         self.inks[message.get("mid")] = ink
         return ink
 
@@ -2702,7 +2917,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
     def draw_tick(self, area, cr, width, height, state):
         dark = self.has_css_class("lichat-dark")
         if state == "gelesen":
-            cr.set_source_rgb(*((0.04, 0.52, 1.0) if dark else (0.0, 0.48, 1.0)))
+            cr.set_source_rgb(*lc(area, "lc_read"))
+        elif self.tones:
+            cr.set_source_rgb(*lc(area, "lc_quiet"))
         else:
             cr.set_source_rgba(*((0.92, 0.92, 0.96, 0.6) if dark else (0.24, 0.24, 0.26, 0.6)))
         cr.set_line_cap(1)   # round
@@ -3098,7 +3315,6 @@ class Window(StickerUI, Adw.ApplicationWindow):
             # never heard: a dot beside the time, like Signal
             bubble.append(Gtk.Label(label="●", css_classes=["lichat-unheard"], tooltip_text="Noch nicht angehört"))
         key = info.get("id")
-        light = mine or self.has_css_class("lichat-dark")
 
         def state():
             voice = getattr(self, "voice", None)
@@ -3129,7 +3345,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
             for i, h in enumerate(bars):
                 done = media is not None and (i + 0.5) / len(bars) <= fraction
                 alpha = 0.8 if media is None else (1.0 if done else 0.4)
-                cr.set_source_rgba(*((1, 1, 1) if light else (0.11, 0.11, 0.12)), alpha)
+                cr.set_source_rgba(*((1, 1, 1) if self.light_text(mine) else (0.11, 0.11, 0.12)), alpha)
                 tall = max(2.0, height * h / 31)
                 cr.rectangle(i * step + step * 0.2, (height - tall) / 2, max(1.5, step * 0.6), tall)
                 cr.fill()

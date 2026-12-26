@@ -104,10 +104,20 @@ die Geschwindigkeit wechselt zwischen 1×, 1,5× und 2×.
 
 **Uhrzeiten.** Im Gespräch nach links wischen (Ubuntu: zwei Finger auf dem Touchpad) zeigt die Uhrzeit jeder Nachricht.
 
-**Häkchen.** ◷ wartet, ✓ beim Server, ✓✓ angekommen, blaue ✓✓ gelesen. Gelesen siehst du nur, wenn ihr beide
+**Häkchen.** ◷ wartet, ✓ beim Server, ✓✓ angekommen, farbige ✓✓ gelesen. Gelesen siehst du nur, wenn ihr beide
 Lesebestätigungen eingeschaltet habt (ab Werk aus).
 
 **Schreibt gerade …** zeigt LiChat nur, wenn ihr beide die Tipp-Anzeige eingeschaltet habt (ab Werk aus).
+
+## Darstellung
+
+Einstellungen → Darstellung (Ubuntu: Menü ⋮ → Darstellung).
+
+**Erscheinungsbild.** Automatisch folgt dem Gerät, Hell und Dunkel gelten nur für LiChat.
+
+**Farben.** Sieben eigene Kombinationen, ab Werk Blau. „Weitere Farben anzeigen“ bringt 244 Paletten aus dem
+GNOME-Terminal Ptyxis dazu, mit Suche. Hat eine Palette nur eine Fassung, gilt sie in Hell und Dunkel. Die Wahl bleibt
+auf diesem Gerät, deine Gesprächspartner sehen ihre eigenen Farben.
 
 ## Geräte und Sicherheit
 

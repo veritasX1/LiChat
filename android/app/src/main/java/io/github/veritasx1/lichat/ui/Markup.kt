@@ -187,7 +187,7 @@ fun MarkupEditor(bytes: ByteArray, onCancel: () -> Unit, onDone: (ByteArray) -> 
                     crop = null; if (tool == Tool.Crop) tool = Tool.Pen
                 }
             }
-            TextButton("Fertig", colors.blue, 600) {
+            TextButton("Fertig", colors.accentOnBlack, 600) {
                 val area = if (tool == Tool.Crop) crop else null
                 onDone(Pictures.encode(flatten(image, marks, area)))
             }
@@ -282,7 +282,7 @@ fun MarkupEditor(bytes: ByteArray, onCancel: () -> Unit, onDone: (ByteArray) -> 
         // Colours (not for emoji and crop), then the tools
         if (tool != Tool.Emoji && tool != Tool.Crop) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
             MARKUP_COLORS.forEach { c ->
-                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(c)).border(if (c == color) 3.dp else 1.dp, if (c == color) colors.blue else Color(0x66FFFFFF), CircleShape)
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(c)).border(if (c == color) 3.dp else 1.dp, if (c == color) colors.accentOnBlack else Color(0x66FFFFFF), CircleShape)
                     .clickable { color = c }.semantics { contentDescription = "Farbe" })
             }
         }
@@ -304,12 +304,12 @@ fun MarkupEditor(bytes: ByteArray, onCancel: () -> Unit, onDone: (ByteArray) -> 
     li.material.LiErscheinen(typingAt, li.material.LiAuftrittArt.DIALOG) { at ->
         Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x99000000)), contentAlignment = Alignment.Center) {
             Column(Modifier.liDialogFlaeche().padding(24.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).padding(16.dp)) {
-                BasicTextField(typed, { typed = it }, singleLine = true, textStyle = style(20f, 600, colors.label), cursorBrush = SolidColor(colors.blue),
+                BasicTextField(typed, { typed = it }, singleLine = true, textStyle = style(20f, 600, colors.label), cursorBrush = SolidColor(colors.accent),
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Text" },
-                    decorationBox = { inner -> Box { if (typed.isEmpty()) BasicText("Text", style = style(20f, 400, colors.tertiary)); inner() } })
+                    decorationBox = { inner -> Box { if (typed.isEmpty()) BasicText("Text", style = style(20f, 400, colors.placeholder)); inner() } })
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton("Abbrechen", colors.blue) { typingAt = null }
-                    TextButton("Hinzufügen", colors.blue, 600) {
+                    TextButton("Abbrechen", colors.accent) { typingAt = null }
+                    TextButton("Hinzufügen", colors.accent, 600) {
                         if (typed.isNotBlank()) push(Mark.Label(typed.trim(), at, color, unit * 9))
                         typingAt = null
                     }

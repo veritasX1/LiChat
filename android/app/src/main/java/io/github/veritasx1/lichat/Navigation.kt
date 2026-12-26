@@ -11,6 +11,7 @@ fun parent(page: Page): Page? = when (page) {
     Page.List -> null
     is Page.Chat, Page.New, Page.Settings -> Page.List
     is Page.Info -> Page.Chat(page.cid)
+    Page.Look -> Page.Settings
 }
 
 /** The pages under [page], from the list up – what the back gesture walks through (Page.New is a sheet, not a page). */

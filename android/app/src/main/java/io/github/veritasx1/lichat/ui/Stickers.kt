@@ -244,20 +244,20 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
             .clickable(enabled = false) {}.windowInsetsPadding(WindowInsets.navigationBars)) {
             Box(Modifier.fillMaxWidth().height(52.dp)) {
                 BasicText("Sticker", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
-                Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.blue, 600, onClick = onClose) }
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
             }
             // like iOS 18: „Zuletzt“ and „Meine“ as words, each pack as a round symbol (its first sticker)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEachIndexed { i, label ->
-                    if (i < 2) BasicText(label, style = style(15f, if (i == tab) 600 else 400, if (i == tab) Color.White else colors.label), maxLines = 1,
-                        modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (i == tab) colors.blue else colors.cell)
+                    if (i < 2) BasicText(label, style = style(15f, if (i == tab) 600 else 400, if (i == tab) colors.onMine else colors.label), maxLines = 1,
+                        modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (i == tab) colors.mine else colors.cell)
                             .clickable(role = Role.Tab) { tab = i }.padding(horizontal = 14.dp, vertical = 11.dp))
                     else {
                         val first = packs[i - 2].getJSONArray("sticker").optJSONObject(0)
                         val bytes = remember(first?.optString("id")) { first?.let { runCatching { account.stickers.data(it.getString("id")) }.getOrNull() } }
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(if (i == tab) colors.blue.copy(alpha = 0.25f) else colors.cell)
-                            .border(if (i == tab) 2.dp else 0.dp, if (i == tab) colors.blue else Color.Transparent, CircleShape)
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(if (i == tab) colors.accent.copy(alpha = 0.25f) else colors.cell)
+                            .border(if (i == tab) 2.dp else 0.dp, if (i == tab) colors.accent else Color.Transparent, CircleShape)
                             .clickable(role = Role.Tab) { tab = i }.semantics { contentDescription = "Paket $label" }, contentAlignment = Alignment.Center) {
                             if (bytes != null && first != null) StickerView(bytes, first.optString("mime"), first.getString("id"), Modifier.size(34.dp), animate = false)
                         }
@@ -266,8 +266,8 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 @Composable
-                fun chip(label: String, onClick: () -> Unit) = BasicText(label, style = style(14f, 400, colors.blue), maxLines = 1,
-                    modifier = Modifier.clip(CircleShape).border(1.dp, colors.blue, CircleShape).clickable(role = Role.Button, onClick = onClick)
+                fun chip(label: String, onClick: () -> Unit) = BasicText(label, style = style(14f, 400, colors.accent), maxLines = 1,
+                    modifier = Modifier.clip(CircleShape).border(1.dp, colors.accent, CircleShape).clickable(role = Role.Button, onClick = onClick)
                         .padding(horizontal = 12.dp, vertical = 6.dp))
                 chip("Aus Foto …", onFromPhoto)
                 chip("Dateien …", onImportFiles)
@@ -294,7 +294,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
                         val still = remember(sid, effect) { if (bytes != null && effect != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null }
                         if (still != null && effect != null) EffectSticker(still, effect, Modifier.fillMaxSize(), live = false)
                         else if (bytes != null) StickerView(bytes, entry.optString("mime"), sid, Modifier.fillMaxSize(), animate = false)
-                        if (entry.optBoolean("angeheftet")) BasicText("★", style = style(13f, 600, colors.blue), modifier = Modifier.align(Alignment.TopEnd))
+                        if (entry.optBoolean("angeheftet")) BasicText("★", style = style(13f, 600, colors.accent), modifier = Modifier.align(Alignment.TopEnd))
                     }
                 }
             }
@@ -336,12 +336,12 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
                 BasicText("Signal-Sticker-Link", style = style(17f, 600, colors.label))
                 BasicText("Einen Link wie signal.art/addstickers/#pack_id=… einfügen.", style = style(13f, 400, colors.secondary),
                     modifier = Modifier.padding(vertical = 8.dp))
-                BasicTextField(link, { link = it }, singleLine = true, textStyle = style(15f, 400, colors.label), cursorBrush = SolidColor(colors.blue),
+                BasicTextField(link, { link = it }, singleLine = true, textStyle = style(15f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.fill).padding(10.dp)
                         .semantics { contentDescription = "Signal-Link" })
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                    TextButton("Abbrechen", colors.blue) { linkOpen = false }
-                    TextButton("Weiter", colors.blue, 600, enabled = link.isNotBlank()) { linkOpen = false; onSignal(link.trim()); link = "" }
+                    TextButton("Abbrechen", colors.accent) { linkOpen = false }
+                    TextButton("Weiter", colors.accent, 600, enabled = link.isNotBlank()) { linkOpen = false; onSignal(link.trim()); link = "" }
                 }
             }
         } }
@@ -361,9 +361,9 @@ fun StickerPackPreview(pack: StickerPack, onAdd: () -> Unit, onCancel: () -> Uni
     androidx.activity.compose.BackHandler(onBack = onCancel)
     Column(Modifier.liBlattFlaeche().fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
         Box(Modifier.fillMaxWidth().height(52.dp)) {
-            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.blue, onClick = onCancel) }
+            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
             BasicText("Sticker-Paket", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
-            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Hinzufügen", colors.blue, 600, onClick = onAdd) }
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Hinzufügen", colors.accent, 600, onClick = onAdd) }
         }
         BasicText(pack.name, style = style(22f, 700, colors.label), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
         BasicText(listOfNotNull("${pack.stickers.size} Sticker", pack.author.takeIf { it.isNotEmpty() }?.let { "von $it" },
@@ -399,10 +399,10 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
     }
     Column(Modifier.liBlattFlaeche().fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
         Box(Modifier.fillMaxWidth().height(52.dp)) {
-            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.blue, onClick = onCancel) }
+            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
             BasicText("Eigener Sticker", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) {
-                TextButton("Fertig", colors.blue, 600, enabled = result != null) {
+                TextButton("Fertig", colors.accent, 600, enabled = result != null) {
                     result?.let { onDone(io.github.veritasx1.lichat.core.StickerPictures.webp(it), effect) }
                 }
             }
@@ -423,8 +423,8 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
         // effects like Apple's (and a few more) – only the name travels, the receiver's phone makes it move
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             EFFECT_NAMES.forEach { (key, label) ->
-                BasicText(label, style = style(14f, if (key == effect) 600 else 400, if (key == effect) Color.White else colors.label), maxLines = 1,
-                    modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (key == effect) colors.blue else colors.cell)
+                BasicText(label, style = style(14f, if (key == effect) 600 else 400, if (key == effect) colors.onMine else colors.label), maxLines = 1,
+                    modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (key == effect) colors.mine else colors.cell)
                         .clickable(role = Role.RadioButton) { effect = key }.padding(horizontal = 14.dp, vertical = 11.dp)
                         .semantics { contentDescription = "Effekt $label" })
             }
@@ -433,8 +433,8 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             shapes.forEach { (key, label) ->
-                BasicText(label, style = style(14f, if (key == shape) 600 else 400, if (key == shape) Color.White else colors.label).copy(textAlign = TextAlign.Center),
-                    maxLines = 1, modifier = Modifier.weight(1f).clip(CircleShape).background(if (key == shape) colors.blue else colors.cell)
+                BasicText(label, style = style(14f, if (key == shape) 600 else 400, if (key == shape) colors.onMine else colors.label).copy(textAlign = TextAlign.Center),
+                    maxLines = 1, modifier = Modifier.weight(1f).clip(CircleShape).background(if (key == shape) colors.mine else colors.cell)
                         .clickable(role = Role.RadioButton) { shape = key }.padding(vertical = 9.dp))
             }
         }

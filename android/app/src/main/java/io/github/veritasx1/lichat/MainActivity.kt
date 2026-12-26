@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -47,7 +48,6 @@ import io.github.veritasx1.lichat.ui.Explain
 import io.github.veritasx1.lichat.ui.GroupActions
 import io.github.veritasx1.lichat.ui.LocalPalette
 import io.github.veritasx1.lichat.ui.NewMessage
-import io.github.veritasx1.lichat.ui.Palette
 import io.github.veritasx1.lichat.ui.SettingsScreen
 import io.github.veritasx1.lichat.ui.UPDATE_SUCHT
 import io.github.veritasx1.lichat.ui.SetupScreen
@@ -91,6 +91,7 @@ sealed class Page {
     data object New : Page()
     data class Info(val cid: String) : Page()
     data object Settings : Page()
+    data object Look : Page()
 }
 
 /** The app lock's state (99eea3f7): locked at a cold start and after the chosen time in the background. */
@@ -231,8 +232,16 @@ class MainActivity : ComponentActivity() {
 fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableStateOf(null), vault: KeyVault = KeyVault.Keystore,
               incoming: androidx.compose.runtime.MutableState<Intent?> = mutableStateOf(null)) {
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    // Darstellung (e18e7a37): LiChat's own appearance and colours; a palette with one version decides itself what is dark
+    var appearance by remember { mutableStateOf(Settings.appearance(context)) }
+    var ownName by remember { mutableStateOf<Pair<String, String>?>(null) }     // as typed, until it is stored behind other work
+    var colorsId by remember { mutableStateOf(Settings.colors(context)) }
+    val darkWanted = when (appearance) { "hell" -> false; "dunkel" -> true; else -> isSystemInDarkTheme() }
+    val colors = remember(darkWanted, colorsId) { io.github.veritasx1.lichat.ui.paletteFor(context, colorsId, darkWanted) }
+    val dark = colors.dark
     val window = (context as? ComponentActivity)?.window
+    // Behind the pages (keyboard coming and going): the same ground.
+    if (window != null) LaunchedEffect(colors) { window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colors.background.toArgb())) }
     // The status bar's clock follows the appearance, also when it changes while LiChat is open (Li-Gestaltung).
     if (window != null) SideEffect {
         WindowCompat.getInsetsController(window, window.decorView).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
@@ -687,8 +696,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var linking by remember { mutableStateOf<String?>(null) }
 
     // Pressing answers at once like iOS (card f97a1bd3): small buttons dim, rows turn grey (systemGray4), both fade back.
-    CompositionLocalProvider(LocalPalette provides remember(dark) { Palette(dark) }, androidx.compose.foundation.LocalIndication provides
-        remember(dark) { li.material.LiDruckAnzeige(androidx.compose.ui.graphics.Color(if (dark) 0xFF3A3A3C else 0xFFD1D1D6), dark) }) {
+    CompositionLocalProvider(LocalPalette provides colors, androidx.compose.foundation.LocalIndication provides
+        remember(colors) { li.material.LiDruckAnzeige(colors.pressed, dark) }) {
         val acc = account
         if (acc == null) {
             SetupScreen(busy, problem, linkCode, suggestions = nameSuggestions, scannedInvite = scannedInvite,
@@ -872,8 +881,11 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         leave = { groupWork { acc.leave(p.cid) }; page = Page.Chat(p.cid) },
                     ))
             }
+            Page.Look -> io.github.veritasx1.lichat.ui.LookScreen(appearance, colorsId, darkWanted,
+                onAppearance = { appearance = it; Settings.setAppearance(context, it) },
+                onColors = { colorsId = it; Settings.setColors(context, it) }, onBack = { page = Page.Settings })
             Page.Settings -> {
-                SettingsScreen(acc, preview, unrestricted, onPreview = { preview = it; Settings.setPreview(context, it) },
+                SettingsScreen(acc, preview, unrestricted, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onPreview = { preview = it; Settings.setPreview(context, it) },
                     lock = lockOn, lockAfter = lockAfter, lockPossible = Settings.lockPossible(context),
                     highQuality = hochQualitaet, onHighQuality = { on -> hochQualitaet = on; Settings.setHighQuality(context, on) },
                     updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() }, version = BuildConfig.VERSION_NAME,
@@ -897,7 +909,11 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     onUnrestrict = { askBattery() }, onBack = { page = Page.List }, notifying = notifying,
                     onNotifications = { openNotificationSettings() }, receipts = receipts,
                     onReceipts = { on -> receipts = on; work({ acc.readReceipts = on }) { _, _ -> Hub.changed() } },
-                    onName = { first, last -> work({ acc.setName(first, last) }) { _, error -> problem = error; Hub.changed() } },
+                    ownName = ownName, onName = { first, last ->
+                        val typed = first to last
+                        ownName = typed
+                        work({ acc.setName(first, last) }) { _, error -> if (ownName === typed) ownName = null; problem = error; Hub.changed() }
+                    },
                     typing = typingOn, onTyping = { on -> typingOn = on; work({ acc.typingIndicator = on }) { _, _ -> Hub.changed() } },
                     devices = devices, linking = linking,
                     onAddDevice = { code ->

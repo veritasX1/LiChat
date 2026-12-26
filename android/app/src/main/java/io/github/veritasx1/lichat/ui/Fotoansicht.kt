@@ -158,7 +158,7 @@ fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray
             Box(Modifier.fillMaxWidth().background(colors.background.copy(alpha = 0.92f)).windowInsetsPadding(WindowInsets.statusBars).height(52.dp)) {
                 Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(44.dp).clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Schließen" }, contentAlignment = Alignment.Center) {
-                    GlyphIcon(Glyph.Back, colors.blue, 22.dp)
+                    GlyphIcon(Glyph.Back, colors.accent, 22.dp)
                 }
                 if (foto != null && (foto.von.isNotEmpty() || foto.zeit > 0)) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (foto.von.isNotEmpty()) androidx.compose.foundation.text.BasicText(foto.von, style = style(15f, 600, colors.label), maxLines = 1)
@@ -172,13 +172,13 @@ fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray
             modifier = Modifier.align(Alignment.BottomCenter)) {
             Row(Modifier.fillMaxWidth().background(colors.background.copy(alpha = 0.92f)).windowInsetsPadding(WindowInsets.navigationBars).height(50.dp)
                 .padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Knopf(Glyph.Share, "Teilen", colors.blue) {
+                Knopf(Glyph.Share, "Teilen", colors.accent) {
                     scope.launch {
                         val fehler = runCatching { withContext(Dispatchers.IO) { teilen(context, foto.info, laden) } }.exceptionOrNull()
                         if (fehler != null) hinweis = "Teilen nicht möglich"
                     }
                 }
-                Knopf(Glyph.Save, "In Fotos sichern", colors.blue) {
+                Knopf(Glyph.Save, "In Fotos sichern", colors.accent) {
                     scope.launch {
                         hinweis = if (runCatching { withContext(Dispatchers.IO) { sichern(context, foto.info, laden(foto.info)) } }.isSuccess)
                             "In Fotos gesichert" else "Sichern nicht möglich"
