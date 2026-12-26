@@ -358,6 +358,27 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals(1, tablet.unread(cid))
     }
 
+    /** a9694da5: Erika was offline while Max linked a tablet. What she writes before the next fetch reaches it, too – and what
+     *  came in with that is still told by the standing connection. */
+    @Test
+    fun backAfterABreakAndWritingAtOnce() {
+        val max = person("max"); val erika = person("erika")
+        val cid = max.start(listOf("erika"))
+        erika.fetch()
+        var back = 0
+        erika.standing = { back++ }
+        val tablet = link(max)
+        tablet.fetch()
+        max.send(cid, "Neues Tablet")
+        erika.missed()
+        erika.send(cid, "An beide")
+        assertEquals(1, back)
+        for (device in listOf(max, tablet)) assertTrue(device.fetch().any { it.text == "An beide" })
+        erika.send(cid, "Noch eine")
+        assertEquals("verbunden: nicht noch einmal abholen", 1, back)
+        assertTrue("erzählt, und ohne zu warten", erika.fetch(30).any { it.text == "Neues Tablet" })
+    }
+
     @Test
     fun severalDevices() {
         val phone = person("erika"); val bernd = person("bernd")
@@ -1534,6 +1555,283 @@ a.react("$cid", asked["mid"], "👍")
         assertTrue(here.busy && a.last().startsWith("Verbindung weg"))
         erika.fetch()
         assertEquals(listOf("Hallo"), spoken(erika, cid))
+        here.close(); there.close()
+    }
+
+    /** 9794eef5: everybody who listens in the same room, by tones as they are. */
+    private class Saal {
+        val sides = mutableListOf<Traeger>()
+        inner class Traeger : io.github.veritasx1.lichat.core.RufTraeger {
+            override val way = "ton"; override val ready = "Hört zu …"; override val rest = ""
+            var core: uniffi.lichat_core.Rundruf? = null
+            lateinit var heard: (List<uniffi.lichat_core.Gerufen>) -> Unit
+            var done: () -> Unit = {}
+            init { sides.add(this) }
+            override fun start(core: uniffi.lichat_core.Rundruf, heard: (List<uniffi.lichat_core.Gerufen>) -> Unit, over: (String) -> Unit, tell: (String) -> Unit) { this.core = core; this.heard = heard }
+            override fun send(packet: ByteArray, done: (String?, String) -> Unit): String {
+                val sound = uniffi.lichat_core.rundrufKlang(packet)!! + ByteArray(96000)
+                for (other in sides) if (other !== this) other.core?.let { ear -> sound.asList().chunked(9600).forEach { piece -> ear.hoeren(piece.toByteArray()).takeIf { it.isNotEmpty() }?.let(other.heard) } }
+                this.done = { done(null, "Gerufen.") }
+                return "Ruft …"
+            }
+            override fun stop() { core = null }
+        }
+    }
+
+    @Test
+    fun callsReachEverybodyWhoListensAndNobodyElse() {
+        val people = listOf("max", "erika", "moritz").map(::person)
+        val room = Saal()
+        val said = people.map { mutableListOf<String>() }
+        val open = people.mapIndexed { i, account ->
+            account.callsOpen()
+            io.github.veritasx1.lichat.core.Ruf(account, room.Traeger(), { said[i].add(it) }, {}, {}, { said[i].add(it) }, later = { _, _ -> }, keep = account::keepMorse).also { it.open() }
+        }
+        open[2].close()
+        people.forEach { it.server.token = "falsch" }          // the server is not needed
+        assertTrue(open[0].send("Wer kommt mit? 🙂"))
+        assertFalse("erst der eine", open[0].send("Noch einer"))
+        room.sides[0].done()
+        assertEquals("Gerufen.", said[0].last())
+        assertEquals("Rundruf empfangen.", said[1].last())
+        val calls = io.github.veritasx1.lichat.core.CALLS
+        assertEquals(listOf(1, 1, 0), people.map { it.chat(calls).getJSONArray("messages").length() })
+        val got = people[1].chat(calls).getJSONArray("messages").getJSONObject(0)
+        assertEquals(listOf("Wer kommt mit? 🙂", "", "ton"), listOf("text", "from", "rundruf").map(got::getString))
+        assertTrue(got.getBoolean("morse"))
+        // it stays here, whatever is done with it
+        val erika = people[1]
+        for (what in listOf({ erika.send(calls, "Hallo") }, { erika.add(calls, listOf("max")) })) org.junit.Assert.assertThrows(io.github.veritasx1.lichat.core.LiChatException::class.java) { what() }
+        assertFalse(erika.soundPossible(calls))
+        assertEquals("Rundruf", erika.title(calls))
+        assertEquals("", erika.safetyCode(calls))
+        erika.deleteChat(calls); erika.callsOpen()
+        assertEquals(1, erika.chat(calls).getJSONArray("messages").length())
+        assertEquals(null, io.github.veritasx1.lichat.core.Ruf.problem("x".repeat(132)))
+        assertTrue(io.github.veritasx1.lichat.core.Ruf.problem("ä".repeat(67))!!.startsWith("Zu lang: 134"))
+    }
+
+    @Test
+    fun callsAreFoundByTheirNumber() {
+        val call = java.util.UUID.fromString("6c696368-6174-4b72-8275-0000fffffff1")
+        assertTrue(io.github.veritasx1.lichat.core.RufFunk.isCall(call))
+        for (other in listOf("6c696368-6174-4b72-8276-000000000000", "6c696368-6174-4b72-8275-0001fffffff1", "0000180a-0000-1000-8000-00805f9b34fb"))
+            assertFalse(io.github.veritasx1.lichat.core.RufFunk.isCall(java.util.UUID.fromString(other)))
+    }
+
+    /** 321eebee: a Meshtastic radio in the house, as in linux/tests/funkgeraet.py; those with the same [air] hear each other. */
+    private class Funkgeraet(val air: MutableList<Funkgeraet>, val region: Int = 3) {
+        val server = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+        val where = "127.0.0.1:${server.localPort}"
+        @Volatile var client: java.net.Socket? = null
+        val number = air.size + 101
+        init {
+            air.add(this)
+            kotlin.concurrent.thread(isDaemon = true) { runCatching { while (true) { val c = server.accept(); client = c; runCatching { read(java.io.DataInputStream(c.getInputStream())) }; client = null } } }
+        }
+        fun varint(n: Int): ByteArray = if (n < 128) byteArrayOf(n.toByte()) else byteArrayOf((n and 127 or 128).toByte()) + varint(n ushr 7)
+        fun number(field: Int, n: Int) = varint(field shl 3) + varint(n)
+        fun data(field: Int, value: ByteArray) = varint(field shl 3 or 2) + varint(value.size) + value
+        fun from() = varint(1 shl 3 or 5) + byteArrayOf(number.toByte(), 0, 0, 0)
+        @Synchronized fun say(m: ByteArray) { runCatching { client?.getOutputStream()?.write("DEBUG\r\n".toByteArray() + byteArrayOf(0x94.toByte(), 0xC3.toByte(), (m.size shr 8).toByte(), m.size.toByte()) + m) } }
+        fun fields(m: ByteArray): Map<Int, Any> {
+            val out = mutableMapOf<Int, Any>(); var at = 0
+            fun read(): Int { var v = 0; var s = 0; while (true) { val b = m[at++].toInt(); v = v or ((b and 127) shl s); s += 7; if (b >= 0) return v } }
+            while (at < m.size) { val tag = read(); if (tag and 7 == 0) out[tag ushr 3] = read() else { val n = if (tag and 7 == 2) read() else 4; out[tag ushr 3] = m.copyOfRange(at, at + n); at += n } }
+            return out
+        }
+        private fun read(line: java.io.DataInputStream) {
+            while (true) {
+                if (line.readUnsignedByte() != 0x94 || line.readUnsignedByte() != 0xC3) continue
+                val said = fields(ByteArray(line.readUnsignedShort()).also(line::readFully))
+                if (3 in said) { say(data(3, number(1, number))); say(data(5, data(6, number(1, 1) + number(7, region)))); say(number(7, said[3] as Int)) }
+                else if (1 in said) {
+                    val packet = fields(said[1] as ByteArray)
+                    val heard = air.filter { it !== this && it.client != null }
+                    heard.forEach { it.say(data(2, from() + data(4, packet[4] as ByteArray))) }
+                    say(data(2, from() + data(4, number(1, 5) + data(2, number(3, if (heard.isEmpty()) 5 else 0)) + varint(6 shl 3 or 5) + packet[6] as ByteArray)))
+                }
+            }
+        }
+        fun close() { runCatching { server.close() }; runCatching { client?.close() } }
+    }
+
+    @Test
+    fun meshtasticThereAndBackAndNobody() {
+        val (max, erika, cid) = twoBySound()
+        val air = mutableListOf<Funkgeraet>()
+        val radios = listOf(Funkgeraet(air), Funkgeraet(air), Funkgeraet(mutableListOf(), region = 0))
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun until(ready: () -> Boolean) {
+            val end = System.nanoTime() + 10_000_000_000
+            while (!ready()) { assertTrue("zu lange gewartet", System.nanoTime() < end); main.idle(); Thread.sleep(5) }
+        }
+        fun talk(account: Account, radio: Funkgeraet, said: MutableList<String>) = io.github.veritasx1.lichat.core.FunkGespraech(account, cid,
+            show = { text, _ -> said.add(text) }, news = {}, over = { said.add(it ?: "") },
+            carrier = io.github.veritasx1.lichat.core.Meshtastic(io.github.veritasx1.lichat.core.NetzLeitung(radio.where)) { said.add(it) }).also { it.open() }
+        val a = mutableListOf<String>(); val b = mutableListOf<String>()
+        val here = talk(max, radios[0], a); val there = talk(erika, radios[1], b)
+        until { a.lastOrNull().orEmpty().startsWith("Bereit") && b.lastOrNull().orEmpty().startsWith("Bereit") }
+        val long = "Grüße, 🙂 bis später! ".repeat(12).trim()
+        here.send(long)
+        until { "Angekommen." in a }
+        there.send("Danke")
+        until { "Angekommen." in b }
+        assertEquals(listOf(long, "Danke"), spoken(erika, cid))
+        assertEquals(listOf(long, "Danke"), spoken(max, cid))
+        assertTrue(erika.chat(cid).getJSONArray("messages").let { l -> l.getJSONObject(l.length() - 1) }.optBoolean("mesh"))
+        there.close()
+        until { radios[1].client == null }
+        here.send("Hört mich wer?")
+        until { "Kein anderes Funkgerät hat es gehört." in a }
+        radios[0].close()
+        until { "Die Verbindung zum Funkgerät ist weg" in a }
+        val c = mutableListOf<String>()
+        talk(max, radios[2], c)
+        until { io.github.veritasx1.lichat.core.Meshtastic.NO_REGION in c }
+        radios[2].close()
+        talk(max, radios[2], c)
+        until { "Das Funkgerät ist nicht erreichbar" in c }
+        radios[1].close()
+    }
+
+    /** 9dc45951: two phones that see each other's torch, as pictures of 64 × 48 dots, 30 a second. */
+    private class Sicht(val air: Luft) {
+        val phones = mutableListOf<Handy>()
+        var dazzled: (Int) -> Boolean = { false }
+        var blinks = 0
+
+        inner class Handy : io.github.veritasx1.lichat.core.LichtGeraet {
+            var seen: ((uniffi.lichat_core.Gesehen) -> Unit)? = null
+            init { phones.add(this) }
+            override fun look(morse: Boolean, seen: (uniffi.lichat_core.Gesehen) -> Unit, failed: (String) -> Unit) { this.seen = seen }
+            override fun dark() {}
+            override fun stop() { seen = null }
+            override fun blink(times: List<UShort>, done: (String?) -> Unit) {
+                seen = null                                // its camera is shut
+                val n = blinks++
+                val other = phones.first { it !== this }
+                air.queue.add {
+                    done(null)
+                    val eye = uniffi.lichat_core.Auge(false)
+                    val edges = times.runningFold(1000) { at, t -> at + t.toInt() }
+                    if (!dazzled(n)) for (at in 0..edges.last() + 2000 step 33) {
+                        val light = edges.zipWithNext().withIndex().any { (i, e) -> i % 2 == 0 && at in e.first until e.second }
+                        val luma = ByteArray(64 * 48) { 60 }
+                        if (light) for (x in 30..34) luma[64 * 20 + x] = 220.toByte()
+                        eye.bild(at.toULong(), luma, 64u, 64u, 48u).forEach { other.seen?.invoke(it) }
+                    }
+                }
+            }
+        }
+
+        fun talk(account: Account, cid: String, said: MutableList<String>) = io.github.veritasx1.lichat.core.FunkGespraech(account, cid,
+            show = { text, _ -> said.add(text) }, news = {}, over = { said.add(it ?: "") },
+            carrier = io.github.veritasx1.lichat.core.Licht(Handy(), { said.add(it) }, {}, { ms, what -> air.timers.add(ms to what) }),
+            later = { ms, what -> val entry = ms to what; air.timers.add(entry); { air.timers.remove(entry) } }, work = { it() }, main = { it() }).also { it.open() }
+    }
+
+    @Test
+    fun lightThereAndBack() {
+        val (max, erika, cid) = twoBySound()
+        val sight = Sicht(Luft()); val a = mutableListOf<String>(); val b = mutableListOf<String>()
+        val here = sight.talk(max, cid, a); val there = sight.talk(erika, cid, b)
+        sight.dazzled = { it == 1 }                         // the first answer gets lost: everything once more
+        here.send("Grüße 🙂")
+        sight.air.until { "Angekommen." in a }
+        assertEquals(4, sight.blinks)
+        there.send("Um acht")
+        sight.air.until { "Angekommen." in b }
+        assertEquals(listOf("Grüße 🙂", "Um acht"), spoken(erika, cid))
+        assertTrue(a.any { it.startsWith("Blinkt, noch") } && a.any { it.startsWith("Licht erkannt") })
+        here.close(); there.close()
+        max.fetch(); erika.fetch()
+        assertEquals(2, spoken(max, cid).size)
+        assertTrue(max.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }.filter { it.has("text") && it.optString("from").isNotEmpty() }.all { it.optBoolean("licht") })
+        assertTrue(io.github.veritasx1.lichat.core.Licht.seconds("Hallo") in 50..58)
+    }
+
+    /** Real Morse stays on this device: no ticks, nothing sent, no bubble out of single signs. */
+    @Test
+    fun morseInTheConversation() {
+        val (max, erika, cid) = twoBySound()
+        var eye: ((uniffi.lichat_core.Gesehen) -> Unit)? = null
+        var end: ((String?) -> Unit)? = null
+        val device = object : io.github.veritasx1.lichat.core.LichtGeraet {
+            override fun look(morse: Boolean, seen: (uniffi.lichat_core.Gesehen) -> Unit, failed: (String) -> Unit) { assertTrue(morse); eye = seen }
+            override fun blink(times: List<UShort>, done: (String?) -> Unit) { eye = null; end = done }
+            override fun dark() {}
+            override fun stop() { eye = null }
+        }
+        val said = mutableListOf<String>()
+        val talk = io.github.veritasx1.lichat.core.Morsen(max, cid, device, { said.add(it) }, {}, {}, {}, { _, _ -> })
+        fun morse() = max.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }.filter { it.optBoolean("morse") }
+        fun light(on: Boolean) = eye!!(uniffi.lichat_core.Gesehen.Licht(on))
+        fun read(text: String) = text.forEach { eye!!(uniffi.lichat_core.Gesehen.Text(it.toString())) }
+        talk.open()
+        light(true); read("S")
+        assertTrue(morse().isEmpty() && said.last() == "Liest: S")
+        read("OS "); assertEquals("SOS", morse().single().getString("text"))
+        read("HI"); assertEquals("SOS HI", morse().single().getString("text"))
+        light(false); light(true); read("T T □ "); light(false)
+        assertEquals(1, morse().size)
+        assertTrue(!talk.send("…") && talk.send("Ja"))
+        assertTrue(morse().last().getString("from") == "max" && !talk.send("noch eins"))
+        end!!(null)
+        assertTrue(eye != null && talk.send("Nein"))
+        talk.abort()
+        assertTrue(morse().last().optBoolean("abgebrochen") && eye != null)
+        for (m in morse()) assertFalse(max.canEdit(m) || max.canUnsend(m) || max.canForward(m))
+        assertEquals(0, max.unread(cid))
+        max.markRead(cid)
+        assertTrue(max.chat(cid).optString("gelesen_mid") !in morse().map { it.getString("mid") })
+        talk.close()
+        assertTrue(eye == null)
+        erika.fetch()
+        assertTrue(erika.chat(cid).toString().let { "SOS" !in it && "Nein" !in it })
+    }
+
+    /** Morse as a tone, there and back through the core. */
+    @Test
+    fun morseAsATone() {
+        val pcm = uniffi.lichat_core.morseKlang(uniffi.lichat_core.morseZeiten("Um acht")!!)
+        val seen = uniffi.lichat_core.MorseOhr().use { ear -> (ByteArray(48000) + pcm + ByteArray(400000)).toList().chunked(9600).flatMap { ear.hoeren(it.toByteArray()) } }
+        assertEquals("UM ACHT", seen.filterIsInstance<uniffi.lichat_core.Gesehen.Text>().joinToString("") { it.text }.trim())
+        assertEquals(3, io.github.veritasx1.lichat.core.Morsen.seconds("SOS", ton = true))
+    }
+
+    /** The torch goes by the camera's pictures: readable, and never more than three flashes a second. */
+    @Test
+    fun lightInPictures() {
+        val rate = 30
+        for (packet in listOf(ByteArray(35) { (it * 37).toByte() }, ByteArray(22))) {
+            val frames = io.github.veritasx1.lichat.core.KameraUndLeuchte.frames(uniffi.lichat_core.blitze(packet), rate)
+            val starts = frames.indices.filter { frames[it] && (it == 0 || !frames[it - 1]) }
+            assertTrue("$rate", starts.windowed(4).all { it[3] - it[0] >= rate })
+            val eye = uniffi.lichat_core.Auge(false)
+            val seen = (0 until 90 + frames.size * 30 / rate + 60).flatMap { n ->
+                val light = frames.getOrElse((n - 40) * rate / 30) { false } && n >= 40
+                eye.bild((n * 33.334).toULong(), ByteArray(64 * 48) { if (light && it in 64 * 20 + 30..64 * 20 + 34) 220.toByte() else 60 }, 64u, 64u, 48u)
+            }
+            assertTrue("$rate", seen.any { it is uniffi.lichat_core.Gesehen.Paket && it.lesarten.any { r -> r.contentEquals(packet) } })
+        }
+    }
+
+    @Test
+    fun lightNobodyAnswersAndAbort() {
+        val (max, erika, cid) = twoBySound()
+        val sight = Sicht(Luft()); val a = mutableListOf<String>()
+        val here = sight.talk(max, cid, a); val there = sight.talk(erika, cid, mutableListOf())
+        sight.dazzled = { true }
+        here.send("Hallo")
+        sight.air.until { a.any { it.startsWith("Keine Bestätigung") && "Blinkt" !in it } }
+        assertEquals("nur zweimal", 2, sight.blinks)
+        assertFalse(here.busy)
+        here.send("Zweite")
+        here.abort()
+        assertTrue(a.last().startsWith("Abgebrochen"))
+        erika.fetch()
+        assertEquals(listOf("Hallo", "Zweite"), spoken(erika, cid))
         here.close(); there.close()
     }
 

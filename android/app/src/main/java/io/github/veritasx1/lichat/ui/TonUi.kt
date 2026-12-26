@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -121,7 +122,7 @@ private fun tonKind(kind: String) = when (kind) { "einladung" -> "eine Einladung
 /** „Akustikkoppler“ (f0e9923d): a conversation that sounds instead of using the network (Olaf 26.12.: transcript and input stay
  *  as they are, a tap on „Senden“ plays it). A bar says so all the time, and „Senden“ carries the same sign. */
 class TonModus(val bar: @Composable () -> Unit, val ready: Boolean, val close: () -> Unit, val glyph: Glyph = Glyph.Handset,
-               val placeholder: String = "Nachricht als Ton", val label: String = "Als Ton senden",
+               val placeholder: String = "Nachricht als Ton", val label: String = "Als Ton senden", val typed: (String) -> Unit = {},
                /** taken: it is on its way as sound – only then the input is emptied. */
                val send: (text: String, taken: () -> Unit) -> Unit)
 
@@ -177,7 +178,8 @@ fun tonModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onCh
 /** The same by Bluetooth (9dc45951): the radio is on only while this is on screen. */
 @Composable
 fun funkModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onChanged: () -> Unit, onClose: () -> Unit,
-              carrier: (() -> io.github.veritasx1.lichat.core.Traeger)? = null): TonModus {
+              /** 321eebee: a Meshtastic radio carries it; "" = Bluetooth from phone to phone. */
+              radio: String = ""): TonModus {
     val context = LocalContext.current
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(true) }
@@ -187,15 +189,18 @@ fun funkModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onC
     val talk = remember(cid, round) {
         io.github.veritasx1.lichat.core.FunkGespraech(account, cid, show = { what, going -> note = what; busy = going },
             news = { used = true; onChanged() }, over = { reason -> note = reason ?: ""; busy = false; ended = true },
-            carrier = carrier?.invoke() ?: io.github.veritasx1.lichat.core.Bluetooth(context.applicationContext))
+            carrier = if (radio.isEmpty()) io.github.veritasx1.lichat.core.Bluetooth(context.applicationContext)
+                else io.github.veritasx1.lichat.core.Meshtastic(io.github.veritasx1.lichat.core.Meshtastic.line(context.applicationContext, radio)) { note = it })
     }
     DisposableEffect(talk) { ended = false; busy = true; talk.open(); onDispose { talk.close() } }
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(ended) { view.keepScreenOn = !ended; onDispose { view.keepScreenOn = false } }
     LeavingStops { talk.close(); if (!ended) { note = "Angehalten."; busy = false; ended = true } }
     val close = { talk.close(); onClose() }
-    return TonModus(bar = { FunkLeiste(account.title(cid), note, !used, close, if (ended) ({ round++ }) else null) }, ready = !busy && !ended, close = close,
-        glyph = Glyph.Bluetooth, placeholder = "Nachricht per Bluetooth", label = "Per Bluetooth senden") { text, taken ->
+    val name = if (radio.isEmpty()) "Bluetooth" else "Meshtastic"
+    val again = if (ended) ({ round++; Unit }) else null
+    return TonModus(bar = { if (radio.isEmpty()) FunkLeiste(account.title(cid), note, !used, close, again) else MeshLeiste(account.title(cid), note, !used, close, again) },
+        ready = !busy && !ended, close = close, glyph = if (radio.isEmpty()) Glyph.Bluetooth else Glyph.Mesh, placeholder = "Nachricht per $name", label = "Per $name senden") { text, taken ->
         val long = text.trim().let { it.codePointCount(0, it.length) }
         when {
             busy || ended -> {}
@@ -210,6 +215,11 @@ fun FunkLeiste(who: String, note: String, explain: Boolean, onClose: () -> Unit,
     TonLeiste(who, note, null, explain, onClose, onAgain, "Bluetooth", Glyph.Bluetooth, "Noch einmal suchen",
         "Schaltet Bluetooth auch im Gespräch auf dem Gerät von $who ein. Ohne Koppeln, lesen kann nur dieses Gespräch." +
             if (android.os.Build.VERSION.SDK_INT < 31) " Dieses Handy wird nur gefunden, selbst suchen kann es nicht." else "")
+
+@Composable
+fun MeshLeiste(who: String, note: String, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null) =
+    TonLeiste(who, note, null, explain, onClose, onAgain, "Meshtastic (Versuch)", Glyph.Mesh, "Noch einmal verbinden",
+        "Schaltet Meshtastic auch im Gespräch auf dem Gerät von $who ein. Lesen kann es nur dieses Gespräch. Fremde Funkgeräte leiten es weiter und sehen dabei die Nummer deines Funkgeräts.")
 
 /** Without a network the conversation offers the ways that go without – only offers, a tap starts one (Olaf 26.12., 68425a40). */
 @Composable
@@ -231,20 +241,29 @@ fun TonAngebot(who: String, onStart: () -> Unit, onRadio: (() -> Unit)? = null) 
 @Composable
 fun TonLeiste(who: String, note: String, levels: List<Float>?, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null,
               title: String = "Akustikkopplung", glyph: Glyph = Glyph.Handset, again: String = "Wieder zuhören",
-              about: String = "Schaltet die Akustikkopplung auch auf dem Gerät von $who ein. Alle in Hörweite hören die Töne, lesen kann sie nur dieses Gespräch.") {
+              about: String = "Schaltet die Akustikkopplung auch auf dem Gerät von $who ein. Alle in Hörweite hören die Töne, lesen kann sie nur dieses Gespräch.",
+              /** What the camera sees, small beside the words: the transcript stays readable, also over the keyboard. */
+              picture: (@Composable () -> Unit)? = null, warning: String? = null, length: String? = null,
+              extra: @Composable () -> Unit = {}) {
     val colors = palette()
+    val keyboard = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     androidx.activity.compose.BackHandler(onBack = onClose)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(colors.fill).padding(start = 14.dp, end = 6.dp, bottom = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlyphIcon(glyph, colors.accent, 26.dp)
+            if (picture == null) GlyphIcon(glyph, colors.accent, 26.dp)
+            else Box(Modifier.padding(top = 10.dp).size(if (keyboard) 60.dp else 84.dp, if (keyboard) 80.dp else 112.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black)
+                .semantics { contentDescription = "Bild der Kamera" }) { picture() }
             Column(Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 4.dp)) {
                 BasicText(title, style = style(15f, 600, colors.accent))
+                warning?.let { BasicText(it, style = style(13f, 600, colors.red)) }
                 BasicText(note, style = style(15f, 400, colors.label), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                length?.let { BasicText(it, style = style(13f, 400, colors.secondary)) }
             }
             TextButton("Fertig", colors.accent, 600, onClick = onClose)
         }
-        if (explain) BasicText(about,
+        if (explain && !(keyboard && picture != null)) BasicText(about,
             style = style(13f, 400, colors.secondary), modifier = Modifier.padding(end = 8.dp, bottom = 4.dp))
+        extra()
         if (onAgain != null) Row { Spacer(Modifier.width(24.dp)); TextButton(again, colors.accent, 600, onClick = onAgain) }
         else if (levels != null) androidx.compose.foundation.Canvas(Modifier.padding(end = 8.dp, top = 4.dp).fillMaxWidth().height(24.dp).clearAndSetSemantics {}) {
             val step = size.width / 60
@@ -260,7 +279,7 @@ fun TonLeiste(who: String, note: String, levels: List<Float>?, explain: Boolean,
 }
 
 @Composable
-private fun LeavingStops(stop: () -> Unit) {
+internal fun LeavingStops(stop: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) stop() }
@@ -316,3 +335,49 @@ fun TonGehoert(heard: Ton.Heard, onYes: () -> Unit, onNo: () -> Unit, bySound: B
         }
     }
 }
+
+/** „Rundruf“ (9794eef5): to everybody nearby, by tones or [funk] = by Bluetooth. Open only while this is on screen. */
+@Composable
+fun rufModus(account: io.github.veritasx1.lichat.core.Account, funk: Boolean, onChanged: () -> Unit, onClose: () -> Unit,
+             carrier: io.github.veritasx1.lichat.core.RufTraeger? = null): TonModus {
+    val context = LocalContext.current
+    var note by remember { mutableStateOf("") }
+    var calling by remember { mutableStateOf(false) }
+    var ended by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    val levels = remember { androidx.compose.runtime.mutableStateListOf<Float>() }
+    var round by remember { mutableIntStateOf(0) }
+    val talk = remember(funk, round) {
+        io.github.veritasx1.lichat.core.Ruf(account, carrier ?: if (funk) io.github.veritasx1.lichat.core.RufFunk(context.applicationContext)
+            else io.github.veritasx1.lichat.core.RufToene { levels.add(it); if (levels.size > 60) levels.removeAt(0) },
+            show = { note = it }, news = onChanged, calling = { calling = it }, over = { note = it; calling = false; ended = true; levels.clear() })
+    }
+    val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val stop = { talk.close(); if (!ended) { note = "Angehalten."; calling = false; ended = true; levels.clear() } }
+    DisposableEffect(talk) {
+        ended = false
+        // A call or another player: quiet at once.
+        val focus = if (funk || carrier != null) null else android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setOnAudioFocusChangeListener({ change -> if (change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) stop() },
+                android.os.Handler(android.os.Looper.getMainLooper())).build()
+        if (focus == null || audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) talk.open()
+        else { note = "Der Ton ist gerade belegt, zum Beispiel durch einen Anruf."; ended = true }
+        onDispose { talk.close(); focus?.let(audio::abandonAudioFocusRequest) }
+    }
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(ended) { view.keepScreenOn = !ended; onDispose { view.keepScreenOn = false } }
+    LeavingStops { stop() }
+    val close = { talk.close(); onClose() }
+    val problem = io.github.veritasx1.lichat.core.Ruf.problem(typed) ?: if (calling && typed.isNotBlank()) "Dein Rundruf läuft noch. Danach kannst du den nächsten senden." else null
+    return TonModus(bar = { RufLeiste(funk, note, close, if (ended) ({ round++; Unit }) else null, if (funk || calling) null else levels, problem) },
+        ready = !calling && !ended && problem == null, close = close, glyph = if (funk) Glyph.Bluetooth else Glyph.Handset, placeholder = "Rundruf an alle",
+        label = "Rundruf an alle senden", typed = { typed = it; talk.rest() }) { text, taken ->
+        if (!funk && carrier == null && audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) note = "Die Medienlautstärke ist aus – lauter stellen und noch einmal."
+        else if (talk.send(text)) taken()
+    }
+}
+
+@Composable
+fun RufLeiste(funk: Boolean, note: String, onClose: () -> Unit, onAgain: (() -> Unit)? = null, levels: List<Float>? = null, length: String? = null) =
+    TonLeiste("", note, levels, true, onClose, onAgain, if (funk) "Rundruf per Bluetooth" else "Rundruf mit Tönen", if (funk) Glyph.Bluetooth else Glyph.Handset,
+        "Wieder auf Empfang", io.github.veritasx1.lichat.core.Ruf.WARNING, warning = "Unverschlüsselt", length = length)

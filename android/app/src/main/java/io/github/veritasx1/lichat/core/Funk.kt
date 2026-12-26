@@ -9,6 +9,15 @@ import kotlin.concurrent.thread
 /** What carries packets of at most 140 bytes: Bluetooth (Bluetooth.kt), others can follow. Everything on the main thread,
  *  nothing after stop(). */
 interface Traeger {
+    val way: String get() = "funk"
+    val searching: String get() = "Sucht in der Nähe …"
+    val ready: String get() = "Verbunden."
+    val rest: String get() = "Zehn Minuten Ruhe – Bluetooth ist für LiChat wieder aus."
+    val tries: Int get() = 4
+    /** Finding each other tells which epoch both know; if not, the last one the other was heard in counts. */
+    val finds: Boolean get() = true
+    /** How long the answer to these may take. */
+    fun patience(packets: List<ByteArray>): Long = FunkGespraech.WAIT
     /** linked(epoch or null): the other device is there, both know this epoch. over(reason): it cannot go on. */
     fun start(core: Koppler, linked: (ULong?) -> Unit, got: (ByteArray) -> Unit, over: (String) -> Unit)
     fun send(packet: ByteArray)
@@ -17,7 +26,7 @@ interface Traeger {
     fun stop()
 }
 
-/** Messages without a network by Bluetooth (9dc45951): the packets of the sound coupling (koppler.rs), carried by radio. The
+/** Messages without a network by Bluetooth or light (9dc45951): the packets of the sound coupling (koppler.rs), carried by a [Traeger]. The
  *  same steps as in Ubuntu's funk.py. Everything here happens on the main thread, [work] is the way out of it. */
 class FunkGespraech(
     private val account: Account, private val cid: String,
@@ -47,13 +56,13 @@ class FunkGespraech(
     fun open() {
         show("Einen Moment …", true)
         work {
-            val made = runCatching { account.soundOpen(cid, "funk") }
+            val made = runCatching { account.soundOpen(cid, carrier.way) }
             main {
                 val opened = made.getOrNull()
                 if (closed) { opened?.close(); return@main }
                 if (opened == null) { closed = true; over(made.exceptionOrNull()?.message); return@main }
                 core = opened
-                show("Sucht in der Nähe …", true)
+                show(carrier.searching, true)
                 rest()
                 carrier.start(opened, ::linked, ::got, ::ended)
             }
@@ -75,7 +84,7 @@ class FunkGespraech(
 
     private fun ended(reason: String?) { if (!closed) { close(); over(reason) } }
 
-    fun rest() { if (!closed) after("ruhe", REST) { ended("Zehn Minuten Ruhe – Bluetooth ist für LiChat wieder aus.") } }
+    fun rest() { if (!closed) after("ruhe", REST) { ended(carrier.rest) } }
 
     private fun after(name: String, ms: Long, what: () -> Unit) {
         timers.remove(name)?.invoke()
@@ -88,7 +97,7 @@ class FunkGespraech(
         if (now == null) {
             sending?.let { finish(it, false) }
             show(if (silent) "$NO_ANSWER Sucht neu …" else "Verbindung weg. Sucht in der Nähe …", true)
-        } else { rest(); show("Verbunden.", false) }
+        } else { rest(); show(carrier.ready, false) }
     }
 
     /** Only from a tap. */
@@ -100,7 +109,7 @@ class FunkGespraech(
         rest()
         show("Wird gesendet …", true)
         work {
-            val made = runCatching { account.soundSend(cid, text, core, epoch, "funk") }
+            val made = runCatching { account.soundSend(cid, text, core, epoch, carrier.way) }
             main {
                 preparing = false
                 val out = made.getOrNull()
@@ -116,27 +125,31 @@ class FunkGespraech(
     private fun parts(going: Sending, which: List<Int>) {
         show("Wird gesendet …", true)
         which.forEach { carrier.send(going.sound.parts[it]) }
-        after("antwort", WAIT) { sending?.let { again(it, listOf(it.sound.parts.lastIndex)) } }   // answered to any part it knows
+        after("antwort", carrier.patience(which.map { going.sound.parts[it] })) { sending?.let { again(it, listOf(it.sound.parts.lastIndex)) } }   // answered to any part it knows
     }
 
     private fun again(going: Sending, which: List<Int>) {
-        if (going.tries++ < TRIES) return parts(going, which)
+        if (going.tries++ < carrier.tries) return parts(going, which)
         finish(going, false)
         silent = true
         carrier.again()
         silent = false
     }
 
-    private fun finish(going: Sending, arrived: Boolean) {
+    private fun finish(going: Sending, arrived: Boolean, failed: String = NO_ANSWER) {
         sending = null
         timers.remove("antwort")?.invoke()
         work { account.soundDone(cid, going.sound.mid, arrived); main { news(emptyList()) } }
-        if (!closed) show(if (arrived) "Angekommen." else NO_ANSWER, epoch == null)
+        if (!closed) show(if (arrived) "Angekommen." else failed, epoch == null)
     }
+
+    /** „Abbrechen“ while it goes out: the network takes it. */
+    fun abort() { sending?.let { finish(it, false, "Abgebrochen. Die Nachricht geht über das Netz, sobald es da ist.") } }
 
     private fun got(packet: ByteArray) {
         val event = core?.empfangen(packet) ?: return          // forged, foreign, broken
         rest()
+        if (!carrier.finds && event is Gehoert.Nachricht) epoch = event.epoch
         when (event) {
             is Gehoert.Ton -> {}
             is Gehoert.Antwort -> {
@@ -155,7 +168,7 @@ class FunkGespraech(
                 if (!taking.add(key)) return                   // its answer comes when it is stored
                 timers.remove("fehlt")?.invoke()
                 work {
-                    val news = runCatching { account.soundReceived(cid, event.epoch, event.device, event.counter, event.payload, "funk") }.getOrNull()
+                    val news = runCatching { account.soundReceived(cid, event.epoch, event.device, event.counter, event.payload, carrier.way) }.getOrNull()
                     main {
                         taking.remove(key)
                         if (news != null) this.news(news)
@@ -180,7 +193,6 @@ class FunkGespraech(
         const val WAIT = 3_000L
         const val PART = 1_500L
         const val REST = 600_000L
-        const val TRIES = 4
         private const val NO_ANSWER = "Keine Bestätigung. Die Nachricht geht über das Netz, sobald es da ist."
 
         private fun onMain(ms: Long, what: () -> Unit): () -> Unit {

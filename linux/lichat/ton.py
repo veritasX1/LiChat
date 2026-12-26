@@ -167,3 +167,28 @@ class Listener:
             pipeline.set_state(Gst.State.NULL)           # the microphone's thread has ended after this
             self.ear.clear()
             pipeline.get_bus().remove_signal_watch()
+
+
+class MorseTon:
+    """The device of licht.Morsen as a tone: played, and heard with the microphone, never both at once. Nothing is recorded."""
+    tone = True
+
+    def __init__(self, level=lambda _loud: None, player=None, ear=None):
+        self.level, self.player, self.ear = level, player or Player(), ear or Listener()
+
+    def look(self, _morse, seen, failed):
+        self.stop()
+        self.ear.start(lambda found: [seen(event) for event in found], lambda error: failed(error or "Das Mikrofon ist wieder aus."), self.level,
+                       seconds=None, ear=lichat_core.MorseOhr())
+
+    def blink(self, times, done):
+        self.ear.stop()
+        self.level(0)
+        self.player.play(lichat_core.morse_klang(times), done)
+
+    def dark(self):
+        self.player.stop()
+
+    def stop(self):
+        self.player.stop()
+        self.ear.stop()

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- erzeugt von tools/symbol.py; ein hellerer Ton für den hellen Modus geht über values-night -->
+<!-- erzeugt von tools/symbol.py -->
 <resources>
-    <color name="ic_launcher_background">#3B1F47</color>
+    <color name="symbol_beere">#5A2A6B</color>
+    <color name="symbol_pflaume">#3B1F47</color>
+    <color name="ic_launcher_background">@color/symbol_beere</color>
 </resources>

@@ -1,5 +1,5 @@
-"""Messages without a network by Bluetooth (9dc45951): the packets of the sound coupling (core/src/koppler.rs), carried by
-radio. A Talk does not know what carries it – Bluetooth is one carrier (bluetooth.py), others can follow.
+"""Messages without a network by Bluetooth or light (9dc45951): the packets of the sound coupling (core/src/koppler.rs),
+carried by radio or flashes. A Talk does not know what carries it – see bluetooth.py and licht.py.
 
 A carrier: start(core, linked, got, over) · linked(epoch or None): the other device is there, both know this epoch · got(packet) ·
 over(reason): it cannot go on · send(packet) · again():
@@ -9,9 +9,20 @@ from gi.repository import GLib
 
 WAIT_MS = 3000            # for the answer to a whole message
 PART_MS = 1500            # the next part should be here
-TRIES = 4
 NO_ANSWER = "Keine Bestätigung. Die Nachricht geht über das Netz, sobald es da ist."
 REST_S = 600              # nobody writes: the radio goes off
+
+
+class Carrier:
+    """What is the same for most of them. [finds]: finding each other tells which epoch both know; if not, the last one the
+    other was heard in counts."""
+    way, tries, finds = "funk", 4, True
+    searching, ready = "Sucht in der Nähe …", "Verbunden."
+    rest = "Zehn Minuten Ruhe – Bluetooth ist für LiChat wieder aus."
+
+    def patience(self, _packets):
+        """How long the answer to these may take, in ms."""
+        return WAIT_MS
 
 
 class Talk:
@@ -28,10 +39,10 @@ class Talk:
         self.timers = {}
 
     def open(self):
-        self.core = self.account.sound_open(self.cid, "funk")
-        self.carrier.start(self.core, self._linked, self._got, self._ended)
-        self.show("Sucht in der Nähe …", False)
+        self.core = self.account.sound_open(self.cid, self.carrier.way)
+        self.show(self.carrier.searching, False)
         self.rest()
+        self.carrier.start(self.core, self._linked, self._got, self._ended)
 
     def close(self):
         """Radio off at once. What was not confirmed goes over the network."""
@@ -51,7 +62,7 @@ class Talk:
             self.over(reason)
 
     def rest(self):
-        self._after("ruhe", REST_S * 1000, lambda: self._ended("Zehn Minuten Ruhe – Bluetooth ist für LiChat wieder aus."))
+        self._after("ruhe", REST_S * 1000, lambda: self._ended(self.carrier.rest))
 
     def _after(self, name, ms, what):
         self._cancel(name)
@@ -82,7 +93,7 @@ class Talk:
             self.show(NO_ANSWER + " Sucht neu …" if self.silent else "Verbindung weg. Sucht in der Nähe …", False)
         else:
             self.rest()
-            self.show("Verbunden.", False)
+            self.show(self.carrier.ready, False)
 
     def send(self, text):
         """LiChatError: too long, not possible now."""
@@ -91,7 +102,7 @@ class Talk:
             raise LiChatError("Noch ist niemand in der Nähe verbunden")
         if self.busy:
             raise LiChatError("Einen Moment, es läuft gerade eine Übertragung")
-        self.sending = {**self.account.sound_send(self.cid, text, self.core, self.epoch, "funk"), "tries": 1}
+        self.sending = {**self.account.sound_send(self.cid, text, self.core, self.epoch, self.carrier.way), "tries": 1}
         self.news([])
         self.rest()
         self._parts(range(len(self.sending["parts"])))
@@ -100,10 +111,10 @@ class Talk:
         self.show("Wird gesendet …", True)
         for i in which:
             self.carrier.send(self.sending["parts"][i])
-        self._after("antwort", WAIT_MS, self._silence)
+        self._after("antwort", self.carrier.patience([self.sending["parts"][i] for i in which]), self._silence)
 
     def _again(self, which):
-        if self.sending["tries"] >= TRIES:
+        if self.sending["tries"] >= self.carrier.tries:
             self._finish(False)
             self.silent = True
             self.carrier.again()
@@ -116,12 +127,17 @@ class Talk:
         if self.sending:
             self._again([len(self.sending["parts"]) - 1])        # the other side answers to any part it knows
 
-    def _finish(self, arrived):
+    def abort(self):
+        """„Abbrechen“ while it goes out: the network takes it."""
+        if self.sending:
+            self._finish(False, "Abgebrochen. Die Nachricht geht über das Netz, sobald es da ist.")
+
+    def _finish(self, arrived, failed=NO_ANSWER):
         mid, self.sending = self.sending["mid"], None
         self._cancel("antwort")
         account, cid = self.account, self.cid
         self.run(lambda: account.sound_done(cid, mid, arrived))
-        self.show("Angekommen." if arrived else NO_ANSWER, False)
+        self.show("Angekommen." if arrived else failed, False)
 
     def _got(self, packet):
         event = self.core.empfangen(packet) if self.core is not None else None
@@ -129,6 +145,8 @@ class Talk:
             return
         self.rest()
         kind, epoch = event[0], event[1]
+        if not self.carrier.finds and kind == "nachricht":
+            self.epoch = epoch
         if kind == "antwort":
             going = self.sending
             if going and (epoch, event[2]) == (going["epoch"], going["counter"]):
@@ -145,7 +163,7 @@ class Talk:
             self._after("fehlt", 1 if event[6] else PART_MS, lambda: self._answer(key))
         else:
             self._cancel("fehlt")
-            news = self.account.sound_received(self.cid, *key, bytes(event[4]), "funk")
+            news = self.account.sound_received(self.cid, *key, bytes(event[4]), self.carrier.way)
             if news is None:                 # a recording from another day
                 return
             self.known.add(key)

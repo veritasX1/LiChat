@@ -7,6 +7,9 @@ Termine und kann sich ändern. Fehler, durch die Nachrichten verloren gehen oder
 
 - **Akustikkopplung:** kurze Texte als verschlüsselte Töne an ein Gerät daneben, auch ohne Netz. In jedem Gespräch zu zweit unter „+“.
 - **Bluetooth ohne Netz:** dieselben kurzen Texte lautlos per Funk, unter „+“ im selben Gespräch.
+- **Lichtkopplung und Morsen:** sehr kurze Texte mit Leuchte und Kamera, dazu echtes, unverschlüsseltes Morsen mit Licht oder Ton.
+- **Meshtastic (Versuch):** dieselben kurzen Texte über kleine Funkgeräte, auch über Kilometer. Noch nicht mit echten Geräten erprobt.
+- **Rundruf:** ein kurzer, unverschlüsselter Text an alle in der Nähe, die gerade auf Empfang sind. Per Bluetooth, mit Tönen oder gemorst.
 
 ## Danach
 

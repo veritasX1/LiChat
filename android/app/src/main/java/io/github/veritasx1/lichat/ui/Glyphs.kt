@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
 /** LiChat's symbols – the same drawings as LiMail (Li-Gestaltung), drawn in the manner of SF Symbols (regular weight, round ends) – no Apple artwork. */
-enum class Glyph { Handset, Bluetooth, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save }
+enum class Glyph { Handset, Bluetooth, Torch, Morse, Mesh, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -143,6 +143,23 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
             drawPath(path, color, style = Stroke(width = 1.7f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         Glyph.Bluetooth -> line(6.8f to 7.8f, 17.2f to 16.2f, 12f to 20.6f, 12f to 3.4f, 17.2f to 7.8f, 6.8f to 16.2f)
+        Glyph.Torch -> {
+            line(7f to 9f, 17f to 9f, 14.6f to 13f, 14.6f to 21f, 9.4f to 21f, 9.4f to 13f, 7f to 9f)
+            line(12f to 2.6f, 12f to 5.4f)
+            line(6f to 3.8f, 7.6f to 6f)
+            line(18f to 3.8f, 16.4f to 6f)
+        }
+        Glyph.Mesh -> {
+            val path = androidx.compose.ui.graphics.vector.PathParser().parsePathString("M12 6.7A1.9 1.9 0 0 1 12.9 10.3V20.1A.9 .9 0 0 1 11.1 20.1V10.3A1.9 1.9 0 0 1 12 6.7ZM16.09 4.92A5.5 5.5 0 0 1 16.09 12.28A0.9 0.9 0 0 1 14.75 11.08A3.6999999999999997 3.6999999999999997 0 0 0 14.75 6.12A0.9 0.9 0 0 1 16.09 4.92ZM7.91 12.28A5.5 5.5 0 0 1 7.91 4.92A0.9 0.9 0 0 1 9.25 6.12A3.6999999999999997 3.6999999999999997 0 0 0 9.25 11.08A0.9 0.9 0 0 1 7.91 12.28ZM18.61 2.64A8.9 8.9 0 0 1 18.61 14.56A0.9 0.9 0 0 1 17.28 13.35A7.1 7.1 0 0 0 17.28 3.85A0.9 0.9 0 0 1 18.61 2.64ZM5.39 14.56A8.9 8.9 0 0 1 5.39 2.64A0.9 0.9 0 0 1 6.72 3.85A7.1 7.1 0 0 0 6.72 13.35A0.9 0.9 0 0 1 5.39 14.56Z").toPath()
+            path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(s, s) })
+            drawPath(path, color)
+        }
+        Glyph.Morse -> {
+            for (y in listOf(7f, 17f)) { line(4f to y, 4.4f to y); line(19.6f to y, 20f to y) }
+            line(9f to 7f, 15f to 7f)
+            line(9f to 17f, 15f to 17f)
+            line(4f to 12f, 10f to 12f); line(14f to 12f, 20f to 12f)
+        }
         Glyph.Megaphone -> {
             line(7f to 9f, 17.5f to 4.5f, 17.5f to 19.5f, 7f to 15f, 7f to 9f)
             box(3.2f, 9f, 3.8f, 6f, 1.2f)

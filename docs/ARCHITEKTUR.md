@@ -65,6 +65,36 @@ beiden, welche Epoche sie gemeinsam haben. Der Dienst hat ein Merkmal (Kennung m
 Benachrichtigen. Kein Koppeln, die Funkverbindung selbst gilt als unsicher. Ubuntu sucht nur: BlueZ kündigt sich mit der festen
 Adresse des Rechners an.
 
+### Andere Träger: Lichtkopplung
+
+`licht.rs` macht aus einem Paket Blitze: ein langer (300 ms), dann kurze (100 ms). Der Abstand vom Beginn eines Blitzes zum nächsten
+trägt drei Bit, 340 ms und je Schritt 67 ms mehr. So sind es nie mehr als drei Blitze je Sekunde.
+Sobald etwas im Takt blinkt, hält das Handy seine Belichtung fest. Manche Leuchten brauchen für jedes
+Umschalten ein Kamerabild länger; um wie viel alle Abstände zu lang sind, bestimmt der Empfänger aus dem Paket selbst. Der Prüfwert bleibt bei 16 Byte. Statt
+zusätzlicher Fehlerkorrektur probiert der Empfänger bei den unsichersten Abständen auch den zweitbesten Wert, der Prüfwert
+entscheidet. Der Empfänger verkleinert jedes Bild auf 16 × 12 Felder und verfolgt jede Stelle, die blinkt. Gemeldet wird nur, was im Takt
+einer LiChat-Leuchte blinkt. Leuchte und Kamera sind nie zugleich an. Es sucht niemand eine gemeinsame Epoche: Gesendet wird in der
+neuesten, danach in der, in der die andere Seite zu sehen war. Kennt nur eine Seite die letzte Änderung, kommt eine Nachricht mit Licht
+daher unter Umständen erst über das Netz an. Morsen nutzt dieselbe Erkennung, aber keine Schlüssel. Gemorstes steht mit
+`morse` gekennzeichnet nur im Verlauf dieses Geräts, ohne Absender, und verlässt es auch nicht mit der Übertragung an ein neues Gerät.
+`morseton.rs` macht dasselbe mit einem Piepton (650 Hz, Punkt 80 ms). Das Ohr sucht unter 350 bis 1100 Hz einen einzelnen, sauberen Ton,
+dessen Längen alle zu einem Tempo passen. Sprache, Musik und Tippen erfüllen das nicht.
+
+### Andere Träger: Meshtastic (Versuch)
+
+`mesh.rs` spricht das Protokoll eines Meshtastic-Funkgeräts, nur die wenigen Felder, die LiChat braucht, und ohne fremde Bibliothek. Ein Paket geht
+unverändert als „private App“ (Port 317 aus dem dafür vorgesehenen Bereich) an alle auf dem ersten Kanal, mit höchstens drei Weiterleitungen. Wer das
+Gespräch nicht hat, kann es nicht öffnen. Die Verbindung zum Funkgerät: Bluetooth LE oder TCP (Port 4403) auf Android, USB-Seriell oder TCP unter
+Ubuntu. Der Schlüssel des Meshtastic-Kanals zählt nicht zum Schutz. Region und Sendezeit überwacht das Funkgerät, seine Fehlermeldung steht in der Leiste.
+
+### Rundruf
+
+`rundruf.rs`: ein Byte Art, vier Byte Zufallszahl, Text (höchstens 132 Byte), drei Byte Prüfsumme. Keine Schlüssel, kein Absender. Der Kern entfernt
+Steuerzeichen und unsichtbare Zeichen, zeigt jede Nummer nur einmal und höchstens zehn Rufe je Minute. Als Ton geht das Paket durch ggwave wie die Akustikkopplung.
+Per Bluetooth kündigt ein Handy auf Empfang eine feste Dienstkennung an und, solange es ruft, zusätzlich eine mit der Nummer des Rufs. Wer eine neue
+Nummer sieht, verbindet sich und liest das Paket. Rechner kündigen nichts an, sie schreiben ihren Ruf in den Dienst der Handys. Das Gespräch „Rundruf“
+hat keine MLS-Gruppe und keine Mitglieder. Es ist als verlassen gekennzeichnet, damit jeder Weg über das Netz es ablehnt.
+
 ## Schutz vor Missbrauch
 - Key-Packages: höchstens ein Abruf-Kontingent je Abrufer und Stunde (danach 429), dazu ein MLS-Last-Resort-Package,
   damit niemand den Vorrat eines Geräts leeren kann.

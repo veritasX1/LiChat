@@ -11,6 +11,12 @@
 pub mod ton;
 #[cfg(feature = "ton")]
 pub mod koppler;
+#[cfg(feature = "ton")]
+pub mod licht;
+#[cfg(feature = "ton")]
+pub mod morseton;
+pub mod mesh;
+pub mod rundruf;
 #[cfg(feature = "python")]
 mod python;
 #[cfg(feature = "mobile")]

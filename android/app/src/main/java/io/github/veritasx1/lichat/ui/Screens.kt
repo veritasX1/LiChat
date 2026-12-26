@@ -26,6 +26,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -130,7 +131,7 @@ fun Avatar(name: String, picture: ByteArray?, size: Dp) {
 @Composable
 fun AppIcon(size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.225f))
-        .background(androidx.compose.ui.res.colorResource(io.github.veritasx1.lichat.R.color.ic_launcher_background)), contentAlignment = Alignment.Center) {
+        .background(androidx.compose.ui.res.colorResource(if (palette().dark) io.github.veritasx1.lichat.R.color.symbol_pflaume else io.github.veritasx1.lichat.R.color.symbol_beere)), contentAlignment = Alignment.Center) {
         // 72 of the 108 are what a launcher shows of it
         Image(androidx.compose.ui.res.painterResource(io.github.veritasx1.lichat.R.drawable.ic_launcher_foreground), contentDescription = "LiChat",
             modifier = Modifier.requiredSize(size * 1.5f))
@@ -376,6 +377,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
                sound: TonModus? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null) {
     val colors = palette()
+    val calls = cid == io.github.veritasx1.lichat.core.CALLS          // 9794eef5
     var forwarding by remember(cid) { mutableStateOf<JSONObject?>(null) }     // f043: which chat it goes to
     var infoFor by remember(cid) { mutableStateOf<JSONObject?>(null) }        // f057
     var selecting by remember(cid) { mutableStateOf<String?>(null) }          // f045: part of the text
@@ -430,12 +432,12 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 .semantics { contentDescription = "Zurück" }.padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphIcon(Glyph.Back, colors.accent, 24.dp)
             }
-            Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).clickable(onClick = onInfo).padding(vertical = 6.dp, horizontal = 12.dp),
+            Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).clickable(enabled = !calls, onClick = onInfo).padding(vertical = 6.dp, horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Avatar(title, if (others.size == 1) account.picture(others[0]) else account.groupPicture(cid), 36.dp)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                     BasicText(title, style = style(11f, 400, colors.label), maxLines = 1)
-                    GlyphIcon(Glyph.Chevron, colors.tertiary, 9.dp, Modifier.padding(start = 2.dp))
+                    if (!calls) GlyphIcon(Glyph.Chevron, colors.tertiary, 9.dp, Modifier.padding(start = 2.dp))
                 }
             }
         }
@@ -493,7 +495,9 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     TypingBubble(group = isGroup, label = typingLabel(typing.map { account.display(it) }))
                 }
             }
-            chat.optString("removed").takeIf { it.isNotEmpty() }?.let { by ->
+            if (calls && list.isEmpty()) item { BasicText("Unverschlüsselt: ${io.github.veritasx1.lichat.core.Ruf.WARNING} Wähle unter „+“, wie du rufen und empfangen willst.",
+                style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) }
+            chat.optString("removed").takeIf { it.isNotEmpty() && !calls }?.let { by ->
                 item { BasicText("$by hat dich aus der Unterhaltung entfernt.", style = style(11f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) }
             }
@@ -522,9 +526,11 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp))
                     return@Column
                 }
-                if (!mine && isGroup && previous?.optString("from") != m.optString("from"))
+                if (!mine && isGroup && !m.optBoolean("morse") && previous?.optString("from") != m.optString("from"))
                     BasicText(account.display(m.optString("from")), style = style(11f, 400, colors.secondary), modifier = Modifier.padding(start = 12.dp, top = 6.dp))
-                if (m.optBoolean("ton") || m.optBoolean("funk")) BasicText(if (m.optBoolean("ton")) "∿ Akustikkopplung" else "Per Bluetooth", style = style(12f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                val by = if (m.optBoolean("ton")) "∿ Akustikkopplung" else if (m.optBoolean("funk")) "Per Bluetooth" else if (m.optBoolean("licht")) "Per Lichtkopplung" else if (m.optBoolean("mesh")) "Per Meshtastic"
+                    else if (m.optBoolean("morse")) (when (m.optString("rundruf")) { "ton" -> "Rundruf mit Tönen"; "funk" -> "Rundruf per Bluetooth"; else -> "Gemorst" }) + ", unverschlüsselt" + (if (m.optBoolean("abgebrochen")) ", abgebrochen" else if (mine) "" else " · Absender nicht geprüft") else null
+                if (by != null) BasicText(by, style = style(12f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                     textAlign = if (mine) TextAlign.End else TextAlign.Start), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp))
                 if (m.optBoolean("weitergeleitet")) BasicText("↪ Weitergeleitet", style = style(12f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                     textAlign = if (mine) TextAlign.End else TextAlign.Start), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp))
@@ -537,7 +543,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                             ": ${if (quoted.optBoolean("zurueckgerufen")) "Nachricht widerrufen" else quoted.optString("text")}",
                             style = style(13f, 400, colors.secondary), maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.fill, RoundedCornerShape(12.dp))
-                                .clickable(enabled = target >= 0) { scope.launch { listState.animateScrollToItem(list.size - 1 - target + (if (chat.optString("removed").isEmpty()) 0 else 1) + (if (typing.isEmpty()) 0 else 1)) } }
+                                .clickable(enabled = target >= 0) { scope.launch { listState.animateScrollToItem(list.size - 1 - target + (if (chat.optString("removed").isEmpty() || calls) 0 else 1) + (if (typing.isEmpty()) 0 else 1)) } }
                                 .padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                 }
@@ -557,12 +563,12 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                                 drag = (drag + change.positionChange().x).coerceIn(0f, threshold * 1.4f)
                                 change.consume()
                             }
-                            if (ended && drag > threshold && mid.isNotEmpty()) replyTo = m
+                            if (ended && drag > threshold && mid.isNotEmpty() && !m.optBoolean("morse")) replyTo = m
                             drag = 0f
                         }
                     }
                     .semantics {
-                        if (mid.isNotEmpty()) customActions = listOf(
+                        if (mid.isNotEmpty() && !m.optBoolean("morse")) customActions = listOf(
                             androidx.compose.ui.semantics.CustomAccessibilityAction("Antworten") { replyTo = m; true },
                             androidx.compose.ui.semantics.CustomAccessibilityAction("Reagieren") { menuFor = m; true })
                     }
@@ -584,7 +590,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
                     verticalAlignment = Alignment.Bottom) {
                     // In a group: the sender's picture beside the bubble, like Messages (card d45b319a).
-                    if (!mine && isGroup && info == null) Box(Modifier.padding(end = 6.dp)) { Avatar(account.display(m.optString("from")), account.picture(m.optString("from")), 28.dp) }
+                    if (!mine && isGroup && info == null && !m.optBoolean("morse")) Box(Modifier.padding(end = 6.dp)) { Avatar(account.display(m.optString("from")), account.picture(m.optString("from")), 28.dp) }
                     // While its menu is open the bubble is shown lifted – the original is hidden (Michelle 20eb5cc5).
                     Reacted(m, account, gestures.alpha(if (menuFor?.optString("mid") == mid && mid.isNotEmpty()) 0f else 1f)) {
                         Bubble(m, mine, Modifier.onGloballyPositioned { if (mid.isNotEmpty()) bounds[mid] = it.boundsInWindow() }
@@ -611,7 +617,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                         modifier = Modifier.fillMaxWidth().clickable { versionsOf = if (versionsOf == mid) null else mid }.padding(horizontal = 12.dp, vertical = 2.dp))
                 }
                 // a voice message carries time and ticks inside its bubble like Signal (1a682a79) – only „Nicht gesendet“ stays below
-                if (mine && (info?.optString("art") != "sprache" || account.tick(cid, m).first == "fehler"))
+                if (mine && !m.optBoolean("morse") && (info?.optString("art") != "sprache" || account.tick(cid, m).first == "fehler"))
                     TickLine(account.tick(cid, m), m.optLong("at")) { actions.retry(m.optString("mid")) }
             } }
             item { Spacer(Modifier.height(8.dp)) }
@@ -623,7 +629,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     .clickable {
                         firstDone = true
                         val i = list.indexOfFirst { it.optString("mid") == firstUnread }
-                        val row = list.size - 1 - i + (if (chat.optString("removed").isEmpty()) 0 else 1) + (if (typing.isEmpty()) 0 else 1)
+                        val row = list.size - 1 - i + (if (chat.optString("removed").isEmpty() || calls) 0 else 1) + (if (typing.isEmpty()) 0 else 1)
                         if (i >= 0) scope.launch { listState.animateScrollToItem(row) }
                     }.padding(horizontal = 14.dp, vertical = 7.dp))
         }
@@ -675,11 +681,13 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
         if (sound == null && offerSound != null) TonAngebot(account.title(cid), offerSound, offerRadio)
         LaunchedEffect(sound != null) { if (sound != null) { replyTo = null; editing = null } }
         LaunchedEffect(replyTo, editing) { if (replyTo != null || editing != null) sound?.close?.invoke() }      // those go over the network
-        if (chat.optString("removed").isEmpty()) androidx.compose.runtime.key(cid) { InputBar({ text ->
+        // „Rundruf“ without a way chosen: „Senden“ asks for it, the text stays
+        val choose = if (calls && sound == null) TonModus(bar = {}, ready = true, close = {}, glyph = Glyph.Megaphone, placeholder = "Rundruf", label = "Wählen, wie gerufen wird") { _, _ -> actions.plus?.invoke() } else null
+        if (chat.optString("removed").isEmpty() || calls) androidx.compose.runtime.key(cid) { InputBar({ text ->
             val edited = editing
             if (edited != null) { onEdit(edited.optString("mid"), text); editing = null }
             else { onSend(text, replyTo?.optString("mid")); replyTo = null }
-        }, if (sound != null) onlyText else actions, sound = sound, preset = editing?.optString("text"),
+        }, if (sound != null) onlyText else if (calls) AttachmentActions(plus = actions.plus) else actions, sound = sound ?: choose, preset = editing?.optString("text"),
             mentions = if (isGroup) ({ typed -> account.mentionCandidates(cid, typed).map { it to account.display(it) } }) else null,
             draft = account.draft(cid), onDraft = { text -> if (editing == null) runCatching { account.setDraft(cid, text) } },   // a draft never crashes
             onSendWith = onSendWith?.takeIf { editing == null && sound == null }?.let { with -> { text, silent, later, effect -> with(text, replyTo?.optString("mid"), silent, later, effect); replyTo = null } }, sendOptions = sendOptions) }
@@ -697,12 +705,12 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             onUnsend = if (account.canUnsend(m)) ({ onUnsend(m.optString("mid")); menuFor = null }) else null,
             onForward = if (account.canForward(m)) ({ forwarding = m; menuFor = null }) else null,
             onShare = if (account.canForward(m)) ({ more.share(m); menuFor = null }) else null,
-            onPrivate = if (isGroup && !mine) ({ more.privateReply(m); menuFor = null }) else null,
+            onPrivate = if (isGroup && !mine && !m.optBoolean("morse")) ({ more.privateReply(m); menuFor = null }) else null,
             onSelect = if (m.optString("text").isNotBlank() && m.optString("effekt") != "tinte") ({ selecting = m.optString("text"); menuFor = null }) else null,
             pinned = account.pinnedMessage(cid)?.optString("mid") == m.optString("mid"),
-            onPin = { more.pin(if (account.pinnedMessage(cid)?.optString("mid") == m.optString("mid")) null else m.optString("mid")); menuFor = null },
-            starred = m.optBoolean("markiert"), onStar = { more.star(m.optString("mid"), !m.optBoolean("markiert")); menuFor = null },
-            onInfo = if (mine) ({ infoFor = m; menuFor = null }) else null)
+            onPin = if (m.optBoolean("morse")) null else ({ more.pin(if (account.pinnedMessage(cid)?.optString("mid") == m.optString("mid")) null else m.optString("mid")); menuFor = null }),
+            starred = m.optBoolean("markiert"), onStar = if (m.optBoolean("morse")) null else ({ more.star(m.optString("mid"), !m.optBoolean("markiert")); menuFor = null }),
+            onInfo = if (mine && !m.optBoolean("morse")) ({ infoFor = m; menuFor = null }) else null)
     }
     forwarding?.let { m -> ForwardSheet(account, cid, onPick = { to -> more.forward(m.optString("mid"), to); forwarding = null }, onCancel = { forwarding = null }) }
     infoFor?.let { m -> MessageInfoSheet(account, cid, m) { infoFor = null } }
@@ -1156,7 +1164,8 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
             return@Box
         }
         androidx.compose.ui.layout.Layout(content = {
-            Row(Modifier.liMenueFlaeche().clip(RoundedCornerShape(24.dp)).background(colors.cell).clickable(enabled = false) {}.padding(horizontal = 6.dp, vertical = 4.dp),
+            val local = message.optBoolean("morse")          // nobody else has it: no reaction, no answer
+            if (local) Box(Modifier) else Row(Modifier.liMenueFlaeche().clip(RoundedCornerShape(24.dp)).background(colors.cell).clickable(enabled = false) {}.padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 val shown = if (chosen.isNotEmpty() && chosen !in TAPBACKS) TAPBACKS + chosen else TAPBACKS
                 shown.forEach { emoji ->
@@ -1179,7 +1188,7 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
                     Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
                     BasicText(label, style = style(17f, 400, color), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).padding(14.dp))
                 }
-                BasicText("Antworten", style = style(17f, 400, colors.label), modifier = Modifier.fillMaxWidth().clickable(onClick = onReply).padding(14.dp))
+                if (!message.optBoolean("morse")) BasicText("Antworten", style = style(17f, 400, colors.label), modifier = Modifier.fillMaxWidth().clickable(onClick = onReply).padding(14.dp))
                 onPrivate?.let { row("Privat antworten", action = it) }
                 onForward?.let { row("Weiterleiten", action = it) }
                 if (message.optString("text").isNotEmpty()) {
@@ -1755,6 +1764,7 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
     // The text with its cursor: after „Bearbeiten“ or a suggested name the cursor stands at the end (Michelle 4ceca163).
     // It starts with the draft left here before (979f9b22) and keeps it, a moment after each change.
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))) }
+    LaunchedEffect(field.text, sound != null) { sound?.typed?.invoke(field.text) }          // Morse says how long it takes
     LaunchedEffect(field.text) { kotlinx.coroutines.delay(400); onDraft(field.text) }
     val latest by androidx.compose.runtime.rememberUpdatedState(field.text)
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onDraft(latest) } }     // leaving at once: the last letters too
@@ -2007,7 +2017,10 @@ fun sizeText(size: Long): String = when {
 /** The ⊕ choices, as an action sheet from the bottom with „Abbrechen“ (iOS 18). */
 @Composable
 fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Unit, onCamera: (() -> Unit)? = null,
-                    onAudio: (() -> Unit)? = null, onSticker: (() -> Unit)? = null, onSound: (() -> Unit)? = null, onRadio: (() -> Unit)? = null) {
+                    onAudio: (() -> Unit)? = null, onSticker: (() -> Unit)? = null, onSound: (() -> Unit)? = null, onRadio: (() -> Unit)? = null,
+                    onMesh: (() -> Unit)? = null, onLight: (() -> Unit)? = null, onMorse: (() -> Unit)? = null, onMorseTone: (() -> Unit)? = null,
+                    /** „Rundruf“: only the ways to everybody. */
+                    calls: Boolean = false) {
     // f0-01/30a02f81, like Messages since iOS 17: the chat fades behind, above the input a list of round coloured symbols
     // with their names, left-aligned – no „Abbrechen“, a tap beside it or „zurück“ closes it.
     val colors = palette()
@@ -2015,23 +2028,37 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
     Box(Modifier.fillMaxSize().liAbdunkeln(if (colors.dark) Color(0x99000000) else Color(0xA6FFFFFF))
         .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onCancel)
         .semantics { contentDescription = "Anhang-Menü schließen" }, contentAlignment = Alignment.BottomStart) {
-        Column(Modifier.liMenueFlaeche().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(start = 20.dp, bottom = 76.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.liMenueFlaeche().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)).padding(start = 20.dp, bottom = 76.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             @Composable
-            fun entry(label: String, glyph: Glyph, tint: Color, onClick: () -> Unit) {
+            fun entry(label: String, glyph: Glyph, tint: Color, about: String? = null, onClick: () -> Unit) {
                 Row(Modifier.clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick).padding(end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) { GlyphIcon(glyph, Color.White, 24.dp) }
-                    BasicText(label, style = style(19f, 400, colors.label), modifier = Modifier.padding(start = 14.dp))
+                    Column(Modifier.padding(start = 14.dp)) {
+                        BasicText(label, style = style(19f, 400, colors.label))
+                        about?.let { BasicText(it, style = style(13f, 400, colors.secondary)) }
+                    }
                 }
             }
-            onCamera?.let { entry("Kamera", Glyph.Camera, Color(0xFF8E8E93), it) }
-            entry("Fotos", Glyph.Photo, Color(0xFF0A84FF), onPhotos)
-            onSticker?.let { entry("Sticker", Glyph.Sticker, Color(0xFFFF2D55), it) }
-            onAudio?.let { entry("Audio", Glyph.Mic, Color(0xFFFF9500), it) }
-            entry("Dateien", Glyph.Document, Color(0xFF5856D6), onFile)
-            onRadio?.let { entry("Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), it) }
-            onSound?.let { entry("Akustikkopplung", Glyph.Handset, Color(0xFF30B0C7), it) }
+            if (calls) {
+                onRadio?.let { entry("Rundruf per Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), "Für alle in der Nähe", it) }
+                onSound?.let { entry("Rundruf mit Tönen", Glyph.Handset, Color(0xFF30B0C7), "Für alle hörbar", it) }
+                onMorse?.let { entry("Morsen mit Licht", Glyph.Morse, Color(0xFFFF9F0A), "Für alle sichtbar", it) }
+                onMorseTone?.let { entry("Morsen mit Ton", Glyph.Morse, Color(0xFF30B0C7), "Für alle hörbar", it) }
+                return@Column
+            }
+            onCamera?.let { entry("Kamera", Glyph.Camera, Color(0xFF8E8E93), onClick = it) }
+            entry("Fotos", Glyph.Photo, Color(0xFF0A84FF), onClick = onPhotos)
+            onSticker?.let { entry("Sticker", Glyph.Sticker, Color(0xFFFF2D55), onClick = it) }
+            onAudio?.let { entry("Audio", Glyph.Mic, Color(0xFFFF9500), onClick = it) }
+            entry("Dateien", Glyph.Document, Color(0xFF5856D6), onClick = onFile)
+            onRadio?.let { entry("Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), "Schnell, verschlüsselt", it) }
+            onSound?.let { entry("Akustikkopplung", Glyph.Handset, Color(0xFF30B0C7), "Mit Tönen, verschlüsselt", it) }
+            onLight?.let { entry("Lichtkopplung", Glyph.Torch, Color(0xFFFF9F0A), "Mit Lichtblitzen, verschlüsselt", it) }
+            onMesh?.let { entry("Meshtastic", Glyph.Mesh, Color(0xFF34C759), "Über Funkgeräte, verschlüsselt", it) }
+            onMorse?.let { entry("Morsen mit Licht", Glyph.Morse, Color(0xFFFF9F0A), "Für alle sichtbar", it) }
+            onMorseTone?.let { entry("Morsen mit Ton", Glyph.Morse, Color(0xFF30B0C7), "Für alle hörbar", it) }
         }
     }
 }
@@ -2042,7 +2069,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String, String>> = emptyList(), onScan: () -> Unit = {},
                onMyCode: () -> Unit = {}, onPin: (String) -> Unit = {}, onPick: (String) -> Unit = {}, onInvite: () -> Unit = {}, onHear: () -> Unit = {},
-               onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, onLink: (String) -> Unit = {},
+               onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, onLink: (String) -> Unit = {}, onCalls: (() -> Unit)? = null,
                onSend: (List<String>, String) -> Unit) {
     val colors = palette()
     var to by remember { mutableStateOf("") }
@@ -2077,6 +2104,7 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
                 Action("QR-Code scannen", Glyph.Camera, onScan)
                 Action("Kontakt akustisch empfangen", Glyph.Mic, onHear)
                 Action("Meinen Kontakt teilen", Glyph.QrCode, onMyCode)
+                onCalls?.let { Action("Rundruf an alle in der Nähe", Glyph.Megaphone, it) }
                 Action("PIN eingeben", Glyph.Keypad) { pinOpen = !pinOpen }
                 Action("Jemanden einladen", Glyph.Envelope, onInvite)
                 if (pinOpen) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2409,6 +2437,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    onUnrestrict: () -> Unit, onBack: () -> Unit, look: String = "Automatisch · Blau", onLook: () -> Unit = {}, notifying: Boolean = true, onNotifications: () -> Unit = {},
                    receipts: Boolean = false, onReceipts: (Boolean) -> Unit = {}, ownName: Pair<String, String>? = null, onName: (String, String) -> Unit = { _, _ -> },
                    typing: Boolean = false, onTyping: (Boolean) -> Unit = {}, sound: Boolean = false, onSound: (Boolean) -> Unit = {},
+                   radio: String = "", radioPossible: Boolean = true, onRadio: (String) -> Unit = {},
                    devices: List<Account.OwnDevice>? = null, linking: String? = null, deviceProblem: String? = null, onAddDevice: (String) -> Unit = {},
                    onRemoveDevice: (String) -> Unit = {}, onScanDevice: () -> Unit = {}, onHearDevice: () -> Unit = {},
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
@@ -2440,7 +2469,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
         val saveName = saveOnLeave({ first.trim() to last.trim() }, remember { first.trim() to last.trim() }) { (f, l) -> onName(f, l) }
         Section("NAME", modifier = saveName.modifier, footer = "So sehen dich deine Gesprächspartner – nur Ende-zu-Ende. Dein Benutzername bleibt „${account.username}“.") {
             listOf(Triple("Vorname", first) { v: String -> first = v }, Triple("Nachname", last) { v: String -> last = v }).forEachIndexed { i, (label, value, set) ->
-                BasicTextField(value, set, singleLine = true, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
+                LineField(value, set, singleLine = true, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words, autoCorrectEnabled = true, imeAction = if (i == 0) androidx.compose.ui.text.input.ImeAction.Next else androidx.compose.ui.text.input.ImeAction.Done),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }, onDone = { saveName.now(); focus.clearFocus() }),
                     modifier = Modifier.fillMaxWidth().padding(16.dp).semantics { contentDescription = label },
@@ -2494,6 +2523,34 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
         Section("OHNE NETZ", footer = "Kurze Texte an ein Gerät in der Nähe, per Bluetooth oder als Töne. In Einzelgesprächen unter „+“. Bluetooth, " +
             "Mikrofon und Töne erst nach dem Tippen darauf. Ende-zu-Ende-verschlüsselt.") {
             SwitchRow("Wege ohne Netz anbieten", sound, onSound)
+        }
+        // 321eebee: an attempt, only for who has such a radio
+        if (sound) {
+            var address by remember { mutableStateOf(radio.takeIf { it != io.github.veritasx1.lichat.core.Meshtastic.BLUETOOTH }.orEmpty()) }
+            var home by remember { mutableStateOf(address.isNotEmpty()) }
+            Section("MESHTASTIC (VERSUCH)", footer = "Kleine Funkgeräte, die kurze Texte kilometerweit weitergeben. Beide brauchen ein eigenes. " +
+                "Gewählt steht Meshtastic in Einzelgesprächen unter „+“. LiChat verbindet sich erst nach dem Tippen darauf. Mit echten Funkgeräten noch nicht erprobt.") {
+                @Composable
+                fun choice(label: String, on: Boolean, onPick: () -> Unit) = Row(Modifier.fillMaxWidth().selectable(selected = on, role = Role.RadioButton, onClick = onPick)
+                    .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(label, style = style(17f, 400, colors.label), modifier = Modifier.weight(1f))
+                    if (on) GlyphIcon(Glyph.Check, colors.accent, 18.dp)
+                }
+                choice("Kein Funkgerät", radio.isEmpty() && !home) { home = false; onRadio("") }
+                Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+                if (radioPossible) {
+                    choice("Per Bluetooth", !home && radio == io.github.veritasx1.lichat.core.Meshtastic.BLUETOOTH) { home = false; onRadio(io.github.veritasx1.lichat.core.Meshtastic.BLUETOOTH) }
+                    Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+                }
+                choice("Im Heimnetz", home) { home = true; onRadio(address.trim()) }
+                if (home) {
+                    Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+                    BasicTextField(address, { address = it.take(80); onRadio(address.trim()) }, singleLine = true, textStyle = style(17f, 400, colors.label),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri),
+                        cursorBrush = SolidColor(colors.accent), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).semantics { contentDescription = "Adresse des Funkgeräts" },
+                        decorationBox = { inner -> if (address.isEmpty()) BasicText("Adresse, z. B. 192.0.2.50", style = style(17f, 400, colors.placeholder)); inner() })
+                }
+            }
         }
         // 8abf9eea: like iOS Messages (full quality unless „Bildmodus mit niedriger Qualität“) and Telegram/WhatsApp HD
         Section("FOTOS", footer = "Hohe Qualität sendet Fotos bis 4096 Pixel, sonst bis 2048 Pixel (spart Daten). Ort, Kamera und Aufnahmezeit " +
@@ -2765,7 +2822,7 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
             (if (fromCode) rows.drop(2) else rows).let { shown -> shown.forEachIndexed { i, (label, value, set) ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     BasicText(label, style = style(17f, 400, colors.label), modifier = Modifier.width(120.dp))
-                    BasicTextField(value, set, singleLine = true, keyboardOptions = when (label) { "Vorname", "Nachname" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words, autoCorrectEnabled = true); "Server" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri); "Einladung" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii); else -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false) }, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
+                    LineField(value, set, singleLine = true, keyboardOptions = when (label) { "Vorname", "Nachname" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words, autoCorrectEnabled = true); "Server" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri); "Einladung" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii); else -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false) }, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
                         modifier = Modifier.weight(1f).semantics { contentDescription = label },
                         decorationBox = { field -> Box { if (label == "Server" && value.isEmpty()) BasicText(SERVER_PLACEHOLDER, style = style(17f, 400, colors.placeholder)); field() } })
                 }
@@ -2917,5 +2974,24 @@ fun GifView(bytes: ByteArray, modifier: Modifier = Modifier) {
         update = { view ->
             view.setImageDrawable(drawable)
             (drawable as? android.graphics.drawable.AnimatedImageDrawable)?.let { if (still) it.stop() else it.start() }
+        })
+}
+
+/** One line of a form. Reached from the field before („Weiter“), the cursor stands behind what is there already; a tap puts it where it was tapped. */
+@Composable
+private fun LineField(value: String, set: (String) -> Unit, singleLine: Boolean, textStyle: androidx.compose.ui.text.TextStyle, cursorBrush: androidx.compose.ui.graphics.Brush,
+                      keyboardOptions: androidx.compose.foundation.text.KeyboardOptions, modifier: Modifier,
+                      keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
+                      decorationBox: @Composable (@Composable () -> Unit) -> Unit) {
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
+    var focused by remember { mutableStateOf(false) }
+    // changed on the way in (a user name in small letters): the cursor stays; filled in from elsewhere: behind it
+    val shown = if (field.text == value) field else androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(if (focused) minOf(field.selection.end, value.length) else value.length))
+    BasicTextField(shown, { field = it; if (it.text != value) set(it.text) }, singleLine = singleLine, textStyle = textStyle, cursorBrush = cursorBrush,
+        keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, decorationBox = decorationBox,
+        modifier = modifier.onFocusChanged {
+            if (it.isFocused && !focused) field = shown
+            if (!it.isFocused) field = field.copy(selection = androidx.compose.ui.text.TextRange(field.text.length))
+            focused = it.isFocused
         })
 }

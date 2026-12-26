@@ -697,9 +697,9 @@ def main():
     labels = []
     child = menu.get_child().get_first_child()
     while child is not None:
-        labels.append(child.get_child().get_last_child().get_label())
+        labels.append(child.get_child().get_last_child().get_first_child().get_label())
         child = child.get_next_sibling()
-    assert labels == ["Fotos", "Sticker", "Audio", "Dateien", "Bluetooth", "Akustikkopplung"], labels
+    assert labels == ["Fotos", "Sticker", "Audio", "Dateien", "Bluetooth", "Akustikkopplung", "Lichtkopplung", "Morsen mit Licht", "Morsen mit Ton"], labels
     shot(menu, "08c-plus-menue.png")
     menu.popdown()
     settle(0.2)

@@ -1616,6 +1616,35 @@ class Devices(Base):
         phone.fetch()
         self.assertEqual(phone.unread(cid), 0)
 
+    def test_back_after_a_break_and_writing_at_once(self):
+        """a9694da5: Erika was offline while Max linked a laptop. What she writes before the next fetch reaches it, too – and
+        what came in with that is still told by the standing connection."""
+        max_, erika = self.person("max"), self.person("erika")
+        cid = max_.start(["erika"])
+        erika.fetch()
+        back = []
+        erika.standing = lambda: back.append(True)
+        real, erika.server.call = erika.server.call, lambda *a, **k: (_ for _ in ()).throw(LiChatError("Server nicht erreichbar"))
+        with self.assertRaises(LiChatError):
+            erika.fetch()
+        with self.assertRaises(LiChatError):
+            erika.send(cid, "Offline")
+        erika.server.call = real
+        laptop = self.link(max_)
+        laptop.fetch()
+        max_.send(cid, "Neuer Laptop")
+        asked = []
+        erika.server.call = lambda *a, **k: (asked.append(a[:2]), real(*a, **k))[1]
+        erika.send(cid, "An beide")
+        self.assertEqual(back, [True])
+        for device in (max_, laptop):
+            self.assertIn("An beide", [n.get("text") for n in device.fetch()])
+        # connected again: nothing is asked before the next one
+        asked.clear()
+        erika.send(cid, "Noch eine")
+        self.assertEqual([a for a in asked if a[0] == "GET"], [])
+        self.assertIn("Neuer Laptop", [n.get("text") for n in erika.fetch(wait=30)])          # told, and without waiting
+
     def test_second_device(self):
         phone, bernd = self.person("erika"), self.person("bernd")
         phone.set_name("Erika", "Beispiel")

@@ -78,6 +78,7 @@ except ImportError:  # run from inside the folder
     import lichat_core
 
 WELCOME, MLS = b"W", b"M"
+CALLS = b"rundruf".hex()          # the conversation „Rundruf“, never the id of a real group (those are 16 bytes)
 CHATS_MAGIC = b"LICHATC1"
 PROFILE_MAGIC = b"LICHATP1"
 TOKEN_MAGIC = b"LICHATT1"     # the device's server token, sealed like the rest (Michelle f09a8086)
@@ -96,7 +97,7 @@ SCREEN_EFFECTS = {"konfetti", "ballons", "liebe", "feuerwerk"}
 TEXT_EFFECTS = {"gross", "klein", "schuetteln", "nicken", "zittern"}
 # Flags a message carries end to end (card 49bec05f): weitergeleitet (f043), schutz = the sender asks not to forward
 # or share it (f044 – a courtesy between LiChat apps, not a lock: a screenshot still works), lautlos (f021).
-FLAGS = ("lautlos", "weitergeleitet", "schutz", "ton", "funk")
+FLAGS = ("lautlos", "weitergeleitet", "schutz", "ton", "funk", "licht", "mesh")
 WAVE_MAX = 100             # bars in a voice message's wave at most (1a682a79)
 PHOTO_PX = 2048
 KINDS = ("bild", "video", "sprache", "datei", "sticker")
@@ -130,6 +131,9 @@ class LiChatError(Exception):
 
 class HistoryBroken(LiChatError):
     """The history from my other device is not what was announced – trying again does not help."""
+
+
+FRESH_S = 75        # a mailbox seen this long ago is up to date: one waiting fetch (50 s) and some air
 
 
 def refused(error):
@@ -527,6 +531,8 @@ class Account:
         self._typed = {}            # chat → when I last said „tippt“ there
         self._owe_delivered = {}    # chat → mids that arrived and still get their „zugestellt“
         self._aside = []            # news from changes caught up beside the mailbox – the next fetch tells them
+        self.standing = None        # set by whoever keeps the standing connection and tells its news; called when I am back sooner than it noticed
+        self._up_to_date = None     # when the mailbox was last seen to its end (time.time()); None: not since the last break
         self._bare = set()          # joined, but no list of devices yet
         self._owe_roster = set()    # chats whose list of devices has gaps
         self._unordered = set()     # chats whose next change goes without the server's list (it does not fit this device)
@@ -847,6 +853,8 @@ class Account:
 
     def _tell_own_devices(self, payload):
         """A note to my other devices (settings), if I have any."""
+        if payload.get("chat") == CALLS:          # only on this device
+            return
         cid = self.own_group_id()
         if cid and self.targets(cid):
             self._group_message(cid, payload)
@@ -859,8 +867,8 @@ class Account:
             return False
         import zlib
         with self.lock:
-            archive = {"chats": {c: {k: chat.get(k) for k in ("title", "bild", "stumm", "messages")}
-                                 for c, chat in self.visible_chats().items()},
+            archive = {"chats": {c: {**{k: chat.get(k) for k in ("title", "bild", "stumm")}, "messages": [m for m in chat["messages"] if not m.get("morse")]}
+                                 for c, chat in self.visible_chats().items() if c != CALLS},
                        "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt", "verfrueht", "koppler", "koppler_an")}}
         data = zlib.compress(json.dumps(archive, ensure_ascii=False).encode(), 9)
         key, nonce = os.urandom(32), os.urandom(12)
@@ -1682,7 +1690,8 @@ class Account:
         if not text:
             raise LiChatError("Leere Nachricht")
         if self.chats[cid].get("removed"):
-            raise LiChatError(f"{self.chats[cid]['removed']} hat dich aus dem Gespräch entfernt")
+            raise LiChatError("Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." if cid == CALLS
+                              else f"{self.chats[cid]['removed']} hat dich aus dem Gespräch entfernt")
         at = int(time.time())
         if later is not None and later <= at:
             raise LiChatError("Der Zeitpunkt ist schon vorbei")
@@ -1790,13 +1799,13 @@ class Account:
 
     def can_edit(self, message, now=None):
         now = now or time.time()
-        return (message.get("from") == self.username and bool(message.get("text")) and not message.get("zurueckgerufen")
+        return (message.get("from") == self.username and bool(message.get("text")) and not message.get("zurueckgerufen") and not message.get("morse")
                 and message.get("mid") and now - message.get("at", 0) <= EDIT_WINDOW
                 and len(message.get("bearbeitet", [])) < EDIT_MAX)
 
     def can_unsend(self, message, now=None):
         now = now or time.time()
-        return (message.get("from") == self.username and message.get("mid") and not message.get("zurueckgerufen")
+        return (message.get("from") == self.username and message.get("mid") and not message.get("zurueckgerufen") and not message.get("morse")
                 and now - message.get("at", 0) <= UNSEND_WINDOW)
 
     def edit(self, cid, mid, text):
@@ -1821,7 +1830,7 @@ class Account:
 
     def can_forward(self, message):
         """f044: what the sender protected, a one-time picture or a called-back message is not passed on."""
-        return not (message.get("zurueckgerufen") or (message.get("anhang") or {}).get("einmal")
+        return not (message.get("zurueckgerufen") or message.get("morse") or (message.get("anhang") or {}).get("einmal")
                     or (message.get("schutz") and message.get("from") != self.username) or message.get("system"))
 
     def forward(self, from_cid, mid, to_cid, changed=None):
@@ -1932,6 +1941,7 @@ class Account:
     def _deliver(self, cid, message, payload):
         """Encrypts and posts one of my messages; its status follows: wartet → gesendet, or fehler (a red line, retry)."""
         try:
+            self._catch_up_first()
             if not self.targets(cid):
                 # Just joined: the welcome is there, the roster (who has which devices) comes with the next fetch.
                 # Fetching here would swallow news meant for the app's listener – so say it plainly (Jean-Marie 09.10.).
@@ -1947,6 +1957,8 @@ class Account:
             answer = self.server.call("POST", "/v1/messages", {"to": targets, "blob": b64(MLS + bytes(packet))})
         except Exception as error:
             self._not_sent(cid, message["mid"])
+            if not refused(error):
+                self._up_to_date = None        # perhaps no way to the server
             if isinstance(error, (LiChatError, ValueError, OSError)):
                 raise
             raise LiChatError("Nicht gesendet", detail=repr(error)) from error
@@ -2182,6 +2194,43 @@ class Account:
             self.save()
             return news
 
+    def morse_note(self, cid, text, mine, mid=None, save=True):
+        """Real Morse in the transcript (9dc45951): plain, only on this device – no ticks, nothing goes over the network. What was
+        read has no sender, anybody can blink. With [mid] the bubble grows → its mid."""
+        with self.lock:
+            message = next((m for m in self.chats[cid]["messages"] if m.get("mid") == mid), None) if mid else None
+            if message is None:
+                message = {"from": self.username if mine else "", "at": int(time.time()), "mid": mid or os.urandom(8).hex(), "morse": True}
+                self.chats[cid]["messages"].append(message)
+            message["text"] = text
+            if save:
+                self.save()
+            return message["mid"]
+
+    def calls_open(self):
+        """„Rundruf“ (9794eef5): a conversation without a group and without people, only on this device. „removed“: nothing goes over the
+        network from here, every way there asks for that already. → its id"""
+        with self.lock:
+            chat = self.chats.setdefault(CALLS, {"title": "Rundruf", "roster": {}, "messages": [], "removed": "rundruf"})
+            chat.pop("geloescht", None)
+            self.save()
+        return CALLS
+
+    def call_note(self, text, mine, way):
+        """A call in the transcript, kept like Morse; nobody knows who calls. [way]: ton, funk"""
+        with self.lock:
+            self.morse_note(CALLS, text, mine, save=False)
+            self.chats[CALLS]["messages"][-1]["rundruf"] = way
+            self.save()
+
+    def morse_broken(self, cid, mid):
+        """„Abbrechen“ while it was blinking: the bubble says so."""
+        with self.lock:
+            message = next((m for m in self.chats[cid]["messages"] if m.get("mid") == mid), None)
+            if message:
+                message["abgebrochen"] = True
+                self.save()
+
     # ------------------------------------------------------------------------------------------ typing (884f7c8a)
     # Olaf 09.10.: „… tippt“ only with the switch on (off by default, privacy) and mutual like read receipts – off means I
     # neither send it nor see it. {"t": "tippt", "at"} travels end-to-end, at most every TYPING_EVERY s, nothing is stored.
@@ -2333,7 +2382,7 @@ class Account:
 
     def _read_up_to(self, cid):
         chat = self.chats[cid]
-        last = next((m.get("mid") for m in reversed(chat["messages"]) if m.get("mid")), None)
+        last = next((m.get("mid") for m in reversed(chat["messages"]) if m.get("mid") and not m.get("morse")), None)
         if chat.get("ungelesen"):
             self._chat_setting(cid, "ungelesen", None)
         if last and chat.get("gelesen_mid") != last:
@@ -2546,7 +2595,8 @@ class Account:
         if kind not in KINDS:
             raise LiChatError("unbekannte Art von Anhang")
         if self.chats[cid].get("removed"):
-            raise LiChatError(f"{self.chats[cid]['removed']} hat dich aus dem Gespräch entfernt")
+            raise LiChatError("Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." if cid == CALLS
+                              else f"{self.chats[cid]['removed']} hat dich aus dem Gespräch entfernt")
         if kind == "sticker":
             # 32c97057: transparency and animation stay – only metadata goes; no preview, it is small anyway
             from .sticker import clean, file_name, sticker_id
@@ -2854,7 +2904,12 @@ class Account:
         [{"chat", "from", "text", "at"} | {"chat", "joined": True} | {"chat", "problem"}].
         [wait] seconds: the server answers as soon as something arrives (the app's standing connection, no push
         service). Only one fetch at a time per account – the app's listener thread."""
-        news, more = self._fetch_packets(wait)
+        try:
+            news, more = self._fetch_packets(0 if self._aside else wait)       # something to tell already: no waiting
+        except Exception:
+            self._up_to_date = None
+            raise
+        self._up_to_date = time.time()
         news += self._history_due()
         while more:            # stopped at a history: it stands in front of what comes behind it
             try:
@@ -2866,6 +2921,17 @@ class Account:
         with self.lock:
             news, self._aside = news + self._aside, []
         return news
+
+    def _catch_up_first(self):
+        """Before the first message after a break (a9694da5): meanwhile someone may have come in or linked a device, and what is
+        written for the old round never reaches them. Only where a standing connection tells the news afterwards – the console's
+        „senden“ would swallow them."""
+        if not self.standing or self._up_to_date and abs(time.time() - self._up_to_date) < FRESH_S:
+            return
+        news = self.fetch()
+        with self.lock:
+            self._aside = news + self._aside
+        self.standing()
 
     def _follow_ups(self):
         """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
@@ -2938,7 +3004,8 @@ class Account:
         return self.device.encrypt(bytes.fromhex(cid), self._payload(payload))
 
     def _in_order(self, cid):
-        """Before writing in a conversation: a change of mine under way comes first."""
+        """Before writing in a conversation: what I have missed, then a change of mine under way comes first."""
+        self._catch_up_first()
         if self.profiles.get("ausstehend") or cid in (self.profiles.get("aenderungen") or {}):
             with self.lock:
                 self._settle(cid)

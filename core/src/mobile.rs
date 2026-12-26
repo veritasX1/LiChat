@@ -284,6 +284,218 @@ pub struct Koppler {
     inner: Mutex<(crate::koppler::Koppler, Option<crate::ton::Listener>, bool)>,
 }
 
+/// Light (licht.rs): milliseconds of light and dark in turns, light first.
+#[uniffi::export]
+pub fn blitze(packet: Vec<u8>) -> Vec<u16> {
+    crate::licht::flashes(&packet)
+}
+
+/// None: nothing in it that Morse knows.
+#[uniffi::export]
+pub fn morse(text: String) -> Option<Vec<u16>> {
+    crate::licht::morse(&text)
+}
+
+/// Morse as a tone (morseton.rs): milliseconds of tone and silence.
+#[uniffi::export]
+pub fn morse_zeiten(text: String) -> Option<Vec<u16>> {
+    crate::morseton::times(&text)
+}
+
+/// 16 bit mono at 48 kHz.
+#[uniffi::export]
+pub fn morse_klang(times: Vec<u16>) -> Vec<u8> {
+    crate::morseton::sound(&times)
+}
+
+/// What came in at a „Rundruf“.
+#[derive(uniffi::Enum)]
+pub enum Gerufen {
+    /// A sound has begun, or is over.
+    Ton { an: bool },
+    Ruf { text: String },
+    /// Too many in this minute, left out.
+    Zuviel,
+}
+
+/// „Rundruf“ (rundruf.rs): calls to everybody nearby, unencrypted.
+#[derive(uniffi::Object)]
+pub struct Rundruf {
+    gate: Mutex<crate::rundruf::Gate>,
+    ear: Option<Mutex<(crate::ton::Listener, bool)>>,
+    since: std::time::Instant,
+}
+
+#[uniffi::export]
+impl Rundruf {
+    /// ton: with a microphone, only so many at a time.
+    #[uniffi::constructor]
+    pub fn new(ton: bool) -> Result<Self, CoreError> {
+        let ear = if ton {
+            Some(Mutex::new((crate::ton::Listener::new().ok_or_else(|| CoreError::Malformed { reason: "Es wird schon gelauscht".into() })?, false)))
+        } else { None };
+        Ok(Self { gate: Default::default(), ear, since: std::time::Instant::now() })
+    }
+
+    /// The packet; None: nothing to say, or too long.
+    pub fn senden(&self, text: String, nummer: u32) -> Option<Vec<u8>> {
+        let packet = crate::rundruf::pack(&text, nummer)?;
+        self.gate.lock().unwrap_or_else(|e| e.into_inner()).mine(&packet);
+        Some(packet)
+    }
+
+    pub fn nehmen(&self, paket: Vec<u8>) -> Option<Gerufen> {
+        Some(match self.gate.lock().unwrap_or_else(|e| e.into_inner()).take(&paket, self.since.elapsed().as_millis() as u64)? {
+            crate::rundruf::Taken::Call(text) => Gerufen::Ruf { text },
+            crate::rundruf::Taken::Flood => Gerufen::Zuviel,
+        })
+    }
+
+    /// The next piece of the microphone (16 bit mono, 48 kHz).
+    pub fn hoeren(&self, pcm: Vec<u8>) -> Vec<Gerufen> {
+        let Some(ear) = &self.ear else { return Vec::new() };
+        let mut ear = ear.lock().unwrap_or_else(|e| e.into_inner());
+        let packets = ear.0.packets(&pcm);
+        let now = ear.0.receiving();
+        let edge = (now != ear.1).then_some(Gerufen::Ton { an: now });
+        ear.1 = now;
+        edge.into_iter().chain(packets.into_iter().filter_map(|p| self.nehmen(p))).collect()
+    }
+}
+
+/// Bytes of text in one call.
+#[uniffi::export]
+pub fn rundruf_platz() -> u32 {
+    crate::rundruf::TEXT as u32
+}
+
+/// A call as sound, 16 bit mono at 48 kHz.
+#[uniffi::export]
+pub fn rundruf_klang(paket: Vec<u8>) -> Option<Vec<u8>> {
+    crate::ton::tones(&paket)
+}
+
+/// What a Meshtastic radio has to say.
+#[derive(uniffi::Enum)]
+pub enum Funkmeldung {
+    /// It has told everything about itself; without a region it must not send.
+    Bereit { region: bool },
+    Paket { daten: Vec<u8> },
+    Gehoert,
+    Fehler { grund: u32 },
+}
+
+/// A Meshtastic radio. zeile: over TCP, where messages need a frame; not over Bluetooth.
+#[derive(uniffi::Object)]
+pub struct Funkgeraet {
+    radio: Mutex<crate::mesh::Radio>,
+    zeile: bool,
+}
+
+impl Funkgeraet {
+    fn out(&self, message: Vec<u8>) -> Vec<u8> {
+        if self.zeile { crate::mesh::Radio::framed(&message) } else { message }
+    }
+}
+
+#[uniffi::export]
+impl Funkgeraet {
+    #[uniffi::constructor]
+    pub fn new(nonce: u32, zeile: bool) -> Self {
+        Self { radio: Mutex::new(crate::mesh::Radio::new(nonce)), zeile }
+    }
+
+    pub fn hallo(&self) -> Vec<u8> {
+        self.out(self.radio.lock().unwrap_or_else(|e| e.into_inner()).hello())
+    }
+
+    pub fn lebt(&self) -> Vec<u8> {
+        self.out(crate::mesh::Radio::alive())
+    }
+
+    pub fn ende(&self) -> Vec<u8> {
+        self.out(crate::mesh::Radio::bye())
+    }
+
+    /// None: too long for one packet.
+    pub fn senden(&self, paket: Vec<u8>, nummer: u32) -> Option<Vec<u8>> {
+        let message = self.radio.lock().unwrap_or_else(|e| e.into_inner()).send(&paket, nummer)?;
+        Some(self.out(message))
+    }
+
+    pub fn gelesen(&self, daten: Vec<u8>) -> Vec<Funkmeldung> {
+        use crate::mesh::Seen;
+        let mut radio = self.radio.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = if self.zeile { radio.line(&daten) } else { radio.read(&daten).into_iter().collect() };
+        seen.into_iter().map(|s| match s {
+            Seen::Ready(region) => Funkmeldung::Bereit { region },
+            Seen::Packet(daten) => Funkmeldung::Paket { daten },
+            Seen::Heard => Funkmeldung::Gehoert,
+            Seen::Failed(grund) => Funkmeldung::Fehler { grund },
+        }).collect()
+    }
+}
+
+/// Listens to the microphone's samples.
+#[derive(uniffi::Object)]
+pub struct MorseOhr(Mutex<crate::morseton::Ear>);
+
+#[uniffi::export]
+impl MorseOhr {
+    #[uniffi::constructor]
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(Mutex::new(crate::morseton::Ear::new()))
+    }
+
+    /// Licht: somebody sends, or no longer.
+    pub fn hoeren(&self, pcm: Vec<u8>) -> Vec<Gesehen> {
+        use crate::licht::Seen;
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).hear(&pcm).into_iter().filter_map(|s| match s {
+            Seen::Light(on) => Some(Gesehen::Licht { an: on.is_some() }),
+            Seen::Text(text) => Some(Gesehen::Text { text }),
+            Seen::Packet(_) => None,
+        }).collect()
+    }
+}
+
+#[derive(uniffi::Enum)]
+pub enum Gesehen {
+    /// Something blinks, or no longer.
+    Licht { an: bool },
+    Text { text: String },
+    /// A packet, the likeliest reading first – the core that takes it in decides.
+    Paket { lesarten: Vec<Vec<u8>> },
+}
+
+/// What a camera sees; one picture after the other, always the same size.
+#[derive(uniffi::Object)]
+pub struct Auge(Mutex<crate::licht::Eye>);
+
+#[uniffi::export]
+impl Auge {
+    #[uniffi::constructor]
+    pub fn new(morse: bool) -> Self {
+        Self(Mutex::new(crate::licht::Eye::new(morse, crate::licht::COLUMNS)))
+    }
+
+    /// What was measured since the last time, for looking into it.
+    pub fn notizen(&self) -> Vec<String> {
+        std::mem::take(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()).notes)
+    }
+
+    /// [at]: milliseconds; [luma]: brightness, [stride] bytes a row.
+    pub fn bild(&self, at: u64, luma: Vec<u8>, stride: u32, width: u32, height: u32) -> Vec<Gesehen> {
+        use crate::licht::Seen;
+        let cells = crate::licht::grid(&luma, stride as usize, width as usize, height as usize);
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).picture(at, &cells).into_iter().map(|s| match s {
+            Seen::Light(cell) => Gesehen::Licht { an: cell.is_some() },
+            Seen::Text(text) => Gesehen::Text { text },
+            Seen::Packet(lesarten) => Gesehen::Paket { lesarten },
+        }).collect()
+    }
+}
+
 #[uniffi::export]
 impl Koppler {
     #[uniffi::constructor]

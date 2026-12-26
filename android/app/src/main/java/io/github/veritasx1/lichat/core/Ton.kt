@@ -114,6 +114,14 @@ class TonListener {
     fun start(core: uniffi.lichat_core.Koppler, heard: (List<uniffi.lichat_core.Gehoert>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) =
         listen({ AutoCloseable { } }, { _, pcm -> core.hoeren(pcm).ifEmpty { null } }, heard, over, level, Int.MAX_VALUE)
 
+    /** For „Rundruf“ (rundruf.rs): until stop(). */
+    fun start(core: uniffi.lichat_core.Rundruf, heard: (List<uniffi.lichat_core.Gerufen>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) =
+        listen({ core }, { ear, pcm -> ear.hoeren(pcm).ifEmpty { null } }, heard, over, level, Int.MAX_VALUE)
+
+    /** For real Morse (morseton.rs): until stop(). */
+    fun start(core: uniffi.lichat_core.MorseOhr, heard: (List<uniffi.lichat_core.Gesehen>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) =
+        listen({ core }, { ear, pcm -> ear.hoeren(pcm).ifEmpty { null } }, heard, over, level, Int.MAX_VALUE)
+
     @SuppressLint("MissingPermission")
     private fun <E : AutoCloseable, T : Any> listen(open: () -> E, hear: (E, ByteArray) -> T?, heard: (T) -> Unit, over: (String?) -> Unit,
                                                     level: (Float) -> Unit, seconds: Int) {

@@ -103,9 +103,11 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 
 /* ---------- ⊕ menu like Messages (f0-01) ---------- */
 .lichat-plus-entry { padding: 4px 12px 4px 4px; border-radius: 20px; font-size: 15px; }
+.lichat-plus-about { font-size: 12px; opacity: 0.6; }
 .lichat-plus-icon { min-width: 32px; min-height: 32px; border-radius: 16px; color: #ffffff; }
 .lichat-plus-blue { background-color: #0a84ff; }
 .lichat-plus-orange { background-color: #ff9500; }
+.lichat-plus-gray { background-color: #636366; }
 .lichat-plus-indigo { background-color: #5856d6; }
 .lichat-plus-teal { background-color: #30b0c7; }
 
@@ -180,3 +182,8 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-sound-sign { color: @lc_accent; }
 .lichat-sound-send { background-color: @lc_accent; color: white; }
 .lichat-sound-send:disabled { background-color: alpha(@lc_accent, 0.35); }
+
+/* 9dc45951: the screen as a torch, and what the camera sees */
+.lichat-lamp { background: #000; color: #808080; transition: none; }
+.lichat-lamp.lit { background: #fff; }
+.lichat-eye { background: #000; border-radius: 12px; }

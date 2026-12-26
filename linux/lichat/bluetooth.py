@@ -11,6 +11,8 @@ import uuid
 
 from gi.repository import Gio, GLib
 
+from .funk import Carrier
+
 SLOT_S = 900
 BLUEZ = "org.bluez"
 DEVICE, CHAR, ADAPTER = "org.bluez.Device1", "org.bluez.GattCharacteristic1", "org.bluez.Adapter1"
@@ -30,13 +32,82 @@ def characteristic(service):
     return str(uuid.UUID(int=uuid.UUID(service).int ^ 1))
 
 
-class Bluetooth:
+class Search:
+    """BlueZ looks around – one call at a time: it refuses to begin while it is still ending the search before (Michelle 26.12.:
+    every search ended after a minute). It also ends properly when nobody waits for the answer any more. The connection to the bus
+    is one for the whole program, so what an earlier search left behind counts, too. found(): it looks · failed(): it does not."""
+    AGAIN_MS, TRIES = 1000, 6
+
+    def __init__(self, bus, adapter, found, failed):
+        self.bus, self.adapter, self.found, self.failed = bus, adapter, found, failed
+        self.wanted = None                            # makes the filter; None: not to look
+        self.on = self.busy = self.stale = False
+        self.tries = self.timer = 0
+
+    def look(self, wanted):
+        self.wanted, self.tries = wanted, 0
+        self._step()
+
+    def renew(self):
+        self.stale = self.on
+        self._step()
+
+    def _call(self, method, args, then):
+        def done(bus, result):
+            try:
+                bus.call_finish(result)
+                fine = True
+            except GLib.Error:
+                fine = False
+            then(fine)
+        self.bus.call(BLUEZ, self.adapter, ADAPTER, method, args, None, Gio.DBusCallFlags.NONE, 20000, None, done)
+
+    def _step(self):
+        if self.busy:
+            return
+        if self.on and (self.wanted is None or self.stale):
+            self.busy = True
+            self._call("StopDiscovery", None, self._ended)
+        elif not self.on and self.wanted is not None and not self.timer:
+            self.busy = True
+            self._call("SetDiscoveryFilter", GLib.Variant("(a{sv})", (self.wanted(),)),
+                       lambda fine: self._call("StartDiscovery", None, self._begun) if fine else self._begun(False))
+
+    def _ended(self, _fine):
+        self.busy = self.on = self.stale = False
+        self._step()
+
+    def _begun(self, fine):
+        self.busy, self.on = False, fine
+        if fine:
+            self.tries = 0
+            if self.wanted is not None:
+                self.found()
+        elif self.wanted is not None:
+            self.tries += 1
+            if self.tries >= self.TRIES:
+                self.wanted = None
+                self.failed()
+                return
+            self.timer = GLib.timeout_add(self.AGAIN_MS, self._again)
+            return
+        self._step()
+
+    def _again(self):
+        self.timer = 0
+        if not self.busy and self.wanted is not None:
+            self.on = self.stale = True               # perhaps one is still running: end it first
+        self._step()
+        return False
+
+
+class Bluetooth(Carrier):
     def __init__(self, bus=None):
         self.bus = bus
         self.turn = 0
         self.objects = {}            # path → {interface: {property: value}}
         self.adapter = self.device = self.char = None
-        self.looking = False
+        self.search = None
         self.subscriptions, self.timer = [], 0
         self.queue, self.writing = [], False
 
@@ -65,6 +136,7 @@ class Bluetooth:
             GLib.source_remove(self.timer)
             self.timer = 0
         self._look(False)
+        self.search = None
         if self.device:
             self._forget(self.device)
         self.device = self.char = None
@@ -99,6 +171,9 @@ class Bluetooth:
         elif not self.objects[self.adapter][ADAPTER].get("Powered"):
             self._fail(OFF)                      # switching it on is for the person to do
         else:
+            turn = self.turn
+            self.search = Search(self.bus, self.adapter, lambda: turn == self.turn and [self._seen(p) for p in list(self.objects)],
+                                 lambda: turn == self.turn and self._fail("Bluetooth kann gerade nicht suchen. Versuch es noch einmal."))
             self._look(True)
             self.timer = GLib.timeout_add_seconds(60, self._minute)
 
@@ -129,24 +204,20 @@ class Bluetooth:
 
     # ---------------------------------------------------------------- finding and connecting
 
-    def _look(self, on):
-        if on and not self.looking:
-            wanted = GLib.Variant("(a{sv})", ({"UUIDs": GLib.Variant("as", list(meetings(self.core))), "Transport": GLib.Variant("s", "le")},))
-            self.looking = True
-            self._call(self.adapter, ADAPTER, "SetDiscoveryFilter", wanted, lambda _r: self._call(
-                self.adapter, ADAPTER, "StartDiscovery", None, lambda _r: [self._seen(p) for p in list(self.objects)], self._no_look), self._no_look)
-        elif not on and self.looking:
-            self.looking = False
-            self._call(self.adapter, ADAPTER, "StopDiscovery", None)
+    def _wanted(self):
+        return {"UUIDs": GLib.Variant("as", list(meetings(self.core))), "Transport": GLib.Variant("s", "le")}
 
-    def _no_look(self, _error):
-        self.looking = False
-        self._fail("Bluetooth kann gerade nicht suchen. Versuch es noch einmal.")
+    @property
+    def looking(self):
+        return self.search is not None and self.search.wanted is not None
+
+    def _look(self, on):
+        if self.search and on != self.looking:
+            self.search.look(self._wanted if on else None)
 
     def _minute(self):
         if self.device is None and self.looking:             # the ids of the next quarter
-            self._look(False)
-            self._look(True)
+            self.search.renew()
         return True
 
     def _seen(self, path):

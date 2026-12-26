@@ -1,5 +1,6 @@
 package io.github.veritasx1.lichat
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -23,6 +24,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -1001,6 +1005,154 @@ httpd.serve_forever()
 
     @Test
     fun radioTalkDark() = radioChat("0g-funk-dunkel", true, "Sucht in der Nähe …", true, false)
+
+    /** „Weiter“ after the first name: what is typed goes behind the last name, not before it. */
+    @Test
+    fun nextFieldContinuesAtItsEnd() {
+        shot("6e-name") { SettingsScreen(erika, false, true, {}, {}, {}, {}) }
+        val last = compose.onNodeWithContentDescription("Nachname")
+        last.performTextReplacement("Muster")
+        val first = compose.onNodeWithContentDescription("Vorname")
+        first.performTextReplacement("Erika")
+        first.performImeAction()
+        last.assertIsFocused()
+        last.performTextInput("mann")
+        last.assertTextEquals("Mustermann")
+    }
+
+    /** 6b7128dc (Olaf): light „Beere“, dark „Pflaume“. */
+    @Test
+    fun iconFollowsTheMode() {
+        shot("0m-symbol-hell") { io.github.veritasx1.lichat.ui.AppIcon(120.dp) }
+    }
+
+    @Test
+    fun iconFollowsTheModeDark() {
+        shot("0m-symbol-dunkel", dark = true) { io.github.veritasx1.lichat.ui.AppIcon(120.dp) }
+    }
+
+    /** 9794eef5: „Rundruf“ – empty, its ways, and under way. */
+    @Test
+    fun callsEmpty() {
+        val cid = erika.callsOpen()
+        var asked = 0
+        shot("0l-ruf-leer") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, actions = AttachmentActions(plus = { asked++ }, micStart = {})) }
+        compose.onNodeWithContentDescription("Nachricht").performTextInput("Hallo")
+        compose.onNodeWithContentDescription("Wählen, wie gerufen wird").performClick()
+        assertEquals("erst den Weg wählen", 1, asked)
+        compose.onNodeWithText("Hallo").assertExists()
+    }
+
+    @Test
+    fun callsWays() {
+        shot("0l-ruf-wege") { io.github.veritasx1.lichat.ui.AttachmentSheet({}, {}, {}, onCamera = {}, onSound = {}, onRadio = {}, onMorse = {}, onMorseTone = {}, calls = true) }
+        compose.onNodeWithText("Fotos").assertDoesNotExist()
+        compose.onNodeWithText("Rundruf mit Tönen").assertExists()
+    }
+
+    @Test
+    fun callsTalk() {
+        val cid = erika.callsOpen()
+        erika.callNote("Wer kommt mit zum Grillen?", true, "ton"); erika.callNote("Ich bringe Salat mit", false, "funk")
+        shot("0l-ruf") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, sound = io.github.veritasx1.lichat.ui.TonModus(
+            bar = { io.github.veritasx1.lichat.ui.RufLeiste(true, "Rundruf empfangen.", {}) }, ready = true, close = {},
+            glyph = io.github.veritasx1.lichat.ui.Glyph.Bluetooth, placeholder = "Rundruf an alle", label = "Rundruf an alle senden") { _, _ -> }) }
+        compose.onNodeWithText("Rundruf per Bluetooth, unverschlüsselt · Absender nicht geprüft").assertExists()
+    }
+
+    @Test
+    fun callsEntry() {
+        var opened = 0
+        shot("0l-ruf-neu") { NewMessage(null, {}, onCalls = { opened++ }) { _, _ -> } }
+        compose.onNodeWithText("Rundruf an alle in der Nähe").performClick()
+        assertEquals(1, opened)
+    }
+
+    /** 321eebee: by a Meshtastic radio. */
+    @Test
+    fun meshTalk() {
+        shot("0k-mesh") {
+            ChatScreen(erika, erika.visibleChats().first(), 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, sound = io.github.veritasx1.lichat.ui.TonModus(
+                bar = { io.github.veritasx1.lichat.ui.MeshLeiste("Erika", "Bereit. Auf der anderen Seite braucht es auch ein Meshtastic-Gerät.", true, {}) }, ready = true, close = {},
+                glyph = io.github.veritasx1.lichat.ui.Glyph.Mesh, placeholder = "Nachricht per Meshtastic", label = "Per Meshtastic senden") { _, _ -> })
+        }
+        compose.onNodeWithContentDescription("Nachricht").performTextInput("Um acht?")
+        compose.onNodeWithContentDescription("Per Meshtastic senden").assertIsEnabled()
+    }
+
+    @Test
+    fun meshChoice() {
+        var chosen by androidx.compose.runtime.mutableStateOf("")
+        shot("0k-mesh-wahl") { SettingsScreen(erika, false, true, {}, {}, {}, {}, sound = true, radio = chosen, onRadio = { chosen = it }) }
+        compose.onNodeWithText("Per Bluetooth").performScrollTo().performClick()
+        assertEquals("bluetooth", chosen)
+        compose.onNodeWithText("Im Heimnetz").performScrollTo().performClick()
+        assertEquals("", chosen)
+        compose.onNodeWithContentDescription("Adresse des Funkgeräts").performScrollTo().performTextInput("192.0.2.50")
+        assertEquals("192.0.2.50", chosen)
+        if (out != null) captureScreenRoboImage("$out/0k-mesh-wahl-netz.png")
+        compose.onNodeWithText("Kein Funkgerät").performScrollTo().performClick()
+        assertEquals("", chosen)
+    }
+
+    /** 9dc45951: by light, and Morse. */
+    private fun lightChat(name: String, dark: Boolean, note: String, asked: String?, blinking: Boolean) = shot(name, dark = dark) {
+        ChatScreen(erika, erika.visibleChats().first(), 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, sound = io.github.veritasx1.lichat.ui.TonModus(
+            bar = { io.github.veritasx1.lichat.ui.LichtLeiste("Erika", note, true, {}, asked, blinking, {}, {}, {}) {} }, ready = true, close = {}, glyph = io.github.veritasx1.lichat.ui.Glyph.Torch,
+            placeholder = "Nachricht per Lichtkopplung", label = "Per Lichtkopplung senden") { _, _ -> })
+    }
+
+    @Test
+    fun lightTalk() = lightChat("0h-licht", false, io.github.veritasx1.lichat.core.Licht.READY, null, false)
+
+    @Test
+    fun lightAsks() {
+        lightChat("0h-licht-frage", false, io.github.veritasx1.lichat.core.Licht.READY, "Hallo", false)
+        compose.onNodeWithText("Blinken").assertExists()
+    }
+
+    @Test
+    fun lightBlinksDark() {
+        lightChat("0h-licht-dunkel", true, "Blinkt, noch 41 s. Beide Geräte ruhig halten.", null, true)
+        compose.onNodeWithText("Blinken abbrechen").assertExists()
+    }
+
+    private fun morse(name: String, dark: Boolean, blinking: Boolean, small: Boolean = false) {
+        val cid = erika.visibleChats().first()
+        erika.morseNote(cid, "SOS UM ACHT", false)
+        erika.morseNote(cid, "Komme gleich", true)
+        shot(name, dark = dark) {
+            androidx.compose.foundation.layout.Box(if (small) androidx.compose.ui.Modifier.size(320.dp, 380.dp) else androidx.compose.ui.Modifier) {          // a small phone over its keyboard
+                ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, sound = io.github.veritasx1.lichat.ui.TonModus(
+                    bar = { io.github.veritasx1.lichat.ui.MorseLeiste(if (blinking) "Morst, noch 12 s." else io.github.veritasx1.lichat.core.Morsen.READY, !small, {}, if (blinking) null else "Morst etwa 7 Sekunden.", blinking, {}) {} },
+                    ready = true, close = {}, glyph = io.github.veritasx1.lichat.ui.Glyph.Morse, placeholder = "Text zum Morsen", label = "Morsen") { _, _ -> })
+            }
+        }
+        compose.onNodeWithText("Unverschlüsselt, jeder kann mitlesen.").assertExists()
+        compose.onNodeWithText("Gemorst, unverschlüsselt").assertExists()
+        compose.onNodeWithText("Gemorst, unverschlüsselt · Absender nicht geprüft").assertExists()
+    }
+
+    @Test
+    fun morseTalk() = morse("0i-morsen", false, false)
+
+    @Test
+    fun morseToneTalk() = shot("0j-morsen-ton") {
+        ChatScreen(erika, erika.visibleChats().first(), 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, sound = io.github.veritasx1.lichat.ui.TonModus(
+            bar = { io.github.veritasx1.lichat.ui.MorseLeiste("Hört zu …", true, {}, "Morst etwa 7 Sekunden.", false, {}, levels = List(60) { (it % 9) / 30f }, ton = true) {} },
+            ready = true, close = {}, glyph = io.github.veritasx1.lichat.ui.Glyph.Morse, placeholder = "Text zum Morsen", label = "Morsen") { _, _ -> })
+    }
+
+    @Test
+    fun morseToneMenu() = shot("0j-menue") {
+        io.github.veritasx1.lichat.ui.AttachmentSheet({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test
+    fun morseTalkDark() = morse("0i-morsen-dunkel", true, true)
+
+    @Test
+    fun morseTalkSmall() = morse("0i-morsen-klein", false, false, small = true)
 
     @Test
     fun soundTalkDark() = soundChat("0f-koppler-dunkel", true, "Hört zu …", emptyList(), true)

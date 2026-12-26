@@ -64,6 +64,10 @@ object Settings {
     fun explained(context: Context) = prefs(context).getBoolean("erklaert", false)
     fun setExplained(context: Context) = prefs(context).edit().putBoolean("erklaert", true).apply()
 
+    /** 321eebee: the Meshtastic radio – "", Meshtastic.BLUETOOTH or its address in the house. */
+    fun radio(context: Context) = prefs(context).getString("funkgeraet", "").orEmpty()
+    fun setRadio(context: Context, where: String) = prefs(context).edit().putString("funkgeraet", where).apply()
+
     /** Notifications allowed – the app's switch and the channel „Nachrichten“ (Michelle 24e8f89c: say it when not). */
     fun notifying(context: Context): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -252,6 +256,8 @@ class LiChatService : Service() {
         var pause = 2_000L
         while (running) {
             val account = Hub.open(this) ?: break
+            // someone got through while this waits: go on at once
+            account.standing = { synchronized(wake) { networkCame = true; wake.notifyAll() } }
             try {
                 val news = account.fetch(WAIT_S)
                 if (!Hub.connected.value) {

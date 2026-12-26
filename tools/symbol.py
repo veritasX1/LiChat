@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "android/app/src/main/res"
-KORALLE, CREME, PFLAUME = "#FF7A59", "#FFE3C2", "#3B1F47"
+KORALLE, CREME, PFLAUME, BEERE = "#FF7A59", "#FFE3C2", "#3B1F47", "#5A2A6B"        # Android: hell Beere, dunkel Pflaume
 R, HALB = 16, 3.5                      # Kreis der Blase, halbe Strichbreite
 AX, BX, Y = 43.8, 64.2, 53.6           # Mitten im 108er Raster
 ZIPFEL_A = "M31.4,63.1L28.4,76.2L42.6,71.2Z"
@@ -64,9 +64,11 @@ def main():
     # 24 dp in der Statuszeile: das Motiv füllt die Fläche, breitere Fugen
     (RES / "drawable/ic_stat_lichat.xml").write_text(android(formen(2.4, "#FFFFFF", "#FFFFFF"), "24dp",
         'android:scaleX="1.75" android:scaleY="1.75" android:pivotX="54" android:pivotY="54.5"'))
+    kopf = '<?xml version="1.0" encoding="utf-8"?>\n<!-- erzeugt von tools/symbol.py -->\n<resources>\n'
     (RES / "values/ic_launcher_background.xml").write_text(
-        f'<?xml version="1.0" encoding="utf-8"?>\n<!-- erzeugt von tools/symbol.py; ein hellerer Ton für den hellen Modus geht über values-night -->\n'
-        f'<resources>\n    <color name="ic_launcher_background">{PFLAUME}</color>\n</resources>\n')
+        kopf + f'    <color name="symbol_beere">{BEERE}</color>\n    <color name="symbol_pflaume">{PFLAUME}</color>\n'
+        '    <color name="ic_launcher_background">@color/symbol_beere</color>\n</resources>\n')
+    (RES / "values-night/ic_launcher_background.xml").write_text(kopf + '    <color name="ic_launcher_background">@color/symbol_pflaume</color>\n</resources>\n')
     symbol = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="14 14 80 80" width="128" height="128">\n  <!-- LiChat, erzeugt von tools/symbol.py -->\n'
               f'  <rect x="18" y="18" width="72" height="72" rx="16" fill="{PFLAUME}"/>\n  {svg_formen(farbig)}\n</svg>\n')
     for ziel in ("linux/io.github.veritasx1.LiChat.svg", "docs/bilder/symbol.svg", "homepage/lichat.svg"):

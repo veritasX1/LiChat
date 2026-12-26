@@ -292,11 +292,190 @@ fn event<'py>(py: Python<'py>, heard: crate::koppler::Heard) -> PyResult<Bound<'
     })
 }
 
+/// „Rundruf“ (rundruf.rs): calls to everybody nearby, unencrypted. ton: with a microphone, one at a time.
+#[pyclass]
+struct Rundruf {
+    gate: crate::rundruf::Gate,
+    ear: Option<crate::ton::Listener>,
+    receiving: bool,
+    since: std::time::Instant,
+}
+
+#[pymethods]
+impl Rundruf {
+    #[classattr]
+    const TEXT: usize = crate::rundruf::TEXT;
+
+    #[new]
+    fn new(ton: bool) -> PyResult<Self> {
+        let ear = if ton { Some(crate::ton::Listener::new().ok_or_else(|| PyValueError::new_err("Es wird schon gelauscht"))?) } else { None };
+        Ok(Self { gate: Default::default(), ear, receiving: false, since: std::time::Instant::now() })
+    }
+
+    /// The packet; None: nothing to say, or too long.
+    fn senden<'py>(&mut self, py: Python<'py>, text: &str, nummer: u32) -> Option<Bound<'py, PyBytes>> {
+        let packet = crate::rundruf::pack(text, nummer)?;
+        self.gate.mine(&packet);
+        Some(PyBytes::new(py, &packet))
+    }
+
+    /// The packet as sound, 16 bit mono at 48 kHz.
+    #[staticmethod]
+    fn klang<'py>(py: Python<'py>, packet: &[u8]) -> Option<Bound<'py, PyBytes>> {
+        crate::ton::tones(packet).map(|pcm| PyBytes::new(py, &pcm))
+    }
+
+    /// ("ruf", text) · ("zuviel", "") · None: not one of ours or known already
+    fn nehmen(&mut self, packet: &[u8]) -> Option<(&'static str, String)> {
+        Some(match self.gate.take(packet, self.since.elapsed().as_millis() as u64)? {
+            crate::rundruf::Taken::Call(text) => ("ruf", text),
+            crate::rundruf::Taken::Flood => ("zuviel", String::new()),
+        })
+    }
+
+    /// The next piece of the microphone: as above, and first ("ton", "an" or "") when a sound begins or is over.
+    fn hoeren(&mut self, py: Python<'_>, pcm: &[u8]) -> Vec<(&'static str, String)> {
+        let Some(ear) = self.ear.as_mut() else { return Vec::new() };
+        let packets = py.detach(|| ear.packets(pcm));
+        let mut out = Vec::new();
+        if ear.receiving() != self.receiving {
+            self.receiving = !self.receiving;
+            out.push(("ton", if self.receiving { "an".into() } else { String::new() }));
+        }
+        out.extend(packets.iter().filter_map(|p| self.nehmen(p)).collect::<Vec<_>>());
+        out
+    }
+}
+
+/// Light (licht.rs): milliseconds of light and dark in turns, light first.
+#[pyfunction]
+fn blitze(packet: &[u8]) -> Vec<u16> {
+    crate::licht::flashes(packet)
+}
+
+#[pyfunction]
+fn morse(text: &str) -> Option<Vec<u16>> {
+    crate::licht::morse(text)
+}
+
+/// What a camera sees; one picture after the other, always the same size.
+#[pyclass]
+struct Auge(crate::licht::Eye);
+
+#[pymethods]
+impl Auge {
+    #[new]
+    fn new(morse: bool) -> Self {
+        Self(crate::licht::Eye::new(morse, crate::licht::COLUMNS))
+    }
+
+    /// What was measured since the last time, for looking into it.
+    fn notizen(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.0.notes)
+    }
+
+    /// ("licht", on) · ("text", signs) · ("paket", [readings])
+    fn bild<'py>(&mut self, py: Python<'py>, at: u64, luma: &[u8], stride: usize, width: usize, height: usize) -> PyResult<Vec<Bound<'py, PyAny>>> {
+        use crate::licht::Seen;
+        let eye = &mut self.0;
+        let seen = py.detach(|| eye.picture(at, &crate::licht::grid(luma, stride, width, height)));
+        seen.into_iter().map(|s| Ok(match s {
+            Seen::Light(cell) => ("licht", cell.is_some()).into_pyobject(py)?.into_any(),
+            Seen::Text(text) => ("text", text).into_pyobject(py)?.into_any(),
+            Seen::Packet(readings) => ("paket", readings.iter().map(|r| PyBytes::new(py, r)).collect::<Vec<_>>()).into_pyobject(py)?.into_any(),
+        })).collect()
+    }
+}
+
+/// Morse as a tone (morseton.rs): milliseconds of tone and silence, and the sound of them.
+#[pyfunction]
+fn morse_zeiten(text: &str) -> Option<Vec<u16>> {
+    crate::morseton::times(text)
+}
+
+#[pyfunction]
+fn morse_klang<'py>(py: Python<'py>, times: Vec<u16>) -> Bound<'py, PyBytes> {
+    PyBytes::new(py, &crate::morseton::sound(&times))
+}
+
+/// A Meshtastic radio on a serial line or TCP.
+#[pyclass]
+struct Funkgeraet(crate::mesh::Radio);
+
+#[pymethods]
+impl Funkgeraet {
+    #[new]
+    fn new(nonce: u32) -> Self {
+        Self(crate::mesh::Radio::new(nonce))
+    }
+
+    fn hallo<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &crate::mesh::Radio::framed(&self.0.hello()))
+    }
+
+    #[staticmethod]
+    fn ende<'py>(py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &crate::mesh::Radio::framed(&crate::mesh::Radio::bye()))
+    }
+
+    #[staticmethod]
+    fn lebt<'py>(py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &crate::mesh::Radio::framed(&crate::mesh::Radio::alive()))
+    }
+
+    /// None: too long for one packet.
+    fn senden<'py>(&mut self, py: Python<'py>, paket: &[u8], nummer: u32) -> Option<Bound<'py, PyBytes>> {
+        self.0.send(paket, nummer).map(|m| PyBytes::new(py, &crate::mesh::Radio::framed(&m)))
+    }
+
+    /// ("bereit", region chosen) · ("paket", bytes) · ("gehört", None) · ("fehler", why)
+    fn gelesen<'py>(&mut self, py: Python<'py>, daten: &[u8]) -> PyResult<Vec<Bound<'py, PyAny>>> {
+        use crate::mesh::Seen;
+        self.0.line(daten).into_iter().map(|s| match s {
+            Seen::Ready(region) => ("bereit", region).into_pyobject(py).map(|t| t.into_any()),
+            Seen::Packet(packet) => ("paket", PyBytes::new(py, &packet)).into_pyobject(py).map(|t| t.into_any()),
+            Seen::Heard => ("gehört", py.None()).into_pyobject(py).map(|t| t.into_any()),
+            Seen::Failed(why) => ("fehler", why).into_pyobject(py).map(|t| t.into_any()),
+        }).collect()
+    }
+}
+
+/// Listens to the microphone's samples, 16 bit mono at 48 kHz.
+#[pyclass]
+struct MorseOhr(crate::morseton::Ear);
+
+#[pymethods]
+impl MorseOhr {
+    #[new]
+    fn new() -> Self {
+        Self(crate::morseton::Ear::new())
+    }
+
+    /// ("licht", on): somebody sends, or no longer · ("text", signs)
+    fn hoeren<'py>(&mut self, py: Python<'py>, pcm: &[u8]) -> PyResult<Vec<Bound<'py, PyAny>>> {
+        use crate::licht::Seen;
+        let ear = &mut self.0;
+        py.detach(|| ear.hear(pcm)).into_iter().filter_map(|s| match s {
+            Seen::Light(on) => Some(("licht", on.is_some()).into_pyobject(py).map(|t| t.into_any())),
+            Seen::Text(text) => Some(("text", text).into_pyobject(py).map(|t| t.into_any())),
+            Seen::Packet(_) => None,
+        }).collect()
+    }
+}
+
 #[pymodule]
 fn lichat_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Device>()?;
     m.add_class::<TonEmpfaenger>()?;
     m.add_class::<Koppler>()?;
+    m.add_class::<Auge>()?;
+    m.add_class::<MorseOhr>()?;
+    m.add_class::<Funkgeraet>()?;
+    m.add_class::<Rundruf>()?;
+    m.add_function(wrap_pyfunction!(morse_zeiten, m)?)?;
+    m.add_function(wrap_pyfunction!(morse_klang, m)?)?;
+    m.add_function(wrap_pyfunction!(blitze, m)?)?;
+    m.add_function(wrap_pyfunction!(morse, m)?)?;
     m.add_function(wrap_pyfunction!(ton_senden, m)?)?;
     Ok(())
 }
