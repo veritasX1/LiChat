@@ -1303,7 +1303,7 @@ fun SelectTextSheet(text: String, onClose: () -> Unit) {
 /** An invitation for someone new (Olaf 10.10.): its QR code (the invitation page – any phone camera opens it, LiChat
  *  takes server and code from it), the code to type instead, and the link to share. */
 @Composable
-fun InviteSheet(invite: Pair<String, String>?, onShare: (String) -> Unit, onClose: () -> Unit) {
+fun InviteSheet(invite: Pair<String, String>?, onShare: (String) -> Unit, onClose: () -> Unit, came: String? = null, onTon: (() -> String)? = null) {
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1323,6 +1323,10 @@ fun InviteSheet(invite: Pair<String, String>?, onShare: (String) -> Unit, onClos
                 "eingetragen, sie gibt nur noch ihren Namen ein und landet direkt im Gespräch mit dir. Die Einladung gilt 7 Tage, einmal.",
                 style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
             BasicText("Link teilen", style = style(17f, 400, colors.accent), modifier = Modifier.clickable(role = Role.Button) { onShare(link) }.padding(12.dp))
+            if (onTon != null) TonSenden("Per Ton gilt die Einladung nur 10 Minuten. $TON_HINT", onTon)
+            // 327fac86: who came with the played invitation – everybody in the room could have
+            if (came != null) BasicText("$came hat sich mit deiner Einladung angemeldet.", style = style(15f, 600, colors.label).copy(textAlign = TextAlign.Center),
+                modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp))
         }
     }
 }
@@ -1351,6 +1355,7 @@ fun ContactCodeSheet(link: String?, username: String, pin: String?, onPin: () ->
                 modifier = Modifier.semantics { contentDescription = "PIN ${pin.toList().joinToString(" ")}" })
             BasicText("10 Minuten gültig, nur einmal", style = style(13f, 400, colors.secondary))
         } else BasicText("PIN erzeugen", style = style(17f, 400, colors.accent), modifier = Modifier.clickable(role = Role.Button, onClick = onPin).padding(12.dp))
+        if (link != null) TonSenden { link }
     }
 }
 
@@ -1948,7 +1953,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
 
 @Composable
 fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String, String>> = emptyList(), onScan: () -> Unit = {},
-               onMyCode: () -> Unit = {}, onPin: (String) -> Unit = {}, onPick: (String) -> Unit = {}, onInvite: () -> Unit = {},
+               onMyCode: () -> Unit = {}, onPin: (String) -> Unit = {}, onPick: (String) -> Unit = {}, onInvite: () -> Unit = {}, onHear: () -> Unit = {},
                onSend: (List<String>, String) -> Unit) {
     val colors = palette()
     var to by remember { mutableStateOf("") }
@@ -1979,6 +1984,7 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
                     BasicText(label, style = style(17f, 400, colors.accent), modifier = Modifier.padding(start = 12.dp))
                 }
                 Action("QR-Code scannen", Glyph.Camera, onScan)
+                Action("Per Ton empfangen", Glyph.Mic, onHear)
                 Action("Meinen QR-Code zeigen", Glyph.QrCode, onMyCode)
                 Action("PIN eingeben", Glyph.Keypad) { pinOpen = !pinOpen }
                 Action("Jemanden einladen", Glyph.Envelope, onInvite)
@@ -2304,7 +2310,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    receipts: Boolean = false, onReceipts: (Boolean) -> Unit = {}, ownName: Pair<String, String>? = null, onName: (String, String) -> Unit = { _, _ -> },
                    typing: Boolean = false, onTyping: (Boolean) -> Unit = {},
                    devices: List<Account.OwnDevice>? = null, linking: String? = null, deviceProblem: String? = null, onAddDevice: (String) -> Unit = {},
-                   onRemoveDevice: (String) -> Unit = {}, onScanDevice: () -> Unit = {},
+                   onRemoveDevice: (String) -> Unit = {}, onScanDevice: () -> Unit = {}, onHearDevice: () -> Unit = {},
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
                    updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, version: String = "", updateStatus: String? = null,
                    lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {}) {
@@ -2457,6 +2463,9 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                 Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
                 BasicText("QR-Code scannen …", style = style(17f, 400, colors.accent),
                     modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { adding = false; onScanDevice() }.padding(horizontal = 16.dp, vertical = 12.dp))
+                Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+                BasicText("Per Ton empfangen …", style = style(17f, 400, colors.accent),
+                    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { adding = false; onHearDevice() }.padding(horizontal = 16.dp, vertical = 12.dp))
             }
             when {
                 linking != null || adding -> Unit
@@ -2558,7 +2567,7 @@ fun LinkConfirm(number: String, onConnect: () -> Unit, onReject: () -> Unit) {
 
 @Composable
 fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkNumber: Pair<String, String>? = null, onLink: (String) -> Unit = {}, onLinkCancel: () -> Unit = {},
-                suggestions: List<String> = emptyList(), scannedInvite: Pair<String, String>? = null, onScanInvite: () -> Unit = {},
+                suggestions: List<String> = emptyList(), scannedInvite: Pair<String, String>? = null, onScanInvite: () -> Unit = {}, onHearInvite: () -> Unit = {},
                 onSignIn: (String, String, String, String, String) -> Unit) {
     val colors = palette()
     // Empty from the factory (Olaf 10.10., bf77cf96): the address comes with the invitation – no server is built in,
@@ -2604,6 +2613,7 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
                     modifier = Modifier.padding(16.dp).semantics { contentDescription = "Code ${linkCode.toList().joinToString(" ")}" })
                 BasicText("Auf deinem anderen Gerät: Einstellungen › Geräte › „Gerät hinzufügen …“ – den QR-Code scannen oder den Code eingeben. Er gilt 10 Minuten.",
                     style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp))
+                TonSenden { io.github.veritasx1.lichat.core.Account.linkUri(server, linkCode) }
                 BasicText(if (busy) "Warte auf dein anderes Gerät …" else "", style = style(15f, 400, colors.secondary), modifier = Modifier.padding(16.dp))
                 if (problem != null) BasicText(problem, style = style(13f, 400, colors.red).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(16.dp))
             }
@@ -2642,6 +2652,7 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
                 BasicText("Einladung scannen", style = style(17f, 600, colors.accent), modifier = Modifier.padding(start = 8.dp))
             }
         }
+        if (!fromCode) TextButton("Per Ton empfangen", colors.accent, onClick = onHearInvite)
         Section(null) {
             val rows = listOf(Triple("Server", server) { v: String -> server = v }, Triple("Einladung", invite) { v: String -> invite = v },
                 Triple("Vorname", first) { v: String -> first = v }, Triple("Nachname", last) { v: String -> last = v },

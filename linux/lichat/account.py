@@ -427,6 +427,11 @@ class Server:
             raise unreachable(error) from None
 
 
+def invite_code(plain):
+    """A code as people read it: groups of four."""
+    return "-".join(plain[i:i + 4] for i in range(0, len(plain), 4))
+
+
 class LinkStopped(LiChatError):
     """The person pressed „Abbrechen“ while two devices were being linked."""
 
@@ -1314,28 +1319,31 @@ class Account:
     def contacts(self):
         return self.profiles.setdefault("kontakte", {})
 
-    def add_contact(self, username, fingerprint=None):
-        """Adds a contact – verified when the fingerprint from their QR matches the directory now."""
+    def add_contact(self, username, fingerprint=None, seen=True):
+        """Adds a contact – verified when the fingerprint from their QR matches the directory now. Not [seen], only heard
+        (327fac86): it must match as well, but anybody could have played it – not verified."""
         username = str(username).strip().lower()
         listed = self.directory(username)
         if not listed:
             raise LiChatError(f"{username} gibt es auf diesem Server nicht")
         verified = bool(fingerprint) and self.fingerprint(list(listed.values())) == fingerprint
         if fingerprint and not verified:
-            raise LiChatError(f"Der Schlüssel von {username} passt nicht zum QR-Code – Kontakt nicht übernommen")
+            raise LiChatError(f"Der Schlüssel von {username} passt nicht {'zum QR-Code' if seen else 'zum Ton'} – Kontakt nicht übernommen")
         with self.lock:
             known = self.contacts.get(username, {})
-            self.contacts[username] = {"verifiziert": verified or known.get("verifiziert", False), "seit": known.get("seit", int(time.time()))}
+            self.contacts[username] = {"verifiziert": (verified and seen) or known.get("verifiziert", False), "seit": known.get("seit", int(time.time()))}
             self.save()
         return self.contacts[username]
 
-    def add_contact_link(self, text):
+    def add_contact_link(self, text, seen=True):
         link = self.parse_link(text)
         if not link or link["art"] != "kontakt":
             raise LiChatError("Das ist kein LiChat-Kontakt")
         if link["server"] and check_server(urllib.parse.unquote(link["server"])) != self.info["server"]:
             raise LiChatError("Dieser Kontakt ist auf einem anderen LiChat-Server")
-        return link["name"], self.add_contact(link["name"], link["fp"])
+        if link["name"] == self.username:
+            raise LiChatError("Das ist dein eigener Code")
+        return link["name"], self.add_contact(link["name"], link["fp"], seen)
 
     def new_pin(self):
         """A PIN for someone to add me (10 minutes, once)."""
@@ -1350,6 +1358,41 @@ class Account:
         the new person only types their name and lands in the conversation with me (Olaf 10.10.)."""
         made = self.server.call("POST", "/v1/einladungen", {})
         return made["code"], made["link"]
+
+    # Pairing by sound (327fac86): the same links as in the QR codes, made and heard in the core (ton.rs). Everybody in the
+    # room hears them and could play others – what comes in is shown first, and a contact never counts as verified.
+
+    def sound_invite(self):
+        """An invitation to play: its own code, ten minutes. (code, link)"""
+        made = self.server.call("POST", "/v1/einladungen", {"ton": True})
+        if made.get("gueltig") != 600:
+            raise LiChatError("Dein LiChat-Server kann Einladungen per Ton noch nicht – er muss zuerst aktualisiert werden")
+        return made["code"], f"lichat://einladung?server={urllib.parse.quote(self.info['server'], safe='')}&code={made['code']}"
+
+    def invite_used_by(self, code):
+        """The user name that signed up with my played invitation, or None so far."""
+        return self.server.call("GET", f"/v1/einladungen/{urllib.parse.quote(code)}").get("angemeldet")
+
+    @staticmethod
+    def link_sound(link):
+        """A lichat:// link as sound: 16 bit mono, 48 kHz."""
+        parsed = Account.parse_link(link)
+        if not parsed or not parsed["server"]:
+            raise LiChatError("Das lässt sich nicht als Ton senden")
+        kinds = {"einladung": 1, "kontakt": 2, "koppeln": 3}
+        try:
+            return lichat_core.ton_senden(kinds[parsed["art"]], parsed["server"], parsed.get("code") or parsed.get("name"), bytes.fromhex(parsed.get("fp", "")))
+        except ValueError as e:
+            raise LiChatError("Das lässt sich nicht als Ton senden") from e
+
+    @staticmethod
+    def heard_link(heard):
+        """What the core heard, as the link it was."""
+        kind, server, text, fp = heard
+        server = urllib.parse.quote(server, safe="")
+        if kind == 2:
+            return f"lichat://kontakt?server={server}&name={text}&fp={bytes(fp).hex()}"
+        return f"lichat://{'einladung' if kind == 1 else 'koppeln'}?server={server}&code={invite_code(text)}"
 
     def mark_listened(self, cid, attachment):
         """A voice message heard (1a682a79): Signal's dot beside its time goes. Only here, not told to anyone."""

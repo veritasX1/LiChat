@@ -35,7 +35,7 @@
   </nav>
   <article>
 <h1 id="transparenzbericht-lichat-10">Transparenzbericht LiChat 1.0</h1>
-<p>Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.20) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
+<p>Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.21) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
 <p>Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.</p>
 <section><h2 id="kurz-gesagt">Kurz gesagt</h2>
 <ul>
@@ -117,8 +117,8 @@
 </tr>
 <tr>
 <td>Mikrofon</td>
-<td>Sprachnachrichten</td>
-<td>erst beim Tippen aufs Mikrofon</td>
+<td>Sprachnachrichten, „Per Ton empfangen“ (höchstens 60 Sekunden, ohne Aufnahme)</td>
+<td>erst beim Tippen darauf</td>
 </tr>
 <tr>
 <td>Kamera</td>
@@ -177,7 +177,11 @@
 </tr>
 <tr>
 <td>Einladungen</td>
-<td>7 Tage (vom Nutzer), 14 Tage (vom Betreiber)</td>
+<td>7 Tage (vom Nutzer), 14 Tage (vom Betreiber), 10 Minuten (per Ton)</td>
+</tr>
+<tr>
+<td>Wer sich mit einer Einladung per Ton angemeldet hat</td>
+<td>1 Stunde, nur für den Einladenden abrufbar</td>
 </tr>
 <tr>
 <td>Kontakt-PIN, Kopplungscode</td>
@@ -193,7 +197,8 @@
 <ul>
 <li><strong>Android:</strong> AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.</li>
 <li><strong>Verschlüsselung (Rust-Kern):</strong> OpenMLS mit RustCrypto, AES-GCM.</li>
-<li><strong>Ubuntu:</strong> GTK 4, libadwaita, GStreamer (Sprachaufnahme), libsecret (Schlüsselbund), Python cryptography.</li>
+<li><strong>Koppeln per Ton (Rust-Kern):</strong> ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).</li>
+<li><strong>Ubuntu:</strong> GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton), libsecret (Schlüsselbund), Python cryptography.</li>
 <li><strong>Server:</strong> nur die Python-Standardbibliothek, im Docker-Abbild zusätzlich gunicorn.</li>
 <li>Keine Werbe-, Analyse- oder Absturz-Bibliotheken.</li>
 </ul>

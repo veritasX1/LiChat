@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.20) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 26. Dezember 2026 (Android und Ubuntu 1.0.21) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
@@ -36,7 +36,7 @@ Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf de
 | Mitteilungen | neue Nachrichten anzeigen | beim ersten Start |
 | Vordergrunddienst, Start nach Neustart | die Verbindung halten, auch nach einem Neustart | nie gefragt (Systemrecht) |
 | Akku-Optimierung ausnehmen | damit Nachrichten im Ruhezustand ankommen | einmal, du kannst ablehnen |
-| Mikrofon | Sprachnachrichten | erst beim Tippen aufs Mikrofon |
+| Mikrofon | Sprachnachrichten, „Per Ton empfangen“ (höchstens 60 Sekunden, ohne Aufnahme) | erst beim Tippen darauf |
 | Kamera | QR-Code scannen, Foto aufnehmen | erst bei Benutzung, Kamera ist optional |
 | Bildschirmfoto erkennen (Android 14+) | Hinweis, wenn jemand ein Einmal-Bild abfotografiert | nie gefragt (Systemrecht) |
 | Pakete installieren, Updates ohne Rückfrage | eine neue LiChat-Version einspielen, sonst nichts | beim ersten Update fragt Android nach |
@@ -66,7 +66,8 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 | Nachrichten | bis dein Gerät sie abgeholt hat, sonst höchstens 30 Tage |
 | Anhänge (verschlüsselt) | 30 Tage |
 | Einmal-Bilder | bis alle sie geöffnet haben, sonst 14 Tage |
-| Einladungen | 7 Tage (vom Nutzer), 14 Tage (vom Betreiber) |
+| Einladungen | 7 Tage (vom Nutzer), 14 Tage (vom Betreiber), 10 Minuten (per Ton) |
+| Wer sich mit einer Einladung per Ton angemeldet hat | 1 Stunde, nur für den Einladenden abrufbar |
 | Kontakt-PIN, Kopplungscode | 10 Minuten |
 | Anmeldeschlüssel der Geräte | nur als Prüfsumme |
 
@@ -74,7 +75,8 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 
 - **Android:** AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.
 - **Verschlüsselung (Rust-Kern):** OpenMLS mit RustCrypto, AES-GCM.
-- **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme), libsecret (Schlüsselbund), Python cryptography.
+- **Koppeln per Ton (Rust-Kern):** ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).
+- **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton), libsecret (Schlüsselbund), Python cryptography.
 - **Server:** nur die Python-Standardbibliothek, im Docker-Abbild zusätzlich gunicorn.
 - Keine Werbe-, Analyse- oder Absturz-Bibliotheken.
 

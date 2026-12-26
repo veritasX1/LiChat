@@ -5,7 +5,6 @@ Termine und kann sich ändern. Fehler, durch die Nachrichten verloren gehen oder
 
 ## Als Nächstes
 
-- **Koppeln per Ton:** Ein Gerät spielt den Code als kurzen Klang ab, das andere hört zu. Nur wenn du es einschaltest.
 - **Neues App-Symbol:** ein eigenes Zeichen statt der Sprechblase auf Blau.
 
 ## Danach

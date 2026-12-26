@@ -1271,11 +1271,13 @@ name = "lichat_core"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "cc",
  "openmls",
  "openmls_basic_credential",
  "openmls_rust_crypto",
  "openmls_traits",
  "pyo3",
+ "sha2 0.10.9",
  "tls_codec",
  "uniffi",
 ]

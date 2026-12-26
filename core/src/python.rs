@@ -146,8 +146,36 @@ impl Device {
     }
 }
 
+/// A link as sound: 16 bit mono at 48 kHz. (art, server, text, fingerprint)
+#[pyfunction]
+fn ton_senden<'py>(py: Python<'py>, art: u8, server: &str, text: &str, fp: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+    crate::ton::sound(&crate::ton::Link { art, server: server.into(), text: text.into(), fp: fp.into() })
+        .map(|pcm| PyBytes::new(py, &pcm))
+        .ok_or_else(|| PyValueError::new_err("Das lässt sich nicht als Ton senden"))
+}
+
+#[pyclass]
+struct TonEmpfaenger {
+    inner: crate::ton::Listener,
+}
+
+#[pymethods]
+impl TonEmpfaenger {
+    #[new]
+    fn new() -> PyResult<Self> {
+        Ok(Self { inner: crate::ton::Listener::new().ok_or_else(|| PyValueError::new_err("Es wird schon gelauscht"))? })
+    }
+
+    /// The next piece of the microphone (16 bit mono, 48 kHz): (art, server, text, fingerprint) once a link was heard.
+    fn hoeren(&mut self, py: Python<'_>, pcm: &[u8]) -> Option<(u8, String, String, Vec<u8>)> {
+        py.detach(|| self.inner.hear(pcm)).map(|l| (l.art, l.server, l.text, l.fp))
+    }
+}
+
 #[pymodule]
 fn lichat_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Device>()?;
+    m.add_class::<TonEmpfaenger>()?;
+    m.add_function(wrap_pyfunction!(ton_senden, m)?)?;
     Ok(())
 }

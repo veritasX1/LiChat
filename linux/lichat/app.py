@@ -831,6 +831,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
             if entry is self.f_invite:
                 box.append(Gtk.Label(label="Die Server-Adresse steht in deiner Einladung. Am einfachsten: den Einladungs-Link einfügen.",
                                      wrap=True, max_width_chars=44, css_classes=["lichat-subtitle"], xalign=0))
+                hear = Gtk.Button(label="Einladung per Ton empfangen", css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER)
+                hear.connect("clicked", lambda *_: self.listen("einladung", self, lambda link: (
+                    self.f_invite.set_text(link), self.f_first.grab_focus())))
+                box.append(hear)
         self.setup_note = Gtk.Label(css_classes=["lichat-notice"], wrap=True, justify=Gtk.Justification.CENTER,
                                     label=getattr(self, "problem", ""))
         box.append(Gtk.Label(label="Der Benutzername ist deine Kennung zum Finden (klein, ohne Leerzeichen). Deinen Namen sehen nur deine Gesprächspartner.",
@@ -873,7 +877,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         show = Gtk.Button(label="Code anzeigen", css_classes=["lichat-blue"], halign=Gtk.Align.CENTER)
         box.append(show)
         back = Gtk.Button(label="Abbrechen", css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER)
-        back.connect("clicked", lambda *_: (setattr(self, "linking", None), self.show_setup()))
+        back.connect("clicked", lambda *_: (setattr(self, "linking", None), hasattr(self, "link_tone") and self.link_tone.quiet(), self.show_setup()))
         box.append(back)
         folder, store = self.folder, self.key_store
 
@@ -908,6 +912,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
             area.set_draw_func(draw)
             area.update_property([Gtk.AccessibleProperty.LABEL], [f"QR-Code zum Koppeln, Code {code}"])
             box.insert_child_after(area, self.link_code.get_prev_sibling())
+            self.link_tone = self.tone_button(lambda: link.uri)
+            box.insert_child_after(self.link_tone, self.link_code)
             self.link_note.set_label("Auf deinem Handy: Einstellungen › Geräte › „Gerät hinzufügen …“ und den QR-Code scannen "
                                      "oder den Code eingeben. Er gilt 10 Minuten.\n\nWarte auf dein anderes Gerät …")
 
@@ -922,6 +928,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
                     finished(None, error)
                     return
                 area.set_visible(False)
+                self.link_tone.quiet()
+                self.link_tone.set_visible(False)
                 self.link_code.set_label(number)
                 self.link_code.update_property([Gtk.AccessibleProperty.LABEL], [f"Prüfzahl {number}"])
                 self.link_note.set_label(f"Konto: {link.username}\n\nZeigt dein anderes Gerät dieselbe Zahl, wähle dort „Verbinden“. "
@@ -933,6 +941,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
                     return
                 self.linking = None
                 if error:                       # used up, however it ended – a new one is one click away
+                    self.link_tone.quiet()
+                    box.remove(self.link_tone)
                     box.remove(area)
                     self.link_code.set_visible(False)
                     self.link_note.set_label(error)
@@ -975,8 +985,11 @@ class Window(StickerUI, Adw.ApplicationWindow):
         code = Gtk.Entry(placeholder_text="Code vom neuen Gerät", margin_top=8)
         add = Gtk.Button(label="Gerät hinzufügen", css_classes=["suggested-action"])
         note = Gtk.Label(wrap=True, xalign=0, css_classes=["lichat-subtitle"])
+        hear = Gtk.Button(label="Per Ton empfangen", css_classes=["flat"])
+        hear.connect("clicked", lambda *_: self.listen("koppeln", dialog, lambda uri: (code.set_text(uri), link())))
         box.append(code)
         box.append(add)
+        box.append(hear)
         box.append(note)
         dialog.set_extra_child(box)
         dialog.add_response("fertig", "Fertig")
@@ -1036,6 +1049,95 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.worker.do(account.my_devices, show)
         dialog.present(self)
         self.devices_dialog = dialog
+
+    def tone_button(self, make_link, hint="Alle in Hörweite können mithören."):
+        """„Per Ton senden“ (327fac86): plays once per click, never by itself. [make_link] runs in the worker."""
+        from .ton import Player
+        player = Player()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER)
+        button = Gtk.Button(label="Per Ton senden", css_classes=["flat"], halign=Gtk.Align.CENTER)
+        note = Gtk.Label(label=hint, wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=40, css_classes=["lichat-subtitle"])
+        box.append(button)
+        box.append(note)
+        going = {"an": True}
+
+        def finished(error):
+            button.set_sensitive(True)
+            button.set_label("Noch einmal per Ton senden")
+            note.set_label(error or hint)
+
+        def ready(pcm, error):
+            if not going["an"]:
+                return
+            if error:
+                finished(error)
+                return
+            note.set_label(f"Töne laufen, etwa {max(1, round(len(pcm) / 96000))} Sekunden …")
+            player.play(pcm, finished)
+
+        def clicked(*_):
+            button.set_sensitive(False)
+            button.set_label("Wird gesendet …")
+            self.worker.do(lambda: Account.link_sound(make_link()), ready)
+        button.connect("clicked", clicked)
+        box.quiet = lambda: (going.update(an=False), player.stop())
+        box.button, box.note = button, note
+        return box
+
+    def listen(self, kind, parent, accept):
+        """„Per Ton empfangen“ (327fac86): the microphone until a link was heard, at most a minute. What was heard is only
+        shown – accept(link) comes after a click, whoever played it."""
+        from .ton import LISTEN_S, Listener
+        ear = Listener()
+        dialog = Adw.AlertDialog(heading="Per Ton empfangen", body="Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf "
+                                 f"„Per Ton senden“. Das Mikrofon ist höchstens {LISTEN_S} Sekunden an, nichts wird aufgenommen.")
+        level = Gtk.LevelBar(max_value=1.0, css_classes=["lichat-level"], margin_top=6, margin_bottom=6)
+        for name in (Gtk.LEVEL_BAR_OFFSET_LOW, Gtk.LEVEL_BAR_OFFSET_HIGH, Gtk.LEVEL_BAR_OFFSET_FULL):
+            level.remove_offset_value(name)
+        note = Gtk.Label(label="Hört zu …", wrap=True, css_classes=["lichat-subtitle"])
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(level)
+        box.append(note)
+        dialog.set_extra_child(box)
+        dialog.add_response("abbrechen", "Abbrechen")
+        dialog.set_close_response("abbrechen")
+        dialog.connect("closed", lambda *_: ear.stop())
+        wanted = {"einladung": "eine Einladung", "kontakt": "ein Kontakt", "koppeln": "ein neues Gerät"}
+
+        def heard(found):
+            link = Account.heard_link(found)
+            what = Account.parse_link(link)
+            if what["art"] != kind:
+                note.set_label(f"Gehört: {wanted[what['art']]}. Hier wird {wanted[kind]} gebraucht. Hört weiter zu …")
+                return
+            ear.stop()
+            dialog.force_close()
+            self.confirm_heard(what, link, parent, accept)
+
+        def over(error):
+            level.set_value(0)
+            note.set_label(error or "Nichts gehört. Lauter stellen, näher heran und noch einmal versuchen.")
+        dialog.present(parent)
+        ear.start(heard, over, lambda loud: level.set_value(loud ** 0.5))
+        self.listen_dialog, self.listen_note, self.listen_ear = dialog, note, ear
+
+    def confirm_heard(self, what, link, parent, accept):
+        server = what["server"].removeprefix("https://")
+        heading, body, yes = {
+            "einladung": ("Einladung gehört", f"Server: {server}\n\nStimmt der Server? Danach gibst du deinen Namen ein.", "Übernehmen"),
+            "kontakt": ("Kontakt gehört", f"Benutzername: {what.get('name')}\nServer: {server}\n\nEin Kontakt per Ton gilt noch nicht als geprüft. "
+                                          "Vergleicht dafür im Gespräch den Sicherheitscode.", "Hinzufügen und schreiben"),
+            "koppeln": ("Neues Gerät gehört", f"Server: {server}\n\nEin Gerät möchte sich mit deinem Konto verbinden. Als Nächstes vergleichst du eine Zahl.", "Weiter"),
+        }[what["art"]]
+        ask = Adw.AlertDialog(heading=heading, body=body)
+        ask.add_response("nein", "Abbrechen")
+        ask.add_response("ja", yes)
+        ask.set_response_appearance("ja", Adw.ResponseAppearance.SUGGESTED)
+        ask.set_close_response("nein")
+        ask.set_default_response("nein")
+        ask.connect("response", lambda _d, response: response == "ja" and accept(link))
+        ask.present(parent)
+        self.heard_dialog = ask
 
     def ask_link(self, request, parent, answer):
         """The number both devices show, „Verbinden“ only by hand – Enter and closing mean no."""
@@ -2120,6 +2222,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
         invite = Gtk.Button(label="Jemanden einladen", css_classes=["flat"])
         invite.connect("clicked", lambda *_: (button.popdown(), self.show_invite()))
         box.append(invite)
+        hear = Gtk.Button(label="Kontakt per Ton empfangen", css_classes=["flat"])
+        hear.connect("clicked", lambda *_: (button.popdown(), self.listen("kontakt", self, lambda link: self.open_chat_with(
+            lambda: self.account.add_contact_link(link, seen=False)[0]))))
+        box.append(hear)
         entry = Gtk.Entry(placeholder_text="Kontakt-Link oder PIN einfügen", width_chars=32)
         box.append(entry)
 
@@ -2216,6 +2322,31 @@ class Window(StickerUI, Adw.ApplicationWindow):
         box.append(area)
         box.append(code_label)
         box.append(link_label)
+        # 327fac86: played, everybody in the room hears it – so its own code, ten minutes, and here stands who came with it
+        played, came = {}, Gtk.Label(wrap=True, visible=False, css_classes=["heading"])
+
+        def link_to_play():
+            if played.get("bis", 0) < time.time() + 30:
+                played["code"], played["link"] = account.sound_invite()
+                played["bis"] = time.time() + 600
+            return played["link"]
+
+        def look():
+            if not came.get_mapped() and not dialog.get_mapped():
+                return False
+            if played.get("code") and not came.get_visible():
+                def told(name, _error):
+                    if name:
+                        came.set_label(f"{name} hat sich mit deiner Einladung angemeldet.")
+                        came.set_visible(True)
+                Worker.wait(lambda: account.invite_used_by(played["code"]), told)
+            return not came.get_visible()
+        tone = self.tone_button(link_to_play, "Per Ton gilt die Einladung nur 10 Minuten. Alle in Hörweite können sie mithören.")
+        box.append(tone)
+        box.append(came)
+        self.invite_tone, self.invite_came = tone, came
+        dialog.connect("map", lambda *_: GLib.timeout_add_seconds(3, look))
+        dialog.connect("closed", lambda *_: tone.quiet())
         dialog.set_extra_child(box)
         dialog.add_response("fertig", "Fertig")
 
@@ -2260,6 +2391,10 @@ class Window(StickerUI, Adw.ApplicationWindow):
         box.append(link_label)
         box.append(pin_button)
         box.append(pin_label)
+        tone = self.tone_button(account.contact_link)
+        box.append(tone)
+        self.contact_tone = tone
+        dialog.connect("closed", lambda *_: tone.quiet())
         dialog.set_extra_child(box)
         dialog.add_response("fertig", "Fertig")
 

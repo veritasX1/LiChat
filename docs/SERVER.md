@@ -89,7 +89,7 @@ QR-Code. Wer LiChat installiert hat, scannt ihn beim Einrichten, gibt nur noch e
 gehen auch Serveradresse und Code von Hand.
 
 Wer schon dabei ist, kann in der App weitere Leute einladen („Jemanden einladen“). Pro Person sind höchstens fünf
-offene Einladungen möglich, jede gilt sieben Tage.
+offene Einladungen möglich, jede gilt sieben Tage. Per Ton gesendete gelten nur zehn Minuten.
 
 ## Sicherung
 

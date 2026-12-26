@@ -580,6 +580,20 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED) scanning = true else camera.launch(Manifest.permission.CAMERA)
     }
+    // 327fac86: „Per Ton empfangen“ – what for (einladung | kontakt | koppeln) while it is open; the microphone only then
+    var hearing by remember { mutableStateOf<String?>(null) }
+    var hearFor by remember { mutableStateOf("kontakt") }
+    val tonMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val refused = "LiChat darf das Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
+        if (granted) hearing = hearFor else if (hearFor == "koppeln") deviceProblem = refused else problem = refused
+    }
+    fun startHearing(purpose: String) {
+        problem = null
+        deviceProblem = null
+        hearFor = purpose
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) hearing = purpose else tonMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+    }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecording() else problem = "LiChat darf das Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
     }
@@ -710,7 +724,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         val acc = account
         if (acc == null) {
             SetupScreen(busy, problem, linkCode, linkNumber = linkNumber, suggestions = nameSuggestions, scannedInvite = scannedInvite,
-                onScanInvite = { problem = null; startScan("einladung") },
+                onScanInvite = { problem = null; startScan("einladung") }, onHearInvite = { startHearing("einladung") },
                 onLink = { server ->
                     // A second device (card da5cbfcb): show a code, wait for the other device to accept it, then sign in.
                     problem = null
@@ -770,6 +784,9 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 scanning = false
                 val invite = text?.let { Account.parseInviteUri(it) }
                 if (invite != null) scannedInvite = invite else if (text != null) problem = "Das ist keine LiChat-Einladung."
+            }
+            li.material.LiErscheinen(hearing, li.material.LiAuftrittArt.DIALOG) { kind ->
+                io.github.veritasx1.lichat.ui.TonEmpfangen(kind, onAccept = { hearing = null; scannedInvite = Account.parseInviteUri(it.link) }, onClose = { hearing = null })
             }
             return@CompositionLocalProvider
         }
@@ -861,7 +878,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     if (cid != null) page = Page.Chat(cid)
                 }
                 NewMessage(problem, onCancel = { page = Page.List }, people = remember(version) { acc.knownPeople().map { it to acc.display(it) } },
-                    onScan = { problem = null; startScan("kontakt") },
+                    onScan = { problem = null; startScan("kontakt") }, onHear = { startHearing("kontakt") },
                     onMyCode = { myCode = null to null; work({ acc.contactLink() }) { link, error -> problem = error; myCode = if (link != null) link to null else null } },
                     onPin = { pin -> problem = null; openWith { acc.redeemPin(pin) } },
                     onPick = { user -> openWith { user } },
@@ -930,7 +947,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     devices = devices, linking = linking, deviceProblem = deviceProblem,
                     onAddDevice = { code -> requestLink(acc, code) },
                     onRemoveDevice = { id -> work({ acc.removeMyDevice(id); acc.myDevices() }) { list, error -> deviceProblem = error; list?.let { devices = it } } },
-                    onScanDevice = { startScan("koppeln") })
+                    onScanDevice = { startScan("koppeln") }, onHearDevice = { startHearing("koppeln") })
                 LaunchedEffect(Unit) { work({ acc.myDevices() }) { list, _ -> devices = list ?: emptyList() } }
                 DisposableEffect(Unit) { onDispose { updateHinweis = null } }
             }
@@ -1017,12 +1034,39 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 else requestLink(acc, text)
             }
         }
-        if (invitingOpen) io.github.veritasx1.lichat.ui.InviteSheet(inviting,
+        li.material.LiErscheinen(hearing, li.material.LiAuftrittArt.DIALOG) { kind ->
+            io.github.veritasx1.lichat.ui.TonEmpfangen(kind, onAccept = { heard ->
+                hearing = null
+                account?.let { acc ->
+                    if (heard.kind == "koppeln") requestLink(acc, heard.link)
+                    else work({ acc.chatWith(acc.addContactLink(heard.link, seen = false)) }) { cid, error ->
+                        problem = error
+                        Hub.changed()
+                        if (cid != null) page = Page.Chat(cid)
+                    }
+                }
+            }, onClose = { hearing = null })
+        }
+        // 327fac86: the invitation played last (code, link, until when) and who signed up with it
+        var played by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
+        var came by remember { mutableStateOf<String?>(null) }
+        if (invitingOpen) LaunchedEffect(played?.first) {
+            val code = played?.first ?: return@LaunchedEffect
+            while (came == null) {
+                kotlinx.coroutines.delay(3000)
+                came = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { account?.inviteUsedBy(code) }.getOrNull() }
+            }
+        }
+        if (invitingOpen) io.github.veritasx1.lichat.ui.InviteSheet(inviting, came = came, onTon = {
+            val now = System.currentTimeMillis()
+            (played?.takeIf { it.third > now + 30_000 && came == null } ?: account!!.soundInvite().let { (code, link) -> Triple(code, link, now + 600_000) }
+                .also { made -> Handler(Looper.getMainLooper()).post { came = null; played = made } }).second
+        },
             onShare = { link ->
                 context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
                     .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Komm zu LiChat: $link"), "Einladung teilen"))
             },
-            onClose = { invitingOpen = false; inviting = null })
+            onClose = { invitingOpen = false; inviting = null; played = null; came = null })
         myCode?.let { (link, pin) ->
             io.github.veritasx1.lichat.ui.ContactCodeSheet(link, account?.username ?: "", pin,
                 onPin = { account?.let { acc -> work({ acc.newPin() }) { p, error -> problem = error; if (p != null) myCode = link to p } } },

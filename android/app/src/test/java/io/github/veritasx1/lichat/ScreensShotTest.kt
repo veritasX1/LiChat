@@ -925,6 +925,33 @@ httpd.serve_forever()
         compose.onNodeWithText("K7QX-ABCD-EFGH-JKMN").assertExists()
     }
 
+    /** 327fac86: the played invitation – a button of its own, and who came with it. */
+    @Test
+    fun inviteSheetWithSound() {
+        shot("0b2-einladen-ton") {
+            io.github.veritasx1.lichat.ui.InviteSheet("K7QX-ABCD-EFGH-JKMN" to "https://chat.example.org/e/K7QX-ABCD-EFGH-JKMN", {}, {},
+                came = "erika.mustermann", onTon = { error("spielt nie von selbst") })
+        }
+        compose.onNodeWithText("Per Ton senden").assertExists()
+        compose.onNodeWithText("erika.mustermann hat sich mit deiner Einladung angemeldet.").assertExists()
+    }
+
+    @Test
+    fun soundListening() = shot("0d-ton-hoert") { io.github.veritasx1.lichat.ui.TonHoert(0.3f, "Hört zu …") {} }
+
+    /** What was heard is shown first; each button does only its own. */
+    @Test
+    fun soundIsConfirmed() {
+        val answers = mutableListOf<String>()
+        val heard = io.github.veritasx1.lichat.core.Ton.Heard("kontakt", "https://chat.example.org", "erika.mustermann", "lichat://kontakt")
+        shot("0d2-ton-gehoert") { io.github.veritasx1.lichat.ui.TonGehoert(heard, { answers += "ja" }, { answers += "nein" }) }
+        compose.onNodeWithText("Server: chat.example.org").assertExists()
+        compose.onNodeWithText("erika.mustermann").assertExists()
+        compose.onNodeWithText("Abbrechen").performClick()
+        compose.onNodeWithText("Hinzufügen").performClick()
+        assertEquals(listOf("nein", "ja"), answers)
+    }
+
     @Test
     fun setupAfterScanningAnInvitation() {
         shot("0c-anmelden-nach-scan") {

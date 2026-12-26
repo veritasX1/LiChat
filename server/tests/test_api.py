@@ -309,6 +309,29 @@ class ApiTest(unittest.TestCase):
         admin = self.app.store.create_invite()
         self.assertNotIn("von", self.call("POST", "/v1/register", {"invite": admin, "username": "otto", "identity": b64(b"o" * 32)})[1])
 
+    def test_played_invitation(self):
+        """327fac86: everybody in the room hears it – ten minutes, once, and only its maker sees who signed up."""
+        erika, bernd = self.account("erika")[1], self.account("bernd")[1]
+        made = self.call("POST", "/v1/einladungen", {"ton": True}, token=erika)[1]
+        self.assertEqual(made["gueltig"], 600)
+        path = "/v1/einladungen/" + made["code"]
+        self.assertEqual(self.call("GET", path, token=erika), (200, {}))
+        self.assertEqual(self.call("GET", path, token=bernd)[0], 404)
+        self.assertEqual(self.call("GET", path)[0], 401)
+        entry = {"invite": made["code"].replace("-", "").lower(), "username": "erika.mustermann", "identity": b64(b"e" * 32)}
+        self.assertEqual(self.call("POST", "/v1/register", entry)[1].get("von"), "erika")
+        self.assertEqual(self.call("GET", path, token=erika), (200, {"angemeldet": "erika.mustermann"}))
+        self.assertEqual(self.call("GET", path, token=bernd)[0], 404)
+        self.assertNotEqual(self.call("POST", "/v1/register", {**entry, "username": "zweite"})[0], 200, "nur einmal")
+        self.clock.now += 3601
+        self.assertEqual(self.call("GET", path, token=erika)[0], 404, "nach einer Stunde vergessen")
+        late = self.call("POST", "/v1/einladungen", {"ton": True}, token=erika)[1]["code"]
+        self.clock.now += 601
+        self.assertNotEqual(self.call("POST", "/v1/register", {**entry, "invite": late, "username": "dritte"})[0], 200, "nach 10 Minuten weg")
+        week = self.call("POST", "/v1/einladungen", {}, token=erika)[1]
+        self.assertEqual(week["gueltig"], 7 * 86400)
+        self.assertEqual(self.call("GET", "/v1/einladungen/" + week["code"], token=erika)[0], 404, "nur für gespielte")
+
     def test_invite_page_has_link_qr_and_code(self):
         code = self.app.store.create_invite()
         environ = {"REQUEST_METHOD": "GET", "PATH_INFO": f"/e/{code.lower()}", "CONTENT_LENGTH": "0", "wsgi.input": io.BytesIO(b""),

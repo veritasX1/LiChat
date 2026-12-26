@@ -34,6 +34,8 @@ them once fetched. Endpoints (all JSON, blobs base64):
     POST   /v1/pins                 a contact PIN for me (10 min, once)        -> {pin, gueltig}   (card 89aae55d)
     POST   /v1/einladungen          an invitation by me for someone new (7 days, at most 5 open) -> {code, link, gueltig}
                                     (Olaf 10.10.: invite by QR code; /v1/register then answers {…, von: me})
+                                    {"ton": true}: to play as sound (327fac86) – 10 minutes
+    GET    /v1/einladungen/<code>   my played invitation, for an hour -> {angemeldet: name} once somebody signed up with it
     POST   /v1/pins/einloesen       {pin} -> {username}  (wrong PINs: 10 per 15 min and device)
     GET    /e/<code>                an invitation as a page: „In LiChat öffnen“, QR code, the code to type (card 4fe6d0ee)
     GET    /v1/health
@@ -196,6 +198,7 @@ class App:
             ("PUT", r"/v1/anhaenge", self.put_attachment, True),
             ("POST", r"/v1/pins", self.new_pin, True),
             ("POST", r"/v1/einladungen", self.new_invite, True),
+            ("GET", r"/v1/einladungen/(?P<code>[A-Za-z0-9-]{4,40})", self.invite_state, True),
             ("POST", r"/v1/pins/einloesen", self.redeem_pin, True),
             ("GET", r"/e/(?P<code>[A-Za-z0-9-]{4,40})", self.invite_page, False),
             ("GET", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})", self.get_attachment, True),
@@ -494,8 +497,17 @@ class App:
         note = f"von:{me[1]}"
         if self.store.open_invites(note) >= 5:
             raise HttpError(429, "Höchstens 5 offene Einladungen – eine davon muss erst genutzt werden oder ablaufen")
+        if body.get("ton") is True:      # played as sound (327fac86): everybody in the room hears it – ten minutes, and I see who came
+            code = self.store.create_invite(note, days=600 / 86400, watch=True)
+            return {"code": code, "link": f"{self.public}/e/{code}", "gueltig": 600}
         code = self.store.create_invite(note, days=7)
         return {"code": code, "link": f"{self.public}/e/{code}", "gueltig": 7 * 86400}
+
+    def invite_state(self, environ, body, me, code):
+        name = self.store.invite_used_by(code, f"von:{me[1]}")
+        if name is None:
+            raise HttpError(404, "Einladung unbekannt")
+        return {"angemeldet": name} if name else {}
 
     def new_pin(self, environ, body, me):
         return {"pin": self.store.create_pin(me[1]), "gueltig": 600}

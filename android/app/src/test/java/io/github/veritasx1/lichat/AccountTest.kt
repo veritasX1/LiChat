@@ -9,6 +9,7 @@ import io.github.veritasx1.lichat.core.NewLink
 import io.github.veritasx1.lichat.core.News
 import io.github.veritasx1.lichat.core.RESEND_S
 import io.github.veritasx1.lichat.core.TYPING_EVERY_MS
+import io.github.veritasx1.lichat.core.Ton
 import org.junit.After
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -805,6 +806,44 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals("erika", bernd.redeemPin(pin))
         assertEquals(listOf("erika"), bernd.knownPeople())
         assertEquals(listOf("erna"), erika.knownPeople())
+    }
+
+    private fun hearHere(pcm: ByteArray): List<Ton.Heard> = uniffi.lichat_core.TonEmpfaenger().use { ear ->
+        (ByteArray(20000) + pcm + ByteArray(96000)).toList().chunked(9600).mapNotNull { ear.hoeren(it.toByteArray())?.let(Ton::heard) }
+    }
+
+    /** Card 327fac86: every link comes back out of its sound, here and in the Ubuntu app; what was only heard never counts as
+     *  verified; a played invitation tells its maker who came. */
+    @Test
+    fun linksAsSound() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val (code, invitation) = erika.soundInvite()
+        assertNull(erika.inviteUsedBy(code))
+        val contact = erika.contactLink()
+        val script = "import sys; sys.path.insert(0, sys.argv[1]); from lichat import lichat_core; from lichat.account import Account; " +
+            "p = bytes(20000) + sys.stdin.buffer.read() + bytes(96000); e = lichat_core.TonEmpfaenger(); " +
+            "print([Account.heard_link(h) for i in range(0, len(p), 9600) if (h := e.hoeren(p[i:i + 9600]))][0])"
+        for ((kind, link) in listOf("einladung" to invitation, "kontakt" to contact, "koppeln" to Account.linkUri(url, "ABCD-EF23"))) {
+            val pcm = Ton.sound(link)
+            val heard = hearHere(pcm)
+            assertEquals(listOf(kind to link), heard.map { it.kind to it.link })
+            assertEquals(url, heard[0].server)
+            val ubuntu = ProcessBuilder("python3", "-c", script, File(repo, "linux").absolutePath).redirectErrorStream(true).start()
+            ubuntu.outputStream.use { it.write(pcm) }
+            assertEquals(link, ubuntu.inputStream.bufferedReader().readText().trim())
+        }
+        for (bad in listOf("https://example.org", "lichat://koppeln?code=ABCD-EF23", "lichat://kontakt?name=erika&fp=00"))
+            try { Ton.sound(bad); throw AssertionError("muss scheitern: $bad") } catch (e: LiChatException) { }
+        assertEquals("erika", bernd.addContactLink(contact, seen = false))
+        assertFalse(bernd.profiles.getJSONObject("kontakte").getJSONObject("erika").getBoolean("verifiziert"))
+        try { bernd.addContactLink(contact.replace(Regex("fp=[0-9a-f]+"), "fp=" + "0".repeat(32)), seen = false); throw AssertionError("muss scheitern") }
+        catch (e: LiChatException) { assertTrue(e.message!!.contains("zum Ton")) }
+        bernd.addContactLink(contact)
+        bernd.addContactLink(contact, seen = false)
+        assertTrue("einmal geprüft bleibt geprüft", bernd.profiles.getJSONObject("kontakte").getJSONObject("erika").getBoolean("verifiziert"))
+        val erika = File(root, "erika").let { Account.register(it, url, code, "erika.mustermann", KeyVault.Plain.create(it)) }
+        assertEquals("erika", erika.invitedBy)
+        assertEquals("erika.mustermann", erika.inviteUsedBy(code))
     }
 
     /** Card 5749ebd0: four photos picked together arrive as one album on a phone and in the CLI, in order, the caption

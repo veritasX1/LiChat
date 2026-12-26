@@ -1208,13 +1208,15 @@ class Account(val folder: File, private val key: ByteArray) {
         return "lichat://kontakt?server=${URLEncoder.encode(server.url, "UTF-8")}&name=$username&fp=$fp"
     }
 
-    /** Into my contacts – verified when the fingerprint from their QR code matches the server's directory now. */
-    fun addContact(user: String, fp: String = ""): Boolean {
+    /** Into my contacts – verified when the fingerprint from their QR code matches the server's directory now. Not [seen], only
+     *  heard (327fac86): it must match as well, but anybody could have played it – not verified. */
+    fun addContact(user: String, fp: String = "", seen: Boolean = true): Boolean {
         val name = user.trim().lowercase()
         val listed = directory(name)
         if (listed.isEmpty()) throw LiChatException("$name gibt es auf diesem Server nicht")
-        val verified = fp.isNotEmpty() && fingerprint(listed.values) == fp
-        if (fp.isNotEmpty() && !verified) throw LiChatException("Der Schlüssel von $name passt nicht zum QR-Code – Kontakt nicht übernommen")
+        val matches = fp.isNotEmpty() && fingerprint(listed.values) == fp
+        if (fp.isNotEmpty() && !matches) throw LiChatException("Der Schlüssel von $name passt nicht ${if (seen) "zum QR-Code" else "zum Ton"} – Kontakt nicht übernommen")
+        val verified = matches && seen
         synchronized(lock) {
             val contacts = profiles.optJSONObject("kontakte") ?: JSONObject().also { profiles.put("kontakte", it) }
             val known = contacts.optJSONObject(name) ?: JSONObject()
@@ -1226,12 +1228,12 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     /** A scanned/pasted contact link: added (and verified) – its user name, for opening the conversation with them. */
-    fun addContactLink(text: String): String {
+    fun addContactLink(text: String, seen: Boolean = true): String {
         val (server, name, fp) = parseContactUri(text) ?: throw LiChatException("Das ist kein LiChat-Kontakt")
         if (server.isNotEmpty() && runCatching { checkServer(server) }.getOrNull() != this.server.url)
             throw LiChatException("Dieser Kontakt ist auf einem anderen LiChat-Server")
         if (name == username) throw LiChatException("Das ist dein eigener Code")
-        addContact(name, fp)
+        addContact(name, fp, seen)
         return name
     }
 
@@ -1255,6 +1257,17 @@ class Account(val folder: File, private val key: ByteArray) {
     /** An invitation for someone new (7 days, at most 5 open): (code, link). The link's page has its own QR code and opens
      *  LiChat; scanned in LiChat it fills in server and code – the new person only types their name. */
     fun newInvite(): Pair<String, String> = server.call("POST", "/v1/einladungen", JSONObject()).let { it.getString("code") to it.getString("link") }
+
+    /** An invitation to play as sound (327fac86): its own code, ten minutes – everybody in the room hears it. (code, link) */
+    fun soundInvite(): Pair<String, String> {
+        val made = server.call("POST", "/v1/einladungen", JSONObject().put("ton", true))
+        if (made.optInt("gueltig") != 600) throw LiChatException("Dein LiChat-Server kann Einladungen per Ton noch nicht – er muss zuerst aktualisiert werden")
+        val code = made.getString("code")
+        return code to "lichat://einladung?server=${URLEncoder.encode(server.url, "UTF-8")}&code=$code"
+    }
+
+    /** The user name that signed up with my played invitation, or null so far. */
+    fun inviteUsedBy(code: String): String? = server.call("GET", "/v1/einladungen/$code").optString("angemeldet").ifEmpty { null }
 
     /** A PIN for someone to add me (10 minutes, once). */
     fun newPin(): String = server.call("POST", "/v1/pins", JSONObject()).getString("pin")

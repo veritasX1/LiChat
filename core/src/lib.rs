@@ -7,6 +7,8 @@
 //!
 //! The whole state is sealed with the device's key and kept on the device ([`Device::save`] / [`Device::load`]).
 
+#[cfg(feature = "ton")]
+pub mod ton;
 #[cfg(feature = "python")]
 mod python;
 #[cfg(feature = "mobile")]

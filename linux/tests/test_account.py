@@ -326,6 +326,22 @@ class Groups(Base):
         self.assertEqual(len(hidden), 2)
         self.assertEqual(theirs[2]["text"], "Herbst")
 
+    def test_links_as_sound(self):
+        """327fac86: every link comes back out of its sound, through the core – what is no link of ours makes none."""
+        from lichat import lichat_core
+        erika = self.person("erika")
+        code, invitation = erika.sound_invite()
+        self.assertIsNone(erika.invite_used_by(code))
+        new = Account.link_open(erika.info["server"])
+        for link in (invitation, erika.contact_link(), new.uri):
+            ear, room = lichat_core.TonEmpfaenger(), bytes(20000) + Account.link_sound(link) + bytes(96000)
+            heard = [h for i in range(0, len(room), 3000) if (h := ear.hoeren(room[i:i + 3000]))]
+            self.assertEqual([Account.parse_link(Account.heard_link(h)) for h in heard],
+                             [{**Account.parse_link(link), **({"code": c} if (c := Account.parse_link(link).get("code")) else {})}])
+        for bad in ("https://example.org", "lichat://kontakt?name=erika&fp=00", "lichat://koppeln?code=ABCD-EF23"):
+            with self.assertRaises(LiChatError):
+                Account.link_sound(bad)
+
     def test_contact_code_opens_the_conversation(self):
         """89aae55d: a contact link → verified contact → straight into the conversation (the same one again later)."""
         erika, bernd = self.person("erika"), self.person("bernd")
@@ -1158,6 +1174,14 @@ class Contacts(Base):
         # A link with a foreign fingerprint is refused.
         with self.assertRaises(LiChatError):
             bernd.add_contact_link(link.replace("fp=", "fp=00"))
+        # 327fac86: only heard – the key must match all the same, but it does not count as verified
+        name, contact = erna.add_contact_link(link, seen=False)
+        self.assertEqual((name, contact["verifiziert"]), ("erika", False))
+        with self.assertRaises(LiChatError):
+            erna.add_contact_link(link.replace("fp=", "fp=00"), seen=False)
+        self.assertTrue(bernd.add_contact_link(link, seen=False)[1]["verifiziert"], "einmal geprüft bleibt geprüft")
+        with self.assertRaises(LiChatError):
+            erika.add_contact_link(link, seen=False)
         pin = erika.new_pin()
         self.assertEqual(erna.redeem_pin(pin)[0], "erika")
         self.assertFalse(erna.contacts["erika"]["verifiziert"])

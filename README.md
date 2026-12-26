@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.20/LiChat-1.0.20.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.20<br>
-  <sub>SHA-256 9ed85fd637c60cb85ddec64dd6538ae98d1325e6469f7e34b33941d6ffe741b2</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.20"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.20<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.21/LiChat-1.0.21.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.21<br>
+  <sub>SHA-256 d6170c078d2989b4e9909af0490544b7bddc47158a06a4db3f106a888a7b6910</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.21"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.21<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -100,6 +100,7 @@ cd android && ./gradlew assembleRelease                # Android-App
 GNU General Public License, Version 3 ([LICENSE](LICENSE)) für Server, Kern, Ubuntu- und Android-App.
 Die Paletten unter „Weitere Farben“ stammen aus dem GNOME-Terminal [Ptyxis](https://gitlab.gnome.org/chergert/ptyxis)
 (GPL-3.0-or-later), umgerechnet für Sprechblasen.
+Das Koppeln per Ton benutzt [ggwave](https://github.com/ggerganov/ggwave) von Georgi Gerganov (MIT, [core/ggwave](core/ggwave)).
 Der Verlauf dieses Repos wurde bereinigt, um private Daten zu schützen.
 
 ---

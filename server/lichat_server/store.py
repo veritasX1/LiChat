@@ -54,6 +54,7 @@ class Store:
             self.db.execute("DROP TABLE links")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, expires REAL NOT NULL, note TEXT);
+            CREATE TABLE IF NOT EXISTS invite_used (code TEXT PRIMARY KEY, note TEXT NOT NULL, username TEXT, expires REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS accounts (username TEXT PRIMARY KEY, created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS devices (
                 id TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
@@ -103,13 +104,22 @@ class Store:
 
     # Invitations ---------------------------------------------------------------------------------
 
-    def create_invite(self, note="", days=INVITE_DAYS):
+    def create_invite(self, note="", days=INVITE_DAYS, watch=False):
         """A code people can type: 16 signs from an alphabet without I, L, O, 0, 1 (nothing to mix up – Olaf could not
         tell I from l), in groups of four: „K7QX-…“. 16 of 31 signs ≈ 79 bits, plus the register limit of 10 per hour."""
         code = "-".join("".join(secrets.choice(INVITE_ALPHABET) for _ in range(4)) for _ in range(4))
         with self.lock:
             self.db.execute("INSERT INTO invites VALUES (?, ?, ?)", (code, self.clock() + days * 86400, note))
+            if watch:
+                self.db.execute("DELETE FROM invite_used WHERE expires < ?", (self.clock(),))
+                self.db.execute("INSERT INTO invite_used VALUES (?, ?, NULL, ?)", (code, note, self.clock() + 3600))
         return code
+
+    def invite_used_by(self, code, note):
+        """Who signed up with a spoken invitation (327fac86) – only for its maker, only for an hour. None: not such a one."""
+        row = self.db.execute("SELECT username FROM invite_used WHERE code = ? AND note = ? AND expires > ?",
+                              (invite_key(code), note, self.clock())).fetchone()
+        return None if row is None else row[0] or ""
 
     def open_invites(self, note):
         """How many invitations with this note are still valid (a person's own invitations: "von:<name>")."""
@@ -142,6 +152,7 @@ class Store:
             if self.db.execute("SELECT 1 FROM accounts WHERE username = ?", (username,)).fetchone():
                 raise ValueError("taken")
             self.db.execute("DELETE FROM invites WHERE code = ?", (code,))
+            self.db.execute("UPDATE invite_used SET username = ? WHERE code = ?", (username, code))
             self.db.execute("INSERT INTO accounts VALUES (?, ?)", (username, self.clock()))
             return self._add_device(username, identity)
 
@@ -356,6 +367,7 @@ class Store:
             now = self.clock()
             gone = self.db.execute("DELETE FROM messages WHERE received < ?", (now - KEEP_UNFETCHED,)).rowcount
             self.db.execute("DELETE FROM invites WHERE expires < ?", (now,))
+            self.db.execute("DELETE FROM invite_used WHERE expires < ?", (now,))
             self.db.execute("DELETE FROM pins WHERE expires < ?", (now,))
             old = [row[0] for row in self.db.execute("SELECT id FROM attachments WHERE created < ?", (now - KEEP_UNFETCHED,))]
             old += [row[0] for row in self.db.execute(

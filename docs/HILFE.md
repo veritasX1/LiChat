@@ -26,6 +26,13 @@ nur noch deinen Namen ein. Ohne Kamera geht es auch von Hand: Serveradresse und 
 Damit Nachrichten sofort ankommen, fragt die App beim ersten Start, ob sie im Hintergrund laufen darf. Sagst du nein,
 kommen Nachrichten manchmal später.
 
+**Per Ton statt QR-Code.** Einladung, Kontakt und neues Gerät gehen auch ohne Kamera: auf dem einen Gerät „Per Ton
+empfangen“ antippen, auf dem anderen „Per Ton senden“. Es piept einige Sekunden. Danach zeigt LiChat, was es gehört hat,
+und erst dein Tipp übernimmt es. Halte die Geräte nah aneinander und stell die Medienlautstärke hoch. Alle in Hörweite
+können mithören, deshalb gilt eine Einladung per Ton nur 10 Minuten, und ein Kontakt per Ton gilt erst als geprüft, wenn
+ihr den Sicherheitscode verglichen habt. Das Mikrofon ist nur währenddessen an, höchstens 60 Sekunden, und nichts wird
+aufgenommen.
+
 ## Gespräche
 
 **Neues Gespräch.** Oben auf das Stift-Symbol tippen. Leute, die du schon kennst, erscheinen beim Tippen. Jemand Neues

@@ -173,3 +173,39 @@ pub fn key_package_owner(key_package: Vec<u8>) -> Result<Owner, CoreError> {
     let (identity, signature_key) = Core::key_package_owner(&key_package)?;
     Ok(Owner { identity, signature_key })
 }
+
+/// A link as sound („Koppeln per Ton“, card 327fac86), see ton.rs.
+#[derive(uniffi::Record)]
+pub struct TonLink {
+    pub art: u8,
+    pub server: String,
+    pub text: String,
+    pub fp: Vec<u8>,
+}
+
+/// 16 bit mono at 48 kHz.
+#[uniffi::export]
+pub fn ton_senden(link: TonLink) -> Result<Vec<u8>, CoreError> {
+    crate::ton::sound(&crate::ton::Link { art: link.art, server: link.server, text: link.text, fp: link.fp })
+        .ok_or_else(|| CoreError::Malformed { reason: "Das lässt sich nicht als Ton senden".into() })
+}
+
+#[derive(uniffi::Object)]
+pub struct TonEmpfaenger {
+    inner: Mutex<crate::ton::Listener>,
+}
+
+#[uniffi::export]
+impl TonEmpfaenger {
+    #[uniffi::constructor]
+    pub fn new() -> Result<Self, CoreError> {
+        let inner = crate::ton::Listener::new().ok_or_else(|| CoreError::Malformed { reason: "Es wird schon gelauscht".into() })?;
+        Ok(Self { inner: Mutex::new(inner) })
+    }
+
+    /// The next piece of the microphone (16 bit mono, 48 kHz): the link once one was heard.
+    pub fn hoeren(&self, pcm: Vec<u8>) -> Option<TonLink> {
+        let heard = self.inner.lock().unwrap_or_else(|e| e.into_inner()).hear(&pcm)?;
+        Some(TonLink { art: heard.art, server: heard.server, text: heard.text, fp: heard.fp })
+    }
+}
