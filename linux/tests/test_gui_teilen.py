@@ -32,11 +32,14 @@ def button(root, label):
 def picture(win, name):
     if SHOTS is None:
         return
-    settle(0.5)
-    paint = Gtk.WidgetPaintable(widget=win)
-    snap = Gtk.Snapshot()
-    paint.snapshot(snap, win.get_width(), win.get_height())
-    win.get_renderer().render_texture(snap.to_node(), None).save_to_png(str(SHOTS / name))
+    for _ in range(20):            # nothing drawn yet: there is no node (Broadway, Michelle)
+        settle(0.5)
+        snap = Gtk.Snapshot()
+        Gtk.WidgetPaintable(widget=win).snapshot(snap, win.get_width(), win.get_height())
+        node = snap.to_node()
+        if node is not None:
+            break
+    win.get_renderer().render_texture(node, None).save_to_png(str(SHOTS / name))
 
 
 def main():

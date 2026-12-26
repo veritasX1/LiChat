@@ -681,6 +681,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_func_conversation_of(
     ): Int
+    external fun uniffi_lichat_core_checksum_func_geraete_pruefen(
+    ): Int
     external fun uniffi_lichat_core_checksum_func_key_package_owner(
     ): Int
     external fun uniffi_lichat_core_checksum_func_morse(
@@ -732,6 +734,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_lichat_core_checksum_method_device_safety_code(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_save(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_sign_devices(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_sound_key(
     ): Int
@@ -875,6 +879,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_save(`ptr`: Long,`keyBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_sign_devices(`ptr`: Long,`bekannt`: RustBuffer.ByValue,`devices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_sound_key(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_sound_sign(`ptr`: Long,`conversation`: RustBuffer.ByValue,`epoch`: Long,`counter`: Short,`body`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -964,6 +970,8 @@ internal object UniffiLib {
     external fun uniffi_lichat_core_fn_func_blitze(`packet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_conversation_of(`packet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_geraete_pruefen(`name`: RustBuffer.ByValue,`bekannt`: RustBuffer.ByValue,`eintraege`: RustBuffer.ByValue,`getroffen`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_key_package_owner(`keyPackage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1107,6 +1115,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_func_conversation_of() and 0xFFFF) != 59548) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_func_geraete_pruefen() and 0xFFFF) != 38152) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_func_key_package_owner() and 0xFFFF) != 34297) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1183,6 +1194,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_save() and 0xFFFF) != 58865) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_sign_devices() and 0xFFFF) != 34855) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_sound_key() and 0xFFFF) != 44488) {
@@ -2087,6 +2101,11 @@ public interface DeviceInterface {
     fun `save`(`keyBytes`: kotlin.ByteArray): kotlin.ByteArray
     
     /**
+     * The next entry of my list of devices, signed: exactly [devices] from now on.
+     */
+    fun `signDevices`(`bekannt`: GeraeteStand?, `devices`: List<kotlin.ByteArray>): kotlin.ByteArray
+    
+    /**
      * This epoch's key for messages as sound (koppler.rs).
      */
     fun `soundKey`(`conversation`: kotlin.ByteArray): TonEpoche
@@ -2474,6 +2493,25 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
         it,
         
         FfiConverterByteArray.lower(`keyBytes`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The next entry of my list of devices, signed: exactly [devices] from now on.
+     */
+    @Throws(CoreException::class)override fun `signDevices`(`bekannt`: GeraeteStand?, `devices`: List<kotlin.ByteArray>): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_sign_devices(
+        it,
+        
+        FfiConverterOptionalTypeGeraeteStand.lower(`bekannt`),
+        FfiConverterSequenceByteArray.lower(`devices`),_status)
 }
     }
     )
@@ -4350,6 +4388,62 @@ public object FfiConverterTypeAbout: FfiConverterRustBuffer<About> {
 
 
 
+/**
+ * What is known of a person's list of devices, see geraete.rs.
+ */
+data class GeraeteStand (
+    var `account`: kotlin.ByteArray
+    , 
+    var `number`: kotlin.UInt
+    , 
+    var `last`: kotlin.ByteArray
+    , 
+    var `name`: kotlin.String
+    , 
+    var `devices`: List<kotlin.ByteArray>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGeraeteStand: FfiConverterRustBuffer<GeraeteStand> {
+    override fun read(buf: ByteBuffer): GeraeteStand {
+        return GeraeteStand(
+            FfiConverterByteArray.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GeraeteStand) = (
+            FfiConverterByteArray.allocationSize(value.`account`) +
+            FfiConverterUInt.allocationSize(value.`number`) +
+            FfiConverterByteArray.allocationSize(value.`last`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterSequenceByteArray.allocationSize(value.`devices`)
+    )
+
+    override fun write(value: GeraeteStand, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`account`, buf)
+            FfiConverterUInt.write(value.`number`, buf)
+            FfiConverterByteArray.write(value.`last`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterSequenceByteArray.write(value.`devices`, buf)
+    }
+}
+
+
+
 data class Identity (
     var `user`: kotlin.String
     , 
@@ -4709,6 +4803,21 @@ sealed class CoreException: kotlin.Exception() {
             get() = "by=${ `by` }"
     }
     
+    /**
+     * Lists of devices, see lib.rs.
+     */
+    class Contradiction(
+        ) : CoreException() {
+        override val message
+            get() = ""
+    }
+    
+    class Unvouched(
+        ) : CoreException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -4741,6 +4850,8 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             5 -> CoreException.Rejected(
                 FfiConverterString.read(buf),
                 )
+            6 -> CoreException.Contradiction()
+            7 -> CoreException.Unvouched()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -4771,6 +4882,14 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 4UL
                 + FfiConverterString.allocationSize(value.`by`)
             )
+            is CoreException.Contradiction -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CoreException.Unvouched -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -4798,6 +4917,14 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             is CoreException.Rejected -> {
                 buf.putInt(5)
                 FfiConverterString.write(value.`by`, buf)
+                Unit
+            }
+            is CoreException.Contradiction -> {
+                buf.putInt(6)
+                Unit
+            }
+            is CoreException.Unvouched -> {
+                buf.putInt(7)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -5336,6 +5463,7 @@ sealed class Incoming {
     data class Message(
         val `conversation`: kotlin.ByteArray, 
         val `sender`: kotlin.String, 
+        val `key`: kotlin.ByteArray, 
         val `payload`: kotlin.ByteArray) : Incoming()
         
     {
@@ -5346,7 +5474,8 @@ sealed class Incoming {
     
     data class Changed(
         val `conversation`: kotlin.ByteArray, 
-        val `by`: kotlin.String) : Incoming()
+        val `by`: kotlin.String, 
+        val `key`: kotlin.ByteArray) : Incoming()
         
     {
         
@@ -5384,10 +5513,12 @@ public object FfiConverterTypeIncoming : FfiConverterRustBuffer<Incoming>{
                 FfiConverterByteArray.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterByteArray.read(buf),
+                FfiConverterByteArray.read(buf),
                 )
             2 -> Incoming.Changed(
                 FfiConverterByteArray.read(buf),
                 FfiConverterString.read(buf),
+                FfiConverterByteArray.read(buf),
                 )
             3 -> Incoming.Removed(
                 FfiConverterByteArray.read(buf),
@@ -5404,6 +5535,7 @@ public object FfiConverterTypeIncoming : FfiConverterRustBuffer<Incoming>{
                 4UL
                 + FfiConverterByteArray.allocationSize(value.`conversation`)
                 + FfiConverterString.allocationSize(value.`sender`)
+                + FfiConverterByteArray.allocationSize(value.`key`)
                 + FfiConverterByteArray.allocationSize(value.`payload`)
             )
         }
@@ -5413,6 +5545,7 @@ public object FfiConverterTypeIncoming : FfiConverterRustBuffer<Incoming>{
                 4UL
                 + FfiConverterByteArray.allocationSize(value.`conversation`)
                 + FfiConverterString.allocationSize(value.`by`)
+                + FfiConverterByteArray.allocationSize(value.`key`)
             )
         }
         is Incoming.Removed -> {
@@ -5431,6 +5564,7 @@ public object FfiConverterTypeIncoming : FfiConverterRustBuffer<Incoming>{
                 buf.putInt(1)
                 FfiConverterByteArray.write(value.`conversation`, buf)
                 FfiConverterString.write(value.`sender`, buf)
+                FfiConverterByteArray.write(value.`key`, buf)
                 FfiConverterByteArray.write(value.`payload`, buf)
                 Unit
             }
@@ -5438,6 +5572,7 @@ public object FfiConverterTypeIncoming : FfiConverterRustBuffer<Incoming>{
                 buf.putInt(2)
                 FfiConverterByteArray.write(value.`conversation`, buf)
                 FfiConverterString.write(value.`by`, buf)
+                FfiConverterByteArray.write(value.`key`, buf)
                 Unit
             }
             is Incoming.Removed -> {
@@ -5544,6 +5679,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         } else {
             buf.put(1)
             FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeGeraeteStand: FfiConverterRustBuffer<GeraeteStand?> {
+    override fun read(buf: ByteBuffer): GeraeteStand? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeGeraeteStand.read(buf)
+    }
+
+    override fun allocationSize(value: GeraeteStand?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeGeraeteStand.allocationSize(value)
+        }
+    }
+
+    override fun write(value: GeraeteStand?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeGeraeteStand.write(value, buf)
         }
     }
 }
@@ -5991,6 +6158,24 @@ public object FfiConverterSequenceTypeGesehen: FfiConverterRustBuffer<List<Geseh
     
         
         FfiConverterByteArray.lower(`packet`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Entries of a person's list, checked: what is known then.
+         */
+    @Throws(CoreException::class) fun `geraetePruefen`(`name`: kotlin.String, `bekannt`: GeraeteStand?, `eintraege`: List<kotlin.ByteArray>, `getroffen`: List<kotlin.ByteArray>): GeraeteStand {
+            return FfiConverterTypeGeraeteStand.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_geraete_pruefen(
+    
+        
+        FfiConverterString.lower(`name`),
+        FfiConverterOptionalTypeGeraeteStand.lower(`bekannt`),
+        FfiConverterSequenceByteArray.lower(`eintraege`),
+        FfiConverterSequenceByteArray.lower(`getroffen`),_status)
 }
     )
     }

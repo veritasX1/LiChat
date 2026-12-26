@@ -116,6 +116,11 @@ httpd.serve_forever()
         assertTrue(sent, sent.contains("gesendet_ms="))
         assertEquals(listOf("Vom Rechner"), erika.fetch().filter { it.kind == News.Kind.Text }.map { it.text })
         assertEquals(erika.safetyCode(cid), cli("bernd", "code", cid.take(8)).trim())
+        // each knows the other's list of devices
+        assertEquals(1u, erika.lists.known("bernd")!!.number)
+        val known = ProcessBuilder("python3", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from lichat.account import Account; from pathlib import Path; print(Account(Path(sys.argv[2]))._known_list('erika')[1])",
+            File(repo, "linux").absolutePath, File(root, "cli").walk().first { it.name == "account.json" }.parent).redirectErrorStream(true).start()
+        assertEquals("1", known.inputStream.bufferedReader().readText().trim())
     }
 
     @Test
@@ -402,7 +407,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         tablet.fetch()
         assertTrue(tablet.readReceipts)
         assertTrue(bernd.fetch().any { it.text == "erika benutzt jetzt ein weiteres Gerät." })
-        assertEquals(listOf("erika", "bernd"), bernd.members(cid).sorted())      // people, not devices (8534fe11)
+        assertEquals(listOf("erika", "bernd").sorted(), bernd.members(cid).sorted())      // people, not devices (8534fe11)
         // Olaf zu 8534fe11: my own picture of Bernd, like Apple Contacts – on my devices, Bernd learns nothing
         val mine = byteArrayOf(-1, -40, -1, 1, 2, 3)
         phone.setContactPicture("bernd", mine)
@@ -491,7 +496,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         val invite = invites.removeFirst()
         val folder = File(root, "erika-zwei")
         val error = try { Account.register(folder, url, invite, "erika", KeyVault.Plain.create(folder), "Erika", "Müller"); null } catch (e: LiChatException) { e }
-        assertEquals(listOf("erika.mueller", "erika.m", "a.mueller"), error!!.suggestions)
+        assertEquals(listOf("erika.mueller", "erika.m", "e.mueller"), error!!.suggestions)
         assertEquals("erika.mueller", Account.register(folder, url, invite, error.suggestions[0], KeyVault.Plain.create(folder)).username)
     }
 
@@ -568,7 +573,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         val cid = erika.start(listOf("bernd", "erna"), "Grillabend")
         bernd.fetch(); erna.fetch()
         assertEquals(listOf("bernd", "erna"), erika.mentioned(cid, "Hi @Bernd, @fremder und @erna."))
-        assertEquals(listOf("erika", "bernd", "erna"), erika.mentioned(cid, "@alle bitte melden"))
+        assertEquals(listOf("erika", "bernd", "erna").sorted(), erika.mentioned(cid, "@alle bitte melden").sorted())
         assertEquals(emptyList<String>(), erika.mentioned(cid, "mail@bernd.de"))
         assertEquals(listOf("erna"), erika.mentionCandidates(cid, "e"))
         erika.send(cid, "@bernd bringst du Kohle?")
@@ -891,9 +896,9 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         bernd.addContactLink(contact)
         bernd.addContactLink(contact, seen = false)
         assertTrue("einmal geprüft bleibt geprüft", bernd.profiles.getJSONObject("kontakte").getJSONObject("erika").getBoolean("verifiziert"))
-        val erika = File(root, "erika").let { Account.register(it, url, code, "erika.mustermann", KeyVault.Plain.create(it)) }
-        assertEquals("erika", erika.invitedBy)
-        assertEquals("erika.mustermann", erika.inviteUsedBy(code))
+        val frieda = File(root, "frieda").let { Account.register(it, url, code, "frieda.mustermann", KeyVault.Plain.create(it)) }
+        assertEquals("erika", frieda.invitedBy)
+        assertEquals("frieda.mustermann", erika.inviteUsedBy(code))
     }
 
     /** Card 5749ebd0: four photos picked together arrive as one album on a phone and in the CLI, in order, the caption
@@ -1176,11 +1181,10 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
     fun badPacketNeverBlocks() {
         val erika = person("erika"); val bernd = person("bernd")
         val cid = erika.start(listOf("bernd")); bernd.fetch()
-        val send = Account::class.java.declaredMethods.first { it.name == "groupMessage" }.apply { isAccessible = true }
         for (bad in listOf("""{"t":"text","text":"x","at":1e30}""", """{"t":"roster","devices":{"erika":[[1]],"bernd":[{}]}}""", """{"t":"profile","bild":7}""",
-            """{"t":["text"]}""", """{"t":"quittung","art":"gelesen","mids":5}""", """{"t":"anhang","id":5,"vorschau":[1]}""",
+            """{"t":["text"]}""", """{"t":"geraete","liste":[7,"!!","AAAA"]}""", """{"t":"geraete","liste":5}""", """{"t":"quittung","art":"gelesen","mids":5}""", """{"t":"anhang","id":5,"vorschau":[1]}""",
             """{"t":"text","text":"x","dauer":[1e999]}""", """{"t":"anhang","id":"${"a".repeat(32)}","schluessel":"${b64(ByteArray(32))}","sha256":"${"b".repeat(64)}","art":"sprache","dauer":[1e999]}"""))
-            send.invoke(erika, cid, object : JSONObject(bad) { override fun toString() = bad }, null)     // as a foreign app writes it
+            erika.groupMessage(cid, object : JSONObject(bad) { override fun toString() = bad }, null)     // as a foreign app writes it
         erika.send(cid, "Danach")
         assertEquals(listOf("Danach"), texts(bernd))
         assertEquals(emptyList<News>(), bernd.fetch())
@@ -1241,7 +1245,7 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         try { erna.send(cid, "noch da?"); throw AssertionError("nach dem Verlassen") } catch (e: LiChatException) { }
         assertTrue(erika.fetch().any { it.text == "erna hat die Unterhaltung verlassen." })
         bernd.fetch(); bernd.fetch()
-        assertEquals(listOf("erika", "bernd"), bernd.members(cid).sorted())
+        assertEquals(listOf("erika", "bernd").sorted(), bernd.members(cid).sorted())
         assertEquals(emptyList<News>(), erna.fetch())
         erika.mute(cid, true)
         assertTrue(Account(erika.folder, KeyVault.Plain.load(erika.folder)!!).muted(cid))

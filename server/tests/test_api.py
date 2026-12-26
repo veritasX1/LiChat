@@ -81,6 +81,55 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(status, 200, data)
         return data["device"], data["token"]
 
+    # The signed list of devices ------------------------------------------------------------------
+
+    @staticmethod
+    def entry(number, before, name=b"erika", mark=b"1"):
+        """An entry as core/src/geraete.rs writes it; the server does not look at the signature."""
+        import hashlib
+        body = bytes([1]) + number.to_bytes(4, "big") + before + bytes([len(name)]) + name + bytes([1]) + mark * 32 + mark * 32
+        return body + bytes(64), hashlib.sha256(b"LiChat-Geraeteliste-1\n" + body).digest()
+
+    def test_device_list_keeps_its_order(self):
+        _, erika = self.account("erika")
+        _, max_ = self.account("max")
+        get = lambda query="", name="erika": self.call("GET", f"/v1/users/{name}/geraeteliste", token=max_, query=query)
+        post = lambda *entries, token=erika: self.call("POST", "/v1/geraeteliste", {"eintraege": [b64(e) for e in entries]}, token=token)
+        self.assertEqual(get(), (200, {"eintraege": [], "letzter": 0}))
+        one, h1 = self.entry(1, bytes(32))
+        two, h2 = self.entry(2, h1)
+        three, h3 = self.entry(3, h2)
+        self.assertEqual(post(two)[0], 409, "no beginning")
+        self.assertEqual(post(one), (200, {"letzter": 1}))
+        self.assertEqual(post(one), (200, {"letzter": 1}), "the answer had got lost")
+        self.assertEqual(post(self.entry(1, bytes(32), mark=b"2")[0])[0], 409, "two at the same moment: the first counts")
+        self.assertEqual(post(three)[0], 409, "a gap")
+        self.assertEqual(post(self.entry(2, bytes(32))[0])[0], 409, "it does not follow")
+        self.assertEqual(post(two, self.entry(3, h1)[0])[0], 409, "all or nothing")
+        self.assertEqual(get()[1]["letzter"], 1)
+        self.assertEqual(post(one, two, three), (200, {"letzter": 3}), "a server set back gets the missing ones")
+        self.assertEqual(get("ab=2"), (200, {"eintraege": [b64(two), b64(three)], "letzter": 3}))
+        self.assertEqual(get("ab=9"), (200, {"eintraege": [], "letzter": 3}))
+        self.assertEqual(get(name="max")[1]["letzter"], 0, "everybody has their own")
+        self.assertEqual(get("ab=-1")[0], 400)
+        self.assertEqual(self.call("GET", "/v1/users/erika/geraeteliste")[0], 401)
+        self.assertEqual(self.call("POST", "/v1/geraeteliste", {"eintraege": [b64(one)]})[0], 401)
+
+    def test_device_list_takes_only_entries(self):
+        _, erika = self.account("erika")
+        for body in ({}, {"eintraege": []}, {"eintraege": "x"}, {"eintraege": [b64(b"x" * 200)]}, {"eintraege": [b64(b"\1" * 20)]},
+                     {"eintraege": [7]}):
+            self.assertEqual(self.call("POST", "/v1/geraeteliste", body, token=erika)[0], 400, body)
+        self.assertEqual(self.call("POST", "/v1/geraeteliste", {"eintraege": [b64(bytes([1]) * 2501)]}, token=erika)[0], 413)
+        last, entries = bytes(32), []
+        for number in range(1, 206):
+            entry, last = self.entry(number, last)
+            entries.append(entry)
+        for part in (entries[:200], entries[200:]):
+            self.assertEqual(self.call("POST", "/v1/geraeteliste", {"eintraege": [b64(e) for e in part]}, token=erika)[0], 200)
+        first = self.call("GET", "/v1/users/erika/geraeteliste", token=erika)[1]
+        self.assertEqual((len(first["eintraege"]), first["letzter"]), (200, 205), "in parts")
+
     # Registration --------------------------------------------------------------------------------
 
     def open_link(self, secret):

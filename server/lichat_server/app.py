@@ -5,6 +5,10 @@ them once fetched. Endpoints (all JSON, blobs base64):
 
     POST   /v1/register             {invite, username, identity}              -> {device, token}
     GET    /v1/users/<name>         directory: devices + identity keys        (signed in)
+    GET    /v1/users/<name>/geraeteliste[?ab=n]  the entries of the user's signed list of devices from number n on, at most
+                                    200 at once -> {eintraege: [b64, …], letzter: number}   (signed in)
+    POST   /v1/geraeteliste         {eintraege: [b64, …]}  what follows on my list (signed in) -> {letzter}; 409: another
+                                    entry stands there already. The server only keeps the order – the apps check who signed.
     POST   /v1/devices              {identity} another own device             -> {device, token}
     DELETE /v1/devices/me           sign this device out, mailbox goes too
     POST   /v1/devices/me/token     a new token for this device, the old one is void at once -> {token}
@@ -66,6 +70,7 @@ USERNAME = re.compile(r"^[a-z0-9._-]{2,32}$")
 DEVICE = re.compile(r"^[0-9a-f]{16}$")
 MAX_BLOB = 256 * 1024          # one MLS message; attachments come later as separate encrypted uploads
 MAX_IDENTITY = 1024
+MAX_LIST_ENTRY = 2500         # the core's entries stay below (geraete.rs)
 LINK_OLD = "Bitte LiChat auf beiden Geräten aktualisieren, dann neu koppeln"      # 6c9e0340
 MAX_BODY = 4 * 1024 * 1024
 MAX_WAIT = 60                  # seconds one waiting fetch may stay open (nginx: proxy_read_timeout above it)
@@ -162,6 +167,7 @@ class App:
         self.register_limit = Limiter(10, 3600, clock)
         # Claiming key packages: per claimer and user, so nobody empties a supply (3c7ea47d).
         self.claim_limit = Limiter(10, 3600, clock)
+        self.list_limit = Limiter(60, 3600, clock)
         self.send_limit = Limiter(300, 600, clock)
         self.turn_limit = Limiter(600, 600, clock)          # order of group changes, per device
         self.auth_failures = Limiter(20, 900, clock)
@@ -175,6 +181,8 @@ class App:
         self.routes = [
             ("POST", r"/v1/register", self.register, False),
             ("GET", r"/v1/users/(?P<name>[^/]+)", self.user, True),
+            ("GET", r"/v1/users/(?P<name>[^/]+)/geraeteliste", self.device_list, True),
+            ("POST", r"/v1/geraeteliste", self.device_list_next, True),
             ("POST", r"/v1/devices", self.new_device, True),
             ("DELETE", r"/v1/devices/me", self.remove_me, True),
             ("POST", r"/v1/devices/me/token", lambda env, body, me: {"token": self.store.renew_token(me[0])}, True),
@@ -337,6 +345,26 @@ class App:
         if not devices:
             raise HttpError(404, "unbekannt")
         return {"username": name, "devices": devices}
+
+    def device_list(self, environ, body, me, name):
+        start = urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).get("ab", ["1"])[0]
+        if not re.fullmatch(r"[0-9]{1,6}", start):
+            raise HttpError(400, "ab: Nummer")
+        entries, last = self.store.device_list(name, int(start))
+        return {"eintraege": [b64(e) for e in entries], "letzter": last}
+
+    def device_list_next(self, environ, body, me):
+        if not self.list_limit.hit(me[1]):
+            raise HttpError(429, "zu viele Änderungen")
+        entries = body.get("eintraege")
+        if not isinstance(entries, list) or not 1 <= len(entries) <= 200:
+            raise HttpError(400, "eintraege fehlt")
+        try:
+            return {"letzter": self.store.device_list_next(me[1], [unb64(e, MAX_LIST_ENTRY) for e in entries])}
+        except LookupError:
+            raise HttpError(409, "Dort steht schon ein anderer Eintrag")
+        except ValueError:
+            raise HttpError(400, "kein Eintrag einer Geräteliste")
 
     def new_device(self, environ, body, me):
         device, token = self.store.add_device(me[1], self.check_identity(body.get("identity")))

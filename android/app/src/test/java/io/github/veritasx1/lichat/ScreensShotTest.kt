@@ -147,6 +147,64 @@ httpd.serve_forever()
     }
 
     /** Michelle 24e8f89c: notifications refused – said plainly in the list and in the settings. */
+    /** Something has to be decided in the conversation first: what it is and the ways out, above the input. */
+    @Test
+    fun devicesToDecide() {
+        val chat = erika.chat(group)
+        chat.put("fremd", org.json.JSONObject().put("AAAA", org.json.JSONObject().put("name", "erna").put("von", "bernd").put("art", "angehalten")))
+        var asked = 0
+        val decide = { step: (Account) -> Unit -> asked++; step(erika) }
+        try {
+            shot("3p-geraet-angehalten", dark = true) { ChatScreen(erika, group, 0, null, {}, {}, { _, _ -> }, decide = decide) }
+            compose.onNodeWithText("LiChat sendet hier nichts, bis du entscheidest.", substring = true).assertExists()
+            compose.onNodeWithText("bernd entfernen").assertExists()
+            compose.onNodeWithText("Trotzdem senden").performClick()
+            assertEquals(1, asked); assertEquals(null, erika.lists.question(group))
+        } finally { chat.remove("fremd") }
+    }
+
+    @Test
+    fun aDeviceThatWasThereBefore() {
+        erika.chat(group).put("fremd", org.json.JSONObject().put("AAAA", org.json.JSONObject().put("name", "erna").put("von", org.json.JSONObject.NULL).put("art", "angehalten")))
+        val said = io.github.veritasx1.lichat.core.insideText(erika.display("erna"))
+        erika.lists.say(group, said, ask = true)
+        val problem = androidx.compose.runtime.mutableStateOf<String?>(said)
+        shot("3s-geraet-war-da") { ChatScreen(erika, group, 0, problem.value, {}, {}, { _, _ -> }) }
+        compose.onAllNodesWithText(said).assertCountEquals(1)          // the bar only: no red line, no grey one
+        problem.value = "Nicht gesendet, keine Verbindung"
+        compose.waitForIdle()
+        if (out != null) captureScreenRoboImage("$out/3u-anderer-fehler.png")
+        compose.onNodeWithText("Nicht gesendet, keine Verbindung").assertExists()
+        compose.onNodeWithText("Gerät entfernen").assertExists()
+        compose.onNodeWithText("Trotzdem senden").assertExists()
+        erika.chat(group).remove("fremd")
+        erika.chat(group).getJSONArray("messages").let { it.remove(it.length() - 1) }
+    }
+
+    @Test
+    fun aConversationLeftBehind() {
+        var to = ""
+        val question = io.github.veritasx1.lichat.core.DeviceLists.Question(false, "erna", null, io.github.veritasx1.lichat.core.aloneText("erna"), true)
+        shot("3t-alte-unterhaltung") { io.github.veritasx1.lichat.ui.Geraetefrage(erika, cid, question, {}, { to = it }) }
+        compose.onNodeWithText("Neue Unterhaltung").performClick()
+        assertEquals("erna", to)
+    }
+
+    @Test
+    fun devicesAreOthers() {
+        erika.profiles.put("listen_streit", org.json.JSONObject().put("erna", 1))
+        var asked = 0
+        shot("3q-geraete-andere") { ChatScreen(erika, group, 0, null, {}, {}, { _, _ -> }, decide = { asked++ }) }
+        compose.onNodeWithText("Neu bestätigen …").performClick()
+        compose.waitForIdle()
+        if (out != null) captureScreenRoboImage("$out/3r-geraete-frage.png")
+        assertEquals("erst die Rückfrage", 0, asked)
+        compose.onNodeWithText("Frag erna vorher selbst", substring = true).assertExists()
+        compose.onNodeWithText("Neu bestätigen").performClick()
+        assertEquals(1, asked)
+        erika.profiles.remove("listen_streit")
+    }
+
     @Test
     fun notificationsOff() {
         shot("1b-mitteilungen-aus") { ChatList(erika, 0, emptyMap(), null, true, {}, {}, {}, {}, notifying = false) }

@@ -111,6 +111,9 @@ git pull
 sudo docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
+Von 1.0.23 auf 1.0.45 kommt nur die Tabelle für die Gerätelisten dazu, sie entsteht beim Start von selbst. In welcher Reihenfolge
+du Server und Apps aktualisierst, ist dabei egal. Die Gerätelisten gibt es aber erst, wenn der Server aktualisiert ist.
+
 Die Apps verbinden sich danach von selbst neu. Was in der kurzen Pause gesendet wurde, geht automatisch nach.
 
 ## Was der Server von allein tut

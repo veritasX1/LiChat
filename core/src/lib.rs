@@ -15,6 +15,7 @@ pub mod koppler;
 pub mod licht;
 #[cfg(feature = "ton")]
 pub mod morseton;
+pub mod geraete;
 pub mod mesh;
 pub mod rundruf;
 #[cfg(feature = "python")]
@@ -46,6 +47,10 @@ pub enum Error {
     Mls(String),
     /// A change that is valid MLS, but not taken over here: another name for a member (whose), or nobody's invitation ("").
     Rejected(String),
+    /// A list of devices (geraete.rs) that is well signed, but tells another story than the one known.
+    Contradiction,
+    /// A first list of devices none of the devices known from a conversation has signed.
+    Unvouched,
 }
 
 impl std::fmt::Display for Error {
@@ -86,9 +91,11 @@ fn take<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], Error> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Received {
     /// A text (or any payload) in a conversation, with the sender's identity as MLS proved it.
-    Message { conversation: Vec<u8>, sender: String, payload: Vec<u8> },
-    /// Someone ([by]) changed the conversation's keys or members; the app compares the members (Michelle 31ec7628).
-    Changed { conversation: Vec<u8>, by: String },
+    /// [key]: the very device – the name alone could be claimed for one that is not that person's (geraete.rs). Empty when
+    /// it is no longer in the conversation.
+    Message { conversation: Vec<u8>, sender: String, key: Vec<u8>, payload: Vec<u8> },
+    /// Someone ([by], the device [key]) changed the conversation's keys or members; the app compares the members (Michelle 31ec7628).
+    Changed { conversation: Vec<u8>, by: String, key: Vec<u8> },
     /// This device was removed from the conversation (test plan S2): it is forgotten here, nothing more can be read.
     Removed { conversation: Vec<u8>, by: String },
 }
@@ -432,22 +439,24 @@ impl Device {
         let processed = group.process_message(&self.provider, protocol).map_err(mls)?;
         let before = processed.credential().clone();
         // Who is not in the conversation has no say in it: people come in by an invitation from inside only.
-        if !matches!(processed.sender(), Sender::Member(_)) {
-            return Err(Error::Rejected(String::new()));
-        }
+        let key = match processed.sender() {
+            // nothing for one that has left since (its place may be somebody else's by now)
+            Sender::Member(at) => group.members().find(|m| m.index == *at && m.credential == before).map(|m| m.signature_key).unwrap_or_default(),
+            _ => return Err(Error::Rejected(String::new())),
+        };
         let sender = BasicCredential::try_from(before.clone())
             .map(|c| String::from_utf8_lossy(c.identity()).into_owned())
             .unwrap_or_default();
         match processed.into_content() {
             ProcessedMessageContent::ApplicationMessage(message) => {
-                Ok(Received::Message { conversation, sender, payload: message.into_bytes() })
+                Ok(Received::Message { conversation, sender, key, payload: message.into_bytes() })
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
                 // Names are checked with every change; MLS leaves that to the application. Only the address may come behind
-                // the name (8cfc426b).
+                // the name (8cfc426b), and a device keeps its key.
                 if let Some(leaf) = staged.update_path_leaf_node() {
                     let name = |c: &Credential| BasicCredential::try_from(c.clone()).map(|c| c.identity().to_vec()).map_err(|e| Error::Malformed(format!("{e:?}")));
-                    if !same_person(&name(&before)?, &name(leaf.credential())?) {
+                    if !same_person(&name(&before)?, &name(leaf.credential())?) || leaf.signature_key().as_slice() != key {
                         return Err(Error::Rejected(sender));
                     }
                 }
@@ -458,7 +467,7 @@ impl Device {
                     self.conversations.remove(&conversation);
                     return Ok(Received::Removed { conversation, by: sender });
                 }
-                Ok(Received::Changed { conversation, by: sender })
+                Ok(Received::Changed { conversation, by: sender, key })
             }
             // proposals on their own: no LiChat sends them
             _ => Err(Error::Rejected(sender)),

@@ -1,6 +1,14 @@
 # LiChat – Sicherheitshinweise
 
-Behobene Sicherheitslücken stehen hier offen, sobald es eine Fassung mit der Behebung gibt.
+Behobene Sicherheitslücken stehen hier offen, sobald es eine Fassung mit der Behebung gibt. Brauchen alle etwas Zeit zum
+Aktualisieren, steht hier zuerst nur ein kurzer Hinweis, die Einzelheiten folgen danach.
+
+## 1.0.45: Geräte in Gesprächen
+
+1.0.45 behebt eine Sicherheitslücke bei den Geräten in Gesprächen. Uns ist kein Fall bekannt, in dem sie ausgenutzt wurde. Wir haben sie
+selbst gefunden. Einzelheiten stehen hier, sobald alle Zeit zum Aktualisieren hatten.
+
+**Was zu tun ist:** LiChat auf allen Geräten aktualisieren. Wer einen Server betreibt, aktualisiert auch ihn, die Reihenfolge ist egal.
 
 ## 26. Dezember 2026: Koppeln eines weiteren Geräts (behoben in 1.0.20)
 

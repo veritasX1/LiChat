@@ -15,6 +15,9 @@ pub enum CoreError {
     Refused { reason: String },
     /// A change that is not taken over, see lib.rs: whose, or "" from outside.
     Rejected { by: String },
+    /// Lists of devices, see lib.rs.
+    Contradiction,
+    Unvouched,
 }
 
 impl std::fmt::Display for CoreError {
@@ -33,6 +36,8 @@ impl From<Error> for CoreError {
             Error::UnknownConversation => CoreError::UnknownConversation,
             Error::Mls(reason) => CoreError::Refused { reason },
             Error::Rejected(by) => CoreError::Rejected { by },
+            Error::Contradiction => CoreError::Contradiction,
+            Error::Unvouched => CoreError::Unvouched,
         }
     }
 }
@@ -55,8 +60,8 @@ pub struct Owner {
 
 #[derive(uniffi::Enum)]
 pub enum Incoming {
-    Message { conversation: Vec<u8>, sender: String, payload: Vec<u8> },
-    Changed { conversation: Vec<u8>, by: String },
+    Message { conversation: Vec<u8>, sender: String, key: Vec<u8>, payload: Vec<u8> },
+    Changed { conversation: Vec<u8>, by: String, key: Vec<u8> },
     Removed { conversation: Vec<u8>, by: String },
 }
 
@@ -138,10 +143,16 @@ impl Device {
         self.with(|d| d.update_keys(&conversation))
     }
 
+    /// The next entry of my list of devices, signed: exactly [devices] from now on.
+    pub fn sign_devices(&self, bekannt: Option<GeraeteStand>, devices: Vec<Vec<u8>>) -> Result<Vec<u8>, CoreError> {
+        let known = bekannt.map(crate::geraete::Known::try_from).transpose()?;
+        self.with(|d| d.sign_devices(known.as_ref(), &devices))
+    }
+
     pub fn receive(&self, data: Vec<u8>) -> Result<Incoming, CoreError> {
         self.with(|d| d.receive(&data)).map(|r| match r {
-            Received::Message { conversation, sender, payload } => Incoming::Message { conversation, sender, payload },
-            Received::Changed { conversation, by } => Incoming::Changed { conversation, by },
+            Received::Message { conversation, sender, key, payload } => Incoming::Message { conversation, sender, key, payload },
+            Received::Changed { conversation, by, key } => Incoming::Changed { conversation, by, key },
             Received::Removed { conversation, by } => Incoming::Removed { conversation, by },
         })
     }
@@ -224,6 +235,31 @@ pub fn conversation_of(packet: Vec<u8>) -> Result<Vec<u8>, CoreError> {
 pub fn about(packet: Vec<u8>) -> Result<About, CoreError> {
     let (conversation, epoch, change) = Core::about(&packet)?;
     Ok(About { conversation, epoch, change })
+}
+
+/// What is known of a person's list of devices, see geraete.rs.
+#[derive(uniffi::Record)]
+pub struct GeraeteStand {
+    pub account: Vec<u8>,
+    pub number: u32,
+    pub last: Vec<u8>,
+    pub name: String,
+    pub devices: Vec<Vec<u8>>,
+}
+
+impl TryFrom<GeraeteStand> for crate::geraete::Known {
+    type Error = CoreError;
+    fn try_from(k: GeraeteStand) -> Result<Self, CoreError> {
+        Ok(Self { account: key(&k.account)?, number: k.number, last: key(&k.last)?, name: k.name, devices: k.devices })
+    }
+}
+
+/// Entries of a person's list, checked: what is known then.
+#[uniffi::export]
+pub fn geraete_pruefen(name: String, bekannt: Option<GeraeteStand>, eintraege: Vec<Vec<u8>>, getroffen: Vec<Vec<u8>>) -> Result<GeraeteStand, CoreError> {
+    let known = bekannt.map(crate::geraete::Known::try_from).transpose()?;
+    let k = crate::geraete::check(&name, known.as_ref(), &eintraege, &getroffen)?;
+    Ok(GeraeteStand { account: k.account.to_vec(), number: k.number, last: k.last.to_vec(), name: k.name, devices: k.devices })
 }
 
 /// Whose a claimed key package is (signature checked) – compared with the directory before a conversation starts.

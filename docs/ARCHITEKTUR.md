@@ -43,6 +43,17 @@ Die Kennung ist eine Prüfsumme der Gruppen-ID. Wer entfernt wurde, kennt den n�
 nicht (vor 1.0.23) oder passt sie nicht zum Gerät, läuft es wie früher. Ganz ausgeschlossen ist eine Spaltung erst, wenn alle
 Geräte einer Gruppe 1.0.23 haben.
 
+### Geräteliste: welche Geräte zu wem gehören
+
+Seit 1.0.45 führt jedes Konto eine Liste seiner Geräte (`core/src/geraete.rs`). Ein Eintrag nennt die Signaturschlüssel aller Geräte, die
+laufende Nummer und die Prüfsumme des Eintrags davor, und ist mit Ed25519 unterschrieben: der erste von einem Gerät, das er nennt, jeder
+weitere von einem Gerät aus dem Eintrag davor. Der Server bewahrt die Einträge in dieser Reihenfolge auf (`GET /v1/users/<Name>/geraeteliste`,
+`POST /v1/geraeteliste`), die Unterschriften prüfen die Apps. Sie merken sich je Person den letzten geprüften Eintrag und nehmen nur an, was
+lückenlos folgt. Dazu geht die Liste verschlüsselt im Gespräch mit. Im Kontakt-Code steht der Anfang der Prüfsumme des ersten Eintrags.
+Ohne Liste, also bei älteren Apps oder Servern, läuft es wie früher.
+
+### Namen in Gruppen
+
 Bei jeder Änderung prüft der Kern die Namen (seit 1.0.39). Ein Mitglied kann in einer Gruppe nicht den Namen wechseln, vorgesehen ist nur ein
 späterer Zusatz `@server`. Einen Beitritt von außen ohne Einladung nimmt der Kern nicht an. Eine abgelehnte Änderung steht als graue Zeile im
 Gespräch.

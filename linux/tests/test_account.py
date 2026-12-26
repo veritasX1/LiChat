@@ -1173,12 +1173,12 @@ class Contacts(Base):
         self.assertEqual((name, contact["verifiziert"]), ("erika", True))
         # A link with a foreign fingerprint is refused.
         with self.assertRaises(LiChatError):
-            bernd.add_contact_link(link.replace("fp=", "fp=00"))
+            bernd.add_contact_link(link.split("&konto=")[0].split("&fp=")[0] + "&fp=" + "0" * 32)
         # 327fac86: only heard – the key must match all the same, but it does not count as verified
         name, contact = erna.add_contact_link(link, seen=False)
         self.assertEqual((name, contact["verifiziert"]), ("erika", False))
         with self.assertRaises(LiChatError):
-            erna.add_contact_link(link.replace("fp=", "fp=00"), seen=False)
+            erna.add_contact_link(link.split("&konto=")[0].split("&fp=")[0] + "&fp=" + "0" * 32, seen=False)
         self.assertTrue(bernd.add_contact_link(link, seen=False)[1]["verifiziert"], "einmal geprüft bleibt geprüft")
         with self.assertRaises(LiChatError):
             erika.add_contact_link(link, seen=False)

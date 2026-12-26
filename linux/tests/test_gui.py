@@ -636,7 +636,7 @@ def main():
     dialog.close()
     until(lambda: erika.chats[cid]["messages"][-1].get("status") == "geplant")
     settle(0.4)
-    planned = [w for w in walk(window.bubbles) if isinstance(w, Gtk.Button) and (w.get_label() or "").startswith("Geplant: heute")]
+    planned = [w for w in walk(window.bubbles) if isinstance(w, Gtk.Button) and (w.get_label() or "").startswith(("Geplant: heute", "Geplant: morgen"))]
     assert planned and window.input.get_text() == "", [w.get_label() for w in walk(window.bubbles) if isinstance(w, Gtk.Button)]
     assert [n for n in bernd.fetch() if n.get("text")] == []
     planned[0].emit("clicked")

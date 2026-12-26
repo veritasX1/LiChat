@@ -10,6 +10,8 @@ use crate::{Device as Core, Error, Received};
 fn err(e: Error) -> PyErr {
     match e {
         Error::Rejected(by) => pyo3::exceptions::PyPermissionError::new_err(by),
+        Error::Contradiction => pyo3::exceptions::PyLookupError::new_err("widerspruch"),
+        Error::Unvouched => pyo3::exceptions::PyLookupError::new_err("unverbuergt"),
         e => PyValueError::new_err(e.to_string()),
     }
 }
@@ -64,6 +66,11 @@ impl Device {
         Ok((identity, PyBytes::new(py, &key)))
     }
 
+    /// The next entry of my list of devices, signed: exactly [devices] from now on.
+    fn sign_devices<'py>(&self, py: Python<'py>, bekannt: Option<Known>, devices: Vec<Vec<u8>>) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.sign_devices(known(bekannt)?.as_ref(), &devices).map_err(err)?))
+    }
+
     /// The conversation a packet belongs to, without decrypting it (to show „konnte nicht entschlüsselt werden“ there).
     #[staticmethod]
     fn conversation_of<'py>(py: Python<'py>, packet: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
@@ -93,13 +100,15 @@ impl Device {
     fn receive<'py>(&mut self, py: Python<'py>, data: &[u8]) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
         let out = pyo3::types::PyDict::new(py);
         match self.inner.receive(data).map_err(err)? {
-            Received::Message { conversation, sender, payload } => {
+            Received::Message { conversation, sender, key, payload } => {
+                out.set_item("key", PyBytes::new(py, &key))?;
                 out.set_item("kind", "message")?;
                 out.set_item("conversation", PyBytes::new(py, &conversation))?;
                 out.set_item("sender", sender)?;
                 out.set_item("payload", PyBytes::new(py, &payload))?;
             }
-            Received::Changed { conversation, by } => {
+            Received::Changed { conversation, by, key } => {
+                out.set_item("key", PyBytes::new(py, &key))?;
                 out.set_item("kind", "changed")?;
                 out.set_item("conversation", PyBytes::new(py, &conversation))?;
                 out.set_item("sender", by)?;
@@ -474,6 +483,24 @@ impl MorseOhr {
     }
 }
 
+/// What is known of a person's list of devices (geraete.rs): (account, number, last, name, devices).
+type Known = (Vec<u8>, u32, Vec<u8>, String, Vec<Vec<u8>>);
+
+fn known(k: Option<Known>) -> PyResult<Option<crate::geraete::Known>> {
+    k.map(|(account, number, last, name, devices)| {
+        let hash = |h: Vec<u8>| h.try_into().map_err(|_| PyValueError::new_err("Prüfsumme muss 32 Bytes haben"));
+        Ok(crate::geraete::Known { account: hash(account)?, number, last: hash(last)?, name, devices })
+    }).transpose()
+}
+
+/// Entries of a person's list, checked: what is known then. ValueError: not a list of hers. LookupError: „widerspruch“, „unverbuergt“.
+#[pyfunction]
+fn geraete_pruefen<'py>(py: Python<'py>, name: &str, bekannt: Option<Known>, eintraege: Vec<Vec<u8>>, getroffen: Vec<Vec<u8>>)
+    -> PyResult<(Bound<'py, PyBytes>, u32, Bound<'py, PyBytes>, String, Vec<Bound<'py, PyBytes>>)> {
+    let k = crate::geraete::check(name, known(bekannt)?.as_ref(), &eintraege, &getroffen).map_err(err)?;
+    Ok((PyBytes::new(py, &k.account), k.number, PyBytes::new(py, &k.last), k.name, k.devices.iter().map(|d| PyBytes::new(py, d)).collect()))
+}
+
 #[pymodule]
 fn lichat_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Device>()?;
@@ -488,5 +515,6 @@ fn lichat_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(blitze, m)?)?;
     m.add_function(wrap_pyfunction!(morse, m)?)?;
     m.add_function(wrap_pyfunction!(ton_senden, m)?)?;
+    m.add_function(wrap_pyfunction!(geraete_pruefen, m)?)?;
     Ok(())
 }

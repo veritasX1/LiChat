@@ -1575,6 +1575,14 @@ class Window(StickerUI, Adw.ApplicationWindow):
         offer.connect("clicked", lambda *_: self.talk_by_sound())
         self.sound_offer.append(offer)
         self.pane.append(self.sound_offer)
+        # A device nobody confirmed, or other devices than before (geraeteliste.py): what it is, and the ways out
+        self.question_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_start=16, margin_end=16, margin_top=4, margin_bottom=2,
+                                    visible=False, css_classes=["lichat-sound-bar"])
+        self.question_text = Gtk.Label(xalign=0, wrap=True, accessible_role=Gtk.AccessibleRole.STATUS)
+        self.question_bar.append(self.question_text)
+        self.question_ways = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        self.question_bar.append(self.question_ways)
+        self.pane.append(self.question_bar)
         self.reply_to = None
         self.editing = None
         self.reply_line = Gtk.Box(spacing=8, margin_start=16, margin_end=16, margin_top=4, visible=False, css_classes=["lichat-replying"])
@@ -1902,12 +1910,55 @@ class Window(StickerUI, Adw.ApplicationWindow):
             self.show_reply(message)
         self._draft_loading = False
 
+    def show_question(self):
+        """The bar above the input when something has to be decided first (geraeteliste.py)."""
+        cid, account = self.current, self.account
+        question = account.question(cid) if account and cid and not self.composing else None
+        self.question_bar.set_visible(question is not None)
+        while (child := self.question_ways.get_first_child()) is not None:
+            self.question_ways.remove(child)
+        if question is None:
+            return
+        self.question_text.set_label(question["text"])
+        name, by = account.display(question["name"]), question["von"]
+
+        def way(label, clicked, css="lichat-sound-sign"):
+            button = Gtk.Button(label=label, css_classes=["flat", css])
+            button.connect("clicked", lambda *_: clicked())
+            self.question_ways.append(button)
+
+        def decided(step):
+            def job(a):
+                step(a)
+                a.resend_failed()          # what was written meanwhile stands there as „Nicht gesendet“
+            self.group_job(job)
+        if question["art"] == "andere":
+            def ask():
+                dialog = Adw.AlertDialog(heading=f"{name} neu bestätigen?", body=(
+                    f"Frag {name} vorher selbst, zum Beispiel am Telefon, ob LiChat neu eingerichtet wurde. Sicherer ist es, den "
+                    f"neuen Kontakt-Code von {name} zu scannen."))
+                dialog.add_response("nein", "Abbrechen")
+                dialog.add_response("ja", "Neu bestätigen")
+                dialog.connect("response", lambda _d, answer: answer == "ja" and decided(lambda a: a.confirm_again(question["name"])))
+                dialog.present(self)
+                self.question_dialog = dialog          # for the GUI test
+            way("Neu bestätigen …", ask)
+            return
+        if by and by != account.username:
+            way(f"{account.display(by)} entfernen", lambda: decided(lambda a: a.remove(cid, [by])), "lichat-destructive")
+        if question["allein"]:
+            way("Neue Unterhaltung", lambda: self.open_chat_with(lambda: question["name"]))
+        elif by is None:
+            way("Gerät entfernen", lambda: decided(lambda a: a.take_out(cid)), "lichat-destructive")
+        way("Trotzdem senden", lambda: decided(lambda a: a.send_anyway(cid)))
+
     def show_conversation(self):
         if getattr(self, "sound_bar", None) is not None and (self.composing or self.current != self.sound_talk.cid):
             self.leave_sound()
         if getattr(self, "mic", None) is not None:
             self.show_mic()
         self.offer_sound()
+        self.show_question()
         self.switch_draft()
         self.close_menus("open_menu", "versions_menu", "sticker_menu")
         if self.composing or self.current != self.spoilers_in:
@@ -1933,7 +1984,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         cid = self.current
         chat = self.account.chats[cid]
         count = len(chat["messages"])
-        listed = [m for m in chat["messages"] if not m.get("geloescht")]     # the rest is in „Zuletzt gelöscht“
+        listed = self.listed(cid)
         if self.shown != cid:
             self.shown, self.unseen = cid, 0
             self.trim_images(listed)
@@ -2235,6 +2286,11 @@ class Window(StickerUI, Adw.ApplicationWindow):
             self.new_pill.set_visible(False)
         if self.start and self.from_bottom is None and adjustment.get_value() < 300 and not self.stick and self.current and not self.composing:
             GLib.idle_add(self.load_earlier)       # near the top: the next piece, without a click
+
+    def listed(self, cid):
+        """What the conversation shows: without what is in „Zuletzt gelöscht“, and without the grey line for what the bar asks."""
+        asked = self.account.question(cid) is not None
+        return [m for m in self.account.chats[cid]["messages"] if not m.get("geloescht") and not (asked and m.get("frage"))]
 
     def load_earlier(self, to=None):
         """0032c287: the next earlier piece of a long conversation (or down to message [to]) – the place stays."""
@@ -2686,6 +2742,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.to_entry.grab_focus()
 
     def show_notice(self, text):
+        if text and self.account and self.current and not self.composing and text == (self.account.question(self.current) or {}).get("text"):
+            text = None                 # the bar says it already
         self.notice.remove_css_class("lichat-notice-info")       # a problem is red again (show_info makes it grey)
         self.notice.set_label(text or "")
         self.notice.set_visible(bool(text))
@@ -3154,7 +3212,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         pinned = self.account.pinned_message(self.current)
         if pinned and pinned.get("mid") and pinned["mid"] not in self.bubble_of:
             # 0032c287: further up than what is drawn – draw down to it, then go there
-            listed = [m for m in self.account.chats[self.current]["messages"] if not m.get("geloescht")]
+            listed = self.listed(self.current)
             at = next((i for i, m in enumerate(listed) if m.get("mid") == pinned["mid"]), None)
             if at is not None and at < self.start:
                 self.start = at

@@ -191,6 +191,18 @@ scannt ihn. Danach zeigen beide dieselbe sechsstellige Zahl. Vergleiche sie und 
 Fassung laufen. Jedes Gerät hat eigene Schlüssel. Beim Koppeln kommt der bisherige Verlauf einmal mit, verschlüsselt
 von Gerät zu Gerät. Danach landen neue Nachrichten auf allen Geräten.
 
+**Neue Geräte anderer.** Deine Geräte unterschreiben, welche Geräte zu dir gehören, und LiChat prüft das bei allen, mit denen du
+schreibst. Meistens merkst du davon nichts. Muss etwas entschieden werden, steht über dem Eingabefeld eine Frage. Bis dahin
+bleibt deine Nachricht als „Nicht gesendet“ stehen:
+
+- **„Die Geräte von … sind andere als bisher“:** Oft hat die Person LiChat neu eingerichtet. Frag sie auf einem anderen Weg,
+  zum Beispiel am Telefon, und tippe dann auf „Neu bestätigen“. Am sichersten scannst du ihren neuen Kontakt-Code. Danach
+  schreibt ihr in einer neuen Unterhaltung weiter.
+- **Ein nicht bestätigtes Gerät ist in der Unterhaltung:** Du kannst das Gerät oder die Person entfernen, die es mitgebracht hat.
+  „Trotzdem senden“ schickt deine Nachrichten auch an dieses Gerät. Mach das nur, wenn du sicher bist.
+
+Damit das wirkt, brauchen alle in einem Gespräch und der Server 1.0.45 oder neuer.
+
 **App-Sperre (Android).** Einstellungen → App-Sperre: Fingerabdruck, Gesicht oder Bildschirmsperre. Solange gesperrt,
 zeigen Mitteilungen keinen Inhalt.
 
@@ -208,7 +220,8 @@ Keine Inhalte, keine Gruppennamen, keine Kontaktlisten. Mehr im [Transparenzberi
 
 **Was passiert, wenn mein Handy weg ist?** Auf einem anderen gekoppelten Gerät geht es weiter. Dort entfernst du das
 verlorene Gerät unter „Meine Geräte“. Ohne zweites Gerät brauchst du eine neue Einladung. Die alten Gespräche sind dann
-weg, weil sie nur auf deinen Geräten lagen.
+weg, weil sie nur auf deinen Geräten lagen. Deine Gesprächspartner werden gefragt, ob das neue Gerät wirklich deins ist. Zeig
+ihnen am besten deinen neuen Kontakt-Code.
 
 **Nachrichten kommen verspätet (Android).** Einstellungen → Verbindung → Akku-Einschränkung ausschalten.
 

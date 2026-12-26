@@ -198,3 +198,18 @@ fn write_the_apps_data() {
         "{{\"gespraech\": \"{}\",\n\"erika\": \"{}\",\n\"umbenennen\": \"{}\",\n\"von_aussen\": \"{}\",\n\"danach\": [{}]}}\n",
         hex(&cid), hex(&state), hex(&change), hex(&outside), after.join(", "))).unwrap();
 }
+
+/// A device keeps its signature key, and every message says which device it is from.
+#[test]
+fn a_device_keeps_its_key() {
+    let (mut all, cid) = four();
+    let packet = all[1].encrypt(&cid, b"Hallo").unwrap();
+    let Received::Message { sender, key, .. } = all[2].receive(&packet).unwrap() else { panic!() };
+    assert_eq!((sender.as_str(), key), ("erika", all[1].identity_key()));
+    let fresh = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm()).unwrap();
+    let credential = CredentialWithKey { credential: all[1].credential.credential.clone(), signature_key: fresh.to_public_vec().into() };
+    let Device { conversations, provider, signer, .. } = &mut all[1];
+    let bundle = conversations.get_mut(&cid).unwrap().self_update_with_new_signer(provider, signer, NewSignerBundle { signer: &fresh, credential_with_key: credential }, LeafNodeParameters::default());
+    let commit = bundle.unwrap().commit().tls_serialize_detached().unwrap();
+    assert_eq!(all[2].receive(&commit), Err(Error::Rejected("erika".into())));
+}

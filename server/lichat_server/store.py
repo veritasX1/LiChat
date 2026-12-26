@@ -21,6 +21,7 @@ MAX_KEY_PACKAGES = 100               # per device
 MAILBOX_BYTES = 32 * 1024 * 1024     # per device: nobody fills a stranger's mailbox (Michelle 4ba8dc07)
 MAILBOX_MESSAGES = 5000
 INVITE_DAYS = 14
+LIST_MAX = 4096      # entries of a list of devices: what the apps check at most (geraete.rs)
 INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
@@ -84,6 +85,10 @@ class Store:
             CREATE TABLE IF NOT EXISTS ordnung (
                 liste TEXT NOT NULL, epoche INTEGER NOT NULL, zugang TEXT NOT NULL, aenderung BLOB, erstellt REAL NOT NULL,
                 PRIMARY KEY (liste, epoche)) WITHOUT ROWID;
+            -- Every account's list of devices, signed by the devices (core/src/geraete.rs) – kept in order, not judged here.
+            CREATE TABLE IF NOT EXISTS geraeteliste (
+                username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, nummer INTEGER NOT NULL,
+                pruefsumme BLOB NOT NULL, eintrag BLOB NOT NULL, PRIMARY KEY (username, nummer)) WITHOUT ROWID;
             -- One-time pictures (fe9f2029): gone once every other person has opened it – the server only counts names.
             CREATE TABLE IF NOT EXISTS once (
                 id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, people INTEGER NOT NULL, seen TEXT NOT NULL DEFAULT '');
@@ -295,6 +300,41 @@ class Store:
         rows = self.db.execute("SELECT id, identity FROM devices WHERE username = ? ORDER BY created",
                                (username,)).fetchall()
         return [{"device": d, "identity": i} for d, i in rows]
+
+    # The signed list of devices ----------------------------------------------------------------
+
+    def device_list(self, username, start, most=200):
+        """The entries from number [start] on (at most [most]) and the number of the last one there is (0: none)."""
+        rows = self.db.execute("SELECT eintrag FROM geraeteliste WHERE username = ? AND nummer >= ? ORDER BY nummer LIMIT ?",
+                               (username, start, most)).fetchall()
+        last = self.db.execute("SELECT MAX(nummer) FROM geraeteliste WHERE username = ?", (username,)).fetchone()[0]
+        return [r[0] for r in rows], last or 0
+
+    @staticmethod
+    def list_entry(entry):
+        """(number, hash of the entry before, own hash) – the head of an entry and the hash the devices reckon with."""
+        if len(entry) < 135 or entry[0] != 1:
+            raise ValueError("kein Eintrag")
+        return int.from_bytes(entry[1:5], "big"), entry[5:37], hashlib.sha256(b"LiChat-Geraeteliste-1\n" + entry[:-64]).digest()
+
+    def device_list_next(self, username, entries):
+        """Appends what follows on the last entry, all or nothing. What is there already may come along (an answer that got
+        lost, a server set back to an older copy). LookupError: another entry stands there, or one is missing before it."""
+        read = [(*self.list_entry(e), e) for e in entries]
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            last, end = self.db.execute("SELECT nummer, pruefsumme FROM geraeteliste WHERE username = ? ORDER BY nummer DESC LIMIT 1",
+                                        (username,)).fetchone() or (0, bytes(32))
+            for number, before, own, entry in read:
+                if 1 <= number <= last:
+                    if self.db.execute("SELECT pruefsumme FROM geraeteliste WHERE username = ? AND nummer = ?", (username, number)).fetchone()[0] != own:
+                        raise LookupError
+                    continue
+                if number != last + 1 or before != end or number > LIST_MAX:
+                    raise LookupError
+                self.db.execute("INSERT INTO geraeteliste VALUES (?, ?, ?, ?)", (username, number, own, entry))
+                last, end = number, own
+            return last
 
     # MLS key packages ---------------------------------------------------------------------------
 

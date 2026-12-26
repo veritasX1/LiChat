@@ -375,7 +375,8 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onReact: (String, String) -> Unit = { _, _ -> }, onEdit: (String, String) -> Unit = { _, _ -> },
                onUnsend: (String) -> Unit = {}, onDelete: (String) -> Unit = {},
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
-               sound: TonModus? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null) {
+               sound: TonModus? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
+               decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {}) {
     val colors = palette()
     val calls = cid == io.github.veritasx1.lichat.core.CALLS          // 9794eef5
     var forwarding by remember(cid) { mutableStateOf<JSONObject?>(null) }     // f043: which chat it goes to
@@ -405,7 +406,8 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     val others = account.others(cid)
     // A group: more than two, or a chat with a name (Michelle: „Gruppentest“ of two had no suggestions, no sender line).
     val isGroup = others.size > 1 || chat.optString("title").isNotEmpty()
-    val list = messages(chat)
+    val question = remember(version, cid) { account.lists.question(cid) }
+    val list = messages(chat).filter { question == null || !it.optBoolean("frage") }          // the bar says it: not a second time as a grey line
     // Newest at the bottom and the list anchored there (reverseLayout): the keyboard, a growing input line and a long
     // last bubble never hide the end (card 0c01f599). Item 0 is the newest message.
     val listState = rememberLazyListState()
@@ -640,7 +642,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     .clickable { unseen = 0; scope.launch { listState.animateScrollToItem(0) } }.padding(horizontal = 14.dp, vertical = 7.dp))
         }
         }
-        if (problem != null) BasicText(problem, style = style(12f, 400, colors.red), modifier = Modifier.padding(horizontal = 16.dp))
+        if (problem != null && problem != question?.text) BasicText(problem, style = style(12f, 400, colors.red), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
         // f036: privately from a group – the group message waits above the input until it is sent or ✕
         if (replyTo == null) remember(version, cid) { account.draftQuote(cid) }?.let { quote ->
             var gone by remember(quote.toString()) { mutableStateOf(false) }
@@ -677,6 +679,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, colors.secondary, 16.dp) }
             }
         }
+        question?.let { Geraetefrage(account, cid, it, decide, onWrite) }
         sound?.bar?.invoke()          // f0e9923d: this conversation sounds now
         if (sound == null && offerSound != null) TonAngebot(account.title(cid), offerSound, offerRadio, group = account.members(cid).size > 2)
         LaunchedEffect(sound != null) { if (sound != null) { replyTo = null; editing = null } }

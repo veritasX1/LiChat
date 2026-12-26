@@ -888,6 +888,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     // read up to here on all my devices; receipts only if on for this chat (inside markRead)
                     work({ acc.markRead(p.cid) }) { _, _ -> }
                 }
+                // the bar in the conversation says it – and it is not to come back in red once that is settled
+                LaunchedEffect(problem, version) { if (problem != null && problem == acc.lists.question(p.cid)?.text) problem = null }
                 ChatScreen(acc, p.cid, version, problem,
                     sound = if (p.cid == io.github.veritasx1.lichat.core.CALLS && (koppler == p.cid || funk == p.cid)) io.github.veritasx1.lichat.ui.rufModus(acc, funk = funk == p.cid,
                             onChanged = { Hub.changed() }, onClose = { koppler = null; funk = null })
@@ -899,6 +901,11 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         else if (morseton == p.cid) io.github.veritasx1.lichat.ui.morseModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { morseton = null }, ton = true) else null,
                     offerSound = if (offline && soundOn && acc.soundPossible(p.cid)) ({ startSound(p.cid) }) else null,
                     offerRadio = if (radio && acc.soundPossible(p.cid, "funk")) ({ startRadio(p.cid) }) else null,
+                    onWrite = { name -> work({ acc.chatWith(name) }) { cid, error -> problem = error; Hub.changed(); if (cid != null) page = Page.Chat(cid) } },
+                    decide = { step -> work({
+                        step(acc)
+                        acc.resendFailed()          // what was written meanwhile stands there as „Nicht gesendet“
+                    }) { _, error -> problem = error; Hub.changed() } },
                     onBack = { page = Page.List }, onInfo = { page = Page.Info(p.cid) },
                     onSend = { text, replyTo -> val begun = acc.draft(p.cid); work({
                         val quote = acc.draftQuote(p.cid)                // f036: a private answer to a group message

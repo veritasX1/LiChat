@@ -402,6 +402,8 @@ class Account(val folder: File, private val key: ByteArray) {
     val server: Server
     /** Held while the state changes (never during a call to the server); the screens read under it too. */
     val lock = Any()
+    /** Whose devices are whose, signed by the devices themselves (Geraeteliste.kt). */
+    val lists = DeviceLists(this)
     private val owePicture = mutableSetOf<String>()
     /** Chat → mids that arrived and still get their „zugestellt“ (card db70d358). */
     private val oweDelivered = mutableMapOf<String, MutableList<String>>()
@@ -416,7 +418,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** For the tests: once, right before the server is asked whose turn it is. */
     internal var beforeOrder: (() -> Unit)? = null
     /** News from changes caught up beside the mailbox – the next fetch tells them. */
-    private val aside = mutableListOf<News>()
+    internal val aside = mutableListOf<News>()
     /** Set by the standing connection, which tells the news of every fetch; called when I am back sooner than it noticed. */
     @Volatile var standing: (() -> Unit)? = null
     /** When the mailbox was last seen to its end; 0: not since the last break. */
@@ -569,6 +571,9 @@ class Account(val folder: File, private val key: ByteArray) {
             val name = query["name"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
             return Triple(query["server"] ?: "", name, query["weiter"]?.ifEmpty { null } ?: query["fp"] ?: "")
         }
+
+        /** The beginning of the person's list of devices in their contact link (Geraeteliste.kt), if it is there. */
+        fun contactAccount(text: String): String? = Regex("[?&]konto=([0-9a-f]{32})(&|$)").find(text.trim())?.groupValues?.get(1)
 
         /** Passed on by somebody else, not that person's own code (47363330): never verified. */
         fun passedOn(text: String): Boolean = parseContactUri(text) != null &&
@@ -731,9 +736,9 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** The devices that belong into my conversations: confirmed here, or in my devices' own group (confirmed on another one
      *  of mine). What the server lists beyond that is never taken in – it could name a device of its own. */
-    private fun myKeys(): Set<String> {
+    internal fun myKeys(): Set<String> {
         val group = ownGroupId()?.let { cid -> try { device.deviceKeys(cid.unhex(), username).map { b64(it) } } catch (e: CoreException) { emptyList() } }
-        return confirmedKeys().toSet() + group.orEmpty()
+        return confirmedKeys().toSet() + group.orEmpty() + lists.known(username)?.devices?.map { b64(it) }.orEmpty()
     }
 
     // ------------------------------------------------------------------------------------------ my devices' own group
@@ -797,7 +802,8 @@ class Account(val folder: File, private val key: ByteArray) {
                 list.put(c, JSONObject().put("title", chat.optString("title")).put("bild", chat.opt("bild") ?: JSONObject.NULL)
                     .put("stumm", chat.optBoolean("stumm")).put("messages", JSONArray(objects(chat.getJSONArray("messages")).filter { !it.optBoolean("morse") })))
             }
-            val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("koppler"); remove("koppler_an") }
+            val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("koppler"); remove("koppler_an")
+                remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove("fraglich"); remove("listen_fragen") }
             JSONObject().put("chats", list).put("profile", profile).toString().toByteArray()
         }
         val deflater = java.util.zip.Deflater(9)
@@ -895,12 +901,14 @@ class Account(val folder: File, private val key: ByteArray) {
     /** Signs out another of my devices and takes it out of every conversation – it reads nothing that follows. */
     fun removeMyDevice(id: String) {
         if (id == deviceId) throw LiChatException("Dieses Gerät meldest du in seinen eigenen Einstellungen ab")
+        lists.ownList(without = id)
         server.call("DELETE", "/v1/devices/$id")
         syncOwnDevices()
     }
 
     /** Every conversation holds exactly my devices from the directory: new ones added (MLS), signed-out ones taken out. */
     fun syncOwnDevices(): Int {
+        lists.ownList()              // first the list others check, then the invitations
         val listed = directory(username)
         val listedKeys = listed.values.toList()
         val mine = myKeys()
@@ -981,7 +989,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val others = usernames.map { it.trim().lowercase() }.filter { it.isNotEmpty() && it != username }.toSortedSet()
         if (others.isEmpty()) throw LiChatException("Mit wem? Mindestens eine andere Person")
         checkNames(others)
-        val (roster, packages) = claim(others.toList())
+        val (roster, packages, left) = claim(others.toList())
         roster.put(username, JSONArray().put(deviceId))
         val packets = mutableListOf<ByteArray>()
         val welcome: ByteArray
@@ -992,6 +1000,7 @@ class Account(val folder: File, private val key: ByteArray) {
             welcome = started.welcome
             cid = started.conversation.hex()
             chats.put(cid, newChat(title).put("roster", roster))
+            left.forEach { lists.say(cid, leftOut(display(it))) }
             packets.add(device.encrypt(started.conversation, payload(JSONObject().put("t", "roster").put("devices", roster).put("title", title))))
             profiles.optString("me").takeIf { profiles.get("me") != JSONObject.NULL && it.isNotEmpty() }?.let { me ->
                 packets.add(device.encrypt(started.conversation, payload(JSONObject().put("t", "profile").put("bild", me))))
@@ -1006,8 +1015,10 @@ class Account(val folder: File, private val key: ByteArray) {
         return cid
     }
 
-    /** One key package per device of each user – each checked against the directory (name and identity key). */
-    private fun claim(users: List<String>): Pair<JSONObject, List<ByteArray>> {
+    /** One key package per device of each user – each checked against the directory (name and identity key) and against the
+     *  person's own list of devices → (roster, packages, whose devices were left out). */
+    private fun claim(users: List<String>): Triple<JSONObject, List<ByteArray>, List<String>> {
+        val left = mutableListOf<String>()
         val roster = JSONObject()
         val packages = mutableListOf<ByteArray>()
         for (user in users) {
@@ -1015,6 +1026,7 @@ class Account(val folder: File, private val key: ByteArray) {
             val listed = directory(user)
             val claimed = server.call("POST", "/v1/key-packages/$name", JSONObject()).getJSONArray("key_packages")
             if (claimed.length() == 0) throw LiChatException("$user hat gerade keinen Schlüssel frei")
+            val allowed = lists.allowedNow(user)
             val devices = JSONArray()
             for (i in 0 until claimed.length()) {
                 val item = claimed.getJSONObject(i)
@@ -1022,15 +1034,17 @@ class Account(val folder: File, private val key: ByteArray) {
                 val owner = try { keyPackageOwner(packageBytes) } catch (e: CoreException) { throw LiChatException("Key-Package von $user ungültig") }
                 if (owner.identity != user || !(listed[item.getString("device")]?.contentEquals(owner.signatureKey) ?: false))
                     throw LiChatException("Key-Package passt nicht zu $user – nichts geändert")
+                if (allowed != null && b64(owner.signatureKey) !in allowed) { if (user !in left) left.add(user); continue }
                 devices.put(item.getString("device"))
                 packages.add(packageBytes)
             }
+            if (devices.length() == 0) throw LiChatException("Von ${display(user)} ist gerade kein bestätigtes Gerät erreichbar")
             roster.put(user, devices)
         }
-        return roster to packages
+        return Triple(roster, packages, left)
     }
 
-    private fun directory(user: String): Map<String, ByteArray> = try {
+    internal fun directory(user: String): Map<String, ByteArray> = try {
         server.call("GET", "/v1/users/${URLEncoder.encode(user, "UTF-8")}").getJSONArray("devices").let { a ->
             (0 until a.length()).associate { a.getJSONObject(it).getString("device") to unb64(a.getJSONObject(it).getString("identity")) }
         }
@@ -1057,7 +1071,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 names.forEach { now.put(it, claimed.getValue(it).first.getJSONArray(it)) }
                 val started = device.addMembers(cid.unhex(), names.flatMap { claimed.getValue(it).second })
                 Plan(started.conversation, rest, now, started.welcome, names.flatMap { strings(now.getJSONArray(it)) }.sorted(),
-                    names.map { "Du hast $it hinzugefügt." }, "alles")
+                    names.map { "Du hast $it hinzugefügt." } + names.filter { claimed.getValue(it).third.isNotEmpty() }.map { leftOut(display(it)) }, "alles")
             }
         }
     }
@@ -1070,18 +1084,18 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** What follows from a prepared change: who gets it, the new list of devices, for newcomers the welcome; grey lines, and
      *  what everyone is told then: "liste" (roster, group picture) or "alles" (my picture and name too). */
-    private class Plan(val commit: ByteArray, val rest: List<String>, val roster: JSONObject, val welcome: ByteArray? = null,
+    internal class Plan(val commit: ByteArray, val rest: List<String>, val roster: JSONObject, val welcome: ByteArray? = null,
                        val newcomers: List<String> = emptyList(), val lines: List<String> = emptyList(), val greet: String = "")
 
-    private fun strings(a: JSONArray?) = a?.let { (0 until it.length()).map { i -> it.optString(i) } }.orEmpty()
-    private fun rosterCopy(cid: String) = JSONObject(chat(cid).getJSONObject("roster").toString())
+    internal fun strings(a: JSONArray?) = a?.let { (0 until it.length()).map { i -> it.optString(i) } }.orEmpty()
+    internal fun rosterCopy(cid: String) = JSONObject(chat(cid).getJSONObject("roster").toString())
     private fun underway(cid: String): JSONObject? = profiles.optJSONObject("aenderungen")?.optJSONObject(cid)
-    private fun turnOf(cid: String): Turn? = try { device.turn(cid.unhex()) } catch (e: CoreException) { null }
+    internal fun turnOf(cid: String): Turn? = try { device.turn(cid.unhex()) } catch (e: CoreException) { null }
     private fun mls(bytes: ByteArray) = byteArrayOf(MLS) + bytes
 
     /** [plan] (under the lock, called again when someone else was quicker) prepares the change in the core – null: nothing
      *  left to do. */
-    private fun change(cid: String, plan: () -> Plan?): Boolean = synchronized(changing) {
+    internal fun change(cid: String, plan: () -> Plan?): Boolean = synchronized(changing) {
         settle(cid)
         for (attempt in 0 until 10) {
             completeRoster(cid)
@@ -1139,7 +1153,7 @@ class Account(val folder: File, private val key: ByteArray) {
             dropChange(cid)
             takeChange(cid, first).also { if (it == null) unordered.add(cid); save() }
         }
-        if (by != null) { completeRoster(cid, by); catchUp(cid) }
+        if (by != null) { lists.settleDoubts(); completeRoster(cid, by); catchUp(cid) }
         return false
     }
 
@@ -1177,6 +1191,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** A change from the server's list (under the lock) → who made it. Null: this device cannot use it. */
     private fun takeChange(cid: String, blob: ByteArray): String? {
         underway(cid)?.let { if (unb64(it.getString("commit")).contentEquals(blob)) { finish(cid, it); return username } }   // only the answer had got lost
+        val before = lists.inside(cid)
         val received = try {
             val body = blob.copyOfRange(1, blob.size)
             val what = about(body)
@@ -1186,7 +1201,7 @@ class Account(val folder: File, private val key: ByteArray) {
         catch (e: Exception) { return null }
         profiles.optJSONObject("aenderungen")?.remove(cid)
         know(blob)                // it still comes by mail, too
-        aside.addAll(take(received, System.currentTimeMillis() / 1000.0))
+        aside.addAll(take(received, System.currentTimeMillis() / 1000.0, before = before))
         return when (received) { is Incoming.Changed -> received.by; is Incoming.Removed -> received.by; is Incoming.Message -> received.sender }
     }
 
@@ -1203,6 +1218,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 val now = turnOf(cid) ?: return count
                 if (now.epoch != turn.epoch) "" else takeChange(cid, unb64(change)).also { save() }
             } ?: break
+            lists.settleDoubts()
             if (by.isNotEmpty()) completeRoster(cid, by)
             count++
         }
@@ -1246,7 +1262,8 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     /** Encrypts under the lock, after a change of mine under way: it comes first, and what builds on it behind it. */
-    private fun <T> written(cid: String, encrypt: () -> T): T {
+    private fun <T> written(cid: String, always: Boolean = false, encrypt: () -> T): T {
+        if (!always) lists.mayWrite(cid)       // nothing goes to a device nobody confirmed; that I leave does
         for (attempt in 0 until 20) {
             if (synchronized(lock) { underway(cid) != null || (profiles.optJSONArray("ausstehend")?.length() ?: 0) > 0 })
                 synchronized(changing) { settle(cid); sendOut() }
@@ -1258,11 +1275,11 @@ class Account(val folder: File, private val key: ByteArray) {
         throw LiChatException("Die Gruppe wird gerade geändert. Versuch es gleich noch einmal")
     }
 
-    private fun groupMessage(cid: String, content: JSONObject, line: String?) {
+    internal fun groupMessage(cid: String, content: JSONObject, line: String?) {
         catchUpFirst()
         val chat = chat(cid)
         if (chat.optString("removed").isNotEmpty()) throw LiChatException("Du bist nicht mehr in diesem Gespräch")
-        val (targets, packet) = written(cid) {
+        val (targets, packet) = written(cid, always = content.optString("t") == "verlassen") {
             line?.let { system(chat, it) }
             val packet = device.encrypt(cid.unhex(), payload(content))
             save()
@@ -1441,17 +1458,24 @@ class Account(val folder: File, private val key: ByteArray) {
     fun personOf(cid: String): String? = others(cid).singleOrNull()?.takeIf { chat(cid).optString("title").isEmpty() }
 
     fun contactLink(): String {
-        val fp = fingerprint(directory(username).values.ifEmpty { listOf(device.identityKey()) })
-        return "lichat://kontakt?server=${URLEncoder.encode(server.url, "UTF-8")}&name=$username&fp=$fp"
+        val mine = lists.known(username)       // what my devices say, not what the server lists
+        val fp = fingerprint(mine?.devices ?: directory(username).values.ifEmpty { listOf(device.identityKey()) })
+        val konto = mine?.let { "&konto=" + it.account.hex().take(32) }.orEmpty()       // stays the same whatever devices I get later
+        return "lichat://kontakt?server=${URLEncoder.encode(server.url, "UTF-8")}&name=$username$konto&fp=$fp"
     }
 
     /** Into my contacts – verified when the fingerprint from their QR code matches the server's directory now. Not [seen], only
-     *  heard (327fac86): it must match as well, but anybody could have played it – not verified. */
-    fun addContact(user: String, fp: String = "", seen: Boolean = true, source: String? = null): Boolean {
+     *  heard (327fac86): it must match as well, but anybody could have played it – not verified. [konto]: the beginning of that
+     *  person's list of devices, in their own code – it holds when they have other devices by now, and seen with my own eyes it
+     *  settles whose list counts. */
+    fun addContact(user: String, fp: String = "", seen: Boolean = true, source: String? = null, konto: String? = null): Boolean {
         val name = user.trim().lowercase()
         val listed = directory(name)
         if (listed.isEmpty()) throw LiChatException("$name gibt es auf diesem Server nicht")
-        val matches = fp.isNotEmpty() && fingerprint(listed.values) == fp
+        lists.look(name)
+        fun first() = lists.known(name)?.account?.hex()?.take(32)
+        if (konto != null && seen && (if (first() != null) lists.differs(name) || first() != konto else lists.has(name))) lists.confirmAgain(name, konto)
+        val matches = if (konto != null && first() != null) first() == konto && !lists.differs(name) else fp.isNotEmpty() && fingerprint(listed.values) == fp
         if (fp.isNotEmpty() && !matches) throw LiChatException("Der Schlüssel von $name passt nicht ${source ?: if (seen) "zum QR-Code" else "zum Ton"} – Kontakt nicht übernommen")
         val verified = matches && seen
         synchronized(lock) {
@@ -1471,7 +1495,7 @@ class Account(val folder: File, private val key: ByteArray) {
             throw LiChatException("Dieser Kontakt ist auf einem anderen LiChat-Server")
         if (name == username) throw LiChatException("Das ist dein eigener Code")
         val passed = passedOn(text)
-        addContact(name, fp, seen && !passed, source ?: if (passed) "zum geteilten Kontakt" else null)
+        addContact(name, fp, seen && !passed, source ?: if (passed) "zum geteilten Kontakt" else null, if (passed) null else contactAccount(text))
         return name
     }
 
@@ -1519,7 +1543,8 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** The conversation with just this person: the one there is, else a new one (scan → straight into it). */
     fun chatWith(user: String): String =
-        visibleChats().firstOrNull { cid -> chat(cid).optString("removed").isEmpty() && chat(cid).optString("title").isEmpty() && others(cid) == listOf(user) }
+        visibleChats().firstOrNull { cid -> chat(cid).optString("removed").isEmpty() && chat(cid).optString("title").isEmpty() && others(cid) == listOf(user) && !lists.leftBehind(cid) }
+            ?.also { if (lists.known(user) == null) lists.lookIfThere(user) }        // perhaps set up anew: then this conversation asks
             ?: start(listOf(user))
 
     /** A name nobody has (Olaf 10.10.: „Server: unbekannt (404)“ for „erika“ – she is erika.berg): plainly, with a guess. */
@@ -1894,7 +1919,7 @@ class Account(val folder: File, private val key: ByteArray) {
                     targets(cid) to packet
                 }
             } ?: return null
-            post(targets, byteArrayOf(MLS) + packet)
+            post(targets, byteArrayOf(MLS) + packet).also { lists.unreached(cid, strings(it.optJSONArray("unknown")).toSet()) }
         } catch (e: Exception) {
             notSent(message)
             if (!refused(e)) upToDate = 0          // perhaps no way to the server
@@ -1974,7 +1999,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun soundTooMany(cid: String): Boolean = soundOn && soundPeople(cid) > SOUND_PEOPLE
 
     private fun soundPeople(cid: String): Int = synchronized(lock) {
-        if (chats.has(cid) && chat(cid).let { it.optString("removed").isEmpty() && !it.optBoolean("intern") }) members(cid).size else 0
+        if (chats.has(cid) && !lists.guarded(cid) && chat(cid).let { it.optString("removed").isEmpty() && !it.optBoolean("intern") }) members(cid).size else 0
     }
 
     private fun soundDevices(cid: String, epoch: ULong): Map<String, String> = synchronized(lock) {
@@ -2143,7 +2168,7 @@ class Account(val folder: File, private val key: ByteArray) {
             Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(payload, 8, payload.size - 8)).toString() }.getOrDefault("") else ""
         val content = JSONObject().put("t", "text").put("text", text).put("at", System.currentTimeMillis() / 1000)
             .put("mid", payload.copyOf(8).hex()).put(way, true)
-        val news = if (text.isEmpty()) emptyList() else take(Incoming.Message(cid.unhex(), sender, content.toString().toByteArray()), System.currentTimeMillis() / 1000.0)
+        val news = if (text.isEmpty()) emptyList() else take(Incoming.Message(cid.unhex(), sender, device, content.toString().toByteArray()), System.currentTimeMillis() / 1000.0)
         save()
         news
     }
@@ -2202,7 +2227,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val targets: List<String>
         synchronized(lock) {
             targets = targets(cid)
-            if (targets.isEmpty() || underway(cid) != null) return false      // nobody to tell yet (just joined) – no 400 every 3 s from the server
+            if (targets.isEmpty() || underway(cid) != null || lists.guarded(cid)) return false      // nobody to tell yet (just joined) – no 400 every 3 s from the server
             packet = device.encrypt(cid.unhex(), payload(JSONObject().put("t", "tippt").put("at", System.currentTimeMillis() / 1000)))
             save()
         }
@@ -2231,7 +2256,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** The chat is on screen: with read receipts on, the others learn which of their messages were read. */
     fun markRead(cid: String) {
         readUpTo(cid)                      // read up to here, on all my devices (300129f8)
-        if (!receiptsFor(cid)) return      // receipts for this chat, else the general setting (3c0400ad)
+        if (!receiptsFor(cid) || lists.guarded(cid)) return      // receipts for this chat, else the general setting (3c0400ad)
         val mids = synchronized(lock) {
             val list = chat(cid).getJSONArray("messages")
             (0 until list.length()).map { list.getJSONObject(it) }
@@ -2267,9 +2292,10 @@ class Account(val folder: File, private val key: ByteArray) {
                 Plan(device.removeMembers(cid.unhex(), here), rest, roster, lines = here.map { "Du hast $it aus der Unterhaltung entfernt." })
             }
         }
+        lists.broughtBy(cid, out)
     }
 
-    private fun system(chat: JSONObject, text: String) {
+    internal fun system(chat: JSONObject, text: String) {
         chat.getJSONArray("messages").put(JSONObject().put("from", "").put("system", true).put("text", text).put("at", System.currentTimeMillis() / 1000))
     }
 
@@ -2438,7 +2464,7 @@ class Account(val folder: File, private val key: ByteArray) {
         return deliver(cid, message, content)
     }
 
-    private fun sha256(data: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(data).hex()
+    internal fun sha256(data: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(data).hex()
 
     private fun keepSealed(id: String, sealed: ByteArray) {
         val folder = File(folder, "anhaenge").apply { mkdirs() }
@@ -2584,7 +2610,7 @@ class Account(val folder: File, private val key: ByteArray) {
             profiles.put("name", name)
             for (cid in chats.keys()) {
                 if (chat(cid).optString("removed").isNotEmpty()) continue
-                if (underway(cid) != null) { owePicture.add(cid); continue }      // a change of the group comes first
+                if (underway(cid) != null || lists.guarded(cid)) { owePicture.add(cid); continue }      // a change of the group comes first, or what the person has to decide
                 sends.add(targets(cid) to device.encrypt(cid.unhex(), payload(JSONObject(name.toString()).put("t", "name"))))
             }
             save()
@@ -2618,7 +2644,7 @@ class Account(val folder: File, private val key: ByteArray) {
             profiles.put("me", if (value.isEmpty()) JSONObject.NULL else value)
             for (cid in chats.keys()) {
                 if (chat(cid).optString("removed").isNotEmpty()) continue
-                if (underway(cid) != null) { owePicture.add(cid); continue }      // a change of the group comes first
+                if (underway(cid) != null || lists.guarded(cid)) { owePicture.add(cid); continue }      // a change of the group comes first, or what the person has to decide
                 sends.add(targets(cid) to device.encrypt(cid.unhex(), payload(JSONObject().put("t", "profile").put("bild", value))))
             }
             save()
@@ -2673,7 +2699,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() {
-        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures))
+        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep))
             try { step() } catch (_: Exception) { }
     }
 
@@ -2730,6 +2756,7 @@ class Account(val folder: File, private val key: ByteArray) {
     private fun owedReceipts() {
         // „zugestellt“ for what just arrived (always on – only „gelesen“ can be switched off).
         for ((cid, mids) in synchronized(lock) { oweDelivered.mapValues { it.value.toList() } }) {
+            if (lists.held(cid) != null) continue        // told once the person has decided
             try { receipt(cid, "zugestellt", mids) } catch (e: LiChatException) { if (!refused(e)) throw e }
             synchronized(lock) { oweDelivered[cid]?.let { it.removeAll(mids.toSet()); if (it.isEmpty()) oweDelivered.remove(cid) } }
         }
@@ -2737,6 +2764,7 @@ class Account(val folder: File, private val key: ByteArray) {
 
     private fun owedPictures() {
         for (cid in synchronized(lock) { owePicture.toList() }) {
+            if (lists.held(cid) != null) continue
             val notes = synchronized(lock) {
                 listOfNotNull((profiles.opt("me") as? String)?.takeIf { it.isNotEmpty() }?.let { JSONObject().put("t", "profile").put("bild", it) },
                     profiles.optJSONObject("name")?.let { JSONObject(it.toString()).put("t", "name") })
@@ -2790,6 +2818,7 @@ class Account(val folder: File, private val key: ByteArray) {
                                 joined++
                                 news.add(News(cid, News.Kind.Joined, received = received))
                             }
+                            lists.came(cid, emptySet())
                             news.addAll(earlyOnes(cid))
                         }
                         MLS -> when (val got = receivePacket(blob, mark, received)) {
@@ -2810,7 +2839,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 }
                 if (behind != null) { marks.remove(marks.length() - 1); break }      // it stays at the server until I am there
                 done.put(item.getLong("id"))
-                if (!owed && profiles.has("verlauf_offen") && i < waiting.length() - 1) { more = true; break }
+                if ((lists.doubtful || !owed && profiles.has("verlauf_offen")) && i < waiting.length() - 1) { more = true; break }
             }
             if (done.length() == 0 && behind == null) return news to false
             if (done.length() > 0) {
@@ -2819,6 +2848,7 @@ class Account(val folder: File, private val key: ByteArray) {
             }
         }
         owePackages += joined
+        lists.settleDoubts()          // who came in, before the next packet is read
         if (done.length() > 0) try { server.call("POST", "/v1/messages/ack", JSONObject().put("ids", done)) }
         catch (e: LiChatException) { return news to false }       // they come once more and are only acknowledged then
         behind?.let { cid ->
@@ -2856,6 +2886,7 @@ class Account(val folder: File, private val key: ByteArray) {
     private fun receivePacket(blob: ByteArray, mark: String = "", at: Double = 0.0): Got {
         if (known(blob)) return Got.News(emptyList())
         val body = blob.copyOfRange(1, blob.size)
+        val before = runCatching { lists.inside(conversationOf(body).hex()) }.getOrDefault(emptySet())
         val received = try { device.receive(body) } catch (e: CoreException.Rejected) {
             return Got.News(listOf(notTaken(conversationOf(body).hex(), e.by, blob, at)))
         } catch (e: Exception) {
@@ -2874,7 +2905,7 @@ class Account(val folder: File, private val key: ByteArray) {
             throw e
         }
         know(blob)
-        return Got.News(take(received, 0.0, about(body).epoch.toLong()))
+        return Got.News(take(received, 0.0, about(body).epoch.toLong(), before))
     }
 
     /** What came before the invitation into this conversation. From before my time in it: not for me, no word about it. */
@@ -2901,7 +2932,7 @@ class Account(val folder: File, private val key: ByteArray) {
         }
     }
 
-    private fun take(received: Incoming, at: Double, epoch: Long = Long.MAX_VALUE): List<News> {
+    private fun take(received: Incoming, at: Double, epoch: Long = Long.MAX_VALUE, before: Set<Pair<String, String>> = emptySet()): List<News> {
         val conversation = when (received) {
             is Incoming.Message -> received.conversation
             is Incoming.Changed -> received.conversation
@@ -2927,10 +2958,11 @@ class Account(val folder: File, private val key: ByteArray) {
                     val text = "${display(received.by)} hat ${display(name)} aus der Unterhaltung entfernt."
                     system(chat, text)
                     News(cid, News.Kind.System, text = text, received = at)
-                }
+                }.also { lists.came(cid, before, received.by, received.key) }
             }
             is Incoming.Message -> {
                 val sender = received.sender
+                if (lists.isStranger(cid, sender, received.key)) return emptyList()       // under somebody's name, but not from a device of theirs
                 val data = runCatching { cleaned(JSONObject(String(received.payload))) as JSONObject }.getOrNull()
                     ?: return listOf(News(cid, News.Kind.Problem, text = "unlesbare Nachricht von $sender"))
                 if (chat.optBoolean("intern") || data.optBoolean("intern")) {
@@ -3034,7 +3066,7 @@ class Account(val folder: File, private val key: ByteArray) {
                                 lines.add(News(cid, News.Kind.System, text = text, received = at))
                             }
                             for (name in names.filter { it in known && it != username }.sorted()) {
-                                if (devices.getJSONArray(name).length() > (oldRoster.optJSONArray(name)?.length() ?: 0)) {
+                                if (devices.getJSONArray(name).length() > (oldRoster.optJSONArray(name)?.length() ?: 0) && !lists.strangeUnder(cid, name)) {
                                     val text = "${display(name)} benutzt jetzt ein weiteres Gerät."
                                     system(chat, text)
                                     lines.add(News(cid, News.Kind.System, text = text, received = at))
@@ -3049,6 +3081,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         if ((profiles.opt("me") is String || profiles.has("name")) && sender != username) owePicture.add(cid)
                         return lines
                     }
+                    "geraete" -> { lists.heard(sender, received.key, data); return emptyList() }
                     "titel" -> {
                         val title = data.optString("titel").take(80)
                         chat.put("title", title)
