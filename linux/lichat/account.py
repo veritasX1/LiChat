@@ -505,9 +505,10 @@ class ProfileLock:
 
 
 from .geraeteliste import LEFT_OUT, DeviceLists  # noqa: E402 – needs what stands above
+from .adressen import ELSEWHERE, Addresses, OlderLiChat  # noqa: E402
 
 
-class Account(DeviceLists):
+class Account(DeviceLists, Addresses):
     """An account in [folder]. Use Account.register(…) once, then Account(folder) to open it. [key]: the sealing key
     from the keyring (the app); without it the key file in the folder (lichat-cli)."""
 
@@ -537,6 +538,11 @@ class Account(DeviceLists):
         self.standing = None        # set by whoever keeps the standing connection and tells its news; called when I am back sooner than it noticed
         self._up_to_date = None     # when the mailbox was last seen to its end (time.time()); None: not since the last break
         self._list_asked = 0        # when my list of devices was last compared with the server's
+        self._address_asked = 0     # when my server was last asked for its address (adressen.py)
+        self._addresses_taken = 0
+        self._address_later = {}    # chat → when changing over to the address did not work there
+        self._own_tried = 0         # when a device of mine was last taken into the conversations it is missing in
+        self._older_own = {}        # another device of mine → when it was too old for a conversation
         self._bare = set()          # joined, but no list of devices yet
         self._owe_roster = set()    # chats whose list of devices has gaps
         self._unordered = set()     # chats whose next change goes without the server's list (it does not fit this device)
@@ -637,6 +643,7 @@ class Account(DeviceLists):
         account.save()
         account.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
         account.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve)})
+        account._first_address()
         inviter = str(answer.get("von") or "")
         account.invited_by = inviter if re.fullmatch(r"[a-z0-9._-]{2,32}", inviter) else None   # Olaf 10.10.: invite by QR code
         return account
@@ -734,6 +741,7 @@ class Account(DeviceLists):
         account.save()
         account.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
         account.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve)})
+        account._first_address()
         return account
 
     def request_link(self, code, wait=60, poll=1.0, stopped=lambda: False):
@@ -877,7 +885,7 @@ class Account(DeviceLists):
             archive = {"chats": {c: {**{k: chat.get(k) for k in ("title", "bild", "stumm")}, "messages": [m for m in chat["messages"] if not m.get("morse")]}
                                  for c, chat in self.visible_chats().items() if c != CALLS},
                        "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt", "verfrueht", "koppler", "koppler_an",
-                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen")}}
+                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "adressen", "adresse_vorrat", "adresse_fremd")}}
         data = zlib.compress(json.dumps(archive, ensure_ascii=False).encode(), 9)
         key, nonce = os.urandom(32), os.urandom(12)
         sealed = nonce + AESGCM(key).encrypt(nonce, data, self.HISTORY_MAGIC)
@@ -982,6 +990,8 @@ class Account(DeviceLists):
                 self._change(cid, signed_out)
             packages = {}
             for device in missing:
+                if time.time() - self._older_own.get((cid, device), 0) < 3600:
+                    continue
                 claimed = self.server.call("POST", f"/v1/key-packages/{urllib.parse.quote(self.username)}", {"device": device})["key_packages"]
                 for item in claimed:
                     package = unb64(item["key_package"])
@@ -995,15 +1005,36 @@ class Account(DeviceLists):
                 adding = sorted(d for d in packages if listed[d] not in here)     # another of my devices may have been quicker
                 if not adding:
                     return None
+                self._fits(cid, [(self.username, packages[d]) for d in adding])
                 rest, roster = self.targets(cid), {**self.chats[cid]["roster"]}
                 roster[self.username] = sorted(set(roster.get(self.username, [])) | set(adding))
                 commit, welcome = self.device.add_members(conversation, [packages[d] for d in adding])
                 return {"commit": commit, "welcome": welcome, "rest": rest, "neu": adding, "roster": roster, "gruss": "liste"}
             if packages:
-                self._change(cid, signed_in)
+                try:
+                    self._change(cid, signed_in)
+                except OlderLiChat:             # it comes in once it is up to date; the other conversations do not wait for it
+                    self._older_own.update({(cid, d): time.time() for d in packages})
+                    packages = {}
             if packages or gone_keys:
                 changed += 1
         return changed
+
+    def _keep_own_devices(self):
+        """After each fetch: a device of mine that is missing somewhere comes in by itself – its LiChat was too old for a conversation
+        when it was linked, or there was no connection. Looked for without the server; tried once an hour, or when that device
+        says that it is up to date (_heard_address)."""
+        if time.time() - self._own_tried < 3600:
+            return
+        with self.lock:
+            known = self._known_list(self.username)
+            mine = {bytes(k) for k in known[4]} if known else {unb64(k) for k in self.profiles.get("geraete_ok") or []}
+            groups = self._groups()
+            missing = any(mine - {bytes(k) for k in self.device.device_keys(bytes.fromhex(cid), self.username)}
+                          for cid, chat in self.chats.items() if cid in groups and not chat.get("removed") and chat["roster"])
+        if missing:
+            self._own_tried = time.time()
+            self.sync_own_devices()
 
     @property
     def username(self):
@@ -1092,7 +1123,7 @@ class Account(DeviceLists):
     def start(self, usernames, title=""):
         """A conversation with these people (all their devices). Every claimed key package must belong to the user and
         the device the directory names – the server cannot slip in a device of its own."""
-        others = sorted({str(u).strip().lower() for u in usernames if str(u).strip() and u != self.username})
+        others = sorted({u for u in map(self._name_here, usernames) if u and u != self.username})
         if not others:
             raise LiChatError("Mit wem? Mindestens eine andere Person")
         self._check_names(others)
@@ -1158,7 +1189,7 @@ class Account(DeviceLists):
         chat = self.chats[cid]
         if chat.get("removed"):
             raise LiChatError("Du bist nicht mehr in diesem Gespräch")
-        new = sorted({str(u).strip().lower() for u in usernames if str(u).strip() and u != self.username and u not in chat["roster"]})
+        new = sorted({u for u in map(self._name_here, usernames) if u and u != self.username and u not in chat["roster"]})
         if not new:
             raise LiChatError("Wen hinzufügen? Die Person ist schon dabei")
         self._check_names(new)      # before anything changes – an unknown name leaves the group as it was (Michelle 4da136eb)
@@ -1168,6 +1199,7 @@ class Account(DeviceLists):
             names = [n for n in new if n not in self.members(cid)]      # someone else may have been quicker
             if not names:
                 return None
+            self._fits(cid, [(n, p) for n in names for p in claimed[n][1]])
             rest, roster = self.targets(cid), {**self.chats[cid]["roster"]}
             for name in names:
                 roster.update(claimed[name][0])
@@ -1353,7 +1385,7 @@ class Account(DeviceLists):
         chat = self.chats[cid]
         if chat.get("removed"):
             raise LiChatError("Du bist nicht mehr in diesem Gespräch")
-        username = str(username).strip().lower()
+        username = self._name_here(username)
         if username == self.username:
             raise LiChatError("Dich selbst nimmt ein anderes Mitglied wieder auf")
         if username not in self.members(cid):
@@ -1392,6 +1424,7 @@ class Account(DeviceLists):
             still = [d for d in chosen if listed[d] in here]
             if not still:
                 return None
+            self._fits(cid, [(username, packages[d]) for d in still])
             roster = {**self.chats[cid]["roster"]}
             roster[username] = sorted(set(roster.get(username, [])) | set(still))
             commit, welcome = self.device.take_in_again(conversation, [listed[d] for d in still], [packages[d] for d in still])
@@ -1509,11 +1542,11 @@ class Account(DeviceLists):
             if not listed <= known:
                 raise LiChatError(f"{shown} hat ein Gerät, das in eurem Gespräch noch fehlt. Versuch es später noch einmal.")
             return (f"lichat://kontakt?server={urllib.parse.quote(self.info['server'], safe='')}&name={username}"
-                    f"&weiter={self.fingerprint(listed)}")
+                    f"&weiter={self.fingerprint(listed)}{self._address_in_link(username)}")
         mine = self._known_list(self.username)       # what my devices say, not what the server lists
         fp = self.fingerprint(mine[4] if mine else list(self.directory(self.username).values()) or [bytes(self.device.identity_key())])
         konto = f"&konto={mine[0][:16].hex()}" if mine else ""       # stays the same whatever devices I get later
-        return f"lichat://kontakt?server={urllib.parse.quote(self.info['server'], safe='')}&name={self.username}{konto}&fp={fp}"
+        return f"lichat://kontakt?server={urllib.parse.quote(self.info['server'], safe='')}&name={self.username}{konto}&fp={fp}{self._address_in_link(self.username)}"
 
     @staticmethod
     def parse_link(text):
@@ -1532,7 +1565,8 @@ class Account(DeviceLists):
             return {"art": "koppeln", "server": query.get("server", ""), "code": query["code"].upper()}
         if parsed.netloc == "kontakt" and query.get("name"):
             return {"art": "kontakt", "server": query.get("server", ""), "name": query["name"], "fp": query.get("weiter") or query.get("fp", ""),
-                    "weiter": "weiter" in query, **({"konto": query["konto"]} if re.fullmatch("[0-9a-f]{32}", query.get("konto", "")) else {})}
+                    "weiter": "weiter" in query, **({"konto": query["konto"]} if re.fullmatch("[0-9a-f]{32}", query.get("konto", "")) else {}),
+                    **({"adresse": query["adresse"].lower()} if re.fullmatch(r"[A-Za-z0-9.-]{3,253}", query.get("adresse", "")) else {})}
         return None
 
     @property
@@ -1544,7 +1578,7 @@ class Account(DeviceLists):
         (327fac86): it must match as well, but anybody could have played it – not verified. [konto]: the beginning of that
         person's list of devices, in their own code – it holds when they have other devices by now, and seen with my own eyes it
         settles whose list counts."""
-        username = str(username).strip().lower()
+        username = self._name_here(username)
         listed = self.directory(username)
         if not listed:
             raise LiChatError(f"{username} gibt es auf diesem Server nicht")
@@ -1569,8 +1603,11 @@ class Account(DeviceLists):
         link = self.parse_link(text)
         if not link or link["art"] != "kontakt":
             raise LiChatError("Das ist kein LiChat-Kontakt")
-        if link["server"] and check_server(urllib.parse.unquote(link["server"])) != self.info["server"]:
-            raise LiChatError("Dieser Kontakt ist auf einem anderen LiChat-Server")
+        # The address says whose server it is – that one may be reached in more than one way. Its keys are compared all the same.
+        same = link["adresse"] == self.device.home if link.get("adresse") and self.device.home else \
+            not link["server"] or check_server(urllib.parse.unquote(link["server"])) == self.info["server"]
+        if not same:
+            raise LiChatError(ELSEWHERE.format(name=f"{link['name']}@{link['adresse']}") if link.get("adresse") else "Dieser Kontakt ist auf einem anderen LiChat-Server")
         if link["name"] == self.username:
             raise LiChatError("Das ist dein eigener Code")
         return link["name"], self.add_contact(link["name"], link["fp"], seen and not link["weiter"],
@@ -2112,13 +2149,13 @@ class Account(DeviceLists):
     def sound_possible(self, cid, way="ton"):
         """Groups only by sound: Bluetooth links two devices, light would take minutes."""
         chat = self.chats.get(cid) or {}
-        return bool(self.sound_on and chat and not chat.get("removed") and not chat.get("intern") and not self._guarded(cid)
+        return bool(self.sound_on and chat and not chat.get("removed") and not chat.get("intern") and not self._guarded(cid) and cid in self._groups()
                     and 2 <= len(self.members(cid)) <= (self.SOUND_PEOPLE if way == "ton" else 2))
 
     def sound_too_many(self, cid):
         """A group in which nothing but its size is in the way."""
         chat = self.chats.get(cid) or {}
-        return bool(self.sound_on and chat and not chat.get("removed") and not chat.get("intern") and len(self.members(cid)) > self.SOUND_PEOPLE)
+        return bool(self.sound_on and chat and not chat.get("removed") and not chat.get("intern") and cid in self._groups() and len(self.members(cid)) > self.SOUND_PEOPLE)
 
     def _sound_epoch(self, cid, kept):
         """For the core. My other devices are left out: one lying next to me would answer for the others."""
@@ -3024,7 +3061,7 @@ class Account(DeviceLists):
     def _follow_ups(self):
         """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
         one that fails stays owed for the next fetch and never costs the news."""
-        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists):
+        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_addresses):
             try:
                 step()
             except (LiChatError, ValueError, OSError):
@@ -3283,6 +3320,9 @@ class Account(DeviceLists):
             if data.get("t") == "roster":
                 chat["roster"] = {self.username: list((data.get("devices") or {}).get(self.username, []))}
                 return []
+            if data.get("t") == "adressen":
+                self._heard_address(sender, bytes(received.get("key") or b""), data)
+                return []
             if data.get("t") == "verlauf":
                 if data.get("fuer") != self.device_id:
                     return []
@@ -3405,8 +3445,11 @@ class Account(DeviceLists):
             if remaining and remaining[0] == self.username and sender in self.members(cid):
                 self._owe_removal.setdefault(cid, set()).add(sender)
             return [{"chat": cid, "system": line["text"]}]
+        if data.get("t") == "adressen":
+            self._heard_address(sender, bytes(received.get("key") or b""), data)
+            return []
         if data.get("t") == "geraete":
-            self._heard_list(sender, bytes(received.get("key") or b""), data)
+            self._heard_list(cid, sender, bytes(received.get("key") or b""), data)
             return []
         if data.get("t") == "name":
             first, last = str(data.get("vorname") or "").strip()[:40], str(data.get("nachname") or "").strip()[:40]

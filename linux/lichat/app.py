@@ -1234,7 +1234,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         server = what["server"].removeprefix("https://")
         heading, body, yes = {
             "einladung": ("Einladung gehört", f"Server: {server}\n\nStimmt der Server? Danach gibst du deinen Namen ein.", "Übernehmen"),
-            "kontakt": ("Kontakt gehört", f"Benutzername: {what.get('name')}\nServer: {server}\n\nEin akustisch empfangener Kontakt gilt noch nicht als geprüft. "
+            "kontakt": ("Kontakt gehört", f"Benutzername: {what.get('name')}{'@' + what['adresse'] if what.get('adresse') else ''}\nServer: {server}\n\nEin akustisch empfangener Kontakt gilt noch nicht als geprüft. "
                                           "Vergleicht dafür im Gespräch den Sicherheitscode.", "Hinzufügen und schreiben"),
             "koppeln": ("Neues Gerät gehört", f"Server: {server}\n\nEin Gerät möchte sich mit deinem Konto verbinden. Als Nächstes vergleichst du eine Zahl.", "Weiter"),
         }[what["art"]]
@@ -2389,12 +2389,16 @@ class Window(StickerUI, Adw.ApplicationWindow):
             box.append(picture)
         else:
             box.append(Gtk.Label(label=self.account.title(cid), css_classes=["lichat-title"]))
+            if person and self.account.full_name(person) != self.account.title(cid):
+                # 8cfc426b: what to tell somebody who asks how to reach this person – to select and copy
+                box.append(Gtk.Label(label=self.account.full_name(person), css_classes=["lichat-subtitle"], selectable=True, wrap=True,
+                                     wrap_mode=Pango.WrapMode.CHAR, max_width_chars=34, justify=Gtk.Justification.CENTER))
         # Members only in a group – a single chat shows the person on top (Michelle zu 8534fe11)
         for name in members if group else []:
             row = Gtk.Box(spacing=8)
             row.append(avatar(self.account.display(name), 24, self.account.picture(name)))
             row.append(Gtk.Label(label="Ich" if name == self.account.username else self.account.display(name),
-                                 tooltip_text=name, xalign=0, hexpand=True))
+                                 tooltip_text=self.account.full_name(name), xalign=0, hexpand=True))
             # In a group, someone can be taken out (test plan S2); a conversation of two is simply left alone.
             if len(members) > 2 and name != self.account.username:
                 out = Gtk.Button(label="Entfernen", css_classes=["flat", "lichat-remove"])
@@ -2621,8 +2625,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
             return account.contact_link(user)
         name = account.display(user) if user else ""
         dialog = Adw.AlertDialog(heading=f"Kontakt von {name}" if user else "Mein Kontakt", body=(
-            f"Geteilt werden nur Benutzername ({user}), Server und Fingerabdruck. Beim Empfänger gilt der Kontakt als ungeprüft."
-            if user else f"{account.username} – wer den Code mit LiChat scannt, landet direkt im Gespräch mit dir."))
+            f"Geteilt werden nur Benutzername ({account.full_name(user)}), Server und Fingerabdruck. Beim Empfänger gilt der Kontakt als ungeprüft."
+            if user else f"{account.full_name(account.username)} – wer den Code mit LiChat scannt, landet direkt im Gespräch mit dir."))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         area = Gtk.DrawingArea(content_width=220, content_height=220, halign=Gtk.Align.CENTER, css_classes=["lichat-qr"])
         pin_label = Gtk.Label(label="", css_classes=["title-1"], selectable=True)
@@ -2717,14 +2721,18 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
     def contact_card(self, message, mine):
         """A message that is only a contact link (47363330): whose contact, and „Hinzufügen“ for the others."""
-        name = contact_name(message["text"])
+        name, address = contact_name(message["text"]), (Account.parse_link(message["text"]) or {}).get("adresse")
+        # „erika“ of another server is not the one from here
+        elsewhere = bool(address and self.account.device.home and address != self.account.device.home)
+        full = f"{name}@{address}" if elsewhere else self.account.full_name(name)
+        name = full if elsewhere else name
         shown = self.account.display(name)
         card = Gtk.Box(spacing=10, css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs", "lichat-contact"],
                        halign=Gtk.Align.END if mine else Gtk.Align.START, margin_top=2)
         card.append(avatar(shown, 40, self.account.picture(name)))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         text.append(Gtk.Label(label=shown, xalign=0, css_classes=["lichat-name"]))
-        text.append(Gtk.Label(label=f"Kontakt · {name}" if name != shown else "Kontakt", xalign=0, css_classes=["lichat-contact-kind"]))
+        text.append(Gtk.Label(label=f"Kontakt · {full}" if full != shown else "Kontakt", xalign=0, css_classes=["lichat-contact-kind"]))
         card.append(text)
         if name != self.account.username and not mine:
             add = Gtk.Button(label="Hinzufügen", valign=Gtk.Align.CENTER, tooltip_text=f"{shown} zu deinen Kontakten hinzufügen")
@@ -4463,7 +4471,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
     def edit_name(self):
         """Vorname and Nachname as they should be shown – sent end-to-end into every conversation."""
         mine = self.account.profiles.get("name") or {}
-        dialog = Adw.AlertDialog(heading="Dein Name", body=f"So sehen dich deine Gesprächspartner. Dein Benutzername bleibt „{self.account.username}“.")
+        dialog = Adw.AlertDialog(heading="Dein Name", body=f"So sehen dich deine Gesprächspartner. Dein Benutzername bleibt „{self.account.full_name(self.account.username)}“.")
         fields = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         first = Gtk.Entry(text=mine.get("vorname", ""), placeholder_text="Vorname", input_hints=Gtk.InputHints.UPPERCASE_WORDS)
         last = Gtk.Entry(text=mine.get("nachname", ""), placeholder_text="Nachname", input_hints=Gtk.InputHints.UPPERCASE_WORDS)

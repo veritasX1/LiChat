@@ -667,6 +667,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     val actions = AttachmentActions(
         contact = { offered = it },
         person = { user -> account?.let { Triple(it.display(user), it.picture(user), user == it.username) } },
+        fullName = { user -> account?.addresses?.full(user) ?: user },
+        elsewhere = { link -> account?.addresses?.elsewhere(link) == true },
         keyboardSticker = { uri -> keyboardSticker(uri) },
         load = { info -> account?.openAttachment(info) ?: throw LiChatException("kein Konto") },
         uploading = { mid -> account?.uploads?.get(mid) },
@@ -1174,7 +1176,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             },
             onClose = { invitingOpen = false; inviting = null; played = null; came = null })
         sharing?.let { shown ->
-            io.github.veritasx1.lichat.ui.ContactCodeSheet(shown, shown.user ?: account?.username ?: "", io.github.veritasx1.lichat.ui.SharingWays(
+            io.github.veritasx1.lichat.ui.ContactCodeSheet(shown, account?.let { it.addresses.full(shown.user ?: it.username) } ?: "", io.github.veritasx1.lichat.ui.SharingWays(
                 send = { sharing = null; sendingContact = shown.link },
                 link = { runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shown.link), "Kontakt teilen")) } },
                 pin = { account?.let { acc -> work({ acc.newPin() }) { p, error -> sharing = sharing?.copy(pin = p, error = error, sound = false) } } },
@@ -1188,7 +1190,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         } }
         account?.let { acc -> li.material.LiErscheinen(offered, li.material.LiAuftrittArt.DIALOG) { link ->
             val (server, name, _) = Account.parseContactUri(link) ?: Triple("", "", "")
-            io.github.veritasx1.lichat.ui.TonGehoert(io.github.veritasx1.lichat.core.Ton.Heard("kontakt", server, name, link), bySound = false, onNo = { offered = null }, onYes = {
+            io.github.veritasx1.lichat.ui.TonGehoert(io.github.veritasx1.lichat.core.Ton.Heard("kontakt", server, Account.contactAddress(link)?.let { "$name@$it" } ?: name, link), bySound = false, onNo = { offered = null }, onYes = {
                 offered = null
                 work({ acc.chatWith(acc.addContactLink(link, seen = false, source = "zum geteilten Kontakt")) }) { cid, error ->
                     problem = error

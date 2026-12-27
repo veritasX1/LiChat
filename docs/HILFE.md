@@ -203,6 +203,10 @@ bleibt deine Nachricht als „Nicht gesendet“ stehen:
 
 Damit das wirkt, brauchen alle in einem Gespräch und der Server 1.0.45 oder neuer.
 
+**Ganze Adresse.** Hat dein Server eine Adresse, heißt du dort zum Beispiel „erika@example.org“. Sie steht in den Einstellungen und
+unter „Mein Kontakt“, die der anderen in den Infos eines Gesprächs. Zum Schreiben reicht weiter der kurze Name. Leute auf
+anderen Servern erreichst du damit noch nicht. Hat jemand in einer Unterhaltung eine ältere App als 1.0.47, bleibt dort alles wie bisher.
+
 **App-Sperre (Android).** Einstellungen → App-Sperre: Fingerabdruck, Gesicht oder Bildschirmsperre. Solange gesperrt,
 zeigen Mitteilungen keinen Inhalt.
 

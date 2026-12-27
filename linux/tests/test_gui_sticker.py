@@ -164,6 +164,9 @@ def wastickers(name, colors):
 def headless_only():
     """Never on a real screen (Michelle 10.10.: test windows opened on Olaf's desktop when the socket was not found):
     only a Wayland socket given as an absolute path, GDK_BACKEND=wayland, no X display to fall back to."""
+    if os.environ.get("GDK_BACKEND") == "broadway" and os.environ.get("BROADWAY_DISPLAY") and not os.environ.get("DISPLAY") \
+            and not os.environ.get("WAYLAND_DISPLAY"):
+        return            # gtk4-broadwayd: never a real screen either
     socket = os.environ.get("WAYLAND_DISPLAY", "")
     if os.environ.get("DISPLAY") or os.environ.get("GDK_BACKEND") != "wayland" or not os.path.isabs(socket) \
             or not os.path.exists(socket):
@@ -268,8 +271,8 @@ def main():
     assert erika.stickers.index()["meine"][0]["paket"]["name"] == "Testgesichter"
     # the message menu (right click) has them too
     window.message_menu(cid, received, window.bubble_of[received["mid"]])
-    settle(0.2)
     assert "Zu meinen Stickern" in [w.get_label() for w in walk(window.open_menu.get_child()) if isinstance(w, Gtk.Button)]
+    settle(0.2)
     window.open_menu.popdown()
     # the Signal pack: nothing loaded before „Laden“; a test pack from our own encryption instead of cdn.signal.org
     asked = []
@@ -310,8 +313,8 @@ def main():
     # 2./3. The drawer at ⊕: Zuletzt (empty, friendly), Meine, the pack; own sticker from a test photo; import a .wastickers.
     menu = window.attachment_menu(window.attach_button)
     settle(0.2)
-    entries = [c.get_child().get_last_child().get_label() for c in walk(menu.get_child()) if isinstance(c, Gtk.Button)]
-    assert entries == ["Fotos", "Sticker", "Audio", "Dateien"], entries
+    entries = [c.get_child().get_last_child().get_first_child().get_label() for c in walk(menu.get_child()) if isinstance(c, Gtk.Button)]
+    assert entries[:4] == ["Fotos", "Sticker", "Audio", "Dateien"], entries        # then the ways without a network
     shot(menu, f"s05-plus-menue{dark}.png")
     menu.popdown()
     settle(0.2)

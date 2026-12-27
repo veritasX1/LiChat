@@ -787,5 +787,46 @@ class ApiTest(unittest.TestCase):
 
 
 
+    # 8cfc426b: the address behind the names
+
+    def start(self, address):
+        self.app.store.db.close()
+        self.app = create_app(self.tmp.name, clock=self.clock, address=address)
+        return self.call("GET", "/v1/server")[1]["adresse"]
+
+    def test_none_then_one_for_good(self):
+        self.assertIsNone(self.call("GET", "/v1/server")[1]["adresse"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "adresse")))
+        self.assertEqual(self.start(" Example.ORG "), "example.org")
+        self.assertEqual(self.start(""), "example.org", "vergessen einzutragen: sie gilt weiter")
+        with self.assertRaises(SystemExit) as stopped:
+            create_app(self.tmp.name, clock=self.clock, address="example.net")
+        self.assertIn("heißt schon example.org", str(stopped.exception))
+        self.assertEqual(self.start("example.org"), "example.org")
+
+    def test_only_host_names(self):
+        for bad in ("example", "https://example.org", "example.org:443", "example.org/x", "a..example", "-a.example", "a-.example", "example.org.",
+                    "x@example.org", "bücher.example", "a." * 130 + "org"):
+            with self.assertRaises(SystemExit, msg=bad):
+                create_app(self.tmp.name, clock=self.clock, address=bad)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "adresse")))
+
+    def test_from_the_environment(self):
+        os.environ["LICHAT_ADRESSE"] = "chat.example.org"
+        try:
+            self.assertEqual(self.start(None), "chat.example.org")
+        finally:
+            del os.environ["LICHAT_ADRESSE"]
+
+    def test_a_new_supply_in_place_of_the_old(self):
+        _, token = self.account("erika")
+        self.call("POST", "/v1/key-packages", {"key_packages": [b64(b"alt")] * 60}, token=token)
+        status, answer = self.call("POST", "/v1/key-packages", {"key_packages": [b64(b"neu")] * 60, "ersetzen": True}, token=token)
+        self.assertEqual((status, answer), (200, {"count": 60}))
+        self.assertEqual(self.call("POST", "/v1/key-packages/erika", {}, token=token)[1]["key_packages"][0]["key_package"], b64(b"neu"))
+        self.assertEqual(self.call("POST", "/v1/key-packages", {"key_packages": [b64(b"x")] * 101, "ersetzen": True}, token=token)[0], 409)
+        self.assertEqual(self.call("POST", "/v1/key-packages", {"key_packages": [b64(b"x")]}, token=token)[1], {"count": 60}, "das Zuviele hat nichts gelöscht")
+
+
 if __name__ == "__main__":
     unittest.main()

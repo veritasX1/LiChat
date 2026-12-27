@@ -1,6 +1,6 @@
 # LiChat – Konzept: Server miteinander verbinden
 
-Stand: 26. Dezember 2026. **Entwurf, noch nicht gebaut.** Heute spricht jede LiChat-App nur mit einem Server.
+Stand: 26. Dezember 2026. **Entwurf, im Bau.** Schritt 1 ist fertig, Schritt 2 ist seit 1.0.47 in den Apps vorbereitet. Heute spricht jede LiChat-App nur mit einem Server.
 
 ## Das Ziel
 

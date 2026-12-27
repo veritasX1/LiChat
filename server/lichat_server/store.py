@@ -9,6 +9,7 @@ Rules from the concept (Olaf's note 1a8a84fc, Michelle's test plan S3):
 """
 
 import hashlib
+import re
 import secrets
 import sqlite3
 import threading
@@ -18,6 +19,7 @@ from pathlib import Path
 KEEP_UNFETCHED = 30 * 24 * 3600      # seconds
 KEEP_ONCE = 14 * 24 * 3600           # one-time pictures nobody opened (Michelle fe9f2029)
 MAX_KEY_PACKAGES = 100               # per device
+ADDRESS = re.compile(r"(?=.*\.)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*")       # as in the core, is_address
 MAILBOX_BYTES = 32 * 1024 * 1024     # per device: nobody fills a stranger's mailbox (Michelle 4ba8dc07)
 MAILBOX_MESSAGES = 5000
 INVITE_DAYS = 14
@@ -338,8 +340,25 @@ class Store:
 
     # MLS key packages ---------------------------------------------------------------------------
 
-    def add_key_packages(self, device, blobs):
+    def fixed_address(self, wanted):
+        """The address behind this server's names. Kept beside the data from the first start with one: names with it stand in
+        everybody's conversations, so another one never takes its place. None: none yet."""
+        path = self.dir / "adresse"
+        kept = path.read_text().strip() if path.exists() else ""
+        if wanted and kept and wanted != kept:
+            raise SystemExit(f"LICHAT_ADRESSE ist {wanted}, aber dieser Server heißt schon {kept}. Die Adresse steht in den Gesprächen "
+                             f"aller Geräte und lässt sich nicht mehr ändern. Bitte wieder {kept} eintragen.")
+        if wanted and not kept:
+            if len(wanted) > 253 or not ADDRESS.fullmatch(wanted):
+                raise SystemExit(f"LICHAT_ADRESSE „{wanted}“ ist keine Adresse. Erwartet wird ein Name wie example.org, ohne https:// und ohne Port.")
+            path.write_text(wanted + "\n")
+        return kept or wanted or None
+
+    def add_key_packages(self, device, blobs, instead=False):
+        """[instead]: in place of the supply still there (its packages say something that no longer holds)."""
         with self.lock:
+            if instead and len(blobs) <= MAX_KEY_PACKAGES:
+                self.db.execute("DELETE FROM key_packages WHERE device = ?", (device,))
             have = self.db.execute("SELECT COUNT(*) FROM key_packages WHERE device = ?", (device,)).fetchone()[0]
             if have + len(blobs) > MAX_KEY_PACKAGES:
                 raise ValueError("too many")

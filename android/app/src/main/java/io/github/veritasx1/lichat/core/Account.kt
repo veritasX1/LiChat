@@ -404,6 +404,8 @@ class Account(val folder: File, private val key: ByteArray) {
     val lock = Any()
     /** Whose devices are whose, signed by the devices themselves (Geraeteliste.kt). */
     val lists = DeviceLists(this)
+    /** Names with their server's address (Adressen.kt). */
+    val addresses = Addresses(this)
     private val owePicture = mutableSetOf<String>()
     /** Chat → mids that arrived and still get their „zugestellt“ (card db70d358). */
     private val oweDelivered = mutableMapOf<String, MutableList<String>>()
@@ -529,6 +531,7 @@ class Account(val folder: File, private val key: ByteArray) {
             account.save()
             account.server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })))
             account.server.call("PUT", "/v1/key-packages/last-resort", JSONObject().put("key_package", b64(reserve)))
+            account.addresses.first()
             account.invitedBy = answer.optString("von").takeIf { Regex("[a-z0-9._-]{2,32}").matches(it) }
             return account
         }
@@ -574,6 +577,9 @@ class Account(val folder: File, private val key: ByteArray) {
 
         /** The beginning of the person's list of devices in their contact link (Geraeteliste.kt), if it is there. */
         fun contactAccount(text: String): String? = Regex("[?&]konto=([0-9a-f]{32})(&|$)").find(text.trim())?.groupValues?.get(1)
+
+        /** The address behind the person's name in their contact link (Adressen.kt), if it is there. */
+        fun contactAddress(text: String): String? = Regex("[?&]adresse=([A-Za-z0-9.-]{3,253})(&|$)").find(text.trim())?.groupValues?.get(1)?.lowercase()
 
         /** Passed on by somebody else, not that person's own code (47363330): never verified. */
         fun passedOn(text: String): Boolean = parseContactUri(text) != null &&
@@ -659,6 +665,7 @@ class Account(val folder: File, private val key: ByteArray) {
             account.save()
             account.server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })))
             account.server.call("PUT", "/v1/key-packages/last-resort", JSONObject().put("key_package", b64(reserve)))
+            account.addresses.first()
             return account
         }
     }
@@ -803,7 +810,8 @@ class Account(val folder: File, private val key: ByteArray) {
                     .put("stumm", chat.optBoolean("stumm")).put("messages", JSONArray(objects(chat.getJSONArray("messages")).filter { !it.optBoolean("morse") })))
             }
             val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("koppler"); remove("koppler_an")
-                remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove("fraglich"); remove("listen_fragen") }
+                remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove("fraglich"); remove("listen_fragen")
+                remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd") }
             JSONObject().put("chats", list).put("profile", profile).toString().toByteArray()
         }
         val deflater = java.util.zip.Deflater(9)
@@ -930,6 +938,7 @@ class Account(val folder: File, private val key: ByteArray) {
             }
             val packages = sortedMapOf<String, ByteArray>()
             for (id in listed.filter { (id, key) -> id !in have && b64(key) in mine }.keys.sorted()) {
+                if (addresses.tooOld(cid, id)) continue
                 val claimed = server.call("POST", "/v1/key-packages/${URLEncoder.encode(username, "UTF-8")}", JSONObject().put("device", id))
                     .getJSONArray("key_packages")
                 for (i in 0 until claimed.length()) {
@@ -940,20 +949,43 @@ class Account(val folder: File, private val key: ByteArray) {
                         packages[id] = bytes
                 }
             }
-            if (packages.isNotEmpty()) change(cid) {
+            if (packages.isNotEmpty()) try { change(cid) {
                 val here = device.deviceKeys(cid.unhex(), username)
                 val adding = packages.keys.filter { id -> here.none { it.contentEquals(listed.getValue(id)) } }   // another of my devices may have been quicker
                 if (adding.isEmpty()) null else {
+                    addresses.fits(cid, adding.map { username to packages.getValue(it) })
                     val rest = targets(cid)
                     val roster = rosterCopy(cid)
                     roster.put(username, JSONArray((strings(roster.optJSONArray(username)) + adding).toSortedSet().toList()))
                     val started = device.addMembers(cid.unhex(), adding.map { packages.getValue(it) })
                     Plan(started.conversation, rest, roster, started.welcome, adding, greet = "liste")
                 }
+            } } catch (e: OlderLiChat) {           // it comes in once it is up to date; the other conversations do not wait for it
+                addresses.wasTooOld(cid, packages.keys)
+                packages.clear()
             }
             if (packages.isNotEmpty() || goneKeys.isNotEmpty()) changed++
         }
         return changed
+    }
+
+    /** When a device of mine was last taken into the conversations it is missing in. */
+    @Volatile internal var ownTried = 0L
+
+    /** After each fetch: a device of mine that is missing somewhere comes in by itself – its LiChat was too old for a conversation when it
+     *  was linked, or there was no connection. Looked for without the server; tried once an hour, or when that device says that it is
+     *  up to date (Addresses.heard). */
+    private fun keepOwnDevices() {
+        if (System.currentTimeMillis() - ownTried < 3600_000L) return
+        val missing = synchronized(lock) {
+            val mine = lists.known(username)?.devices?.map { b64(it) }?.toSet() ?: strings(profiles.optJSONArray("geraete_ok")).toSet()
+            chats.keys().asSequence().toList().any { cid ->
+                val chat = chat(cid)
+                chat.optString("removed").isEmpty() && chat.getJSONObject("roster").length() > 0 && turnOf(cid) != null &&
+                    (mine - device.deviceKeys(cid.unhex(), username).map { b64(it) }.toSet()).isNotEmpty()
+            }
+        }
+        if (missing) { ownTried = System.currentTimeMillis(); syncOwnDevices() }
     }
 
     /** All three are sealed before the first is written: a state ahead of its chats would lose the messages in between. */
@@ -986,7 +1018,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** A conversation with these people (all their devices). Every claimed key package must belong to the user and the
      *  device the directory names – the server cannot slip in a device of its own. */
     fun start(usernames: List<String>, title: String = ""): String {
-        val others = usernames.map { it.trim().lowercase() }.filter { it.isNotEmpty() && it != username }.toSortedSet()
+        val others = usernames.map { addresses.nameHere(it) }.filter { it.isNotEmpty() && it != username }.toSortedSet()
         if (others.isEmpty()) throw LiChatException("Mit wem? Mindestens eine andere Person")
         checkNames(others)
         val (roster, packages, left) = claim(others.toList())
@@ -1059,13 +1091,14 @@ class Account(val folder: File, private val key: ByteArray) {
         val chat = chat(cid)
         if (chat.optString("removed").isNotEmpty()) throw LiChatException("Du bist nicht mehr in diesem Gespräch")
         val roster = chat.getJSONObject("roster")
-        val new = usernames.map { it.trim().lowercase() }.filter { it.isNotEmpty() && it != username && !roster.has(it) }.toSortedSet().toList()
+        val new = usernames.map { addresses.nameHere(it) }.filter { it.isNotEmpty() && it != username && !roster.has(it) }.toSortedSet().toList()
         if (new.isEmpty()) throw LiChatException("Wen hinzufügen? Die Person ist schon dabei")
         checkNames(new)          // before anything changes – an unknown name leaves the group as it was (Michelle 4da136eb)
         val claimed = new.associateWith { claim(listOf(it)) }
         change(cid) {
             val names = new.filter { it !in members(cid) }      // someone else may have been quicker
             if (names.isEmpty()) null else {
+                addresses.fits(cid, names.flatMap { name -> claimed.getValue(name).second.map { name to it } })
                 val rest = targets(cid)
                 val now = rosterCopy(cid)
                 names.forEach { now.put(it, claimed.getValue(it).first.getJSONArray(it)) }
@@ -1451,7 +1484,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val listed = try { directory(user).values.map { it.hex() }.toSet() } catch (e: LiChatException) { known }       // no network: what I know
         if (listed.isEmpty()) throw LiChatException("$shown gibt es auf diesem Server nicht mehr")
         if (!known.containsAll(listed)) throw LiChatException("$shown hat ein Gerät, das in eurem Gespräch noch fehlt. Versuch es später noch einmal.")
-        return "lichat://kontakt?server=${URLEncoder.encode(server.url, "UTF-8")}&name=$user&weiter=${fingerprint(listed.map { it.unhex() })}"
+        return "lichat://kontakt?server=${URLEncoder.encode(server.url, "UTF-8")}&name=$user&weiter=${fingerprint(listed.map { it.unhex() })}${addresses.inLink(user)}"
     }
 
     /** The one other person of a 1:1 conversation, else null. */
@@ -1461,7 +1494,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val mine = lists.known(username)       // what my devices say, not what the server lists
         val fp = fingerprint(mine?.devices ?: directory(username).values.ifEmpty { listOf(device.identityKey()) })
         val konto = mine?.let { "&konto=" + it.account.hex().take(32) }.orEmpty()       // stays the same whatever devices I get later
-        return "lichat://kontakt?server=${URLEncoder.encode(server.url, "UTF-8")}&name=$username$konto&fp=$fp"
+        return "lichat://kontakt?server=${URLEncoder.encode(server.url, "UTF-8")}&name=$username$konto&fp=$fp${addresses.inLink(username)}"
     }
 
     /** Into my contacts – verified when the fingerprint from their QR code matches the server's directory now. Not [seen], only
@@ -1469,7 +1502,7 @@ class Account(val folder: File, private val key: ByteArray) {
      *  person's list of devices, in their own code – it holds when they have other devices by now, and seen with my own eyes it
      *  settles whose list counts. */
     fun addContact(user: String, fp: String = "", seen: Boolean = true, source: String? = null, konto: String? = null): Boolean {
-        val name = user.trim().lowercase()
+        val name = addresses.nameHere(user)
         val listed = directory(name)
         if (listed.isEmpty()) throw LiChatException("$name gibt es auf diesem Server nicht")
         lists.look(name)
@@ -1491,8 +1524,11 @@ class Account(val folder: File, private val key: ByteArray) {
     /** A scanned/pasted contact link: added (and verified) – its user name, for opening the conversation with them. */
     fun addContactLink(text: String, seen: Boolean = true, source: String? = null): String {
         val (server, name, fp) = parseContactUri(text) ?: throw LiChatException("Das ist kein LiChat-Kontakt")
-        if (server.isNotEmpty() && runCatching { checkServer(server) }.getOrNull() != this.server.url)
-            throw LiChatException("Dieser Kontakt ist auf einem anderen LiChat-Server")
+        // The address says whose server it is – that one may be reached in more than one way. Its keys are compared all the same.
+        val address = contactAddress(text)
+        if (addresses.elsewhere(text)) throw LiChatException(elsewhereText("$name@$address"))
+        if ((address == null || addresses.home == null) && server.isNotEmpty() && runCatching { checkServer(server) }.getOrNull() != this.server.url)
+            throw LiChatException(address?.let { elsewhereText("$name@$it") } ?: "Dieser Kontakt ist auf einem anderen LiChat-Server")
         if (name == username) throw LiChatException("Das ist dein eigener Code")
         val passed = passedOn(text)
         addContact(name, fp, seen && !passed, source ?: if (passed) "zum geteilten Kontakt" else null, if (passed) null else contactAccount(text))
@@ -1999,7 +2035,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun soundTooMany(cid: String): Boolean = soundOn && soundPeople(cid) > SOUND_PEOPLE
 
     private fun soundPeople(cid: String): Int = synchronized(lock) {
-        if (chats.has(cid) && !lists.guarded(cid) && chat(cid).let { it.optString("removed").isEmpty() && !it.optBoolean("intern") }) members(cid).size else 0
+        if (chats.has(cid) && !lists.guarded(cid) && chat(cid).let { it.optString("removed").isEmpty() && !it.optBoolean("intern") } && turnOf(cid) != null) members(cid).size else 0
     }
 
     private fun soundDevices(cid: String, epoch: ULong): Map<String, String> = synchronized(lock) {
@@ -2699,7 +2735,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() {
-        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep))
+        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, addresses::keep))
             try { step() } catch (_: Exception) { }
     }
 
@@ -2971,6 +3007,7 @@ class Account(val folder: File, private val key: ByteArray) {
                     chat.put("intern", true)
                     when (data.optString("t")) {
                         "roster" -> chat.put("roster", JSONObject().put(username, data.optJSONObject("devices")?.optJSONArray(username) ?: JSONArray()))
+                        "adressen" -> { addresses.heard(sender, received.key, data); return emptyList() }
                         "verlauf" -> {
                             if (data.optString("fuer") != deviceId) return emptyList()
                             profiles.put("verlauf_offen", JSONObject().put("id", data.optString("id")).put("schluessel", data.optString("schluessel")).put("sha256", data.optString("sha256")))
@@ -3081,7 +3118,8 @@ class Account(val folder: File, private val key: ByteArray) {
                         if ((profiles.opt("me") is String || profiles.has("name")) && sender != username) owePicture.add(cid)
                         return lines
                     }
-                    "geraete" -> { lists.heard(sender, received.key, data); return emptyList() }
+                    "adressen" -> { addresses.heard(sender, received.key, data); return emptyList() }
+                    "geraete" -> { lists.heard(cid, sender, received.key, data); return emptyList() }
                     "titel" -> {
                         val title = data.optString("titel").take(80)
                         chat.put("title", title)

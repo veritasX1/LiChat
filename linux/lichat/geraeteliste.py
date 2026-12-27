@@ -335,7 +335,7 @@ class DeviceLists:
                     self.chats[cid]["liste_gesagt"] = mark
                     self.save()
 
-    def _heard_list(self, sender, key, data):
+    def _heard_list(self, cid, sender, key, data):
         """Somebody's list out of a conversation: their device's own word, and more than the server's."""
         try:
             entries = [unb64(e) for e in data.get("liste") or [] if isinstance(e, str)][-TOLD:]
@@ -353,7 +353,12 @@ class DeviceLists:
         except (ValueError, LookupError):
             return               # a part of a long list, or none: the server is asked when it matters
         if wrong == "widerspruch":
-            self._other_devices(sender)
+            chat = self.chats[cid]
+            if b64(key) not in (chat.get("fremd") or {}) and not any(k == b64(key) for k, _, _ in chat.get("entfernt") or []):
+                self._other_devices(sender)
+            elif sender not in self.profiles.setdefault("listen_fragen", []):
+                # An unconfirmed list counts for its own conversation only; the server is asked for the one that counts.
+                self.profiles["listen_fragen"].append(sender)
 
     # ------------------------------------------------------------------------------------------ devices nobody confirmed
 

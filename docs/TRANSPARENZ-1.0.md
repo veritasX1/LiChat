@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 27. Dezember 2026 (Android und Ubuntu 1.0.45) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 27. Dezember 2026 (Android und Ubuntu 1.0.47) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
@@ -77,6 +77,8 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 **Er bewahrt deine Geräteliste auf** (seit 1.0.45): Deine eigenen Geräte unterschreiben, welche Geräte zu dir gehören. Die Liste enthält deinen Benutzernamen, die öffentlichen Schlüssel deiner Geräte und welches Gerät den Eintrag unterschrieben hat, aber keine Gerätenamen und keine Uhrzeit. Fälschen kann der Server Einträge nicht, denn LiChat prüft die Unterschriften. Frühere Einträge bleiben stehen, auch die Schlüssel abgemeldeter Geräte. Abrufen kann die Liste jedes angemeldete Konto auf deinem Server. An deine Gesprächspartner schickt LiChat sie außerdem verschlüsselt im Gespräch.
 
 Dein Gerät fragt die Listen der Personen ab, mit denen du schreibst: nach dem Start der App, danach höchstens einmal am Tag, und wenn sich in einem Gespräch etwas ändert. In diesem Moment kann der Server sehen, nach wem es fragt. Er speichert das nicht.
+
+**Adresse des Servers** (seit 1.0.47): Dein Gerät fragt deinen LiChat-Server nach dem Einrichten, nach dem Start der App und danach höchstens einmal am Tag nach seiner Adresse, zum Beispiel example.org. Es schickt dabei nichts über dich mit außer deiner normalen Anmeldung am Server. Hat der Server eine Adresse, steht sie danach in deinen Gesprächen hinter den Namen.
 
 Zwei Grenzen gibt es: Hat jemand noch eine ältere Fassung, gibt es für diese Person keine Liste, und LiChat arbeitet wie bisher. Und beim allerersten Kontakt kann LiChat eine Liste noch mit nichts vergleichen. Sicher bist du, wenn du den Kontakt-Code der Person selbst scannst.
 

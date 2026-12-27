@@ -3,6 +3,13 @@
 Behobene Sicherheitslücken stehen hier offen, sobald es eine Fassung mit der Behebung gibt. Brauchen alle etwas Zeit zum
 Aktualisieren, steht hier zuerst nur ein kurzer Hinweis, die Einzelheiten folgen danach.
 
+## 1.0.47: Gespräche
+
+1.0.47 behebt Sicherheitslücken, durch die jemand Gespräche stören konnte. Uns ist kein Fall bekannt, in dem sie ausgenutzt wurden. Wir
+haben sie selbst gefunden. Einzelheiten stehen hier, sobald alle Zeit zum Aktualisieren hatten.
+
+**Was zu tun ist:** LiChat auf allen Geräten aktualisieren.
+
 ## 1.0.45: Geräte in Gesprächen
 
 1.0.45 behebt eine Sicherheitslücke bei den Geräten in Gesprächen. Uns ist kein Fall bekannt, in dem sie ausgenutzt wurde. Wir haben sie

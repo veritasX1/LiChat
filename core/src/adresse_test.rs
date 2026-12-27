@@ -111,7 +111,7 @@ fn an_old_key_package_after_the_change() {
 #[test]
 fn all_change_at_once() {
     let (mut all, cid) = four();
-    let names = ["erika@a.example", "erika@a.example", "bernd@b.example", "carla@a.example"];
+    let names = ["erika@a.example", "erika@a.example", "bernd@a.example", "carla@a.example"];
     let mut waiting: Vec<usize> = vec![2, 0, 3, 1];
     while !waiting.is_empty() {
         let commits: Vec<_> = waiting.iter().map(|&i| all[i].test_rename(&cid, names[i])).collect();
@@ -212,4 +212,131 @@ fn a_device_keeps_its_key() {
     let bundle = conversations.get_mut(&cid).unwrap().self_update_with_new_signer(provider, signer, NewSignerBundle { signer: &fresh, credential_with_key: credential }, LeafNodeParameters::default());
     let commit = bundle.unwrap().commit().tls_serialize_detached().unwrap();
     assert_eq!(all[2].receive(&commit), Err(Error::Rejected("erika".into())));
+}
+
+/// erika and bernd know their server's address, carla is on another one.
+fn at_home(all: &mut [Device]) {
+    for device in all {
+        device.set_home("a.example").unwrap();
+    }
+}
+
+#[test]
+fn the_app_keeps_the_short_names_of_its_own_server() {
+    let (mut all, cid) = four();
+    at_home(&mut all);
+    let keys: Vec<_> = all.iter().map(|d| d.identity_key()).collect();
+    assert_eq!(all[2].without_address(&cid).unwrap().len(), 4);
+    for at in 0..4 {
+        let commit = all[at].take_address(&cid).unwrap();
+        all[at].accept(&cid).unwrap();
+        for to in (0..4).filter(|&to| to != at) {
+            let Received::Changed { by, key, .. } = all[to].receive(&commit).unwrap() else { panic!() };
+            assert_eq!((by, key), (["erika", "erika", "bernd", "carla"][at].to_string(), keys[at].clone()));
+        }
+        everybody_reads_everybody(&mut all, &cid, &["erika", "erika", "bernd", "carla"]);
+    }
+    for device in &all {
+        assert!(device.without_address(&cid).unwrap().is_empty());
+        assert_eq!(device.members(&cid).unwrap(), ["erika", "erika", "bernd", "carla"]);
+        assert_eq!(device.device_keys(&cid, "erika").unwrap(), keys[..2]);
+        assert!(device.device_keys(&cid, "erika@a.example").unwrap().is_empty(), "one spelling");
+    }
+    // new keys leave the address, a restart too
+    let commit = all[0].update_keys(&cid).unwrap();
+    all[0].accept(&cid).unwrap();
+    all[1..].iter_mut().for_each(|d| { d.receive(&commit).unwrap(); });
+    assert!(all[2].without_address(&cid).unwrap().is_empty());
+    let again = Device::load(&all[2].save(&[7; 32]).unwrap(), &[7; 32]).unwrap();
+    assert_eq!((again.home(), again.members(&cid).unwrap()[0].as_str()), (Some("a.example"), "erika"));
+    // taken out by the short name
+    let commit = all[2].remove_members(&cid, &["erika".into()]).unwrap();
+    all[2].accept(&cid).unwrap();
+    all[3].receive(&commit).unwrap();
+    assert_eq!(all[3].members(&cid).unwrap(), ["bernd", "carla"]);
+}
+
+fn whole(device: &Device, asked: &str) -> (String, Vec<u8>) {
+    (asked.into(), device.key_packages_for_others(1).unwrap().remove(0))
+}
+
+#[test]
+fn the_same_name_on_two_servers() {
+    let (mut here, mut there, mut bernd) = (Device::new("erika").unwrap(), Device::new("erika").unwrap(), Device::new("bernd").unwrap());
+    here.set_home("a.example").unwrap();
+    bernd.set_home("a.example").unwrap();
+    there.set_home("b.example").unwrap();
+    let started = bernd.start_conversation_with_others(&[whole(&here, "erika@a.example"), whole(&there, "erika@b.example")]).unwrap();
+    let cid = started.conversation;
+    here.join(&started.welcome).unwrap();
+    there.join(&started.welcome).unwrap();
+    assert!(there.without_address(&cid).unwrap().is_empty());
+    assert_eq!(bernd.members(&cid).unwrap(), ["bernd", "erika", "erika@b.example"]);
+    assert_eq!(there.members(&cid).unwrap(), ["bernd@a.example", "erika@a.example", "erika"]);
+    let packet = there.encrypt(&cid, b"Hallo").unwrap();
+    assert_eq!(read(&mut bernd, &packet).0, "erika@b.example");
+    let commit = bernd.remove_members(&cid, &["erika".into()]).unwrap();
+    bernd.accept(&cid).unwrap();
+    there.receive(&commit).unwrap();
+    assert_eq!(there.members(&cid).unwrap(), ["bernd@a.example", "erika"], "the one from here went, not her namesake");
+}
+
+#[test]
+fn no_other_servers_address() {
+    let (mut all, cid) = four();
+    all[1].set_home("b.example").unwrap();
+    all[2].set_home("a.example").unwrap();
+    let commit = all[1].take_address(&cid).unwrap();
+    assert_eq!(all[2].receive(&commit), Err(Error::Rejected("erika".into())));
+    assert!(all[3].take_address(&cid).is_err(), "no address yet");
+    // fixed once set, and a host name
+    assert!(all[2].set_home("b.example").is_err());
+    all[2].set_home("a.example").unwrap();
+    for bad in ["", "a", "A.example", "a.example:443", "a.example/x", "a..example", "-a.example", "a.example.", "x@a.example", "ä.example"] {
+        assert!(all[3].set_home(bad).is_err(), "{bad}");
+    }
+}
+
+/// A state from before the address stands in it.
+#[test]
+fn an_older_state_opens() {
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    let (all, cid) = four();
+    let sealed = all[0].save(&[7; 32]).unwrap();
+    let (nonce, body) = sealed[STATE_MAGIC.len()..].split_at(12);
+    let cipher = aes_gcm::Aes256Gcm::new(&[7; 32].into());
+    let plain = cipher.decrypt(nonce.into(), Payload { msg: body, aad: STATE_MAGIC }).unwrap();
+    let older = cipher.encrypt(nonce.into(), Payload { msg: &plain[..plain.len() - 4], aad: STATE_MAGIC }).unwrap();
+    let device = Device::load(&[STATE_MAGIC, nonce, &older].concat(), &[7; 32]).unwrap();
+    assert_eq!((device.home(), device.members(&cid).unwrap().len()), (None, 4));
+}
+
+/// Signed in the leaf and in every key package – the reserve, too. What says nothing is from an older app, or its server has no address.
+#[test]
+fn who_knows_addresses() {
+    let (mut erika, mut bernd, mut carla) = (Device::new("erika").unwrap(), Device::new("bernd").unwrap(), Device::new("carla").unwrap());
+    let before = erika.key_packages(1).unwrap().remove(0);
+    erika.set_home("a.example").unwrap();
+    bernd.set_home("a.example").unwrap();
+    for (package, knows) in [(before, false), (erika.key_packages(1).unwrap().remove(0), true), (erika.last_resort_key_package().unwrap(), true),
+                             (carla.last_resort_key_package().unwrap(), false)] {
+        assert_eq!(Device::key_package_knows_addresses(&package).unwrap(), knows);
+        assert!(!Device::key_package_owner(&package).unwrap().0.contains('@'), "still the short name");
+    }
+    assert!(Device::key_package_knows_addresses(b"nichts").is_err());
+    let started = bernd.start_conversation(&[erika.last_resort_key_package().unwrap(), carla.key_packages(1).unwrap().remove(0)]).unwrap();
+    let cid = started.conversation;
+    erika.join(&started.welcome).unwrap();
+    carla.join(&started.welcome).unwrap();
+    let both = |d: &Device| { let mut k = d.knowing_addresses(&cid).unwrap(); k.sort(); k };
+    let mut expected = vec![erika.identity_key(), bernd.identity_key()];
+    expected.sort();
+    assert_eq!((both(&carla), both(&bernd)), (expected.clone(), expected));
+    // carla learns her server's address later: her next change says it
+    carla.set_home("a.example").unwrap();
+    let commit = carla.take_address(&cid).unwrap();
+    carla.accept(&cid).unwrap();
+    erika.receive(&commit).unwrap();
+    bernd.receive(&commit).unwrap();
+    assert_eq!(both(&bernd).len(), 3);
 }

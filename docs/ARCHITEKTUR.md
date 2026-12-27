@@ -52,6 +52,18 @@ weitere von einem Gerät aus dem Eintrag davor. Der Server bewahrt die Einträge
 lückenlos folgt. Dazu geht die Liste verschlüsselt im Gespräch mit. Im Kontakt-Code steht der Anfang der Prüfsumme des ersten Eintrags.
 Ohne Liste, also bei älteren Apps oder Servern, läuft es wie früher.
 
+### Adressen hinter den Namen
+
+Ein Server kann seit 1.0.47 eine Adresse haben (`LICHAT_ADRESSE`, Auskunft unter `GET /v1/server`). Die Apps merken sie sich beim ersten Mal
+fest. In den Gesprächen heißt „erika“ dann „erika@example.org“, der Signaturschlüssel bleibt. Leute vom eigenen Server zeigt die App weiter mit
+dem kurzen Namen, übersetzt wird nur im Kern (`shown` in `core/src/lib.rs`).
+
+- Eine ältere App hielte den langen Namen für eine neue Person. Darum sagt jedes Gerät erst, dass es Adressen kennt: signiert in seinen
+  Key-Packages und einmal verschlüsselt in den Gesprächen, die es schon hat.
+- Kennen alle Geräte eines Gesprächs Adressen, nimmt jedes die ganze Adresse an, der Reihe nach über die Liste oben. Zu sehen ist davon nichts.
+- Danach kommt kein Gerät mit einer älteren App mehr hinein. Die App sagt, wer zuerst aktualisieren muss.
+- Kurze Namen neben Adressen eines anderen Servers nimmt der Kern nirgends an: nicht beim Anlegen, Hinzufügen, Beitreten oder Ändern.
+
 ### Namen in Gruppen
 
 Bei jeder Änderung prüft der Kern die Namen (seit 1.0.39). Ein Mitglied kann in einer Gruppe nicht den Namen wechseln, vorgesehen ist nur ein

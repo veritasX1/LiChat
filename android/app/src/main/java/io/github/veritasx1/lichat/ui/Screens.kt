@@ -954,9 +954,12 @@ fun Bubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modifier, interact
         }
     }
     else if (io.github.veritasx1.lichat.core.contactName(m.optString("text")) != null) {
-        val name = io.github.veritasx1.lichat.core.contactName(m.optString("text"))!!
-        val known = actions?.person?.invoke(name)
-        ContactCard(name, mine, modifier.then(interact), known?.first ?: name, known?.second,
+        val short = io.github.veritasx1.lichat.core.contactName(m.optString("text"))!!
+        // „erika“ of another server is not the one from here
+        val far = actions?.elsewhere?.invoke(m.optString("text")) == true
+        val name = if (far) "$short@${io.github.veritasx1.lichat.core.Account.contactAddress(m.optString("text"))}" else actions?.fullName?.invoke(short) ?: short
+        val known = if (far) null else actions?.person?.invoke(short)
+        ContactCard(name, mine, modifier.then(interact), known?.first?.takeIf { it != short } ?: name, known?.second,
             if (mine || actions == null || known?.third == true) null else ({ actions.contact(m.optString("text").trim()) }))
     }
     else if (io.github.veritasx1.lichat.core.emojiOnly(m.optString("text")) in 1..3) {
@@ -1507,6 +1510,9 @@ class AttachmentActions(
     val contact: (String) -> Unit = {},
     /** A user name as I know them: shown name, picture, whether that is me. */
     val person: (String) -> Triple<String, ByteArray?, Boolean>? = { null },
+    /** That name with my server's address (Adressen.kt); whether a contact link is of somebody on another server. */
+    val fullName: (String) -> String = { it },
+    val elsewhere: (String) -> Boolean = { false },
 )
 
 /** Secret pictures (f9e3f055) tapped open while the app runs – everywhere else they stay pixelated. */
@@ -2192,7 +2198,13 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
                 if (account.hasContactPicture(person))
                     BasicText("Zurücksetzen", style = style(15f, 400, colors.accent), modifier = Modifier.clickable { group.resetContactPicture(person) })
             }
-            if (!isGroup || !active) BasicText(title, style = style(22f, 600, colors.label), modifier = Modifier.padding(top = 10.dp, bottom = 20.dp))
+            if (!isGroup || !active) BasicText(title, style = style(22f, 600, colors.label), modifier = Modifier.padding(top = 10.dp, bottom = if (person != null) 2.dp else 20.dp))
+            // 8cfc426b: what to tell somebody who asks how to reach this person – to select and copy
+            val full = person?.let { account.addresses.full(it) }?.takeIf { it != title }
+            if (person != null && full == null) Spacer(Modifier.height(18.dp))
+            if (full != null) androidx.compose.foundation.text.selection.SelectionContainer {
+                BasicText(full, style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 20.dp))
+            }
         }
         if (isGroup && active) {
           val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -2211,8 +2223,11 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
             members.forEachIndexed { i, member ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(account.display(member), account.picture(member), 32.dp)     // the same initials as everywhere else
-                    BasicText(if (member == account.username) "Ich" else account.display(member), style = style(17f, 400, colors.label),
-                        modifier = Modifier.weight(1f).padding(start = 12.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        val shown = if (member == account.username) "Ich" else account.display(member)
+                        BasicText(shown, style = style(17f, 400, colors.label))
+                        account.addresses.full(member).takeIf { account.addresses.home != null }?.let { BasicText(it, style = style(13f, 400, colors.secondary)) }
+                    }
                     // In a group someone can be taken out (test plan S2).
                     if (members.size > 2 && member != account.username && active) TextButton("Entfernen", colors.red) { onRemove(member) }
                 }
@@ -2465,6 +2480,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                 Avatar(account.username, account.picture(account.username), 56.dp)
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     BasicText(account.display(account.username), style = style(20f, 600, colors.label))
+                    if (account.addresses.home != null) BasicText(account.addresses.full(account.username), style = style(15f, 400, colors.secondary))
                     BasicText("Profilbild wählen", style = style(15f, 400, colors.accent))
                 }
             }
@@ -2473,7 +2489,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
         var first by remember { mutableStateOf(ownName?.first ?: myName?.optString("vorname") ?: "") }
         var last by remember { mutableStateOf(ownName?.second ?: myName?.optString("nachname") ?: "") }
         val saveName = saveOnLeave({ first.trim() to last.trim() }, remember { first.trim() to last.trim() }) { (f, l) -> onName(f, l) }
-        Section("NAME", modifier = saveName.modifier, footer = "So sehen dich deine Gesprächspartner – nur Ende-zu-Ende. Dein Benutzername bleibt „${account.username}“.") {
+        Section("NAME", modifier = saveName.modifier, footer = "So sehen dich deine Gesprächspartner – nur Ende-zu-Ende. Dein Benutzername bleibt „${account.addresses.full(account.username)}“.") {
             listOf(Triple("Vorname", first) { v: String -> first = v }, Triple("Nachname", last) { v: String -> last = v }).forEachIndexed { i, (label, value, set) ->
                 LineField(value, set, singleLine = true, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words, autoCorrectEnabled = true, imeAction = if (i == 0) androidx.compose.ui.text.input.ImeAction.Next else androidx.compose.ui.text.input.ImeAction.Done),

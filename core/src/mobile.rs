@@ -115,6 +115,29 @@ impl Device {
         self.inner.lock().unwrap_or_else(|p| p.into_inner()).identity().to_string()
     }
 
+    /// lib.rs, set_home: my server's address, fixed once set. Malformed for another one.
+    pub fn set_home(&self, address: String) -> Result<(), CoreError> {
+        self.with(|d| d.set_home(&address))
+    }
+
+    pub fn home(&self) -> Option<String> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).home().map(str::to_string)
+    }
+
+    /// The devices that still have the short name in this conversation.
+    pub fn without_address(&self, conversation: Vec<u8>) -> Result<Vec<Vec<u8>>, CoreError> {
+        self.with(|d| d.without_address(&conversation))
+    }
+
+    pub fn knowing_addresses(&self, conversation: Vec<u8>) -> Result<Vec<Vec<u8>>, CoreError> {
+        self.with(|d| d.knowing_addresses(&conversation))
+    }
+
+    /// The commit that gives this device its whole address there.
+    pub fn take_address(&self, conversation: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+        self.with(|d| d.take_address(&conversation))
+    }
+
     pub fn identity_key(&self) -> Vec<u8> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner()).identity_key()
     }
@@ -267,6 +290,12 @@ pub fn geraete_pruefen(name: String, bekannt: Option<GeraeteStand>, eintraege: V
 pub fn key_package_owner(key_package: Vec<u8>) -> Result<Owner, CoreError> {
     let (identity, signature_key) = Core::key_package_owner(&key_package)?;
     Ok(Owner { identity, signature_key })
+}
+
+/// Whether the device a claimed key package belongs to can come into a conversation with addresses, see lib.rs.
+#[uniffi::export]
+pub fn key_package_knows_addresses(key_package: Vec<u8>) -> Result<bool, CoreError> {
+    Ok(Core::key_package_knows_addresses(&key_package)?)
 }
 
 /// A link as sound („Koppeln per Ton“, card 327fac86), see ton.rs.

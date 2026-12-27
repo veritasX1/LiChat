@@ -19,7 +19,7 @@ fn messages_both_ways_and_key_change() {
     let hello = erika.encrypt(&joined, "Hallo Bernd!".as_bytes()).unwrap();
     assert!(!hello.windows(5).any(|w| w == b"Hallo"), "Klartext im Paket");
     assert_eq!(bernd.receive(&hello).unwrap(),
-               Received::Message { conversation: joined.clone(), sender: "erika".into(), payload: "Hallo Bernd!".into() });
+               Received::Message { conversation: joined.clone(), sender: "erika".into(), key: erika.identity_key(), payload: "Hallo Bernd!".into() });
 
     let reply = bernd.encrypt(&joined, b"Hallo Erika").unwrap();
     assert!(matches!(erika.receive(&reply).unwrap(), Received::Message { sender, .. } if sender == "bernd"));
@@ -28,7 +28,7 @@ fn messages_both_ways_and_key_change() {
     let before = erika.safety_code(&joined).unwrap();
     let commit = bernd.update_keys(&joined).unwrap();
     bernd.accept(&joined).unwrap();
-    assert_eq!(erika.receive(&commit).unwrap(), Received::Changed { conversation: joined.clone(), by: "bernd".into() });
+    assert_eq!(erika.receive(&commit).unwrap(), Received::Changed { conversation: joined.clone(), by: "bernd".into(), key: bernd.identity_key() });
     assert_ne!(erika.safety_code(&joined).unwrap(), before);
     assert_eq!(erika.safety_code(&joined).unwrap(), bernd.safety_code(&joined).unwrap());
     let after = erika.encrypt(&joined, b"Neue Schluessel").unwrap();
@@ -165,7 +165,7 @@ fn remove_a_member() {
     let commit = erika.remove_members(&cid, &["erna".to_string()]).unwrap();
     erika.accept(&cid).unwrap();
     assert_eq!(erika.members(&cid).unwrap(), vec!["erika", "bernd"]);
-    assert_eq!(bernd.receive(&commit).unwrap(), Received::Changed { conversation: cid.clone(), by: "erika".into() });
+    assert_eq!(bernd.receive(&commit).unwrap(), Received::Changed { conversation: cid.clone(), by: "erika".into(), key: erika.identity_key() });
     assert_eq!(bernd.members(&cid).unwrap(), vec!["erika", "bernd"]);
     assert_eq!(erna.receive(&commit).unwrap(), Received::Removed { conversation: cid.clone(), by: "erika".into() });
     assert!(erna.conversations().is_empty());
@@ -188,7 +188,7 @@ fn add_a_member_later() {
     let before = erika.encrypt(&cid, b"vor Erna").unwrap();
     let added = erika.add_members(&cid, &erna.key_packages(1).unwrap()).unwrap();
     erika.accept(&cid).unwrap();
-    assert_eq!(bernd.receive(&added.conversation).unwrap(), Received::Changed { conversation: cid.clone(), by: "erika".into() });
+    assert_eq!(bernd.receive(&added.conversation).unwrap(), Received::Changed { conversation: cid.clone(), by: "erika".into(), key: erika.identity_key() });
     assert_eq!(erna.join(&added.welcome).unwrap(), cid);
     assert_eq!(bernd.members(&cid).unwrap(), vec!["erika", "bernd", "erna"]);
     // Erna reads what comes after – not what was before (MLS: no history for newcomers).

@@ -331,8 +331,12 @@ class DeviceLists internal constructor(private val a: Account) {
         }
     }
 
+    private fun ask(name: String) = synchronized(a.lock) {
+        a.profiles.put("listen_fragen", JSONArray((a.strings(a.profiles.optJSONArray("listen_fragen")) + name).distinct()))
+    }
+
     /** Somebody's list out of a conversation: their device's own word, and more than the server's. */
-    internal fun heard(sender: String, key: ByteArray, data: JSONObject) {
+    internal fun heard(cid: String, sender: String, key: ByteArray, data: JSONObject) {
         if (older || sender == a.username) return
         try {
             val entries = a.strings(data.optJSONArray("liste")).takeLast(TOLD).map { unb64(it) }
@@ -340,11 +344,16 @@ class DeviceLists internal constructor(private val a: Account) {
             val first = known(sender) == null
             if (first && vouchers(sender) != setOf(b64(key))) {
                 // The first I hear, and there are other devices of theirs that could say so: the server's copy is compared with them
-                synchronized(a.lock) { a.profiles.put("listen_fragen", JSONArray((a.strings(a.profiles.optJSONArray("listen_fragen")) + sender).distinct())) }
+                ask(sender)
                 return
             }
             if (first && geraetePruefen(sender, null, entries, emptyList()).devices.none { it.contentEquals(key) }) return
-            if (learn(sender, entries, if (first) listOf(key) else emptyList()) == Verdict.Contradiction) otherDevices(sender)
+            if (learn(sender, entries, if (first) listOf(key) else emptyList()) != Verdict.Contradiction) return
+            val unconfirmed = synchronized(a.lock) {
+                b64(key) in strangersIn(a.chat(cid)) || a.chat(cid).optJSONArray("entfernt").let { l -> l != null && (0 until l.length()).any { l.getJSONArray(it).getString(0) == b64(key) } }
+            }
+            if (unconfirmed) ask(sender) else otherDevices(sender)
+            // An unconfirmed list counts for its own conversation only; the server is asked for the one that counts.
         } catch (e: CoreException) {              // a part of a long list, or none: the server is asked when it matters
         } catch (e: IllegalArgumentException) { }
     }

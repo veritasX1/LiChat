@@ -12,7 +12,7 @@ them once fetched. Endpoints (all JSON, blobs base64):
     POST   /v1/devices              {identity} another own device             -> {device, token}
     DELETE /v1/devices/me           sign this device out, mailbox goes too
     POST   /v1/devices/me/token     a new token for this device, the old one is void at once -> {token}
-    POST   /v1/key-packages         {key_packages: [b64, …]}                  -> {count}
+    POST   /v1/key-packages         {key_packages: [b64, …], ersetzen?: true – instead of those still there} -> {count}
     POST   /v1/key-packages/<name>  claim one package per device of <name> ({device}: only that one) -> {key_packages: [...]}  (10/h per claimer)
     PUT    /v1/key-packages/last-resort {key_package}  kept, handed out when the supply is empty
     POST   /v1/messages             {to: [device, …], blob}                   -> {delivered, unknown, full}
@@ -43,6 +43,7 @@ them once fetched. Endpoints (all JSON, blobs base64):
     POST   /v1/pins/einloesen       {pin} -> {username}  (wrong PINs: 10 per 15 min and device)
     GET    /e/<code>                an invitation as a page: „In LiChat öffnen“, QR code, the code to type (card 4fe6d0ee)
     GET    /v1/health
+    GET    /v1/server               {adresse}: what stands behind the names here, „erika@<adresse>“; null: none
 
 Signed in = header "Authorization: Bearer <token>" (the device token from register).
 
@@ -158,8 +159,10 @@ def unb64(text, limit):
 
 
 class App:
-    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None):
+    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None, address=None):
         self.store = Store(data_dir or os.environ.get("LICHAT_DATA", "./data"), clock=clock)
+        # The address behind the names (8cfc426b) – not where the server is (LICHAT_DOMAIN). Every app remembers it for good.
+        self.behind_names = self.store.fixed_address((os.environ.get("LICHAT_ADRESSE", "") if address is None else address).strip().lower())
         self.doorbell = Doorbell()
         # X-Real-IP only from our own reverse proxy (Michelle ddb9b934): LICHAT_TRUSTED_PROXIES="127.0.0.1" on the Pi.
         proxies = os.environ.get("LICHAT_TRUSTED_PROXIES", "") if trusted_proxies is None else trusted_proxies
@@ -206,6 +209,7 @@ class App:
             ("POST", r"/v1/ordnung/(?P<name>[0-9a-f]{64})", self.take_turn, True),
             ("POST", r"/v1/ordnung/(?P<name>[0-9a-f]{64})/nachholen", self.turn_taken, True),
             ("GET", r"/v1/health", lambda env, body, me: {"ok": True, "version": VERSION}, False),
+            ("GET", r"/v1/server", lambda env, body, me: {"adresse": self.behind_names}, False),
             ("PUT", r"/v1/anhaenge", self.put_attachment, True),
             ("POST", r"/v1/pins", self.new_pin, True),
             ("POST", r"/v1/einladungen", self.new_invite, True),
@@ -448,7 +452,7 @@ class App:
             raise HttpError(400, "key_packages fehlt")
         blobs = [unb64(p, MAX_BLOB) for p in packages]
         try:
-            return {"count": self.store.add_key_packages(me[0], blobs)}
+            return {"count": self.store.add_key_packages(me[0], blobs, body.get("ersetzen") is True)}
         except ValueError:
             raise HttpError(409, "zu viele Key-Packages")
 

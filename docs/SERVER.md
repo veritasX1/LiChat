@@ -32,12 +32,24 @@ cp deploy/env.beispiel deploy/.env
 nano deploy/.env
 ```
 
-In `deploy/.env` stehen zwei Zeilen:
+In `deploy/.env` stehen zwei Zeilen, die jeder Server braucht:
 
 ```
 LICHAT_DOMAIN=chat.example.org        # deine Adresse, ohne https://
 LICHAT_DATEN=/srv/lichat/daten        # wo die Datenbank liegt
 ```
+
+Dazu kommt auf Wunsch eine dritte Zeile, die Adresse hinter den Namen:
+
+```
+LICHAT_ADRESSE=example.org
+```
+
+Aus „erika“ wird damit „erika@example.org“, so wie bei einer E-Mail-Adresse. Die Adresse darf kürzer sein als
+`LICHAT_DOMAIN`: Der Server kann unter `chat.example.org` laufen und die Namen trotzdem auf `example.org` enden. Nimm
+eine Domain, die dir dauerhaft gehört. **Sie lässt sich nach dem ersten Start damit nicht mehr ändern**, weil sie in den
+Gesprächen aller Geräte steht. Der Server merkt sie sich im Datenordner und startet mit einer anderen nicht. Ohne diese
+Zeile bleibt alles bei den kurzen Namen, und du kannst die Adresse später nachtragen. Eure Gespräche laufen dabei weiter.
 
 Den Datenordner anlegen. Er gehört dem Benutzer 1000, mit dem der Server im Container läuft:
 
@@ -114,6 +126,9 @@ sudo docker compose -f deploy/docker-compose.yml up -d --build
 Von 1.0.23 auf 1.0.45 kommt nur die Tabelle für die Gerätelisten dazu, sie entsteht beim Start von selbst. In welcher Reihenfolge
 du Server und Apps aktualisierst, ist dabei egal. Die Gerätelisten gibt es aber erst, wenn der Server aktualisiert ist.
 
+Mit 1.0.47 kann der Server eine Adresse hinter den Namen bekommen (Schritt 2). Ohne `LICHAT_ADRESSE` ändert sich nichts. Trag sie am besten
+erst ein, wenn alle ihre Apps aktualisiert haben: Ein Gerät mit einer älteren App kommt in umgestellte Gespräche erst nach dem Update hinein.
+
 Die Apps verbinden sich danach von selbst neu. Was in der kurzen Pause gesendet wurde, geht automatisch nach.
 
 ## Was der Server von allein tut
@@ -126,6 +141,9 @@ Die Apps verbinden sich danach von selbst neu. Was in der kurzen Pause gesendet 
   Größe der Anhänge (höchstens 100 MB).
 
 ## Wenn etwas hakt
+
+**`sudo docker logs lichat-server` meldet „dieser Server heißt schon …“.**
+In `deploy/.env` steht eine andere `LICHAT_ADRESSE` als beim ersten Start. Die alte wieder eintragen und neu starten.
 
 **`curl http://127.0.0.1:8440/v1/health` antwortet nicht.**
 `sudo docker logs lichat-server` zeigt den Grund. Meist gehört der Datenordner nicht dem Benutzer 1000 (Schritt 2).

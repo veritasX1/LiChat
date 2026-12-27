@@ -126,7 +126,56 @@ fn same_person(before: &[u8], after: &[u8]) -> bool {
     }))
 }
 
+/// The name in a credential.
+fn raw_name(credential: &Credential) -> Option<String> {
+    String::from_utf8(BasicCredential::try_from(credential.clone()).ok()?.identity().to_vec()).ok()
+}
+
+/// What stands behind the @: a host name in small letters, no port, no path.
+fn is_address(text: &str) -> bool {
+    text.len() <= 253 && text.contains('.') && text.split('.').all(|part| {
+        (1..=63).contains(&part.len()) && !part.starts_with('-') && !part.ends_with('-') && part.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+    })
+}
+
+/// [`Device::home`]: „erika@home“ is „erika“ to the app, everybody else keeps the whole address. The one place that translates.
+fn shown(home: Option<&str>, name: &str) -> String {
+    home.and_then(|home| name.strip_suffix(home)?.strip_suffix('@')).filter(|short| !short.is_empty() && !short.contains('@')).unwrap_or(name).to_string()
+}
+
+/// What stands behind the @ of a name in a credential; None for a short one.
+fn address_of(name: &str) -> Option<&str> {
+    name.split_once('@').map(|(_, address)| address)
+}
+
+/// „erika“ or „erika@host“ – the only two forms.
+fn is_name(name: &str) -> bool {
+    match name.split_once('@') {
+        Some((short, address)) => !short.is_empty() && is_address(address),
+        None => !name.is_empty(),
+    }
+}
+
+/// Short names beside another server's address: „erika“ could be the one from here or from there. Never allowed – all have to take
+/// their address first. A short name counts as one of [home], as far as that is known.
+fn mixed(home: Option<&str>, names: &[String]) -> bool {
+    let mut addresses: Vec<&str> = names.iter().filter_map(|n| address_of(n)).chain(home).collect();
+    addresses.sort();
+    addresses.dedup();
+    addresses.len() > 1 && names.iter().any(|n| address_of(n).is_none())
+}
+
+/// In a leaf's capabilities: „this app knows addresses, and which one is its own server's“ (8cfc426b). From the range for private
+/// use, signed with the leaf; an older LiChat passes over it, as MLS wants it for what it does not know.
+const KNOWS_ADDRESSES: ExtensionType = ExtensionType::Unknown(0xF1AD);
+
+fn knows(leaf: &LeafNode) -> bool {
+    leaf.capabilities().extensions().contains(&KNOWS_ADDRESSES)
+}
+
 pub struct Device {
+    /// The address behind the names of my own server (8cfc426b), once it has told one.
+    home: Option<String>,
     provider: OpenMlsRustCrypto,
     signer: SignatureKeyPair,
     credential: CredentialWithKey,
@@ -144,11 +193,58 @@ impl Device {
             credential: BasicCredential::new(identity.as_bytes().to_vec()).into(),
             signature_key: signer.to_public_vec().into(),
         };
-        Ok(Self { provider, signer, credential, identity: identity.to_string(), conversations: HashMap::new() })
+        Ok(Self { home: None, provider, signer, credential, identity: identity.to_string(), conversations: HashMap::new() })
     }
 
     pub fn identity(&self) -> &str {
         &self.identity
+    }
+
+    /// My server's address. It stands behind my name for people on other servers and is fixed once set: another one would make
+    /// other people of everybody who is in a conversation with it.
+    pub fn set_home(&mut self, address: &str) -> Result<(), Error> {
+        if !is_address(address) || self.home.as_deref().is_some_and(|home| home != address) {
+            return Err(Error::Malformed("Adresse".into()));
+        }
+        self.home = Some(address.into());
+        Ok(())
+    }
+
+    pub fn home(&self) -> Option<&str> {
+        self.home.as_deref()
+    }
+
+    /// The credential with the whole address, for conversations with other servers.
+    fn addressed(&self) -> Result<CredentialWithKey, Error> {
+        let home = self.home.as_deref().ok_or_else(|| Error::Malformed("noch keine Adresse".into()))?;
+        let name = if self.identity.contains('@') { self.identity.clone() } else { format!("{}@{home}", self.identity) };
+        Ok(CredentialWithKey { credential: BasicCredential::new(name.into_bytes()).into(), signature_key: self.signer.to_public_vec().into() })
+    }
+
+    /// What this device's leaves say it can do.
+    fn abilities(&self, also: &[ExtensionType]) -> Capabilities {
+        let mine = self.home.iter().map(|_| KNOWS_ADDRESSES);
+        Capabilities::new(None, None, Some(&also.iter().copied().chain(mine).collect::<Vec<_>>()), None, None)
+    }
+
+    /// The devices in a conversation whose own leaf says that they know addresses. One from before says it in a message only.
+    pub fn knowing_addresses(&self, conversation: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
+        let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
+        Ok(group.treesync().full_leaves().filter(|(_, leaf)| knows(leaf)).map(|(_, leaf)| leaf.signature_key().as_slice().to_vec()).collect())
+    }
+
+    /// Whether the device a claimed key package belongs to knows addresses: only then it can come into a conversation that has them.
+    pub fn key_package_knows_addresses(bytes: &[u8]) -> Result<bool, Error> {
+        let incoming = KeyPackageIn::tls_deserialize_exact(bytes).map_err(|e| Error::Malformed(format!("{e:?}")))?;
+        let package = incoming.validate(OpenMlsRustCrypto::default().crypto(), ProtocolVersion::Mls10).map_err(|e| Error::InvalidKeyPackage(format!("{e:?}")))?;
+        Ok(knows(package.leaf_node()))
+    }
+
+    /// The devices in a conversation that still have the short name there. Nobody from another server may come in before all
+    /// of them have taken their address ([`Device::take_address`]): „erika“ is somebody else elsewhere.
+    pub fn without_address(&self, conversation: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
+        let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
+        Ok(group.members().filter(|m| !raw_name(&m.credential).is_some_and(|n| n.contains('@'))).map(|m| m.signature_key).collect())
     }
 
     /// The public signature key – what the directory publishes and what the safety code is made from.
@@ -158,10 +254,20 @@ impl Device {
 
     /// [count] key packages for the server's supply (each can start one conversation with this device).
     pub fn key_packages(&self, count: usize) -> Result<Vec<Vec<u8>>, Error> {
+        self.packages(count, &self.credential)
+    }
+
+    /// The same with the whole address, for people on other servers.
+    pub fn key_packages_for_others(&self, count: usize) -> Result<Vec<Vec<u8>>, Error> {
+        self.packages(count, &self.addressed()?)
+    }
+
+    fn packages(&self, count: usize, credential: &CredentialWithKey) -> Result<Vec<Vec<u8>>, Error> {
         (0..count)
             .map(|_| {
                 let bundle = KeyPackage::builder()
-                    .build(CIPHERSUITE, &self.provider, &self.signer, self.credential.clone())
+                    .leaf_node_capabilities(self.abilities(&[]))
+                    .build(CIPHERSUITE, &self.provider, &self.signer, credential.clone())
                     .map_err(mls)?;
                 bundle.key_package().tls_serialize_detached().map_err(mls)
             })
@@ -172,7 +278,7 @@ impl Device {
     /// conversation was started with it, so a device is reachable even when someone emptied its supply.
     pub fn last_resort_key_package(&self) -> Result<Vec<u8>, Error> {
         // The leaf has to name the extension it carries, or every validation refuses it („UnsupportedExtension“).
-        let capabilities = Capabilities::new(None, None, Some(&[ExtensionType::LastResort]), None, None);
+        let capabilities = self.abilities(&[ExtensionType::LastResort]);
         let bundle = KeyPackage::builder()
             .leaf_node_capabilities(capabilities)
             .mark_as_last_resort()
@@ -206,8 +312,8 @@ impl Device {
     /// a few epochs – else they are lost (Michelle 09.10.). Small on purpose: older keys are not kept.
     const PAST_EPOCHS: usize = 3;
 
-    fn create_config() -> MlsGroupCreateConfig {
-        MlsGroupCreateConfig::builder().ciphersuite(CIPHERSUITE).use_ratchet_tree_extension(true)
+    fn create_config(&self) -> MlsGroupCreateConfig {
+        MlsGroupCreateConfig::builder().ciphersuite(CIPHERSUITE).capabilities(self.abilities(&[])).use_ratchet_tree_extension(true)
             .max_past_epochs(Self::PAST_EPOCHS).build()
     }
 
@@ -215,19 +321,56 @@ impl Device {
         MlsGroupJoinConfig::builder().use_ratchet_tree_extension(true).max_past_epochs(Self::PAST_EPOCHS).build()
     }
 
-    /// Starts a conversation with the devices whose key packages were claimed from the server. Every key package is
+    /// Signature and lifetime of a claimed key package, and the name in it.
+    fn check_package(&self, bytes: &[u8]) -> Result<(KeyPackage, String), Error> {
+        let incoming = KeyPackageIn::tls_deserialize_exact(bytes).map_err(|e| Error::Malformed(format!("{e:?}")))?;
+        let package = incoming.validate(self.provider.crypto(), ProtocolVersion::Mls10).map_err(|e| Error::InvalidKeyPackage(format!("{e:?}")))?;
+        let name = raw_name(package.leaf_node().credential()).filter(|n| is_name(n)).ok_or_else(|| Error::InvalidKeyPackage("Name".into()))?;
+        Ok((package, name))
+    }
+
+    /// Key packages from my own server: nobody with another server's address among them.
+    fn from_here(&self, key_packages: &[Vec<u8>]) -> Result<Vec<KeyPackage>, Error> {
+        key_packages.iter().map(|bytes| {
+            let (package, name) = self.check_package(bytes)?;
+            match address_of(&name) {
+                Some(address) if self.home.as_deref() != Some(address) => Err(Error::InvalidKeyPackage(format!("fremde Adresse {address}"))),
+                _ => Ok(package),
+            }
+        }).collect()
+    }
+
+    /// Key packages with whom each was asked for, „name@server“: exactly that has to stand in it. What another server hands out
+    /// under a short name, or under a name of my server, does not get in.
+    fn as_asked(&self, key_packages: &[(String, Vec<u8>)]) -> Result<Vec<KeyPackage>, Error> {
+        key_packages.iter().map(|(asked, bytes)| {
+            let (package, name) = self.check_package(bytes)?;
+            if address_of(asked).is_none() || *asked != name {
+                return Err(Error::InvalidKeyPackage(format!("gehört nicht zu {asked}")));
+            }
+            Ok(package)
+        }).collect()
+    }
+
+    /// Starts a conversation with the devices whose key packages were claimed from my server. Every key package is
     /// checked (signature, lifetime) first – a server cannot slip in a key of its own without failing here.
     pub fn start_conversation(&mut self, key_packages: &[Vec<u8>]) -> Result<Started, Error> {
-        let mut checked = Vec::new();
-        for bytes in key_packages {
-            let incoming = KeyPackageIn::tls_deserialize_exact(bytes).map_err(|e| Error::Malformed(format!("{e:?}")))?;
-            let package = incoming
-                .validate(self.provider.crypto(), ProtocolVersion::Mls10)
-                .map_err(|e| Error::InvalidKeyPackage(format!("{e:?}")))?;
-            checked.push(package);
-        }
-        let mut group = MlsGroup::new(&self.provider, &self.signer, &Self::create_config(), self.credential.clone()).map_err(mls)?;
-        let (_commit, welcome, _info) = group.add_members(&self.provider, &self.signer, &checked).map_err(mls)?;
+        let checked = self.from_here(key_packages)?;
+        self.begin(&checked, self.credential.clone())
+    }
+
+    /// The same with people on other servers, each key package with the whole address it was asked for: everybody is in it with
+    /// the whole address from the start, this device too.
+    pub fn start_conversation_with_others(&mut self, key_packages: &[(String, Vec<u8>)]) -> Result<Started, Error> {
+        let checked = self.as_asked(key_packages)?;
+        self.begin(&checked, self.addressed()?)
+    }
+
+    fn begin(&mut self, checked: &[KeyPackage], credential: CredentialWithKey) -> Result<Started, Error> {
+        let names: Vec<_> = checked.iter().map(|p| p.leaf_node().credential()).chain([&credential.credential]).filter_map(raw_name).collect();
+        self.unmixed(&names)?;
+        let mut group = MlsGroup::new(&self.provider, &self.signer, &self.create_config(), credential).map_err(mls)?;
+        let (_commit, welcome, _info) = group.add_members(&self.provider, &self.signer, checked).map_err(mls)?;
         group.merge_pending_commit(&self.provider).map_err(mls)?;
         let conversation = group.group_id().as_slice().to_vec();
         let welcome = welcome.tls_serialize_detached().map_err(mls)?;
@@ -235,8 +378,23 @@ impl Device {
         Ok(Started { conversation, welcome })
     }
 
-    /// Joins the conversation a welcome invites this device to.
+    /// Joins the conversation a welcome invites this device to. An invitation that is refused changes nothing.
     pub fn join(&mut self, welcome: &[u8]) -> Result<Vec<u8>, Error> {
+        let before = self.provider.storage().values.read().map_err(mls)?.clone();
+        let held: Vec<Vec<u8>> = self.conversations.keys().cloned().collect();
+        self.follow(welcome).inspect_err(|_| {
+            if let Ok(mut values) = self.provider.storage().values.write() {
+                *values = before;
+            }
+            for id in held.iter().filter(|id| !self.conversations.contains_key(*id)).collect::<Vec<_>>() {
+                if let Ok(Some(group)) = MlsGroup::load(self.provider.storage(), &GroupId::from_slice(id)) {
+                    self.conversations.insert(id.clone(), group);
+                }
+            }
+        })
+    }
+
+    fn follow(&mut self, welcome: &[u8]) -> Result<Vec<u8>, Error> {
         let message = MlsMessageIn::tls_deserialize_exact(welcome).map_err(|e| Error::Malformed(format!("{e:?}")))?;
         let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
             return Err(Error::Malformed("kein Welcome".into()));
@@ -264,6 +422,13 @@ impl Device {
             }
         }
         let group = staged.into_group(&self.provider).map_err(mls)?;
+        // Whoever invited me by my whole address may be from anywhere: then everybody has to say where they are from.
+        let names = group.members().map(|m| raw_name(&m.credential).filter(|n| is_name(n))).collect::<Option<Vec<_>>>().ok_or_else(|| Error::Malformed("Name".into()))?;
+        let from_anywhere = group.own_leaf().and_then(|l| raw_name(l.credential())).is_some_and(|n| address_of(&n).is_some());
+        if from_anywhere && names.iter().any(|n| address_of(n).is_none()) {
+            return Err(Error::Malformed("kurzer Name in einer Einladung an die ganze Adresse".into()));
+        }
+        self.unmixed(&names)?;
         let conversation = group.group_id().as_slice().to_vec();
         self.conversations.insert(conversation.clone(), group);
         Ok(conversation)
@@ -288,17 +453,40 @@ impl Device {
         Ok(commit)
     }
 
-    /// Adds devices whose key packages were claimed (and checked against the directory by the app): the commit goes to
-    /// everyone already in the conversation, the welcome to the new devices (card d45b319a).
-    pub fn add_members(&mut self, conversation: &[u8], key_packages: &[Vec<u8>]) -> Result<Started, Error> {
-        let mut checked = Vec::new();
-        for bytes in key_packages {
-            let incoming = KeyPackageIn::tls_deserialize_exact(bytes).map_err(|e| Error::Malformed(format!("{e:?}")))?;
-            checked.push(incoming.validate(self.provider.crypto(), ProtocolVersion::Mls10).map_err(|e| Error::InvalidKeyPackage(format!("{e:?}")))?);
-        }
+    /// The same, and from now on this device has its whole address there. Only once every app in it knows addresses – an older
+    /// one would take „erika@…“ for somebody new.
+    pub fn take_address(&mut self, conversation: &[u8]) -> Result<Vec<u8>, Error> {
+        let parameters = LeafNodeParameters::builder().with_credential_with_key(self.addressed()?).with_capabilities(self.abilities(&[])).build();
         let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
-        let (commit, welcome, _info) = group.add_members(&self.provider, &self.signer, &checked).map_err(mls)?;
+        let bundle = group.self_update(&self.provider, &self.signer, parameters).map_err(mls)?;
+        bundle.commit().tls_serialize_detached().map_err(mls)
+    }
+
+    /// Adds devices whose key packages were claimed from my server (and checked against the directory by the app): the commit goes
+    /// to everyone already in the conversation, the welcome to the new devices (card d45b319a).
+    pub fn add_members(&mut self, conversation: &[u8], key_packages: &[Vec<u8>]) -> Result<Started, Error> {
+        let checked = self.from_here(key_packages)?;
+        self.take_in(conversation, &checked)
+    }
+
+    /// The same with people on other servers, each key package with the whole address it was asked for. Only once nobody in the
+    /// conversation has a short name any more.
+    pub fn add_others(&mut self, conversation: &[u8], key_packages: &[(String, Vec<u8>)]) -> Result<Started, Error> {
+        let checked = self.as_asked(key_packages)?;
+        self.take_in(conversation, &checked)
+    }
+
+    fn take_in(&mut self, conversation: &[u8], checked: &[KeyPackage]) -> Result<Started, Error> {
+        let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
+        let new = checked.iter().filter_map(|p| raw_name(p.leaf_node().credential()));
+        self.unmixed(&group.members().filter_map(|m| raw_name(&m.credential)).chain(new).collect::<Vec<_>>())?;
+        let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
+        let (commit, welcome, _info) = group.add_members(&self.provider, &self.signer, checked).map_err(mls)?;
         Ok(Started { conversation: commit.tls_serialize_detached().map_err(mls)?, welcome: welcome.tls_serialize_detached().map_err(mls)? })
+    }
+
+    fn unmixed(&self, names: &[String]) -> Result<(), Error> {
+        if mixed(self.home.as_deref(), names) { Err(Error::Malformed("kurze Namen neben fremden Adressen".into())) } else { Ok(()) }
     }
 
     /// Takes these devices (by signature key) out and fresh key packages of the same devices in – one commit (Michelle
@@ -306,10 +494,15 @@ impl Device {
     /// fine and still runs an older core would refuse the welcome. The commit goes to everyone else, the welcome to the
     /// devices; their stale group is replaced on join. Nobody sees „removed“ in between.
     pub fn take_in_again(&mut self, conversation: &[u8], signature_keys: &[Vec<u8>], key_packages: &[Vec<u8>]) -> Result<Started, Error> {
-        let mut checked = Vec::new();
+        let (mut checked, mut names) = (Vec::new(), Vec::new());
         for bytes in key_packages {
-            let incoming = KeyPackageIn::tls_deserialize_exact(bytes).map_err(|e| Error::Malformed(format!("{e:?}")))?;
-            let package = incoming.validate(self.provider.crypto(), ProtocolVersion::Mls10).map_err(|e| Error::InvalidKeyPackage(format!("{e:?}")))?;
+            let (package, name) = self.check_package(bytes)?;
+            // the same person as before, to me
+            let before = self.identities(conversation)?.into_iter().find(|(_, key)| key.as_slice() == package.leaf_node().signature_key().as_slice());
+            if before.is_some_and(|(was, _)| was != shown(self.home.as_deref(), &name)) {
+                return Err(Error::InvalidKeyPackage("anderer Name".into()));
+            }
+            names.push(name);
             if !signature_keys.iter().any(|k| k.as_slice() == package.leaf_node().signature_key().as_slice()) {
                 return Err(Error::InvalidKeyPackage("Key-Package eines anderen Geräts".into()));
             }
@@ -325,6 +518,10 @@ impl Device {
         if leaves.is_empty() || checked.is_empty() {
             return Err(Error::Malformed("kein solches Gerät im Gespräch".into()));
         }
+        names.extend(group.members().filter(|m| !leaves.contains(&m.index)).filter_map(|m| raw_name(&m.credential)));
+        if mixed(self.home.as_deref(), &names) {
+            return Err(Error::Malformed("kurze Namen neben fremden Adressen".into()));
+        }
         let swapped = group.swap_members(&self.provider, &self.signer, &leaves, &checked).map_err(mls)?;
         Ok(Started {
             conversation: swapped.commit.tls_serialize_detached().map_err(mls)?,
@@ -335,16 +532,13 @@ impl Device {
     /// Removes these people (every device of theirs) from the conversation; the commit goes to everyone who was in it,
     /// the removed devices included – they learn it and can read nothing that follows.
     pub fn remove_members(&mut self, conversation: &[u8], identities: &[String]) -> Result<Vec<u8>, Error> {
+        let home = self.home.as_deref();
         let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
         let own = group.own_leaf_index();
         let leaves: Vec<LeafNodeIndex> = group
             .members()
             .filter(|m| m.index != own)
-            .filter(|m| {
-                BasicCredential::try_from(m.credential.clone())
-                    .map(|c| identities.iter().any(|i| i.as_bytes() == c.identity()))
-                    .unwrap_or(false)
-            })
+            .filter(|m| raw_name(&m.credential).is_some_and(|n| identities.contains(&shown(home, &n))))
             .map(|m| m.index)
             .collect();
         if leaves.is_empty() {
@@ -417,7 +611,7 @@ impl Device {
         let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
         Ok(group
             .members()
-            .filter(|m| BasicCredential::try_from(m.credential.clone()).map(|c| c.identity() == identity.as_bytes()).unwrap_or(false))
+            .filter(|m| raw_name(&m.credential).is_some_and(|n| shown(self.home.as_deref(), &n) == identity))
             .map(|m| m.signature_key.clone())
             .collect())
     }
@@ -439,14 +633,14 @@ impl Device {
         let processed = group.process_message(&self.provider, protocol).map_err(mls)?;
         let before = processed.credential().clone();
         // Who is not in the conversation has no say in it: people come in by an invitation from inside only.
+        let committer = if let Sender::Member(at) = processed.sender() { Some(*at) } else { None };
         let key = match processed.sender() {
             // nothing for one that has left since (its place may be somebody else's by now)
             Sender::Member(at) => group.members().find(|m| m.index == *at && m.credential == before).map(|m| m.signature_key).unwrap_or_default(),
             _ => return Err(Error::Rejected(String::new())),
         };
-        let sender = BasicCredential::try_from(before.clone())
-            .map(|c| String::from_utf8_lossy(c.identity()).into_owned())
-            .unwrap_or_default();
+        let home = self.home.as_deref();
+        let sender = raw_name(&before).map(|n| shown(home, &n)).unwrap_or_default();
         match processed.into_content() {
             ProcessedMessageContent::ApplicationMessage(message) => {
                 Ok(Received::Message { conversation, sender, key, payload: message.into_bytes() })
@@ -455,12 +649,26 @@ impl Device {
                 // Names are checked with every change; MLS leaves that to the application. Only the address may come behind
                 // the name (8cfc426b), and a device keeps its key.
                 if let Some(leaf) = staged.update_path_leaf_node() {
-                    let name = |c: &Credential| BasicCredential::try_from(c.clone()).map(|c| c.identity().to_vec()).map_err(|e| Error::Malformed(format!("{e:?}")));
-                    if !same_person(&name(&before)?, &name(leaf.credential())?) || leaf.signature_key().as_slice() != key {
+                    let name = |c: &Credential| raw_name(c).ok_or_else(|| Error::Malformed("Name".into()));
+                    let (was, is) = (name(&before)?, name(leaf.credential())?);
+                    // a short name is one of my server: it gets this server's address or none
+                    let ours = was == is || home.is_none() || shown(home, &is) == was;
+                    if !same_person(was.as_bytes(), is.as_bytes()) || !ours || leaf.signature_key().as_slice() != key {
                         return Err(Error::Rejected(sender));
                     }
                 }
                 let removed = staged.self_removed();
+                if !removed {
+                    let gone: Vec<LeafNodeIndex> = staged.remove_proposals().map(|p| p.remove_proposal().removed()).collect();
+                    let new = staged.add_proposals().map(|p| raw_name(p.add_proposal().key_package().leaf_node().credential()))
+                        .chain(staged.update_path_leaf_node().map(|l| raw_name(l.credential())))
+                        .map(|name| name.filter(|n| is_name(n))).collect::<Option<Vec<_>>>().ok_or_else(|| Error::Rejected(sender.clone()))?;
+                    let staying = group.members().filter(|m| !gone.contains(&m.index) && !(staged.update_path_leaf_node().is_some() && Some(m.index) == committer));
+                    let names: Vec<String> = staying.filter_map(|m| raw_name(&m.credential)).chain(new).collect();
+                    if mixed(home, &names) {
+                        return Err(Error::Rejected(sender));
+                    }
+                }
                 group.merge_staged_commit(&self.provider, *staged).map_err(mls)?;
                 if removed {
                     let _ = group.delete(self.provider.storage());
@@ -479,8 +687,8 @@ impl Device {
         let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
         Ok(group
             .members()
-            .filter_map(|m| BasicCredential::try_from(m.credential).ok())
-            .map(|c| String::from_utf8_lossy(c.identity()).into_owned())
+            .filter_map(|m| raw_name(&m.credential))
+            .map(|n| shown(self.home.as_deref(), &n))
             .collect())
     }
 
@@ -489,10 +697,7 @@ impl Device {
         let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
         Ok(group
             .members()
-            .filter_map(|m| {
-                let user = BasicCredential::try_from(m.credential).ok()?;
-                Some((String::from_utf8_lossy(user.identity()).into_owned(), m.signature_key))
-            })
+            .filter_map(|m| Some((shown(self.home.as_deref(), &raw_name(&m.credential)?), m.signature_key)))
             .collect())
     }
 
@@ -514,6 +719,8 @@ impl Device {
             put(&mut plain, k);
             put(&mut plain, v);
         }
+        // Last, so that an older LiChat still reads the rest.
+        put(&mut plain, self.home.as_deref().unwrap_or_default().as_bytes());
         let cipher = aes_gcm::Aes256Gcm::new(key.into());
         let nonce = aes_gcm::Aes256Gcm::generate_nonce(&mut OsRng);
         let sealed = cipher.encrypt(&nonce, Payload { msg: &plain, aad: STATE_MAGIC }).map_err(mls)?;
@@ -554,6 +761,7 @@ impl Device {
                 values.insert(k, v);
             }
         }
+        let home = if input.is_empty() { None } else { Some(String::from_utf8_lossy(take(&mut input)?).into_owned()).filter(|h| is_address(h)) };
         let signer = SignatureKeyPair::read(provider.storage(), &public, CIPHERSUITE.signature_algorithm())
             .ok_or_else(|| Error::Malformed("Signaturschlüssel fehlt im Zustand".into()))?;
         let credential = CredentialWithKey {
@@ -571,7 +779,7 @@ impl Device {
             group.set_configuration(provider.storage(), &Self::join_config()).map_err(mls)?;
             conversations.insert(id, group);
         }
-        Ok(Self { provider, signer, credential, identity, conversations })
+        Ok(Self { home, provider, signer, credential, identity, conversations })
     }
 
     /// The conversations this device is in.

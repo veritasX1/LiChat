@@ -1297,6 +1297,32 @@ httpd.serve_forever()
         assertEquals(1, sent)
     }
 
+    /** 8cfc426b: names with their server's address – in the info, for a group's members, in the settings, on contact cards. */
+    @Test
+    fun wholeNames() {
+        erika.device.setHome("example.org")
+        var page by androidx.compose.runtime.mutableStateOf(0)
+        fun card(address: String) = org.json.JSONObject().put("mid", address).put("text", "lichat://kontakt?server=https%3A%2F%2Fbeispiel.de&name=erika&weiter=0123456789abcdef0123456789abcdef&adresse=$address")
+        val actions = io.github.veritasx1.lichat.ui.AttachmentActions(person = { if (it == "erika") Triple("Erika Mustermann", null, false) else null },
+            fullName = { erika.addresses.full(it) }, elsewhere = { erika.addresses.elsewhere(it) })
+        shot("4e-adresse-person") { when (page) {
+            0 -> Details(erika, cid, 0, {}, {}, io.github.veritasx1.lichat.ui.GroupActions())
+            1 -> Details(erika, group, 0, {}, {}, io.github.veritasx1.lichat.ui.GroupActions())
+            2 -> SettingsScreen(erika, false, false, {}, {}, {}, {})
+            else -> androidx.compose.foundation.layout.Column { for (address in listOf("example.org", "example.net")) io.github.veritasx1.lichat.ui.Bubble(card(address), false, actions = actions) }
+        } }
+        compose.onNodeWithText("bernd@example.org").assertExists()
+        fun next(name: String) { page++; compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/$name.png") }
+        next("4f-adresse-gruppe")
+        for (who in listOf("erika", "bernd", "erna")) compose.onNodeWithText("$who@example.org").assertExists()
+        next("6e-adresse-einstellungen")
+        compose.onNodeWithText("erika@example.org").assertExists()
+        next("2q-adresse-karten")
+        compose.onNodeWithText("Erika Mustermann").assertExists()
+        compose.onNodeWithText("Kontakt · erika@example.org").assertExists()
+        compose.onNodeWithText("erika@example.net").assertExists()
+    }
+
     /** A contact card in the conversation: „Hinzufügen“ hands its link over, on my own there is none. */
     @Test
     fun contactCard() {

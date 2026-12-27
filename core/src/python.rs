@@ -47,6 +47,35 @@ impl Device {
         self.inner.identity().to_string()
     }
 
+    /// lib.rs, set_home: my server's address, fixed once set. ValueError for another one.
+    fn set_home(&mut self, address: &str) -> PyResult<()> {
+        self.inner.set_home(address).map_err(err)
+    }
+
+    #[getter]
+    fn home(&self) -> Option<String> {
+        self.inner.home().map(str::to_string)
+    }
+
+    /// The devices that still have the short name in this conversation.
+    fn without_address<'py>(&self, py: Python<'py>, conversation: &[u8]) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+        Ok(self.inner.without_address(conversation).map_err(err)?.iter().map(|k| PyBytes::new(py, k)).collect())
+    }
+
+    fn knowing_addresses<'py>(&self, py: Python<'py>, conversation: &[u8]) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+        Ok(self.inner.knowing_addresses(conversation).map_err(err)?.iter().map(|k| PyBytes::new(py, k)).collect())
+    }
+
+    #[staticmethod]
+    fn key_package_knows_addresses(key_package: &[u8]) -> PyResult<bool> {
+        Core::key_package_knows_addresses(key_package).map_err(err)
+    }
+
+    /// -> the commit that gives this device its whole address there
+    fn take_address<'py>(&mut self, py: Python<'py>, conversation: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.take_address(conversation).map_err(err)?))
+    }
+
     fn identity_key<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         PyBytes::new(py, &self.inner.identity_key())
     }

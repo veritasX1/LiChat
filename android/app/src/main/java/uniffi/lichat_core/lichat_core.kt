@@ -683,6 +683,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_func_geraete_pruefen(
     ): Int
+    external fun uniffi_lichat_core_checksum_func_key_package_knows_addresses(
+    ): Int
     external fun uniffi_lichat_core_checksum_func_key_package_owner(
     ): Int
     external fun uniffi_lichat_core_checksum_func_morse(
@@ -711,6 +713,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_encrypt(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_home(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_identities(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_identity(
@@ -720,6 +724,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_lichat_core_checksum_method_device_join(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_key_packages(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_knowing_addresses(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_last_resort_key_package(
     ): Int
@@ -735,6 +741,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_save(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_set_home(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_sign_devices(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_sound_key(
@@ -743,6 +751,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_start_conversation(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_take_address(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_take_in_again(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_turn(
@@ -750,6 +760,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_lichat_core_checksum_method_device_update_keys(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_withdraw(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_without_address(
     ): Int
     external fun uniffi_lichat_core_checksum_method_funkgeraet_ende(
     ): Int
@@ -855,6 +867,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_encrypt(`ptr`: Long,`conversation`: RustBuffer.ByValue,`payload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_home(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_identities(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_identity(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -864,6 +878,8 @@ internal object UniffiLib {
     external fun uniffi_lichat_core_fn_method_device_join(`ptr`: Long,`welcome`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_key_packages(`ptr`: Long,`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_knowing_addresses(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_last_resort_key_package(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -879,6 +895,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_save(`ptr`: Long,`keyBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_set_home(`ptr`: Long,`address`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_lichat_core_fn_method_device_sign_devices(`ptr`: Long,`bekannt`: RustBuffer.ByValue,`devices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_sound_key(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -886,6 +904,8 @@ internal object UniffiLib {
     external fun uniffi_lichat_core_fn_method_device_sound_sign(`ptr`: Long,`conversation`: RustBuffer.ByValue,`epoch`: Long,`counter`: Short,`body`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_start_conversation(`ptr`: Long,`keyPackages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_take_address(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_take_in_again(`ptr`: Long,`conversation`: RustBuffer.ByValue,`signatureKeys`: RustBuffer.ByValue,`keyPackages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -895,6 +915,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_withdraw(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_lichat_core_fn_method_device_without_address(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_clone_funkgeraet(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_lichat_core_fn_free_funkgeraet(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -973,6 +995,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_geraete_pruefen(`name`: RustBuffer.ByValue,`bekannt`: RustBuffer.ByValue,`eintraege`: RustBuffer.ByValue,`getroffen`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_key_package_knows_addresses(`keyPackage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_lichat_core_fn_func_key_package_owner(`keyPackage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_morse(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1118,6 +1142,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_func_geraete_pruefen() and 0xFFFF) != 38152) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_func_key_package_knows_addresses() and 0xFFFF) != 21428) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_func_key_package_owner() and 0xFFFF) != 34297) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1160,6 +1187,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_device_encrypt() and 0xFFFF) != 39191) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_device_home() and 0xFFFF) != 23485) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_identities() and 0xFFFF) != 29547) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1173,6 +1203,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_key_packages() and 0xFFFF) != 13587) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_knowing_addresses() and 0xFFFF) != 59003) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_last_resort_key_package() and 0xFFFF) != 15896) {
@@ -1196,6 +1229,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_device_save() and 0xFFFF) != 58865) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_device_set_home() and 0xFFFF) != 62813) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_sign_devices() and 0xFFFF) != 34855) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1208,6 +1244,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_device_start_conversation() and 0xFFFF) != 37641) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_device_take_address() and 0xFFFF) != 35696) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_take_in_again() and 0xFFFF) != 14083) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1218,6 +1257,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_withdraw() and 0xFFFF) != 15479) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_without_address() and 0xFFFF) != 38756) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_funkgeraet_ende() and 0xFFFF) != 42306) {
@@ -2073,6 +2115,8 @@ public interface DeviceInterface {
     
     fun `encrypt`(`conversation`: kotlin.ByteArray, `payload`: kotlin.ByteArray): kotlin.ByteArray
     
+    fun `home`(): kotlin.String?
+    
     /**
      * One per device in the conversation.
      */
@@ -2085,6 +2129,8 @@ public interface DeviceInterface {
     fun `join`(`welcome`: kotlin.ByteArray): kotlin.ByteArray
     
     fun `keyPackages`(`count`: kotlin.UInt): List<kotlin.ByteArray>
+    
+    fun `knowingAddresses`(`conversation`: kotlin.ByteArray): List<kotlin.ByteArray>
     
     fun `lastResortKeyPackage`(): kotlin.ByteArray
     
@@ -2099,6 +2145,11 @@ public interface DeviceInterface {
     fun `safetyCode`(`conversation`: kotlin.ByteArray): kotlin.ByteArray
     
     fun `save`(`keyBytes`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * lib.rs, set_home: my server's address, fixed once set. Malformed for another one.
+     */
+    fun `setHome`(`address`: kotlin.String)
     
     /**
      * The next entry of my list of devices, signed: exactly [devices] from now on.
@@ -2118,6 +2169,11 @@ public interface DeviceInterface {
     fun `startConversation`(`keyPackages`: List<kotlin.ByteArray>): Started
     
     /**
+     * The commit that gives this device its whole address there.
+     */
+    fun `takeAddress`(`conversation`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
      * -> Started { conversation: the commit for everyone else, welcome: for those devices }
      */
     fun `takeInAgain`(`conversation`: kotlin.ByteArray, `signatureKeys`: List<kotlin.ByteArray>, `keyPackages`: List<kotlin.ByteArray>): Started
@@ -2127,6 +2183,11 @@ public interface DeviceInterface {
     fun `updateKeys`(`conversation`: kotlin.ByteArray): kotlin.ByteArray
     
     fun `withdraw`(`conversation`: kotlin.ByteArray)
+    
+    /**
+     * The devices that still have the short name in this conversation.
+     */
+    fun `withoutAddress`(`conversation`: kotlin.ByteArray): List<kotlin.ByteArray>
     
     companion object
 }
@@ -2319,6 +2380,19 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
     }
     
 
+    override fun `home`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_home(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
     
     /**
      * One per device in the conversation.
@@ -2387,6 +2461,21 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
         it,
         
         FfiConverterUInt.lower(`count`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `knowingAddresses`(`conversation`: kotlin.ByteArray): List<kotlin.ByteArray> {
+            return FfiConverterSequenceByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_knowing_addresses(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
 }
     }
     )
@@ -2501,6 +2590,23 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
 
     
     /**
+     * lib.rs, set_home: my server's address, fixed once set. Malformed for another one.
+     */
+    @Throws(CoreException::class)override fun `setHome`(`address`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_set_home(
+        it,
+        
+        FfiConverterString.lower(`address`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * The next entry of my list of devices, signed: exactly [devices] from now on.
      */
     @Throws(CoreException::class)override fun `signDevices`(`bekannt`: GeraeteStand?, `devices`: List<kotlin.ByteArray>): kotlin.ByteArray {
@@ -2574,6 +2680,24 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
 
     
     /**
+     * The commit that gives this device its whole address there.
+     */
+    @Throws(CoreException::class)override fun `takeAddress`(`conversation`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_take_address(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * -> Started { conversation: the commit for everyone else, welcome: for those devices }
      */
     @Throws(CoreException::class)override fun `takeInAgain`(`conversation`: kotlin.ByteArray, `signatureKeys`: List<kotlin.ByteArray>, `keyPackages`: List<kotlin.ByteArray>): Started {
@@ -2634,6 +2758,24 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
 }
     }
     
+    
+
+    
+    /**
+     * The devices that still have the short name in this conversation.
+     */
+    @Throws(CoreException::class)override fun `withoutAddress`(`conversation`: kotlin.ByteArray): List<kotlin.ByteArray> {
+            return FfiConverterSequenceByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_without_address(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -5657,6 +5799,38 @@ public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
+    override fun read(buf: ByteBuffer): kotlin.String? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterString.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.String?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterString.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.String?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteArray?> {
     override fun read(buf: ByteBuffer): kotlin.ByteArray? {
         if (buf.get().toInt() == 0) {
@@ -6176,6 +6350,21 @@ public object FfiConverterSequenceTypeGesehen: FfiConverterRustBuffer<List<Geseh
         FfiConverterOptionalTypeGeraeteStand.lower(`bekannt`),
         FfiConverterSequenceByteArray.lower(`eintraege`),
         FfiConverterSequenceByteArray.lower(`getroffen`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether the device a claimed key package belongs to can come into a conversation with addresses, see lib.rs.
+         */
+    @Throws(CoreException::class) fun `keyPackageKnowsAddresses`(`keyPackage`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_key_package_knows_addresses(
+    
+        
+        FfiConverterByteArray.lower(`keyPackage`),_status)
 }
     )
     }
