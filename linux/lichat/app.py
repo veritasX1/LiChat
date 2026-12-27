@@ -39,6 +39,7 @@ from .formatting import contact_name, formatted, preview_text  # noqa: E402
 from .ink import InkBubble, seconds_shown  # noqa: E402
 from .player import NO_SOUND, Player, get_ready  # noqa: E402
 from .recorder import Recorder  # noqa: E402
+from .verlauf import MOST, PAGE, TranscriptUI, frozen, snug  # noqa: E402
 from .status_view import StatusUI  # noqa: E402
 from .sticker_view import StickerUI, hang  # noqa: E402
 
@@ -58,7 +59,6 @@ DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False, "erschein
 GAP = 15 * 60          # a time stamp over the bubbles after this much quiet (like Messages)
 BUBBLE_PIXELS = 720    # the longer side of a photo kept for its bubble
 IMAGES_KEPT = 40       # photos of other chats that stay ready after a switch
-PAGE = 120             # 0032c287: bubbles drawn at once – earlier ones come in pieces when scrolled up (like Messages)
 
 
 def data_folder():
@@ -187,11 +187,13 @@ def plainly(error):
 
 class Listener:
     """The standing connection: one waiting fetch after the other. After an error it tries again, waiting longer each
-    time (2 s … 60 s) – no network, server restarting."""
+    time (2 s … 60 s) – no network, server restarting. While someone looks at LiChat never longer than 5 s, and when it
+    is opened or something is sent: at once ([soon])."""
+    SEEN_PAUSE, HIDDEN_PAUSE = 5, 60
 
-    def __init__(self, account, on_news, on_error, on_resent=None):
-        self.account, self.on_news, self.on_error, self.on_resent = account, on_news, on_error, on_resent
-        self.running, self.back = True, threading.Event()
+    def __init__(self, account, on_news, on_error, on_resent=None, seen=lambda: True):
+        self.account, self.on_news, self.on_error, self.on_resent, self.seen = account, on_news, on_error, on_resent, seen
+        self.running, self.back, self.waiting = True, threading.Event(), False
         account.standing = self.back.set        # someone got through while this waits: go on at once
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -199,13 +201,17 @@ class Listener:
         pause, connected = 2, False
         while self.running:
             try:
-                news = self.account.fetch(wait=WAIT_SECONDS)
+                # First without waiting: connected at once, and what was left lying goes out now – not after the server's
+                # 50 s without news (Michelle 27.12.).
+                news = self.account.fetch(wait=WAIT_SECONDS if connected else 0)
             except Exception as error:
                 connected = False
                 GLib.idle_add(self.on_error, plainly(error))
-                self.back.wait(pause)
+                self.waiting = True
+                self.back.wait(min(pause, self.SEEN_PAUSE) if self.seen() else pause)
+                self.waiting = False
                 self.back.clear()
-                pause = min(pause * 2, 60)
+                pause = min(pause * 2, self.HIDDEN_PAUSE)
                 continue
             pause = 2
             if not connected:
@@ -213,6 +219,11 @@ class Listener:
                 # What failed while the server was out of reach goes now – beside the fetch, never holding it up (Android 72c8a716).
                 threading.Thread(target=self.resend, daemon=True).start()
             GLib.idle_add(self.on_news, news)
+
+    def soon(self):
+        """No pause now: LiChat was opened, something is sent."""
+        if self.waiting:
+            self.back.set()
 
     def resend(self):
         try:
@@ -670,7 +681,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -695,6 +706,10 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
         self.following = self.forced = self.wanted = False
         self.tones = None
         self.connect("close-request", self.on_close)
+        self.in_sight = False
+        self.connect("map", lambda *_: (setattr(self, "in_sight", True), self.look_again()))
+        self.connect("unmap", lambda *_: setattr(self, "in_sight", False))
+        self.connect("notify::is-active", lambda *_: self.is_active() and self.look_again())
         manager = Adw.StyleManager.get_default()
         manager.connect("notify::dark", lambda *_: self.follow_appearance())
         self.follow_appearance()
@@ -1545,6 +1560,7 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
         self.pane.append(self.to_hairline)
         self.bubbles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_start=16, margin_end=16,
                                margin_top=8, margin_bottom=8, valign=Gtk.Align.END)
+        self.transcript_setup()
         self.scroller = Gtk.ScrolledWindow(child=self.bubbles, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                            css_classes=["lichat-transcript"])
         # f0-07, like Messages on the Mac: two fingers to the left on the touchpad show every message's time at the right,
@@ -1558,11 +1574,10 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
         self.peek_swipe = swipe
         # The end stays in view – new bubbles, „•••“, a narrower window (cards 0c01f599, be8f93c3). Reading further up,
         # a new message shows „↓ Neue Nachricht“ instead of pulling the view away.
-        self.stick, self.upper, self.held, self.unseen, self.shown, self.end_pending = True, 0.0, None, 0, None, False
+        self.stick, self.upper, self.unseen, self.shown, self.end_pending = True, 0.0, 0, None, False
         adjustment = self.scroller.get_vadjustment()
         adjustment.connect("changed", self.keep_end)
         adjustment.connect("value-changed", self.followed)
-        self.scroller.connect("edge-overshot", lambda _s, pos: pos == Gtk.PositionType.TOP and self.start and self.load_earlier())
         self.new_pill = Gtk.Button(label="↓ Neue Nachricht", css_classes=["lichat-new-pill"], halign=Gtk.Align.CENTER,
                                    valign=Gtk.Align.END, margin_bottom=10, visible=False)
         self.new_pill.connect("clicked", lambda *_: self.to_end())
@@ -1576,7 +1591,6 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
         self.first_pill.connect("clicked", lambda *_: self.to_first_unread())
         overlay.add_overlay(self.first_pill)
         self.shown_unread_for = None
-        self.start, self.from_bottom = 0, None      # 0032c287: the first message drawn; held distance to the end
         self.pane.append(overlay)
         self.notice = Gtk.Label(css_classes=["lichat-notice"], visible=False, margin_bottom=4)
         self.pane.append(self.notice)
@@ -1658,7 +1672,7 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
             self.add_shortcuts()
         self.fill_list()
         self.show_conversation()
-        self.listener = Listener(self.account, self.fetched, self.no_way, self.resent)
+        self.listener = Listener(self.account, self.fetched, self.no_way, self.resent, seen=lambda: self.in_sight)
         # f020/f021: right click in the input – „Lautlos senden“, „Später senden …“
         sending = Gio.SimpleActionGroup()
         for name, action in (("lautlos", lambda *_: self.send(silent=True)), ("spaeter", lambda *_: self.ask_later())):
@@ -1810,55 +1824,89 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
             self.fill_pins()
             self.offer_requests()
             self.fill_status_row()
-        self.close_menus("row_menu")
         self.filling = True
-        while (row := self.list.get_row_at_index(0)) is not None:
-            self.list.remove(row)
+        kept, place = {}, 0
         for cid in self.ordered():
             chat = self.account.chats[cid]
             title = self.account.title(cid)
             # 0032c287: the texts only while searching – and the first hit is enough
             if wanted and wanted not in title.lower() and not any(wanted in Account.describe(m).lower() for m in chat["messages"]):
                 continue
-            last = chat["messages"][-1] if chat["messages"] else None
-            row = Gtk.ListBoxRow()
-            row.cid = cid
-            box = Gtk.Box(spacing=10, margin_start=8, margin_end=10, margin_top=8, margin_bottom=8)
-            dot = Gtk.Box(css_classes=["lichat-unread"], valign=Gtk.Align.CENTER,
-                          opacity=1 if self.account.unread(cid) and cid != self.current else 0)
-            box.append(dot)
-            others = [u for u in chat["roster"] if u != self.account.username]
-            box.append(avatar(title, 40, self.account.picture(others[0]) if len(others) == 1 else self.account.group_picture(cid)))
-            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, spacing=1)
-            head = Gtk.Box()
-            head.append(Gtk.Label(label=title, css_classes=["lichat-name"], xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END))
-            if last:
-                head.append(Gtk.Label(label=when_short(last["at"]), css_classes=["lichat-time"]))
-            text.append(head)
-            preview = (last["text"] if last.get("system") else ("Du: " if last["from"] == self.account.username else "") + Account.describe(last)) \
-                if last else "Noch keine Nachrichten"
-            # f003: something begun there – „Entwurf:“ in red and what it says, like WhatsApp and Telegram (not while open)
-            drafted = cid != self.current and self.account.has_draft(cid)
-            typists = self.account.typing_now(cid)
-            if typists:
-                group = len(self.account.members(cid)) > 2 or bool(chat.get("title"))
-                text.append(list_typing("schreibt …" if not group else f"{self.account.display(typists[0])} schreibt …"
-                                        if len(typists) == 1 else f"{len(typists)} Personen schreiben …"))
-                if not getattr(self, "list_typing_timer", 0):
-                    self.list_typing_timer = GLib.timeout_add(TYPING_FRESH * 1000 + 100, self.list_typing_over)
-            else:
-                line = Gtk.Label(label=preview, css_classes=["lichat-preview"], xalign=0, wrap=True, lines=2,
-                                 ellipsize=Pango.EllipsizeMode.END, max_width_chars=30, natural_wrap_mode=Gtk.NaturalWrapMode.WORD)
-                if drafted:
-                    line.set_markup(f'<span foreground="{farben.named(self.settings["farben"], self.wants_dark())["lc_red"]}">Entwurf:</span> {GLib.markup_escape_text(' '.join(self.account.draft(cid).split()))}')     # one line, breaks as spaces (Michelle)
-                text.append(line)
-            box.append(text)
-            row.set_child(box)
-            self.add_row_menu(row, cid)
-            self.list.append(row)
-            if cid == self.current:
-                self.list.select_row(row)
+            shows = self.row_shows(cid, chat, title)
+            old = getattr(self, "list_rows", {}).get(cid)
+            row = old if old is not None and old.shows == shows else self.list_row(cid, *shows)
+            row.shows = shows
+            kept[cid] = row
+            if self.list.get_row_at_index(place) is not row:
+                if row.get_parent() is not None:
+                    self.leave_list(row)
+                self.list.insert(row, place)
+            place += 1
+        while (row := self.list.get_row_at_index(place)) is not None:
+            self.leave_list(row)
+        self.list_rows = kept
+        if any(r.shows[6] for r in kept.values()) and not getattr(self, "list_typing_timer", 0):
+            self.list_typing_timer = GLib.timeout_add(TYPING_FRESH * 1000 + 100, self.list_typing_over)
+        if self.current in kept:
+            self.list.select_row(kept[self.current])
+        else:
+            self.list.unselect_all()
         self.filling = False
+
+    def leave_list(self, row):
+        menu = getattr(self, "row_menu", None)
+        if menu is not None and menu.get_parent() is row:
+            self.close_menus("row_menu")
+        self.list.remove(row)
+
+    def row_shows(self, cid, chat, title):
+        """Everything a conversation's row shows – the same again: the row stays."""
+        account = self.account
+        others = [u for u in chat["roster"] if u != account.username]
+        last = next((m for m in reversed(chat["messages"]) if not m.get("geloescht")), None)
+        typists = tuple(account.typing_now(cid))
+        when, preview, draft = when_short(last["at"]) if last else "", "Noch keine Nachrichten", None
+        if self.filter == "geloescht":
+            at, preview = account.deleted_words(cid)
+            when = when_short(at) if at > 1 else when
+        elif last:
+            preview = last["text"] if last.get("system") else ("Du: " if last["from"] == account.username else "") + Account.describe(last)
+        # f003: something begun there – „Entwurf:“ in red and what it says, like WhatsApp and Telegram (not while open)
+        if cid != self.current and self.filter != "geloescht" and account.has_draft(cid):
+            draft = " ".join(account.draft(cid).split())          # one line, breaks as spaces (Michelle)
+        writing = None
+        if typists:
+            group = len(account.members(cid)) > 2 or bool(chat.get("title"))
+            writing = ("schreibt …" if not group else f"{account.display(typists[0])} schreibt …" if len(typists) == 1
+                       else f"{len(typists)} Personen schreiben …")
+        return (title, account.picture(others[0]) if len(others) == 1 else account.group_picture(cid),
+                bool(account.unread(cid)) and cid != self.current, when, preview, draft, writing,
+                farben.named(self.settings["farben"], self.wants_dark())["lc_red"], self.has_css_class("lichat-dark"))
+
+    def list_row(self, cid, title, picture, unread, when, preview, draft, writing, red, _dark):
+        row = Gtk.ListBoxRow()
+        row.cid = cid
+        box = Gtk.Box(spacing=10, margin_start=8, margin_end=10, margin_top=8, margin_bottom=8)
+        box.append(Gtk.Box(css_classes=["lichat-unread"], valign=Gtk.Align.CENTER, opacity=1 if unread else 0))
+        box.append(avatar(title, 40, picture))
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, spacing=1)
+        head = Gtk.Box()
+        head.append(Gtk.Label(label=title, css_classes=["lichat-name"], xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END))
+        if when:
+            head.append(Gtk.Label(label=when, css_classes=["lichat-time"]))
+        text.append(head)
+        if writing:
+            text.append(list_typing(writing))
+        else:
+            line = Gtk.Label(label=preview, css_classes=["lichat-preview"], xalign=0, wrap=True, lines=2,
+                             ellipsize=Pango.EllipsizeMode.END, max_width_chars=30, natural_wrap_mode=Gtk.NaturalWrapMode.WORD)
+            if draft is not None:
+                line.set_markup(f'<span foreground="{red}">Entwurf:</span> {GLib.markup_escape_text(draft)}')
+            text.append(line)
+        box.append(text)
+        row.set_child(box)
+        self.add_row_menu(row, cid)
+        return row
 
     def list_typing_over(self):
         self.list_typing_timer = 0
@@ -1982,13 +2030,13 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
         self.offer_sound()
         self.show_question()
         self.switch_draft()
-        self.close_menus("open_menu", "versions_menu", "sticker_menu")
         if self.composing or self.current != self.spoilers_in:
             self.cover_all()         # the conversation is left – everything uncovered in it is covered again (07ecc820)
             self.spoilers_in = None if self.composing else self.current
         self.first_pill.target = None
-        while (child := self.bubbles.get_first_child()) is not None:
-            self.bubbles.remove(child)
+        if self.composing or self.current is None or self.shown != self.current:
+            self.clear_transcript()
+            self.shown = None
         while (child := self.title_box.get_first_child()) is not None:
             self.title_box.remove(child)
         self.to_line.set_visible(self.composing)
@@ -2000,7 +2048,7 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
             return
         if self.current is None:
             self.bubbles.set_valign(Gtk.Align.CENTER)
-            self.bubbles.append(Gtk.Label(label="Keine Konversation ausgewählt", css_classes=["lichat-empty"]))
+            self.bubbles.insert_child_after(Gtk.Label(label="Keine Konversation ausgewählt", css_classes=["lichat-empty"]), self.above)
             return
         self.bubbles.set_valign(Gtk.Align.END)
         cid = self.current
@@ -2010,17 +2058,21 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
         if self.shown != cid:
             self.shown, self.unseen = cid, 0
             self.trim_images(listed)
-            self.stick, self.held = True, None
+            self.stick, self.anchor = True, None
             self.new_pill.set_visible(False)
-            self.start = max(0, len(listed) - PAGE)
+            self.start, self.drawn_to = max(0, len(listed) - PAGE), None
         elif count > self.seen.get(cid, count):
             if chat["messages"][-1]["from"] == self.account.username:
-                self.stick, self.held = True, None      # what I sent myself is always shown
+                self.stick, self.anchor = True, None      # what I sent myself is always shown
             elif not self.stick:
                 self.unseen += count - self.seen[cid]
                 self.new_pill.set_label("↓ Neue Nachricht" if self.unseen == 1 else f"↓ {self.unseen} neue Nachrichten")
                 self.new_pill.set_visible(True)
-        self.start = min(self.start, max(0, len(listed) - PAGE))     # drawn stays drawn; never fewer than a page
+        if self.stick and (self.drawn_to is not None or len(listed) - self.start > MOST):
+            self.start, self.drawn_to = max(0, len(listed) - PAGE), None
+        if self.drawn_to is not None and self.drawn_to >= len(listed):
+            self.drawn_to = None
+        self.start = min(self.start, max(0, len(listed) - PAGE))     # never fewer than a page
         title = self.account.title(cid)
         self.title_box.append(Gtk.Label(label=title, css_classes=["lichat-title"]))
         others = [u for u in chat["roster"] if u != self.account.username]
@@ -2031,151 +2083,31 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
         # „↑ Zur ersten ungelesenen“ (300129f8): worked out before this view counts as read.
         first = self.account.first_unread(cid) if self.shown_unread_for != cid else None
         self.shown_unread_for = cid
-        if first is not None:
-            # the first unread one is drawn, so „↑ Zur ersten ungelesenen“ can go there
-            self.start = min(self.start, next((i for i, m in enumerate(listed) if m.get("mid") == first), self.start))
         if self.start:
-            more = Gtk.Button(label="Frühere Nachrichten laden", css_classes=["flat", "lichat-edited"], halign=Gtk.Align.CENTER)
-            more.connect("clicked", lambda *_: self.load_earlier())
-            self.bubbles.append(more)
             previous = listed[self.start - 1]
-        self.bubble_of = {}
-        self.effect_of = {}
-        self.inks = {}               # message id → its InkBubble, while something in it can be covered
-        self.peek_times = []
         leaders, hidden = album_runs(listed)
-        for m in listed[self.start:]:
+        look = (group, self.has_css_class("lichat-dark"), self.settings["farben"], quote_alpha, time.localtime()[:3], self.account.device.home,
+                Gtk.Settings.get_default().get_property("gtk-enable-animations"))
+        wanted, faces = [], {}
+
+        def face(user):
+            if user not in faces:
+                faces[user] = (self.account.display(user), self.account.picture(user))
+            return faces[user]
+        for m in listed[self.start:self.drawn_to]:
             if m.get("mid") in hidden:
                 continue        # drawn inside its album's last photo (5749ebd0)
-            if m.get("system"):
-                self.bubbles.append(Gtk.Label(label=m["text"], css_classes=["lichat-stamp"], wrap=True))
-                previous = m      # the next bubble names its sender again, no extra time stamp
-                continue
-            mine = m["from"] == self.account.username
-            if previous is None or m["at"] - previous["at"] > GAP:
-                self.bubbles.append(Gtk.Label(label=when_long(m["at"]), css_classes=["lichat-stamp"]))
-            if m.get("zurueckgerufen"):
-                # Called back (iOS „Senden widerrufen“): a grey line where the bubble was.
-                who = "Du hast" if mine else f"{self.account.display(m['from'])} hat"
-                self.bubbles.append(Gtk.Label(label=f"{who} eine Nachricht widerrufen.", css_classes=["lichat-unsent"],
-                                              halign=Gtk.Align.END if mine else Gtk.Align.START))
-                previous = m
-                continue
-            if group and not mine and not m.get("morse") and (previous is None or previous["from"] != m["from"]):
-                self.bubbles.append(Gtk.Label(label=self.account.display(m["from"]), css_classes=["lichat-sender"], xalign=0))
-            if m.get("antwort"):
-                # The message this answers, small above the bubble (Olaf 09.10., card a7d9d987).
-                quoted = m["antwort"]
-                who = "Du" if quoted.get("from") == self.account.username else self.account.display(quoted.get("from", ""))
-                said = "Nachricht widerrufen" if quoted.get("zurueckgerufen") else quoted.get("text", "")
-                where = f" in „{quoted['gruppe']}“" if quoted.get("gruppe") else ""
-                self.bubbles.append(Gtk.Label(label=f"↩ {who}{where}: {said}", css_classes=["lichat-quote"], wrap=True,
-                                              max_width_chars=44, lines=2, ellipsize=Pango.EllipsizeMode.END, xalign=0,
-                                              halign=Gtk.Align.END if mine else Gtk.Align.START))
-            if m.get("ton") or m.get("funk") or m.get("licht") or m.get("mesh"):
-                self.bubbles.append(Gtk.Label(label="∿ Akustikkopplung" if m.get("ton") else "Per Bluetooth" if m.get("funk") else "Per Meshtastic" if m.get("mesh") else "Per Lichtkopplung", css_classes=["lichat-forwarded"],
-                                              halign=Gtk.Align.END if mine else Gtk.Align.START))
-            if m.get("morse"):
-                self.bubbles.append(Gtk.Label(label=({"ton": "Rundruf mit Tönen", "funk": "Rundruf per Bluetooth"}.get(m.get("rundruf")) or "Gemorst") + ", unverschlüsselt" + (", abgebrochen" if m.get("abgebrochen") else "" if mine else " · Absender nicht geprüft"),
-                                              css_classes=["lichat-forwarded"], halign=Gtk.Align.END if mine else Gtk.Align.START))
-            if m.get("weitergeleitet"):
-                self.bubbles.append(Gtk.Label(label="↪ Weitergeleitet", css_classes=["lichat-forwarded"],
-                                              halign=Gtk.Align.END if mine else Gtk.Align.START))
-            if m.get("anhang"):
-                # an album (5749ebd0) or one attachment – the caption under it either way (Michelle: missing under albums)
-                piece = self.album_bubble(leaders[m["mid"]], mine) if m.get("mid") in leaders else self.attachment_bubble(m["anhang"], mine, m)
-                if (m.get("text") or "").strip():
-                    # 2fcc3eef: the caption under the picture, in the same message – like Messages
-                    caption = Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0, selectable=True, max_width_chars=48,
-                                        css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs"],
-                                        halign=Gtk.Align.END if mine else Gtk.Align.START, margin_top=2)
-                    caption.set_markup(bubble_markup(m["text"], self.spoiler_shown(m), m.get("effekt") == "tinte"))
-                    self.cover_for_reader(caption, m)
-                    caption.connect("activate-link", lambda label, uri, msg=m: self.bubble_link(label, uri, msg))
-                    piece.append(self.inked(caption, m, mine))
-            elif contact_name(m["text"]):
-                piece = self.contact_card(m, mine)
-            elif 1 <= emoji_only(m["text"]) <= 3:
-                # f015, like Messages: one to three emoji alone – big, without a bubble
-                piece = Gtk.Label(label=m["text"].strip(), selectable=True, margin_top=2,
-                                  css_classes=["lichat-big-emoji", f"lichat-big-emoji-{emoji_only(m['text'])}"],
-                                  halign=Gtk.Align.END if mine else Gtk.Align.START)
-            else:
-                piece = Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0, selectable=True,
-                                  max_width_chars=48, css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs"],
-                                  halign=Gtk.Align.END if mine else Gtk.Align.START, margin_top=2)
-                # „@name“ bold (card d54175ed)
-                piece.set_markup(bubble_markup(m["text"], self.spoiler_shown(m), m.get("effekt") == "tinte"))
-                self.cover_for_reader(piece, m)
-                piece.connect("activate-link", lambda label, uri, msg=m: self.bubble_link(label, uri, msg))
-                piece = self.inked(piece, m, mine)
-            if group and not mine and not m.get("morse"):
-                # In a group: the sender's picture next to the bubble, like Messages (card d45b319a).
-                row = Gtk.Box(spacing=6, halign=Gtk.Align.START)
-                face = avatar(self.account.display(m["from"]), 24, self.account.picture(m["from"]))
-                face.set_valign(Gtk.Align.END)
-                row.append(face)
-                row.append(piece)
-                piece = row
-            # the time beside it, hidden until a swipe to the left (f0-07)
-            stamp = Gtk.Label(label=time.strftime("%H:%M", time.localtime(m["at"])), css_classes=["lichat-peek-time"],
-                              valign=Gtk.Align.CENTER, visible=False)
-            self.peek_times.append(stamp)
-            if m.get("mid") and not m.get("morse"):
-                answer = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.HORIZONTAL)
-                answer.connect("scroll", lambda c, dx, _dy, msg=m: self.answer_scrolled(c, dx, msg))
-                answer.connect("scroll-end", lambda c, msg=m: self.answer_scrolled(c, None, msg))
-                piece.add_controller(answer)
-            if m.get("mid"):
-                self.bubble_of[m["mid"]] = piece
-                # Right click (or a long press on a touch screen): tapbacks, Antworten, Kopieren – like Messages on the Mac.
-                for gesture in (Gtk.GestureClick(button=3), Gtk.GestureLongPress()):
-                    gesture.connect("pressed" if isinstance(gesture, Gtk.GestureClick) else "pressed",
-                                    lambda g, *a, msg=m: self.message_menu(cid, msg, g.get_widget()))
-                    piece.add_controller(gesture)
-                double = Gtk.GestureClick(button=1)          # f038: a double click – the tapbacks, like a double tap on iOS
-                double.connect("pressed", lambda g, n, *a, msg=m: n == 2 and self.message_menu(cid, msg, g.get_widget()))
-                piece.add_controller(double)
-            reactions = m.get("reaktionen") or {}
-            if reactions:
-                # At the bubble's lower right, for mine and theirs (Olaf „unten rechts“, Michelle a7d9d987).
-                counts = {}
-                for emoji in reactions.values():
-                    counts[emoji] = counts.get(emoji, 0) + 1
-                badge = Gtk.Label(label=" ".join(f"{e} {n}" if n > 1 else e for e, n in counts.items()), css_classes=["lichat-reactions"],
-                                  halign=Gtk.Align.END,
-                                  tooltip_text=", ".join(f"{'Du' if u == self.account.username else self.account.display(u)} {e}"
-                                                         for u, e in reactions.items()))
-                column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=piece.get_halign())
-                column.append(piece)
-                column.append(badge)
-                piece = column
-            line = Gtk.Box(spacing=8)
-            piece.set_hexpand(True)
-            line.append(piece)
-            line.append(stamp)
-            self.bubbles.append(line)
-            if m.get("markiert"):
-                self.bubbles.append(Gtk.Label(label="★ Markiert", css_classes=["lichat-starred"], halign=Gtk.Align.END if mine else Gtk.Align.START))
-            effect = m.get("effekt") if m.get("effekt") in EFFECTS else None
-            if effect in TEXT_EFFECTS:
-                piece.add_css_class(f"lichat-effekt-{effect}")          # in a loop, like the iPhone
-            if effect and m.get("mid"):
-                self.effect_of[m["mid"]] = (piece, effect)
-                if effect not in TEXT_EFFECTS and effect != "tinte":
-                    again = Gtk.Button(label="↻ Wiedergeben", css_classes=["flat", "lichat-edited"], halign=Gtk.Align.END if mine else Gtk.Align.START,
-                                       tooltip_text=f"Effekt {EFFECTS[effect]} noch einmal")
-                    again.connect("clicked", lambda _b, mid=m["mid"]: self.play_effect(mid))
-                    self.bubbles.append(again)
-            if m.get("bearbeitet"):
-                # „Bearbeitet“ (iOS): a click shows the earlier versions.
-                edited = Gtk.Button(label="Bearbeitet", css_classes=["flat", "lichat-edited"], halign=Gtk.Align.END if mine else Gtk.Align.START,
-                                    tooltip_text="Frühere Versionen zeigen")
-                edited.connect("clicked", lambda b, msg=m: self.show_versions(b, msg))
-                self.bubbles.append(edited)
-            if mine and not m.get("morse"):
-                self.bubbles.append(self.tick_line(cid, m))
+            system = bool(m.get("system"))
+            stamp = None if system or previous is not None and m["at"] - previous["at"] <= GAP else when_long(m["at"])
+            named = group and not system and not m.get("morse") and m["from"] != self.account.username \
+                and (previous is None or previous["from"] != m["from"])     # after a system line it names its sender again
+            photos = leaders.get(m.get("mid"))
+            key = m.get("mid") or ("ohne", m["at"], m.get("text"), len(wanted))
+            wanted.append((key, (look, stamp, named, self.shows(cid, m, photos, face)),
+                           lambda block, m=m, stamp=stamp, named=named, photos=photos: self.build_message(block, cid, m, group, stamp, named, photos)))
             previous = m
+        wanted += self.tail_blocks(cid, chat, listed, group, look)
+        self.draw_window(wanted, len(listed))
         self.fresh_effect()
         self.show_pinned()
         quote = self.account.draft_quote(cid) if self.reply_to is None and not self.composing else None
@@ -2183,25 +2115,14 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
             # f036: privately from a group – the quote above the input until sent or ✕
             self.reply_label.set_label(f"Privat an {self.account.display(quote.get('from', ''))} aus „{quote.get('gruppe', '')}“: {quote.get('text', '')}")
             self.reply_line.set_visible(True)
-        if first and first in self.bubble_of:
+        if first:
             count = self.account.unread(cid)
             self.first_pill.set_label("↑ 1 ungelesene Nachricht" if count == 1 else f"↑ {count} ungelesene Nachrichten")
-            self.first_pill.target = self.bubble_of[first]
+            self.first_pill.target = first
             self.first_pill.set_visible(True)
             GLib.timeout_add(250, self.first_unread_in_view)
         elif self.shown_unread_for != cid or first is None:
             self.first_pill.set_visible(False)
-        typing = self.account.typing_now(cid)
-        if typing and not chat.get("removed"):
-            # „…“ in a grey bubble, in a group with who it is (card 884f7c8a); gone a few seconds after the last sign.
-            if group:
-                self.bubbles.append(Gtk.Label(label=typing_label([self.account.display(u) for u in typing]), css_classes=["lichat-sender"], xalign=0))
-            dots = typing_dots(self.has_css_class("lichat-dark"), group, self.tones)
-            dots.update_property([Gtk.AccessibleProperty.LABEL], [f"{', '.join(self.account.display(u) for u in typing)} tippt"])
-            self.bubbles.append(dots)
-            if self.typing_timer:
-                GLib.source_remove(self.typing_timer)
-            self.typing_timer = GLib.timeout_add(TYPING_FRESH * 1000 + 100, self.typing_over, cid)
         self.seen[cid] = len(chat["messages"])
         if self.is_active() and self.get_visible() and self.get_application():
             self.get_application().withdraw_notification(f"lichat-{cid}")     # read: its notification goes (2e35e6a3)
@@ -2210,15 +2131,186 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
             self.worker.do(lambda: account.mark_read(cid), lambda *_: self.update_dock())
         if cid == CALLS:
             self.info.set_visible(False)
-            if not listed:
-                self.bubbles.append(Gtk.Label(label=f"{CALL_WARNING} Wähle unter „+“, wie du rufen und empfangen willst.", wrap=True, max_width_chars=44,
-                                              justify=Gtk.Justification.CENTER, css_classes=["lichat-stamp"]))
         elif chat.get("removed"):
-            # Taken out of the group: the history stays readable, nothing more can be written.
-            self.bubbles.append(Gtk.Label(label=f"{chat['removed']} hat dich aus dem Gespräch entfernt.", css_classes=["lichat-stamp"]))
             self.input_line.set_visible(False)
             self.info.set_visible(False)
         GLib.idle_add(self.scroll_down)
+
+    def shows(self, cid, m, photos, face):
+        """Everything a message's block depends on besides its neighbours: the same again – nothing to build."""
+        account, mine = self.account, m["from"] == self.account.username
+        quoted, text = m.get("antwort") or {}, m.get("text") or ""
+        files = []
+        for part in photos or [m]:
+            info = part.get("anhang") or {}
+            key = info.get("id")
+            files.append((key in self.revealed, key in self.full_images, account.uploads.get(part.get("mid"))) if info else None)
+        contact = contact_name(text) if not m.get("anhang") else None
+        return (id(m), [frozen(p) for p in photos] if photos else frozen(m), files, face(m["from"]) if not m.get("system") else None,
+                face(quoted["from"]) if quoted.get("from") else None, tuple(face(u)[0] for u in m.get("reaktionen") or {}),
+                (face(contact), account.full_name(contact)) if contact else None,
+                account.once_state(m) if (m.get("anhang") or {}).get("einmal") else None,
+                account.tick(cid, m) if mine and not m.get("morse") and not m.get("system") else None)
+
+    def tail_blocks(self, cid, chat, listed, group, look):
+        """Below the last message: who is typing, what there is to say about this conversation."""
+        found = []
+        typing = self.account.typing_now(cid)
+        if typing and not chat.get("removed"):
+            # „…“ in a grey bubble, in a group with who it is (card 884f7c8a); gone a few seconds after the last sign.
+            names = [self.account.display(u) for u in typing]
+
+            def write(block):
+                if group:
+                    block.append(Gtk.Label(label=typing_label(names), css_classes=["lichat-sender"], xalign=0))
+                dots = typing_dots(self.has_css_class("lichat-dark"), group, self.tones)
+                dots.update_property([Gtk.AccessibleProperty.LABEL], [f"{', '.join(names)} tippt"])
+                block.append(dots)
+            found.append((("tippt",), (look, names), write))
+            if self.typing_timer:
+                GLib.source_remove(self.typing_timer)
+            self.typing_timer = GLib.timeout_add(TYPING_FRESH * 1000 + 100, self.typing_over, cid)
+        text = None
+        if cid == CALLS:
+            text = None if listed else f"{CALL_WARNING} Wähle unter „+“, wie du rufen und empfangen willst."
+        elif chat.get("removed"):
+            # Taken out of the group: the history stays readable, nothing more can be written.
+            text = f"{chat['removed']} hat dich aus dem Gespräch entfernt."
+        if text:
+            found.append((("hinweis",), text, lambda block: block.append(
+                Gtk.Label(label=text, wrap=True, max_width_chars=44, justify=Gtk.Justification.CENTER, css_classes=["lichat-stamp"]))))
+        return found
+
+    def build_message(self, block, cid, m, group, stamp, named, photos):
+        if m.get("system"):
+            block.append(Gtk.Label(label=m["text"], css_classes=["lichat-stamp"], wrap=True))
+            return
+        mine = m["from"] == self.account.username
+        if stamp:
+            block.append(Gtk.Label(label=stamp, css_classes=["lichat-stamp"]))
+        if m.get("zurueckgerufen"):
+            # Called back (iOS „Senden widerrufen“): a grey line where the bubble was.
+            who = "Du hast" if mine else f"{self.account.display(m['from'])} hat"
+            block.append(Gtk.Label(label=f"{who} eine Nachricht widerrufen.", css_classes=["lichat-unsent"],
+                                          halign=Gtk.Align.END if mine else Gtk.Align.START))
+            return
+        if named:
+            block.append(Gtk.Label(label=self.account.display(m["from"]), css_classes=["lichat-sender"], xalign=0))
+        if m.get("antwort"):
+            # The message this answers, small above the bubble (Olaf 09.10., card a7d9d987).
+            quoted = m["antwort"]
+            who = "Du" if quoted.get("from") == self.account.username else self.account.display(quoted.get("from", ""))
+            said = "Nachricht widerrufen" if quoted.get("zurueckgerufen") else quoted.get("text", "")
+            where = f" in „{quoted['gruppe']}“" if quoted.get("gruppe") else ""
+            block.append(Gtk.Label(label=f"↩ {who}{where}: {said}", css_classes=["lichat-quote"], wrap=True,
+                                          max_width_chars=44, lines=2, ellipsize=Pango.EllipsizeMode.END, xalign=0,
+                                          halign=Gtk.Align.END if mine else Gtk.Align.START))
+        if m.get("ton") or m.get("funk") or m.get("licht") or m.get("mesh"):
+            block.append(Gtk.Label(label="∿ Akustikkopplung" if m.get("ton") else "Per Bluetooth" if m.get("funk") else "Per Meshtastic" if m.get("mesh") else "Per Lichtkopplung", css_classes=["lichat-forwarded"],
+                                          halign=Gtk.Align.END if mine else Gtk.Align.START))
+        if m.get("morse"):
+            block.append(Gtk.Label(label=({"ton": "Rundruf mit Tönen", "funk": "Rundruf per Bluetooth"}.get(m.get("rundruf")) or "Gemorst") + ", unverschlüsselt" + (", abgebrochen" if m.get("abgebrochen") else "" if mine else " · Absender nicht geprüft"),
+                                          css_classes=["lichat-forwarded"], halign=Gtk.Align.END if mine else Gtk.Align.START))
+        if m.get("weitergeleitet"):
+            block.append(Gtk.Label(label="↪ Weitergeleitet", css_classes=["lichat-forwarded"],
+                                          halign=Gtk.Align.END if mine else Gtk.Align.START))
+        if m.get("anhang"):
+            # an album (5749ebd0) or one attachment – the caption under it either way (Michelle: missing under albums)
+            piece = self.album_bubble(photos, mine) if photos else self.attachment_bubble(m["anhang"], mine, m)
+            if (m.get("text") or "").strip():
+                # 2fcc3eef: the caption under the picture, in the same message – like Messages
+                caption = Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0, selectable=True, max_width_chars=48,
+                                    css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs"],
+                                    halign=Gtk.Align.END if mine else Gtk.Align.START, margin_top=2)
+                caption.set_markup(bubble_markup(m["text"], self.spoiler_shown(m), m.get("effekt") == "tinte"))
+                self.cover_for_reader(caption, m)
+                caption.connect("activate-link", lambda label, uri, msg=m: self.bubble_link(label, uri, msg))
+                bubble = self.inked(caption, m, mine)
+                piece.append(snug(bubble, limited=True) if bubble is caption else bubble)
+        elif contact_name(m["text"]):
+            piece = self.contact_card(m, mine)
+        elif 1 <= emoji_only(m["text"]) <= 3:
+            # f015, like Messages: one to three emoji alone – big, without a bubble
+            piece = Gtk.Label(label=m["text"].strip(), selectable=True, margin_top=2,
+                              css_classes=["lichat-big-emoji", f"lichat-big-emoji-{emoji_only(m['text'])}"],
+                              halign=Gtk.Align.END if mine else Gtk.Align.START)
+        else:
+            piece = Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0, selectable=True,
+                              max_width_chars=48, css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs"],
+                              halign=Gtk.Align.END if mine else Gtk.Align.START, margin_top=2)
+            # „@name“ bold (card d54175ed)
+            piece.set_markup(bubble_markup(m["text"], self.spoiler_shown(m), m.get("effekt") == "tinte"))
+            self.cover_for_reader(piece, m)
+            piece.connect("activate-link", lambda label, uri, msg=m: self.bubble_link(label, uri, msg))
+            bubble = self.inked(piece, m, mine)
+            piece = snug(bubble, limited=bool(m.get("reaktionen"))) if bubble is piece else bubble
+        if group and not mine and not m.get("morse"):
+            # In a group: the sender's picture next to the bubble, like Messages (card d45b319a).
+            row = Gtk.Box(spacing=6, halign=Gtk.Align.START)
+            face = avatar(self.account.display(m["from"]), 24, self.account.picture(m["from"]))
+            face.set_valign(Gtk.Align.END)
+            row.append(face)
+            row.append(piece)
+            piece = row
+        # the time beside it, hidden until a swipe to the left (f0-07)
+        stamp = Gtk.Label(label=time.strftime("%H:%M", time.localtime(m["at"])), css_classes=["lichat-peek-time"],
+                          valign=Gtk.Align.CENTER, visible=False)
+        block.stamp = stamp
+        if m.get("mid") and not m.get("morse"):
+            answer = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.HORIZONTAL)
+            answer.connect("scroll", lambda c, dx, _dy, msg=m: self.answer_scrolled(c, dx, msg))
+            answer.connect("scroll-end", lambda c, msg=m: self.answer_scrolled(c, None, msg))
+            piece.add_controller(answer)
+        if m.get("mid"):
+            self.bubble_of[m["mid"]] = block.piece = piece
+            block.mid = m["mid"]
+            # Right click (or a long press on a touch screen): tapbacks, Antworten, Kopieren – like Messages on the Mac.
+            for gesture in (Gtk.GestureClick(button=3), Gtk.GestureLongPress()):
+                gesture.connect("pressed" if isinstance(gesture, Gtk.GestureClick) else "pressed",
+                                lambda g, *a, msg=m: self.message_menu(cid, msg, g.get_widget()))
+                piece.add_controller(gesture)
+            double = Gtk.GestureClick(button=1)          # f038: a double click – the tapbacks, like a double tap on iOS
+            double.connect("pressed", lambda g, n, *a, msg=m: n == 2 and self.message_menu(cid, msg, g.get_widget()))
+            piece.add_controller(double)
+        reactions = m.get("reaktionen") or {}
+        if reactions:
+            # At the bubble's lower right, for mine and theirs (Olaf „unten rechts“, Michelle a7d9d987).
+            counts = {}
+            for emoji in reactions.values():
+                counts[emoji] = counts.get(emoji, 0) + 1
+            badge = Gtk.Label(label=" ".join(f"{e} {n}" if n > 1 else e for e, n in counts.items()), css_classes=["lichat-reactions"],
+                              halign=Gtk.Align.END,
+                              tooltip_text=", ".join(f"{'Du' if u == self.account.username else self.account.display(u)} {e}"
+                                                     for u, e in reactions.items()))
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=piece.get_halign())
+            column.append(piece)
+            column.append(badge)
+            piece = column
+        line = Gtk.Box(spacing=8)
+        piece.set_hexpand(True)
+        line.append(piece)
+        line.append(stamp)
+        block.append(line)
+        if m.get("markiert"):
+            block.append(Gtk.Label(label="★ Markiert", css_classes=["lichat-starred"], halign=Gtk.Align.END if mine else Gtk.Align.START))
+        effect = m.get("effekt") if m.get("effekt") in EFFECTS else None
+        if effect in TEXT_EFFECTS:
+            piece.add_css_class(f"lichat-effekt-{effect}")          # in a loop, like the iPhone
+        if effect and m.get("mid"):
+            self.effect_of[m["mid"]] = (piece, effect)
+            if effect not in TEXT_EFFECTS and effect != "tinte":
+                again = Gtk.Button(label="↻ Wiedergeben", css_classes=["flat", "lichat-edited"], halign=Gtk.Align.END if mine else Gtk.Align.START,
+                                   tooltip_text=f"Effekt {EFFECTS[effect]} noch einmal")
+                again.connect("clicked", lambda _b, mid=m["mid"]: self.play_effect(mid))
+                block.append(again)
+        if m.get("bearbeitet"):
+            # „Bearbeitet“ (iOS): a click shows the earlier versions.
+            edited = Gtk.Button(label="Bearbeitet", css_classes=["flat", "lichat-edited"], halign=Gtk.Align.END if mine else Gtk.Align.START,
+                                tooltip_text="Frühere Versionen zeigen")
+            edited.connect("clicked", lambda b, msg=m: self.show_versions(b, msg))
+            block.append(edited)
+        if mine and not m.get("morse"):
+            block.append(self.tick_line(cid, m))
 
     def typing_over(self, cid):
         self.typing_timer = 0
@@ -2267,89 +2359,14 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
         account = self.account
         self.worker.do(lambda: account.typing(cid))
 
-    def keep_end(self, adjustment):
-        """The content changed size: at the end stay there; further up stay on what was read."""
-        self.upper = adjustment.get_upper()
-        if self.from_bottom is not None:
-            self.laid_out = True
-            self.placed_soon()         # still growing: hold the place a moment longer
-        # Not now: a value set while GTK lays the transcript out is overtaken by that layout – on the next frame.
-        if not self.end_pending:
-            self.end_pending = True
-            self.scroller.add_tick_callback(self.hold_place)
-
-    def hold_place(self, *_):
-        self.end_pending = False
-        adjustment = self.scroller.get_vadjustment()
-        end = adjustment.get_upper() - adjustment.get_page_size()
-        if self.from_bottom is not None:
-            # earlier messages came in above: what was read keeps its distance to the end, through every layout pass
-            self.held = max(0.0, adjustment.get_upper() - self.from_bottom)
-            self.placing = True
-            adjustment.set_value(min(self.held, end))
-            self.placing = False
-        elif self.stick:
-            adjustment.set_value(end)
-        elif self.held is not None:
-            adjustment.set_value(min(self.held, end))
-        return False
-
-    def followed(self, adjustment):
-        if getattr(self, "placing", False):
-            return                     # hold_place itself
-        if adjustment.get_upper() != self.upper:
-            return                     # a size change, not the person scrolling
-        if self.from_bottom is not None:
-            return                     # earlier ones still being laid out – the place is held by hold_place
-        self.stick = adjustment.get_value() >= adjustment.get_upper() - adjustment.get_page_size() - 40
-        self.held = None if self.stick else adjustment.get_value()
-        if self.stick and self.unseen:
-            self.unseen = 0
-            self.new_pill.set_visible(False)
-        if self.start and self.from_bottom is None and adjustment.get_value() < 300 and not self.stick and self.current and not self.composing:
-            GLib.idle_add(self.load_earlier)       # near the top: the next piece, without a click
-
     def listed(self, cid):
         """What the conversation shows: without what is in „Zuletzt gelöscht“, and without the grey line for what the bar asks."""
         asked = self.account.question(cid) is not None
         return [m for m in self.account.chats[cid]["messages"] if not m.get("geloescht") and not (asked and m.get("frage"))]
 
-    def load_earlier(self, to=None):
-        """0032c287: the next earlier piece of a long conversation (or down to message [to]) – the place stays."""
-        if not self.start or self.current is None:
-            return False
-        adjustment = self.scroller.get_vadjustment()
-        self.from_bottom = adjustment.get_upper() - adjustment.get_value()
-        self.stick, self.held = False, adjustment.get_value()
-        self.start = max(0, min(self.start - PAGE, self.start if to is None else to))
-        self.laid_out, self.placed_since = False, time.monotonic()
-        self.show_conversation()
-        self.placed_soon()
-        return False
-
-    def placed_soon(self):
-        """Holding the distance to the end ends a moment after the last layout pass."""
-        if getattr(self, "placed_timer", 0):
-            GLib.source_remove(self.placed_timer)
-
-        def done():
-            if not self.laid_out and time.monotonic() - self.placed_since < 5:
-                return True            # not laid out yet – wait for it
-            self.placed_timer, self.from_bottom = 0, None
-            adjustment = self.scroller.get_vadjustment()
-            self.upper, self.held = adjustment.get_upper(), adjustment.get_value()
-            return False
-        self.placed_timer = GLib.timeout_add(500, done)
-
-    def to_end(self):
-        self.stick, self.held, self.unseen = True, None, 0
-        self.new_pill.set_visible(False)
-        adjustment = self.scroller.get_vadjustment()
-        adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
-
     def first_unread_in_view(self):
         """Like the Mac: the pill only when the first unread message is above what is shown."""
-        target = getattr(self.first_pill, "target", None)
+        target = self.bubble_of.get(self.first_pill.target)
         if target is not None and target.get_root() is self:
             ok, bounds = target.compute_bounds(self.scroller)
             if ok and bounds.get_y() >= 0:
@@ -2357,19 +2374,9 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
         return False
 
     def to_first_unread(self):
-        target = getattr(self.first_pill, "target", None)
         self.first_pill.set_visible(False)
-        if target is None:
-            return
-        ok, point = target.compute_point(self.bubbles, Graphene.Point())
-        if ok:
-            self.stick, self.held = False, max(0.0, point.y - 40)
-            self.scroller.get_vadjustment().set_value(self.held)
-
-    def scroll_down(self):
-        if self.stick:
-            self.to_end()
-        return False
+        if self.first_pill.target is not None:
+            self.go_to(self.first_pill.target)
 
     @locked
     def fill_info(self, button):
@@ -2890,8 +2897,14 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
 
     # ------------------------------------------------------------------------------------------ server work
 
+    def look_again(self, *_):
+        """LiChat was opened or something is sent: a pause after an error ends now, not after up to a minute."""
+        if getattr(self, "listener", None) is not None:
+            self.listener.soon()
+
     def send(self, silent=False, later=None, effect=None):
         """[silent] (f021): without sound for the others; [later] (f020): planned, sent at that time (unix seconds)."""
+        self.look_again()
         if getattr(self, "sound_bar", None) is not None:
             if silent or later or effect:
                 self.sound_note.set_label("Das geht nur über das Netz. „Fertig“ beendet die Töne.")
@@ -3067,6 +3080,7 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
     TAPBACKS = ("❤️", "👍", "👎", "😂", "‼️", "❓")
 
     def message_menu(self, cid, message, widget):
+        self.close_menus("open_menu")
         mine = (message.get("reaktionen") or {}).get(self.account.username, "")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=8, margin_end=8, margin_top=8, margin_bottom=8)
         row = Gtk.Box(spacing=2)
@@ -3354,20 +3368,8 @@ class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
 
     def to_pinned(self):
         pinned = self.account.pinned_message(self.current)
-        if pinned and pinned.get("mid") and pinned["mid"] not in self.bubble_of:
-            # 0032c287: further up than what is drawn – draw down to it, then go there
-            listed = self.listed(self.current)
-            at = next((i for i, m in enumerate(listed) if m.get("mid") == pinned["mid"]), None)
-            if at is not None and at < self.start:
-                self.start = at
-                self.show_conversation()
-                GLib.timeout_add(150, lambda: self.to_pinned() and False)
-                return
-        widget = self.bubble_of.get((pinned or {}).get("mid"))
-        if widget is not None:
-            point = widget.compute_point(self.bubbles, Graphene.Point())
-            if point[0]:
-                self.scroller.get_vadjustment().set_value(max(0, point[1].y - 40))
+        if pinned and pinned.get("mid"):
+            self.go_to(pinned["mid"])
 
     def ask_forward(self, cid, message):
         """f043: to which of my other chats."""

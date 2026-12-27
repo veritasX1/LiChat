@@ -1,0 +1,146 @@
+package io.github.veritasx1.lichat
+
+import android.content.ComponentName
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.core.KeyVault
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.nio.file.Files
+
+/** Another app's photos, like the gallery hands them over. */
+class Galerie : ContentProvider() {
+    override fun onCreate() = true
+    override fun getType(uri: Uri) = "image/jpeg"
+    override fun query(uri: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
+    override fun insert(uri: Uri, values: ContentValues?) = null
+    override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
+    override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 0
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(photo, ParcelFileDescriptor.MODE_READ_ONLY)
+    companion object { lateinit var photo: File }
+}
+
+/** 607207cd through the real screens: shared, the conversation chosen, and the photos lie in its input – with LiChat just
+ *  started and already open (Michelle 27.12.: they got lost, four of four). */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
+class TeilenUiTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val app = RuntimeEnvironment.getApplication()
+    private val root: File = Files.createTempDirectory("lichat-teilen").toFile()
+    private lateinit var server: Process
+    private lateinit var max: Account
+    private lateinit var cid: String
+    private var activity: ActivityController<MainActivity>? = null
+
+    @Before
+    fun people() {
+        val repo = File(System.getProperty("lichat.server")).parentFile
+        server = ProcessBuilder("python3", "-c", """
+import sys
+sys.path.insert(0, "${File(repo, "server").absolutePath}")
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
+from lichat_server.app import create_app
+class T(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+class Q(WSGIRequestHandler):
+    def log_message(self, *a): pass
+app = create_app("${File(root, "server").absolutePath}")
+httpd = make_server("127.0.0.1", 0, app, server_class=T, handler_class=Q)
+print(httpd.server_port, *[app.store.create_invite() for _ in range(2)], flush=True)
+httpd.serve_forever()
+""").redirectErrorStream(true).start()
+        val first = server.inputStream.bufferedReader().readLine().split(" ")
+        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:${first[0]}", invite, name, KeyVault.Plain.create(it)) }
+        person("erika", first[1])
+        max = person("max", first[2])
+        cid = max.start(listOf("erika"))
+        val bitmap = android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7FB8D8.toInt()) }
+        Galerie.photo = File(root, "foto.jpg").apply { outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } }
+        Robolectric.setupContentProvider(Galerie::class.java, "org.example.galerie")
+        Settings.setExplained(app)
+        Hub.account = max
+    }
+
+    @After
+    fun stop() {
+        runCatching { activity?.pause()?.stop()?.destroy() }
+        Hub.account = null; Hub.visible = false; Hub.openChat = null
+        server.destroy(); root.deleteRecursively()
+    }
+
+    private fun share(count: Int) = Intent(if (count == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE)
+        .setComponent(ComponentName(app.packageName, "io.github.veritasx1.lichat.Teilen")).setType("image/jpeg").apply {
+            val uris = (1..count).map { Uri.parse("content://org.example.galerie/$it") }
+            if (count == 1) putExtra(Intent.EXTRA_STREAM, uris[0]) else putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        }
+
+    private fun open(intent: Intent) { activity = Robolectric.buildActivity(MainActivity::class.java, intent).setup() }
+    private fun texts(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().size
+    private fun photos() = compose.onAllNodesWithContentDescription("entfernen", substring = true).fetchSemanticsNodes().size
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15_000
+        while (!done()) {
+            assertTrue("vergeblich gewartet: $what", System.currentTimeMillis() < end)
+            Thread.sleep(20)
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+    }
+
+    private fun choose() {
+        until("Senden an") { texts("Senden an") == 1 }
+        val rows = compose.onAllNodesWithText("erika")
+        rows[rows.fetchSemanticsNodes().size - 1].performClick()              // the sheet lies over the list
+        until("das Gespräch") { texts("Senden an") == 0 }
+    }
+
+    @Test
+    fun onePhotoWithLiChatJustStarted() {
+        open(share(1)); choose()
+        until("das Foto im Eingabefeld") { photos() == 1 }
+        until("im Entwurf gesichert") { max.draftPhotos(cid).size == 1 }
+    }
+
+    @Test
+    fun onePhotoWithLiChatOpen() {
+        open(Intent(app, MainActivity::class.java))
+        until("die Liste") { texts("erika") > 0 }
+        activity!!.newIntent(share(1)); choose()
+        until("das Foto im Eingabefeld") { photos() == 1 }
+        // once more into the same conversation, now open: both are there
+        activity!!.newIntent(share(1)); choose()
+        until("beide Fotos") { photos() == 2 }
+    }
+
+    @Test
+    fun twelvePhotos() {
+        open(share(12)); choose()
+        until("der Hinweis") { texts("Höchstens 10 Fotos auf einmal. Die übrigen bitte danach teilen.") == 1 }
+        until("zehn im Entwurf") { max.draftPhotos(cid).size == 10 }
+        assertEquals(10, max.draftPhotos(cid).size)
+    }
+}

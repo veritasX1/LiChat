@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.55) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.56) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
@@ -48,6 +48,8 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 ## Was auf deinem Gerät liegt
 
 - Konto, Schlüssel, Gespräche und Profil, verschlüsselt mit AES-256-GCM. Der Schlüssel liegt auf Android im Keystore, unter Ubuntu im GNOME-Schlüsselbund.
+- Android braucht zum Senden, Weiterleiten und Öffnen von Dateien kurz unverschlüsselte Kopien. Sie liegen nur in LiChats eigenem Speicher und werden danach gelöscht, nach einem Absturz beim nächsten Start. Dateien, die du in einer anderen App geöffnet hast, bleiben dort, bis du LiChat das nächste Mal startest.
+- Ubuntu legt Sprachaufnahmen sowie Videos und Tondateien vor dem Senden kurz unverschlüsselt im temporären Ordner des Systems ab (meist /tmp, nur für dich lesbar). Das gilt auch, solange du eine Aufnahme vor dem Senden anhören kannst. Danach löscht LiChat sie. Wird LiChat dabei beendet oder stürzt es ab, können sie liegen bleiben, bis das System den Ordner aufräumt, meist beim nächsten Neustart. Zum Ansehen geöffnete Dateien liegen im Arbeitsspeicher und verschwinden spätestens beim Abmelden.
 - Keine Sicherung in eine Cloud (Android-Backup ist ausgeschaltet).
 - Beim Senden entfernt LiChat aus Fotos die Ortsangabe, Kameradaten und Zeitstempel (EXIF). Auch aus Videos, Sprachnachrichten und GIFs werden Zusatzdaten entfernt.
 - Entwürfe bleiben nur auf diesem Gerät.
@@ -125,7 +127,7 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 ## Bibliotheken
 
 - **Android:** AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX, ab 1.0.55 Media3 zum Verkleinern der Clips für den Status), Lottie (bewegte Sticker), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.
-- **Verschlüsselung (Rust-Kern):** OpenMLS mit RustCrypto, AES-GCM.
+- **Verschlüsselung (Rust-Kern):** OpenMLS mit RustCrypto, AES-GCM (ab 1.0.56 für große Dateien stückweise mit den RustCrypto-Bausteinen aes, ctr und ghash).
 - **Koppeln und Nachrichten per Ton (Rust-Kern):** ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).
 - **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton), libsecret (Schlüsselbund), Python cryptography.
 - **Server:** die Python-Standardbibliothek, im Docker-Abbild zusätzlich gunicorn und für die Verbindung zu anderen Servern Python cryptography.

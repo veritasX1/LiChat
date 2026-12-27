@@ -279,6 +279,46 @@ pub struct Identity {
     pub key: Vec<u8>,
 }
 
+/// Large attachments through files (datei.rs).
+#[derive(Debug, uniffi::Error)]
+pub enum DateiError {
+    Altered,
+    Storage { reason: String },
+}
+
+impl std::fmt::Display for DateiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for DateiError {}
+
+impl From<crate::datei::FileError> for DateiError {
+    fn from(e: crate::datei::FileError) -> Self {
+        match e {
+            crate::datei::FileError::Altered => DateiError::Altered,
+            crate::datei::FileError::Storage(reason) => DateiError::Storage { reason },
+        }
+    }
+}
+
+fn exactly<const N: usize>(bytes: &[u8]) -> Result<[u8; N], DateiError> {
+    bytes.try_into().map_err(|_| DateiError::Altered)
+}
+
+/// [source] sealed into [target]; the SHA-256 of the sealed file.
+#[uniffi::export]
+pub fn seal_file(source: String, target: String, key: Vec<u8>, nonce: Vec<u8>, aad: Vec<u8>) -> Result<Vec<u8>, DateiError> {
+    Ok(crate::datei::seal(source.as_ref(), target.as_ref(), &exactly(&key)?, &exactly(&nonce)?, &aad)?)
+}
+
+/// [source] opened into [target], which stays only if the whole file is genuine; its size.
+#[uniffi::export]
+pub fn open_file(source: String, target: String, key: Vec<u8>, sha256: Vec<u8>, aad: Vec<u8>) -> Result<u64, DateiError> {
+    Ok(crate::datei::open(source.as_ref(), target.as_ref(), &exactly(&key)?, &sha256, &aad)?)
+}
+
 /// The conversation a packet belongs to, without decrypting it (to show „konnte nicht entschlüsselt werden“ there).
 #[uniffi::export]
 pub fn conversation_of(packet: Vec<u8>) -> Result<Vec<u8>, CoreError> {

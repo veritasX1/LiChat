@@ -417,7 +417,7 @@ def main():
     assert "erika" in [n.get("removed") for n in erna.fetch()]
     window.fill_info(window.info)
     assert "erna" not in texts(window.info.get_popover()), texts(window.info.get_popover())
-    assert "Du hast erna aus der Unterhaltung entfernt." in texts(window.bubbles)
+    until(lambda: "Du hast erna aus der Unterhaltung entfernt." in texts(window.bubbles))
 
     # Mac points (Michelle 09.10.): pinned on top, filters, unread pill, per-chat receipts, delete + „Zuletzt gelöscht“,
     # shortcuts with Strg.

@@ -78,15 +78,19 @@ def main():
     window.open_chat(cid)
     until(lambda: len(window.full_images) == len({m["anhang"]["id"] for m in messages if (m.get("anhang") or {}).get("art") == "bild"}), 60)
     settle(1)
-    alive = {}
+    alive, known = {}, set()
 
     def count(where):
         for widget in list(walk(where))[1:]:          # the container itself stays
+            if hash(widget) in known:
+                continue              # still the same one: an unchanged bubble stays (0032c287)
+            known.add(hash(widget))
             kind = type(widget).__name__
             alive[kind] = alive.get(kind, 0) + 1
 
-            def gone(*_, k=kind):
+            def gone(*_, k=kind, h=hash(widget)):
                 alive[k] -= 1
+                known.discard(h)
             widget.weak_ref(gone)
 
     def menus():
@@ -113,6 +117,9 @@ def main():
         settle(0.05)
 
     def redraw():
+        window.clear_transcript()               # everything built anew – unchanged it would stay (0032c287)
+        for row in window.list_rows.values():
+            row.shows = None
         window.show_conversation()
         window.fill_list()
         for where in (window.bubbles, window.list, window.pins):

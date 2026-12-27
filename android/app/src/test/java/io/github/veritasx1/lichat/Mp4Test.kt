@@ -47,6 +47,20 @@ class Mp4Test {
         assertEquals("", decoded.trim())
     }
 
+    /** 52726d8e: the same in the file itself, without reading it whole. */
+    private fun checkInFile(faststart: Boolean) {
+        val file = video("datei-$faststart.mp4", faststart)
+        Mp4.withoutMetadata(file)
+        val text = String(file.readBytes(), Charsets.ISO_8859_1)
+        for (secret in listOf("motorola", "moto g84", "+52.5200", "com.android")) assertFalse(secret, text.contains(secret))
+        assertEquals("20", run("ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames",
+            "-of", "csv=p=0", file.absolutePath).trim())
+        assertEquals("", run("ffmpeg", "-v", "error", "-i", file.absolutePath, "-f", "null", "-").trim())
+    }
+
+    @Test
+    fun inTheFileItself() { checkInFile(faststart = false); checkInFile(faststart = true) }
+
     @Test
     fun moovAfterMdat() = check(faststart = false)
 

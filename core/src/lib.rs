@@ -16,6 +16,7 @@ pub mod licht;
 #[cfg(feature = "ton")]
 pub mod morseton;
 pub mod anfrage;
+pub mod datei;
 pub mod geraete;
 pub mod mesh;
 pub mod rundruf;

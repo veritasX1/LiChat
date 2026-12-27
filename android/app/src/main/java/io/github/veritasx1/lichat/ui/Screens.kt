@@ -276,6 +276,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
             items(rows, key = { it.first }) { (cid, last, count) ->
                 val title = account.title(cid)
                 val others = account.others(cid)
+                val gone = if (filter == "geloescht") account.deletedWords(cid) else null
                 Row(Modifier.fillMaxWidth().combinedClickable(onClick = { if (filter == "geloescht") rowMenu = cid else onOpen(cid) },
                     onLongClick = { rowMenu = cid }).padding(start = 6.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -285,7 +286,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             BasicText(title, style = style(17f, 600, colors.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            last?.let { BasicText(whenShort(it.optLong("at")), style = style(15f, 400, colors.secondary)) }
+                            (gone?.first?.takeIf { it > 1 } ?: last?.optLong("at"))?.let { BasicText(whenShort(it), style = style(15f, 400, colors.secondary)) }
                             GlyphIcon(Glyph.Chevron, colors.tertiary, 14.dp, Modifier.padding(start = 4.dp))
                         }
                         // Olaf zu 884f7c8a: while someone types, a small blue wave with „schreibt …“ replaces the preview
@@ -303,7 +304,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
                             return@Column
                         }
                         // f003: something begun there – „Entwurf:“ in red and what it says, like WhatsApp and Telegram
-                        if (account.hasDraft(cid)) {
+                        if (gone == null && account.hasDraft(cid)) {
                             BasicText(androidx.compose.ui.text.buildAnnotatedString {
                                 pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.red)); append("Entwurf:"); pop()
                                 append(" " + account.draft(cid).trim().split(Regex("\\s+")).joinToString(" ").ifEmpty { if (account.draftReply(cid) != null) "Antwort" else "Foto" })
@@ -311,6 +312,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
                             return@Column
                         }
                         val preview = when {
+                            gone != null -> gone.second
                             last == null -> "Noch keine Nachrichten"
                             last.optBoolean("system") -> last.optString("text")
                             last.optString("from") == account.username -> "Du: " + io.github.veritasx1.lichat.core.describe(last)
@@ -390,7 +392,8 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onUnsend: (String) -> Unit = {}, onDelete: (String) -> Unit = {},
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
                sound: TonModus? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
-               decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {}) {
+               decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {},
+               replyAsked: String? = null, onReplyTaken: () -> Unit = {}) {         // „Antworten“ in the photo viewer (c9aeff7c)
     val colors = palette()
     val calls = cid == io.github.veritasx1.lichat.core.CALLS          // 9794eef5
     var forwarding by remember(cid) { mutableStateOf<JSONObject?>(null) }     // f043: which chat it goes to
@@ -409,6 +412,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     LaunchedEffect(menuFor) { if (menuFor != null) { menuKeyboard?.hide(); menuFocus.clearFocus() } }
     // Editing one of my messages (card 4ceca163): its text in the input line, „Nachricht bearbeiten“ above it.
     var editing by remember(cid) { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(replyAsked) { if (replyAsked != null) { account.findMessage(cid, replyAsked)?.let { editing = null; replyTo = it }; onReplyTaken() } }
     val sendOptions = remember(cid) { SendOptions() }
     var versionsOf by remember(cid) { mutableStateOf<String?>(null) }
     // Where each bubble is on screen: its menu opens right there, the bubble lifted above the dimmed transcript.
@@ -941,15 +945,16 @@ fun AlbumBubble(photos: List<JSONObject>, load: ((JSONObject) -> ByteArray)?, op
 
 /** Like Messages while a photo goes up: a ring that fills, an × in the middle – a tap stops it (cf647f61). */
 @Composable
-fun UploadRing(share: Float, color: Color, modifier: Modifier, onCancel: () -> Unit) {
-    androidx.compose.foundation.Canvas(modifier.clickable(onClick = onCancel)
-        .semantics { contentDescription = "Wird gesendet, ${(share * 100).toInt()} Prozent – tippen zum Abbrechen" }) {
+fun UploadRing(share: Float, color: Color, modifier: Modifier, onCancel: (() -> Unit)?) {
+    androidx.compose.foundation.Canvas((if (onCancel != null) modifier.clickable(onClick = onCancel) else modifier)
+        .semantics { contentDescription = if (onCancel != null) "Wird gesendet, ${(share * 100).toInt()} Prozent – tippen zum Abbrechen" else "Wird geladen, ${(share * 100).toInt()} Prozent" }) {
         val ring = size.minDimension * 0.36f
         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = size.minDimension * 0.07f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         val corner = androidx.compose.ui.geometry.Offset(center.x - ring, center.y - ring)
         val box = androidx.compose.ui.geometry.Size(ring * 2, ring * 2)
         drawArc(color.copy(alpha = 0.3f), 0f, 360f, false, corner, box, style = stroke)
         drawArc(color, -90f, 360f * share.coerceIn(0.02f, 1f), false, corner, box, style = stroke)
+        if (onCancel == null) return@Canvas           // fetched and opened: only how far
         val x = ring * 0.38f
         drawLine(color, center + androidx.compose.ui.geometry.Offset(-x, -x), center + androidx.compose.ui.geometry.Offset(x, x), stroke.width)
         drawLine(color, center + androidx.compose.ui.geometry.Offset(-x, x), center + androidx.compose.ui.geometry.Offset(x, -x), stroke.width)
@@ -968,7 +973,7 @@ fun Bubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modifier, interact
         else if (album != null && album.size >= 2) AlbumBubble(album, load, open,
             uploading = { mid -> if (mine) actions?.uploading?.invoke(mid) else null }, onCancel = { mid -> actions?.cancelUpload?.invoke(mid) })
         else AttachmentBubble(info, mine, playing, load, actions?.paused ?: false, actions?.progress ?: { null }, actions?.seek ?: {},
-            uploading = if (mine) actions?.uploading?.invoke(m.optString("mid")) else null,
+            uploading = if (mine) actions?.uploading?.invoke(m.optString("mid")) else null, opening = actions?.opening?.invoke(info.optString("id")),
             onCancel = { actions?.cancelUpload?.invoke(m.optString("mid")) }, speed = actions?.speed ?: 1f, onSpeed = { actions?.cycleSpeed?.invoke() },
             unheard = !mine && !m.optBoolean("angehoert") && m.has("from"),
             stamp = m.optLong("at").takeIf { it > 0 }?.let { at -> ((if (mine) actions?.tick?.invoke(m) else null) ?: ("" to at)) to at }) { open(info) }
@@ -1184,6 +1189,8 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
     val chosen = reactions.optString(me)
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var picking by remember { mutableStateOf(false) }
+    // One step back: the emoji picker, then the menu – never the conversation behind it.
+    androidx.activity.compose.BackHandler { if (picking) picking = false else onClose() }
     // Darker than before (Michelle 20eb5cc5): the lifted bubble stands out clearly.
     Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x99000000))
         .clickable(onClick = onClose).semantics { contentDescription = "Menü schließen" }) {
@@ -1527,6 +1534,8 @@ class AttachmentActions(
     val tick: (JSONObject) -> Pair<String, Long>? = { null },
     /** How far my attachment (its mid) is up (0…1), or null when it is not going up now (cf647f61). */
     val uploading: (String) -> Float? = { null },
+    /** An attachment (its id) being fetched and opened: how far (52726d8e). */
+    val opening: (String) -> Float? = { null },
     /** The ring tapped: stop sending that attachment (its mid). */
     val cancelUpload: (String) -> Unit = {},
     /** A sticker or picture the keyboard hands over (32c97057). */
@@ -1970,7 +1979,7 @@ const val HOLD_MS = 400L
 fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((JSONObject) -> ByteArray)? = null,
                      paused: Boolean = false, progress: () -> Pair<Int, Int>? = { null }, seek: (Float) -> Unit = {},
                      uploading: Float? = null, onCancel: () -> Unit = {}, speed: Float = 1f, onSpeed: () -> Unit = {},
-                     unheard: Boolean = false, stamp: Pair<Pair<String, Long>, Long>? = null, onOpen: () -> Unit) {
+                     unheard: Boolean = false, stamp: Pair<Pair<String, Long>, Long>? = null, opening: Float? = null, onOpen: () -> Unit) {
     val colors = palette()
     val kind = info.optString("art")
     val id = info.optString("id")
@@ -2017,6 +2026,7 @@ fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((
             else if (bytes != null && android.os.Build.VERSION.SDK_INT >= 28) GifView(bytes, Modifier.fillMaxSize())
             else Image(preview, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (uploading != null) UploadRing(uploading, Color.White, Modifier.size(44.dp).clip(CircleShape).background(Color(0x99000000)), onCancel)
+            else if (opening != null) UploadRing(opening, Color.White, Modifier.size(48.dp).clip(CircleShape).background(Color(0x99000000)), null)
             else if (kind == "video") Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
                 GlyphIcon(Glyph.Play, Color.White, 24.dp)
             }
@@ -2033,10 +2043,11 @@ fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((
         verticalAlignment = Alignment.CenterVertically) {
         if (uploading != null) UploadRing(uploading, foreground, Modifier.padding(end = 8.dp).size(28.dp), onCancel)
         run {
-            GlyphIcon(Glyph.Document, foreground, 26.dp)
+            if (opening != null) UploadRing(opening, foreground, Modifier.size(26.dp), null) else GlyphIcon(Glyph.Document, foreground, 26.dp)
             Column(Modifier.padding(start = 8.dp)) {
                 BasicText(info.optString("name", "Datei"), style = style(15f, 600, foreground), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicText(sizeText(info.optLong("groesse")), style = style(13f, 400, colors.quiet(mine, 0.8f)))
+                BasicText(if (opening == null) sizeText(info.optLong("groesse")) else if (opening >= 0.95f) "Wird geöffnet …" else "Wird geladen, ${(opening * 100).toInt()} %",
+                    style = style(13f, 400, colors.quiet(mine, 0.8f)))
             }
         }
     }

@@ -142,6 +142,9 @@ nach einem Neustart.
 dazuschreiben, sie markieren (zeichnen, zuschneiden), als **Einmal-Ansicht** schicken (nach dem Ansehen weg) oder
 **verpixeln** (erst ein Tipp zeigt es). Mehrere Fotos auf einmal werden ein Album.
 
+**Aus anderen Apps (Android).** In der Galerie, im Browser oder nach einem Bildschirmfoto auf „Teilen“ und dann auf LiChat
+tippen und das Gespräch wählen. Fotos und Text liegen dann im Eingabefeld bereit, Videos und andere Dateien gehen sofort raus.
+
 **Ort und Kameradaten** (EXIF, GPS) entfernt LiChat vor dem Senden aus Fotos und Videos.
 
 **Hochladen.** Ein Ring an der Blase zeigt, wie weit es ist. Ein Tipp darauf bricht ab. Klappt es nicht, steht

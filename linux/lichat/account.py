@@ -2005,6 +2005,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
             kind = info.get("art") if info.get("art") in KINDS else "datei"
             return self.send_attachment(to_cid, data, info.get("name") or "Datei", info.get("mime") or "application/octet-stream",
                                         kind, duration=info.get("dauer"), caption=message.get("text", ""), changed=changed,
+                                        secret=kind == "bild" and bool(info.get("geheim")),         # pixelated there too
                                         wave=info.get("welle"), forwarded=True,
                                         pack=info.get("paket") if kind == "sticker" else None,
                                         effect=info.get("effekt") if kind == "sticker" else None)
@@ -2683,6 +2684,18 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
             message = self._mine(cid, mid)
             message["geloescht"] = int(time.time())
             self.save()
+
+    def deleted_words(self, cid):
+        """(when, what) „Zuletzt gelöscht“ says about a conversation: which messages are gone, not the last one still there."""
+        chat = self.chats[cid]
+        if chat.get("geloescht"):
+            count = sum(1 for m in chat["messages"] if not m.get("system"))
+            return chat["geloescht"], "Ganze Unterhaltung" + (f", {count} Nachricht{'en' if count > 1 else ''}" if count else "")
+        gone = sorted((m for m in chat["messages"] if m.get("geloescht")), key=lambda m: m["geloescht"])
+        if not gone:
+            return 0, ""
+        said = ("Du: " if gone[-1].get("from") == self.username else "") + self.describe(gone[-1])
+        return gone[-1]["geloescht"], f"Gelöscht: {said}" if len(gone) == 1 else f"{len(gone)} Nachrichten gelöscht, zuletzt: {said}"
 
     def restore(self, cid, mid=None):
         """Back from „Zuletzt gelöscht“: the conversation, or one message."""

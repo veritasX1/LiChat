@@ -52,15 +52,29 @@ import io.github.veritasx1.lichat.ui.SettingsScreen
 import io.github.veritasx1.lichat.ui.UPDATE_SUCHT
 import io.github.veritasx1.lichat.ui.SetupScreen
 import java.util.concurrent.Executors
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** Everything the screens send to the server runs here, one after the other (the service's loop only receives). */
 private val worker = Executors.newSingleThreadExecutor()
 private val main = Handler(Looper.getMainLooper())
 
+/** What went wrong, for the person – never a system text (52726d8e: „Failed to allocate a 67000032 byte allocation …“).
+ *  The raw cause only in the log, without content. */
+fun plainly(e: Throwable): String {
+    if (e !is LiChatException) android.util.Log.w("LiChat", "Unerwartet: ${e.javaClass.name} in ${e.stackTrace.firstOrNull { "lichat" in it.className }}")
+    return when (e) {
+        is LiChatException -> e.message ?: "Das hat nicht geklappt"
+        is OutOfMemoryError -> "Dafür reicht der Arbeitsspeicher dieses Telefons gerade nicht"
+        is java.io.IOException -> "Datei nicht lesbar oder zu wenig Speicherplatz"
+        is SecurityException -> "Darauf hat LiChat keinen Zugriff"
+        else -> "Das hat nicht geklappt – bitte noch einmal versuchen"
+    }
+}
+
 fun <T> work(job: () -> T, done: (T?, String?) -> Unit) = worker.execute {
     val result = runCatching(job)
-    val error = result.exceptionOrNull()?.let { (it as? LiChatException)?.message ?: "Fehler: ${it.message}" }
+    val error = result.exceptionOrNull()?.let(::plainly)
     main.post { done(result.getOrNull(), error) }
 }
 
@@ -69,7 +83,7 @@ private val uploader = Executors.newSingleThreadExecutor()
 
 fun <T> uploadWork(job: () -> T, done: (T?, String?) -> Unit) = uploader.execute {
     val result = runCatching(job)
-    val error = result.exceptionOrNull()?.let { (it as? LiChatException)?.message ?: "Fehler: ${it.message}" }
+    val error = result.exceptionOrNull()?.let(::plainly)
     main.post { done(result.getOrNull(), error) }
 }
 
@@ -81,7 +95,7 @@ private val waiter = Executors.newCachedThreadPool()
 
 fun <T> waitWork(job: () -> T, done: (T?, String?) -> Unit) = waiter.execute {
     val result = runCatching(job)
-    val error = result.exceptionOrNull()?.let { (it as? LiChatException)?.message ?: "Fehler: ${it.message}" }
+    val error = result.exceptionOrNull()?.let(::plainly)
     main.post { done(result.getOrNull(), error) }
 }
 
@@ -186,6 +200,8 @@ class MainActivity : ComponentActivity() {
         // Plain copies handed to other apps (a video, a PDF) live only until the next start.
         java.io.File(cacheDir, "geoeffnet").deleteRecursively()
         if (savedInstanceState == null) ClipMaker.sweep(this)
+        // a share is taken once: after a rotation or when Android brings the app back it is not asked again
+        if (savedInstanceState != null && intent.component?.className?.endsWith(Geteilt.WAY) == true) setIntent(Intent(this, MainActivity::class.java))
         opened.value = intent.getStringExtra("gespraech")
         incoming.value = intent
         aktualisieren(intent)
@@ -219,6 +235,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Hub.visible = true
+        Hub.lookAgain()
         // 9f07ed48: back from „Unbekannte Apps installieren“ with the permission given – the update goes on by itself
         if (BuildConfig.UPDATE_QUELLE.isNotEmpty() && li.aktualisierung.LiUpdate.wartet(this))
             aktualisieren(Intent(li.aktualisierung.LiUpdate.AKTION))
@@ -275,6 +292,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var unrestricted by remember { mutableStateOf(runCatching { Settings.unrestricted(context) }.getOrDefault(true)) }
     var explaining by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
+    var photoForward by remember { mutableStateOf<Pair<String, String>?>(null) }     // c9aeff7c, out of the viewer: conversation and message
+    var photoReply by remember { mutableStateOf<String?>(null) }
     var photo by remember { mutableStateOf<Pair<List<io.github.veritasx1.lichat.ui.Foto>, Int>?>(null) }   // 8abf9eea: the chat's photos, the tapped one
     var recording by remember { mutableStateOf<Int?>(null) }
     // f0-12: a recording kept to hear first (bytes, seconds, wave) and whether it plays now – only in memory
@@ -387,6 +406,40 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var statusPreparing by remember { mutableStateOf<String?>(null) }
     var statusFailed by remember { mutableStateOf<String?>(null) }
     var statusCard by remember { mutableStateOf<String?>(null) }       // over the settings: „auswahl“, „aus“
+    // 607207cd: shared from another app – first which conversation, then photos and text wait in its input; the rest goes at once
+    var shared by remember { mutableStateOf<Geteilt?>(null) }
+    var sharedTo by remember { mutableStateOf<Pair<String, List<Uri>>?>(null) }
+    LaunchedEffect(incoming.value) {
+        val activity = context as? android.app.Activity
+        val intent = incoming.value ?: activity?.intent
+        if (intent?.component?.className?.endsWith(Geteilt.WAY) != true) return@LaunchedEffect
+        shared = Geteilt.from(context, intent)
+        if (shared != null) { photo = null; statusOf = null; statusNew = false; page = Page.List }        // whatever was open keeps its draft
+        else if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) problem = "Das lässt sich nicht an LiChat teilen"
+        val done = Intent(context, MainActivity::class.java)
+        activity?.intent = done
+        incoming.value = done
+    }
+    val taking = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(stagedFor, sharedTo) {
+        val (cid, uris) = sharedTo?.takeIf { it.first == stagedFor } ?: return@LaunchedEffect
+        val acc = account ?: return@LaunchedEffect
+        sharedTo = null                     // ends this effect – so the reading goes on in a scope of its own (Michelle: photos got lost)
+        taking.launch {
+            val types = uris.associateWith { runCatching { context.contentResolver.getType(it) }.getOrNull().orEmpty() }
+            val (photos, others) = uris.partition { types[it]!!.startsWith("image/") && types[it] != "image/svg+xml" }
+            for (uri in others) sendFile(uri, asFile = !types[uri]!!.startsWith("video/"))
+            val max = io.github.veritasx1.lichat.core.ALBUM_MAX
+            val room = maxOf(0, max - staged.size)
+            val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { photos.take(room).map { stageOf(it) } }
+            val good = read.filter { it.bytes != null }
+            if (stagedFor == cid) staged.addAll(good)
+            else drafter.execute { runCatching {        // gone elsewhere meanwhile: they wait there with the draft
+                acc.setDraftPhotos(cid, (acc.draftPhotos(cid) + good.map { Account.DraftPhoto(it.bytes!!, it.name, it.mime) }).take(max)) } }
+            if (photos.size > room) problem = "Höchstens $max Fotos auf einmal. Die übrigen bitte danach teilen."
+            else if (good.size < read.size) problem = if (read.size == 1) "Das Foto lässt sich nicht lesen" else "Nicht alle Fotos ließen sich lesen"
+        }
+    }
     val pickStatus = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null || !statusNew) return@rememberLauncherForActivityResult
         val clip = context.contentResolver.getType(uri)?.startsWith("video/") == true
@@ -406,6 +459,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         val cid = chatId() ?: return
         val items = staged.toList()
         staged.clear()
+        Hub.lookAgain()
         uploadWork({
             // Two or more ordinary photos form an album (5749ebd0): all bubbles at once, then up one after the other.
             val plain = items.filter { !it.once && !it.secret }
@@ -534,9 +588,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         intent?.data?.toString()?.let { io.github.veritasx1.lichat.core.Sticker.signalLink(it) }?.let { signalAsk = it }
         // pictures or a pack shared „Als Sticker zu LiChat“: shown first, added only on „Hinzufügen“
         if (intent?.component?.className?.endsWith(".StickerImport") == true && intent.action in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
-            @Suppress("DEPRECATION")
-            val uris = if (intent.action == Intent.ACTION_SEND) listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
-                else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            val uris = Geteilt.foreign(context, Geteilt.streams(intent))
             if (uris.isNotEmpty()) work({ val files = readFiles(uris); packFrom(files, if (files.size == 1) files[0].first.substringBeforeLast('.') else "Geteilte Bilder") }) { pack, error ->
                 stickerPack = pack; problem = error }
         }
@@ -702,6 +754,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         keyboardSticker = { uri -> keyboardSticker(uri) },
         load = { info -> account?.openAttachment(info) ?: throw LiChatException("kein Konto") },
         uploading = { mid -> account?.uploads?.get(mid) },
+        opening = { id -> account?.openings?.get(id) },
         speed = voiceSpeed,
         cycleSpeed = { voiceSpeed = media.cycleSpeed() },
         tick = { m -> chatId()?.let { cid -> account?.tick(cid, m) } },
@@ -754,7 +807,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     photo = if (stelle >= 0) alle to stelle else listOf(io.github.veritasx1.lichat.ui.Foto(info)) to 0
                 }
                 else if (info.optString("art") != "sprache")
-                    waitWork({ media.fileFor(info).also { acc.openAttachmentTo(info, it) } }) { file, error ->
+                    waitWork({ media.fileFor(info).takeIf { acc.openAttachmentTo(info, it) } }) { file, error ->
                         problem = error
                         if (file != null) media.viewFile(file, info)?.let { problem = it }
                     }
@@ -951,6 +1004,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         acc.send(p.cid, text, replyTo, quote = quote, begun = begun)
                         if (quote != null) acc.setDraftQuote(p.cid, null)
                     }) { _, error -> problem = error; Hub.changed() } },
+                    replyAsked = photoReply, onReplyTaken = { photoReply = null },
                     more = io.github.veritasx1.lichat.ui.MoreActions(
                         forward = { mid, to ->
                             val attachment = acc.findMessage(p.cid, mid)?.has("anhang") == true
@@ -974,7 +1028,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                                 m.optJSONObject("anhang")?.let { info ->
                                     val file = java.io.File(java.io.File(context.cacheDir, "geoeffnet").apply { mkdirs() },
                                         info.optString("name", "anhang").replace('/', '_').ifBlank { "anhang" })
-                                    acc.openAttachmentTo(info, file)
+                                    if (!acc.openAttachmentTo(info, file)) throw LiChatException("Der Anhang wird gerade schon geladen")
                                     androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.dateien", file) to info.optString("mime", "application/octet-stream")
                                 }
                             }) { found, error ->
@@ -988,6 +1042,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         },
                     ),
                     onSendWith = { text, replyTo, silent, later, effect ->
+                        Hub.lookAgain()
                         val begun = acc.draft(p.cid)
                         work({ acc.send(p.cid, text, replyTo, silent = silent, later = later, effect = effect, begun = begun) }) { _, error -> problem = error; Hub.changed() } },
                     actions = actions,
@@ -1174,7 +1229,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             } }
         }
         li.material.LiErscheinen(photo, li.material.LiAuftrittArt.ZOOM) { (fotos, start) -> BackHandler { photo = null }
-            io.github.veritasx1.lichat.ui.Fotoansicht(fotos, start, laden = { i -> account?.openAttachment(i) ?: throw LiChatException("kein Konto") }) { photo = null } }   // zooms out of the tapped photo (card f97a1bd3)
+            io.github.veritasx1.lichat.ui.Fotoansicht(fotos, start, laden = { i -> account?.openAttachment(i) ?: throw LiChatException("kein Konto") },
+                antworten = { m -> photo = null; photoReply = m.optString("mid") },
+                weiterleiten = { m -> chatId()?.let { photoForward = it to m.optString("mid") }; photo = null },
+                darfWeiter = { m -> account?.canForward(m) == true }) { photo = null } }   // zooms out of the tapped photo (card f97a1bd3)
         stagedOpen?.let { index -> staged.getOrNull(index)?.let { item ->
             if (markingUp && item.bytes != null) io.github.veritasx1.lichat.ui.MarkupEditor(item.bytes, onCancel = { markingUp = false }) { marked ->
                 markingUp = false
@@ -1248,6 +1306,21 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 pin = { account?.let { acc -> work({ acc.newPin() }) { p, error -> sharing = sharing?.copy(pin = p, error = error, sound = false) } } },
                 close = { sharing = null }))
         }
+        shared?.let { what -> account?.let { acc ->
+            io.github.veritasx1.lichat.ui.ForwardSheet(acc, "", title = "Senden an", onCancel = { shared = null }, onPick = { cid ->
+                shared = null
+                if (what.text.isNotEmpty()) acc.setDraft(cid, listOf(acc.draft(cid).trimEnd(), what.text).filter { it.isNotEmpty() }.joinToString("\n"))
+                if (what.uris.isNotEmpty()) sharedTo = cid to what.uris
+                problem = null
+                page = Page.Chat(cid)
+            })
+        } }
+        photoForward?.let { (from, mid) -> account?.let { acc ->
+            io.github.veritasx1.lichat.ui.ForwardSheet(acc, from, onCancel = { photoForward = null }, onPick = { cid ->
+                photoForward = null
+                uploadWork({ acc.forward(from, mid, cid) }) { _, error -> problem = error; Hub.changed() }
+            })
+        } }
         sendingContact?.let { link -> account?.let { acc ->
             io.github.veritasx1.lichat.ui.ForwardSheet(acc, "", title = "Kontakt senden an", without = Account.parseContactUri(link)?.second, onCancel = { sendingContact = null }, onPick = { cid ->
                 sendingContact = null

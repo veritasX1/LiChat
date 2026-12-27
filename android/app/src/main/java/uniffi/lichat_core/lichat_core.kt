@@ -695,11 +695,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_func_new_request_key(
     ): Int
+    external fun uniffi_lichat_core_checksum_func_open_file(
+    ): Int
     external fun uniffi_lichat_core_checksum_func_open_request(
     ): Int
     external fun uniffi_lichat_core_checksum_func_rundruf_klang(
     ): Int
     external fun uniffi_lichat_core_checksum_func_rundruf_platz(
+    ): Int
+    external fun uniffi_lichat_core_checksum_func_seal_file(
     ): Int
     external fun uniffi_lichat_core_checksum_func_seal_request(
     ): Int
@@ -1033,12 +1037,16 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_new_request_key(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_open_file(`source`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`sha256`: RustBuffer.ByValue,`aad`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
     external fun uniffi_lichat_core_fn_func_open_request(`privateKey`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_rundruf_klang(`paket`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_rundruf_platz(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    external fun uniffi_lichat_core_fn_func_seal_file(`source`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`aad`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_seal_request(`publicKey`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,`plain`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_ton_senden(`link`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1192,6 +1200,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_func_new_request_key() and 0xFFFF) != 34519) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_func_open_file() and 0xFFFF) != 62143) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_func_open_request() and 0xFFFF) != 28704) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1199,6 +1210,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_func_rundruf_platz() and 0xFFFF) != 27013) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_func_seal_file() and 0xFFFF) != 20800) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_func_seal_request() and 0xFFFF) != 28114) {
@@ -5309,6 +5323,86 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
 
 
 
+
+
+/**
+ * Large attachments through files (datei.rs).
+ */
+sealed class DateiException: kotlin.Exception() {
+    
+    class Altered(
+        ) : DateiException() {
+        override val message
+            get() = ""
+    }
+    
+    class Storage(
+        
+        val `reason`: kotlin.String
+        ) : DateiException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<DateiException> {
+        override fun lift(error_buf: RustBuffer.ByValue): DateiException = FfiConverterTypeDateiError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDateiError : FfiConverterRustBuffer<DateiException> {
+    override fun read(buf: ByteBuffer): DateiException {
+        
+
+        return when(buf.getInt()) {
+            1 -> DateiException.Altered()
+            2 -> DateiException.Storage(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: DateiException): ULong {
+        return when(value) {
+            is DateiException.Altered -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is DateiException.Storage -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: DateiException, buf: ByteBuffer) {
+        when(value) {
+            is DateiException.Altered -> {
+                buf.putInt(1)
+                Unit
+            }
+            is DateiException.Storage -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
 /**
  * What a Meshtastic radio has to say.
  */
@@ -6699,6 +6793,25 @@ public object FfiConverterSequenceTypeGesehen: FfiConverterRustBuffer<List<Geseh
     }
     
 
+        /**
+         * [source] opened into [target], which stays only if the whole file is genuine; its size.
+         */
+    @Throws(DateiException::class) fun `openFile`(`source`: kotlin.String, `target`: kotlin.String, `key`: kotlin.ByteArray, `sha256`: kotlin.ByteArray, `aad`: kotlin.ByteArray): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_open_file(
+    
+        
+        FfiConverterString.lower(`source`),
+        FfiConverterString.lower(`target`),
+        FfiConverterByteArray.lower(`key`),
+        FfiConverterByteArray.lower(`sha256`),
+        FfiConverterByteArray.lower(`aad`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `openRequest`(`privateKey`: kotlin.ByteArray, `to`: kotlin.String, `sealed`: kotlin.ByteArray): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCallWithError(CoreException) { _status ->
@@ -6735,6 +6848,25 @@ public object FfiConverterSequenceTypeGesehen: FfiConverterRustBuffer<List<Geseh
     UniffiLib.uniffi_lichat_core_fn_func_rundruf_platz(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * [source] sealed into [target]; the SHA-256 of the sealed file.
+         */
+    @Throws(DateiException::class) fun `sealFile`(`source`: kotlin.String, `target`: kotlin.String, `key`: kotlin.ByteArray, `nonce`: kotlin.ByteArray, `aad`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_seal_file(
+    
+        
+        FfiConverterString.lower(`source`),
+        FfiConverterString.lower(`target`),
+        FfiConverterByteArray.lower(`key`),
+        FfiConverterByteArray.lower(`nonce`),
+        FfiConverterByteArray.lower(`aad`),_status)
 }
     )
     }

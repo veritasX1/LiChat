@@ -89,7 +89,8 @@ import kotlin.math.min
  * One photo in the viewer: a chat photo by its attachment [info] (loaded when its page shows), or plain [bytes]
  * (a profile picture). [von] and [zeit] go into the bar on top, like Messages.
  */
-class Foto(val info: JSONObject? = null, val bytes: ByteArray? = null, val von: String = "", val zeit: Long = 0) {
+class Foto(val info: JSONObject? = null, val bytes: ByteArray? = null, val von: String = "", val zeit: Long = 0,
+           val nachricht: JSONObject? = null) {
     val schluessel: String = info?.optString("id") ?: bytes.hashCode().toString()
 }
 
@@ -99,7 +100,7 @@ fun fotosAus(messages: List<JSONObject>, geoeffnet: String = "", name: (String) 
     val info = m.optJSONObject("anhang") ?: return@mapNotNull null
     if (info.optString("art") != "bild" || info.optBoolean("einmal") || m.optBoolean("einmal")) return@mapNotNull null
     if (info.optBoolean("geheim") && info.optString("id") != geoeffnet) return@mapNotNull null
-    Foto(info, von = name(m.optString("from")), zeit = m.optLong("at"))
+    Foto(info, von = name(m.optString("from")), zeit = m.optLong("at"), nachricht = m)
 }.sortedBy { it.zeit }
 
 /** Kept for the profile picture: one photo, no share bar. */
@@ -113,11 +114,14 @@ private const val DOPPELTIPP_ZOOM = 2.5f
 /**
  * Card 8abf9eea (Olaf 18.12.: „Fotos im Vollbild nicht zoombar“), after the photo view of iOS Messages:
  * pinch and double tap zoom, a zoomed photo pans; a tap shows or hides the bars (it no longer closes); a swipe down
- * closes, left/right goes through the conversation's photos; on top sender and time, below Teilen and Sichern.
+ * closes, left/right goes through the conversation's photos; on top sender and time, below Teilen, Weiterleiten, Antworten
+ * and Sichern (c9aeff7c). What the sender protected is neither shared nor passed on, as in the message menu.
  * Saving only on that tap (Signal: nothing into the gallery without consent); one-time pictures never come here.
  */
 @Composable
-fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray)?, aktionen: Boolean = true, onClose: () -> Unit) {
+fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray)?, aktionen: Boolean = true,
+                antworten: ((JSONObject) -> Unit)? = null, weiterleiten: ((JSONObject) -> Unit)? = null, darfWeiter: (JSONObject) -> Boolean = { true },
+                onClose: () -> Unit) {
     val colors = palette()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -172,12 +176,16 @@ fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray
             modifier = Modifier.align(Alignment.BottomCenter)) {
             Row(Modifier.fillMaxWidth().background(colors.background.copy(alpha = 0.92f)).windowInsetsPadding(WindowInsets.navigationBars).height(50.dp)
                 .padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Knopf(Glyph.Share, "Teilen", colors.accent) {
+                val nachricht = foto.nachricht
+                val weiter = nachricht == null || darfWeiter(nachricht)
+                if (weiter) Knopf(Glyph.Share, "Teilen", colors.accent) {
                     scope.launch {
                         val fehler = runCatching { withContext(Dispatchers.IO) { teilen(context, foto.info, laden) } }.exceptionOrNull()
                         if (fehler != null) hinweis = "Teilen nicht möglich"
                     }
                 }
+                if (weiter && nachricht != null && weiterleiten != null) Knopf(Glyph.Forward, "Weiterleiten", colors.accent) { weiterleiten(nachricht) }
+                if (nachricht != null && antworten != null) Knopf(Glyph.Reply, "Antworten", colors.accent) { antworten(nachricht) }
                 Knopf(Glyph.Save, "In Fotos sichern", colors.accent) {
                     scope.launch {
                         hinweis = if (runCatching { withContext(Dispatchers.IO) { sichern(context, foto.info, laden(foto.info)) } }.isSuccess)

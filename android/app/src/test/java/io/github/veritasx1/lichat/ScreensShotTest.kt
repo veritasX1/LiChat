@@ -134,6 +134,36 @@ httpd.serve_forever()
         if (out != null) captureScreenRoboImage("$out/$name.png")
     }
 
+    /** Michelle 27.12.: „Zurück“ over the open message menu closed the whole conversation. One step at a time. */
+    @Test
+    fun backClosesTheMenuFirst() {
+        var page: Page by androidx.compose.runtime.mutableStateOf(Page.Chat(cid))
+        var back: androidx.activity.OnBackPressedDispatcher? = null
+        compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            Navigation(page, onBack = { page = it }) { p -> if (p is Page.Chat) ChatScreen(erika, p.cid, 0, null, {}, {}, { _, _ -> }) }
+        } }
+        fun menu() = compose.onAllNodesWithContentDescription("Menü schließen").fetchSemanticsNodes().size
+        fun emoji() = compose.onAllNodesWithContentDescription("Anderes Emoji").fetchSemanticsNodes().size
+        fun goBack() { compose.runOnUiThread { back!!.onBackPressed() }; compose.waitForIdle() }
+        val text = "Ja, gern! Ich bringe Kartoffelsalat mit."
+        compose.waitForIdle()
+        compose.onAllNodesWithText(text)[0].performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertEquals(1, menu())
+        compose.onNodeWithContentDescription("Anderes Emoji").performClick()
+        compose.waitForIdle()
+        assertEquals("die Emoji-Auswahl ist offen", 0, emoji())
+        goBack()
+        assertEquals("zurück im Menü", 1, emoji())
+        assertEquals(Page.Chat(cid), page)
+        goBack()
+        assertEquals("das Menü ist zu", 0, menu())
+        assertEquals("das Gespräch bleibt", Page.Chat(cid), page)
+        goBack()
+        assertEquals(Page.List, page)
+    }
+
     @Test
     fun list() = shot("1-liste") { ChatList(erika, 0, mapOf(group to 1), null, false, {}, {}, {}, {}) }
 

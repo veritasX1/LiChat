@@ -41,6 +41,9 @@ object Hub {
     @Volatile var openChat: String? = null
     @Volatile var visible = false
 
+    /** LiChat was opened or something is sent: a pause after an error ends now, not after up to a minute. */
+    fun lookAgain() { if (!connected.value) account?.standing?.invoke() }
+
     fun folder(context: Context) = File(context.filesDir, "konto")
 
     fun open(context: Context, vault: KeyVault = KeyVault.Keystore): Account? {
@@ -190,6 +193,7 @@ class LiChatService : Service() {
 
     companion object {
         const val WAIT_S = 50
+        const val SEEN_PAUSE = 5_000L
 
         fun start(context: Context) {
             if (Hub.open(context) == null) return
@@ -259,7 +263,9 @@ class LiChatService : Service() {
             // someone got through while this waits: go on at once
             account.standing = { synchronized(wake) { networkCame = true; wake.notifyAll() } }
             try {
-                val news = account.fetch(WAIT_S)
+                // First without waiting: connected at once, and what was left lying goes out now – not after the
+                // server's 50 s without news (Michelle 27.12.).
+                val news = account.fetch(if (Hub.connected.value) WAIT_S else 0)
                 if (!Hub.connected.value) {
                     connectedSince = System.currentTimeMillis()
                     setConnected(true)
@@ -277,7 +283,8 @@ class LiChatService : Service() {
                 // The raw cause (address, port) only in the test build's log, never on the screen (8e7a493b).
                 if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) Log.w("LiChat", "Verbindung: ${(e as? LiChatException)?.detail ?: e}")
                 synchronized(wake) {
-                    if (!networkCame) wake.wait(pause)
+                    // Someone looks at LiChat: never longer than 5 s; in the background up to a minute (battery).
+                    if (!networkCame) wake.wait(if (Hub.visible) minOf(pause, SEEN_PAUSE) else pause)
                     if (networkCame) { networkCame = false; pause = 1_000L } else pause = minOf(pause * 2, 60_000L)
                 }
             }

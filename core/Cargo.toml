@@ -8,7 +8,7 @@ crate-type = ["lib", "cdylib"]
 
 [features]
 # „Koppeln per Ton“ (card 327fac86): links as sound, ggwave/
-ton = ["dep:cc", "dep:sha2"]
+ton = ["dep:cc"]
 default = ["ton"]      # sound_sign() needs it: the crate does not build without
 python = ["dep:pyo3", "ton"]
 # Android (Kotlin via uniffi): cargo ndk -t arm64-v8a build --release --features mobile
@@ -23,7 +23,9 @@ required-features = ["bindgen"]
 
 [dependencies]
 aes-gcm = "0.10"
-sha2 = { version = "0.10", optional = true }
+ctr = "0.9"
+ghash = "0.5"
+sha2 = "0.10"
 openmls = "0.9.1"
 openmls_basic_credential = "0.6.0"
 openmls_rust_crypto = "0.6.0"

@@ -1048,6 +1048,15 @@ class MessageActions(Base):
         self.assertTrue(all(m.get("weitergeleitet") for m in erna.chats[alone]["messages"][-2:]))
         self.assertNotEqual(erna.chats[alone]["messages"][-1]["anhang"]["id"], file["anhang"]["id"], "neu hochgeladen")
         self.assertEqual(erna.open_attachment(erna.chats[alone]["messages"][-1]["anhang"]), b"Kohle 3 kg")
+        # a secret picture stays one for whoever gets it next (Michelle 27.12.: it arrived open)
+        photo = test_image(self.root / "geheim.jpg", size=(800, 600)).read_bytes()
+        bernd.send_attachment(group, photo, "IMG.jpg", "image/jpeg", "bild", secret=True)
+        bernd.send_attachment(group, photo, "IMG.jpg", "image/jpeg", "bild")
+        erika.fetch()
+        for m in erika.chats[group]["messages"][-2:]:
+            erika.forward(group, m["mid"], alone)
+        erna.fetch()
+        self.assertEqual([bool(m["anhang"].get("geheim")) for m in erna.chats[alone]["messages"][-2:]], [True, False])
         # protected by the sender: nobody else forwards it
         bernd.set_protected(group, True)
         bernd.send(group, "Nur für euch")
@@ -1353,6 +1362,22 @@ class MacPoints(Base):
         erika.send(cid, "Hi Bernd")
         self.assertEqual(erika.filtered("bekannt"), [cid])
         self.assertEqual(erika.filtered("unbekannt"), [other])
+
+    def test_deleted_words(self):
+        """„Zuletzt gelöscht“ names what is gone, not the last message still there."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        for text in ("Eins", "Zwei", "Drei"):
+            erika.send(cid, text)
+        mids = [m["mid"] for m in erika.chats[cid]["messages"] if m.get("text") in ("Eins", "Zwei", "Drei")]
+        erika.delete_message(cid, mids[0])
+        self.assertEqual(erika.deleted_words(cid)[1], "Gelöscht: Du: Eins")
+        erika.find_message(cid, mids[0])["geloescht"] = 5000
+        erika.delete_message(cid, mids[1])
+        self.assertEqual(erika.deleted_words(cid)[1], "2 Nachrichten gelöscht, zuletzt: Du: Zwei")
+        erika.restore(cid)
+        erika.delete_chat(cid)
+        self.assertEqual(erika.deleted_words(cid)[1], "Ganze Unterhaltung, 3 Nachrichten")
 
     def test_recently_deleted(self):
         erika, bernd = self.person("erika"), self.person("bernd")

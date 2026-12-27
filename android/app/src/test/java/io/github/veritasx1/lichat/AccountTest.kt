@@ -236,6 +236,75 @@ httpd.serve_forever()
         assertFalse(File(bernd.folder, "x/Plan.pdf").exists())
     }
 
+    /** 52726d8e: a big file never in memory as a whole – sent, opened and forwarded through files; progress from the first tap. */
+    @Test
+    fun bigFilesPieceByPiece() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd"))
+        bernd.fetch()
+        val source = File(root, "gross.bin")
+        val random = java.util.Random(3)
+        source.outputStream().use { out -> repeat(67) { out.write(ByteArray(1_000_000).also { b -> random.nextBytes(b) }) } }
+        fun sum(file: File) = java.security.MessageDigest.getInstance("SHA-256").let { d ->
+            file.inputStream().use { i -> val b = ByteArray(65536); while (true) { val n = i.read(b); if (n < 0) break; d.update(b, 0, n) } }; d.digest().toList() }
+        val sent = mutableListOf<Float>()
+        erika.sendFile(cid, source, "Karte.apk", "application/vnd.android.package-archive", "datei", changed = { erika.uploads.values.firstOrNull()?.let { sent.add(it) } })
+        assertTrue(sent.first() == 0f && sent.last() == 1f && sent.size in 5..40)
+        val news = bernd.fetch().single { it.attachment != null }
+        val info = news.attachment!!
+        assertEquals(67_000_000L, info.getLong("groesse"))
+        val shares = mutableListOf<Float>()
+        val out = File(bernd.folder, "geoeffnet-test/Karte.apk")
+        var again: Boolean? = null
+        assertTrue(bernd.openAttachmentTo(info, out) {
+            bernd.openings[info.getString("id")]?.let { shares.add(it) }
+            assertFalse("erst nach der Prüfung da", out.exists() && bernd.openings.isNotEmpty() && shares.last() < 0.95f)
+            if (again == null) again = bernd.openAttachmentTo(info, out)         // a second tap meanwhile
+        })
+        assertEquals(false, again)
+        assertEquals(0f, shares.first(), 0f)
+        assertTrue(shares.size > 5 && shares.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue(bernd.openings.isEmpty())
+        assertEquals(sum(source), sum(out))
+        // on: opened and sealed anew, nothing plain left behind
+        val mid = bernd.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getString("mid")
+        bernd.forward(cid, mid, cid)
+        val back = erika.fetch().single { it.attachment != null }.attachment!!
+        assertTrue(back.getString("schluessel") != info.getString("schluessel"))
+        val home = File(erika.folder, "geoeffnet-test/zurueck.apk")
+        erika.openAttachmentTo(back, home)
+        assertEquals(sum(source), sum(home))
+        assertTrue(File(bernd.folder, "anhaenge").list()!!.none { it.endsWith(".tmp") })
+        assertTrue(File(bernd.folder, io.github.veritasx1.lichat.core.PLAIN).list()!!.isEmpty())
+        // altered: nothing is there, not even a piece
+        val kept = File(erika.folder, "anhaenge/" + back.getString("id"))
+        java.io.RandomAccessFile(kept, "rw").use { it.seek(40_000_000); val b = it.read(); it.seek(40_000_000); it.write(b xor 1) }
+        home.delete()
+        val error = runCatching { erika.openAttachmentTo(back, home) }.exceptionOrNull()
+        assertEquals("Anhang beschädigt oder verändert", error?.message)
+        assertTrue(!home.exists() && !File(home.path + ".tmp").exists() && !kept.exists() && erika.openings.isEmpty())
+        erika.openAttachmentTo(back, home)            // fetched anew
+        assertEquals(sum(source), sum(home))
+    }
+
+    /** „Zuletzt gelöscht“ names what is gone, not the last message still there. */
+    @Test
+    fun deletedWordsNameTheDeleted() {
+        val erika = person("erika"); person("bernd")
+        val cid = erika.start(listOf("bernd"))
+        for (text in listOf("Eins", "Zwei", "Drei")) erika.send(cid, text)
+        val mids = erika.chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+            .filter { it.optString("text") in listOf("Eins", "Zwei", "Drei") }.map { it.getString("mid") }
+        erika.deleteMessage(cid, mids[0])
+        assertEquals("Gelöscht: Du: Eins", erika.deletedWords(cid).second)
+        erika.findMessage(cid, mids[0])!!.put("geloescht", 5000L)
+        erika.deleteMessage(cid, mids[1])
+        assertEquals("2 Nachrichten gelöscht, zuletzt: Du: Zwei", erika.deletedWords(cid).second)
+        erika.restore(cid)
+        erika.deleteChat(cid)
+        assertEquals("Ganze Unterhaltung, 3 Nachrichten", erika.deletedWords(cid).second)
+    }
+
     @Test
     fun attachmentFromUbuntu() {
         val erika = person("erika")
@@ -757,6 +826,9 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         again.setDraftPhotos(b, listOf(Account.DraftPhoto(photo)))
         again.deleteChat(b)
         assertEquals("ein gelöschtes Gespräch nimmt seine Fotos mit", 0, again.draftPhotos(b).size)
+        again.setDraft(b, "Angefangen")
+        again.purge(b)
+        assertEquals("endgültig gelöscht: auch der Entwurf", "", again.draft(b))
     }
 
     /** Michelle 4da136eb: someone taken out of a group stays in „known people“; an unknown name leaves the group as it was. */
@@ -1087,6 +1159,12 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         assertTrue(got.all { it.optBoolean("weitergeleitet") })
         assertTrue("neu hochgeladen", got[1].getJSONObject("anhang").getString("id") != file.getJSONObject("anhang").getString("id"))
         assertEquals("Kohle 3 kg", String(erna.openAttachment(got[1].getJSONObject("anhang"))))
+        // a secret picture stays one for whoever gets it next (Michelle 27.12.: it arrived open)
+        for (hidden in listOf(true, false)) bernd.sendAttachment(group, byteArrayOf(1, 2, 3), "IMG.jpg", "image/jpeg", "bild", preview = byteArrayOf(4), secret = hidden)
+        erika.fetch()
+        for (i in 2 downTo 1) erika.forward(group, list.getJSONObject(list.length() - i).getString("mid"), alone)
+        erna.fetch()
+        assertEquals(listOf(true, false), erna.chat(alone).getJSONArray("messages").let { a -> (a.length() - 2 until a.length()).map { a.getJSONObject(it).getJSONObject("anhang").optBoolean("geheim") } })
         bernd.setProtected(group, true)
         bernd.send(group, "Nur für euch")
         erika.fetch()

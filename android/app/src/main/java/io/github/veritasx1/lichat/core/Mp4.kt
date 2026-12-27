@@ -42,6 +42,35 @@ object Mp4 {
         return out.toByteArray()
     }
 
+    /** The same in the file itself. Only what is not the samples (mdat) is ever in memory: MediaMuxer writes the samples
+     *  first and moov behind them, or reserves its place in front – then the metadata becomes free space, nothing moves. */
+    fun withoutMetadata(file: java.io.File) {
+        java.io.RandomAccessFile(file, "rw").use { f ->
+            var at = 0L
+            while (at + 8 <= f.length()) {
+                f.seek(at)
+                var size = f.readInt().toLong() and 0xffffffffL
+                val type = ByteArray(4).also { f.readFully(it) }.toString(Charsets.ISO_8859_1)
+                if (size == 1L) size = f.readLong()
+                if (size == 0L) size = f.length() - at
+                if (size < 8 || at + size > f.length()) throw IllegalArgumentException("MP4 kaputt bei $type")
+                if (type == "moov") {
+                    if (size > 64 shl 20) throw IllegalArgumentException("moov zu groß")
+                    val moov = ByteArray(size.toInt())
+                    f.seek(at); f.readFully(moov)
+                    val cleaned = rewrite(moov, boxes(moov, 0, moov.size).first())
+                    val left = moov.size - cleaned.size
+                    if (left > 0) {
+                        // every box dropped was at least 8 bytes long: the rest is a box of its own, „free“ and all zeros
+                        f.seek(at); f.write(cleaned)
+                        f.write(ByteBuffer.allocate(left).putInt(left).put("free".toByteArray(Charsets.ISO_8859_1)).array())
+                    }
+                }
+                at += size
+            }
+        }
+    }
+
     /** A container box without its udta/meta children (recursively); other boxes are copied byte for byte. */
     private fun rewrite(data: ByteArray, box: Box): ByteArray {
         if (box.type !in CONTAINERS) return data.copyOfRange(box.start, box.start + box.size)

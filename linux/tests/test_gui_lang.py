@@ -10,6 +10,8 @@ switch between chats. Measures and checks the real window against a real server 
     LICHAT_LANG=<n> other lengths, LICHAT_PROFIL=1 where the time goes.
     Measured 19.12. (MacBook, 700 messages, Broadway): a new message in the open chat 2.4–4.3 s → 0.08–0.16 s; the list
     470 → 2 ms; opening 3.7 s → 0.2–0.3 s.
+    27.12.: long texts too, and what comes after the build – the standstill until everything is laid out and drawn. 2500
+    messages, every other of 520 characters: a tick 1.0 s → 20 ms, after scrolling far up 3.7 s → 20 ms.
 """
 
 import os
@@ -37,7 +39,7 @@ from lichat import app as app_module  # noqa: E402
 from lichat.account import Account  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
-LONG = int(os.environ.get("LICHAT_LANG", "700"))
+LONG = int(os.environ.get("LICHAT_LANG", "2500"))
 
 
 class Threading(ThreadingMixIn, WSGIServer):
@@ -97,6 +99,23 @@ def timed(label, action):
     return ms
 
 
+def standstill(label, action):
+    """The longest time the window does not answer: the action itself and every piece of work after it."""
+    context = GLib.MainContext.default()
+    start = quiet = time.perf_counter()
+    action()
+    worst = time.perf_counter() - start
+    while time.perf_counter() - quiet < 0.25 and time.perf_counter() - start < 10:
+        begin = time.perf_counter()
+        if context.iteration(False):
+            worst = max(worst, time.perf_counter() - begin)
+            quiet = time.perf_counter()
+        else:
+            time.sleep(0.001)
+    print(f"{label:<44} {worst * 1000:8.1f} ms Stillstand")
+    return worst * 1000
+
+
 def main():
     headless_only()
     server = create_app(str(Path(SCRATCH) / "server"))
@@ -120,7 +139,7 @@ def main():
         messages = erika.chats[cid]["messages"]
         for n in range(LONG):
             mine = n % 3 == 0
-            messages.append({"from": "erika" if mine else "bernd", "text": f"Testnachricht Nummer {n} – etwas Text, der umbricht. " * (1 + n % 3),
+            messages.append({"from": "erika" if mine else "bernd", "text": f"Testnachricht Nummer {n} – etwas Text, der umbricht. " * (10 if n % 2 else 1 + n % 3),
                              "at": now + n * 600, "mid": f"test{n:05d}", **({"status": "gesendet"} if mine else {})})
         erika.chats[cid]["gelesen_mid"] = messages[-1]["mid"]
         erika.save()
@@ -172,46 +191,70 @@ def main():
     timed("Hin- und zurückwechseln", switch)
     print(f"Ergebnis: öffnen {first:.0f} ms, fetched {min(direct):.0f} ms")
 
-    # Only the last piece is drawn; scrolled to the top the next one comes in and what was read stays in place
+    # Only what is around the place read is drawn; scrolled up it goes on, and nothing jumps
     settle(0.5)
-    drawn = [t for t in texts(window.bubbles) if t and t.startswith("Testnachricht")]
-    assert len(drawn) <= app_module.PAGE, len(drawn)
-    assert not any("Nummer 0 " in t for t in drawn)
-    assert "Frühere Nachrichten laden" in texts(window.bubbles)
     adjustment = window.scroller.get_vadjustment()
+    rows = window.blocks
 
-    def laid_out():
-        # scrolled while GTK still lays the chat out, followed() takes it for a size change
-        return adjustment.get_upper() == window.upper and not window.end_pending and window.from_bottom is None
+    def quick(label, action, limit=100):
+        assert min(standstill(label, action) for _ in range(3)) <= limit, label
+    news = [{"chat": cid, "receipt": True}]
+    count = [0]
 
-    def scroll_to_top():
-        until(laid_out)
-        before = window.start
-        adjustment.set_value(0)
-        try:
-            until(lambda: window.start < before, 5)
-        except AssertionError:
-            raise AssertionError(f"nicht nachgeladen: start {window.start}, Wert {adjustment.get_value()}, "
-                                 f"upper {adjustment.get_upper()}/{window.upper}, stick {window.stick}, "
-                                 f"end_pending {window.end_pending}, from_bottom {window.from_bottom}")
-    scroll_to_top()
-    for _ in range(8):
-        settle(0.1)
-    assert adjustment.get_value() > 300, "an den Anfang gesprungen statt Platz gehalten"
-    # already at the top (no value change): pulling further up still loads – the way the app recovers when a scroll
-    # came during a layout and was taken for a size change
-    until(laid_out)
-    adjustment.set_value(0)
-    settle(0.3)
+    def tick():
+        count[0] += 1
+        mine = [m for m in erika.chats[cid]["messages"] if m["from"] == "erika"][-1]
+        mine["status"] = "gesendet" if count[0] % 2 else "wartet"
+        window.fetched(news)
+
+    def message():
+        count[0] += 1
+        erika.chats[cid]["messages"].append({"from": "bernd", "text": "Noch eine lange Nachricht. " * 20, "at": int(time.time()), "mid": f"lang{count[0]}"})
+        window.fetched(news)
+    kept = {k: w for k, (_s, w) in rows.items()}
+    quick("Ein Haken", tick)
+    changed = [k for k, w in kept.items() if k in window.blocks and window.blocks[k][1] is not w]
+    assert len(changed) == 1, f"mehr als eine Blase neu gebaut: {changed}"
+    quick("Eine neue Nachricht", message)
+    assert window.stick and adjustment.get_value() >= adjustment.get_upper() - adjustment.get_page_size() - 2
+    settle(0.5)
+    assert len(window.blocks) < 150 and not any("Nummer 0 " in t for t in texts(window.bubbles) if t)
+
+    def where():
+        """The first block wholly to be seen, and where it stands in the window."""
+        for key, (_s, widget) in window.blocks.items():
+            ok, bounds = widget.compute_bounds(window.scroller)
+            if ok and bounds.get_y() >= 0:
+                return key, bounds.get_y()
+        raise AssertionError("nichts gezeichnet, wo gelesen wird")
     before = window.start
-    window.scroller.emit("edge-overshot", Gtk.PositionType.TOP)
-    until(lambda: window.start < before)
-    for _round in range(10):
-        if not window.start:
-            break
-        scroll_to_top()
-    assert window.start == 0 and any("Nummer 0 " in t for t in texts(window.bubbles) if t), window.start
-    assert "Frühere Nachrichten laden" not in texts(window.bubbles)
+    for direction in (-1, 1):
+        for step in range(120):
+            key, y = where()
+            adjustment.set_value(adjustment.get_value() + direction * 140)
+            settle(0.05)
+            assert key in window.blocks, "was gelesen wird, ist weg"
+            now = window.blocks[key][1].compute_bounds(window.scroller)[1].get_y()
+            assert abs(now - (y - direction * 140)) <= 2, f"gesprungen: {step}, {y} → {now}, start {window.start}"
+            assert len(window.blocks) < 150, len(window.blocks)
+        if direction < 0:
+            assert window.start < before - 30, window.start
+            key, y = where()
+            quick("Hochgescrollt: ein Haken", tick)
+            quick("Hochgescrollt: eine neue Nachricht", message)
+            assert window.new_pill.get_visible() and not window.stick
+            assert key in window.blocks and abs(window.blocks[key][1].compute_bounds(window.scroller)[1].get_y() - y) <= 2, "der Platz ging verloren"
+    # the scroll bar drawn to the very beginning and into the middle
+    quick("Leiste an den Anfang", lambda: adjustment.set_value(0), 150)
+    until(lambda: window.start == 0 and any("Nummer 0 " in t for t in texts(window.bubbles) if t))
+    adjustment.set_value(adjustment.get_upper() / 2)
+    until(lambda: LONG * 0.3 < window.start < LONG * 0.7)
+    settle(0.5)
+    where()
+    window.to_end()
+    until(lambda: window.stick and window.drawn_to is None and "Noch eine lange" in " ".join(t for t in texts(window.bubbles) if t))
+    settle(0.5)
+    assert adjustment.get_value() >= adjustment.get_upper() - adjustment.get_page_size() - 2
     # an earlier message pinned: a click on the bar goes there, even if it was not drawn
     window.list.select_row(next(r for r in (window.list.get_row_at_index(i) for i in range(5)) if r and r.cid == other))
     settle(0.3)
@@ -222,6 +265,9 @@ def main():
     assert erika.pinned_message(cid)
     window.to_pinned()
     until(lambda: "test00010" in window.bubble_of)
+    settle(0.5)
+    ok, bounds = window.bubble_of["test00010"].compute_bounds(window.scroller)
+    assert ok and 0 <= bounds.get_y() < 120, bounds.get_y()
     print("Stückweise laden: in Ordnung")
     window.stop()
 

@@ -276,7 +276,14 @@ class Server(url: String, var token: String? = null) {
     /** Bytes in, bytes out – the attachments (up to 100 MB, no JSON around them). Going up in 64 KB pieces: [progress]
      *  hears (sent, total) after each, [cancelled] is asked before each (cf647f61). */
     fun raw(method: String, path: String, data: ByteArray? = null, progress: ((Long, Long) -> Unit)? = null,
-            cancelled: () -> Boolean = { false }): ByteArray {
+            cancelled: () -> Boolean = { false }): ByteArray = exchange(method, path, data?.inputStream(), data?.size?.toLong() ?: 0, progress, cancelled)
+
+    /** The same out of a file: a big one is never in memory as a whole (52726d8e). */
+    fun upload(path: String, file: File, progress: ((Long, Long) -> Unit)? = null, cancelled: () -> Boolean = { false }): ByteArray =
+        exchange("PUT", path, file.inputStream(), file.length(), progress, cancelled)
+
+    private fun exchange(method: String, path: String, data: java.io.InputStream?, size: Long, progress: ((Long, Long) -> Unit)?,
+                         cancelled: () -> Boolean): ByteArray {
         val connection = (URI(url + path).toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15_000
@@ -287,15 +294,17 @@ class Server(url: String, var token: String? = null) {
         try {
             if (data != null) {
                 connection.doOutput = true
-                connection.setFixedLengthStreamingMode(data.size)
+                connection.setFixedLengthStreamingMode(size)
                 connection.outputStream.use { out ->
-                    var sent = 0
-                    while (sent < data.size) {
+                    val piece = ByteArray(64 * 1024)
+                    var sent = 0L
+                    while (sent < size) {
                         if (cancelled()) throw UploadCancelled()
-                        val piece = minOf(64 * 1024, data.size - sent)
-                        out.write(data, sent, piece)
-                        sent += piece
-                        progress?.invoke(sent.toLong(), data.size.toLong())
+                        val n = data.read(piece)
+                        if (n < 0) break
+                        out.write(piece, 0, n)
+                        sent += n
+                        progress?.invoke(sent, size)
                     }
                 }
             }
@@ -309,13 +318,14 @@ class Server(url: String, var token: String? = null) {
         } catch (e: java.io.IOException) {
             throw unreachable(e)
         } finally {
+            runCatching { data?.close() }
             connection.disconnect()
         }
     }
 
     /** A big attachment straight into a file (Olaf 12.11.: Erika could not open a 67 MB file – the bytes were held in memory
-     *  several times over). Written as "….tmp" and renamed, readable only by LiChat. */
-    fun download(path: String, to: File) {
+     *  several times over). Written as "….tmp" and renamed, readable only by LiChat. [progress] hears the share, 0…1. */
+    fun download(path: String, to: File, progress: (Float) -> Unit = {}) {
         val connection = (URI(url + path).toURL().openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 120_000
             token?.let { setRequestProperty("Authorization", "Bearer $it") }
@@ -324,7 +334,19 @@ class Server(url: String, var token: String? = null) {
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw saidNo(path, runCatching { JSONObject(connection.errorStream.use { String(it.readBytes()) }).optString("error") }.getOrNull(), code)
-            connection.inputStream.use { input -> tmp.outputStream().use { out -> input.copyTo(out, 256 * 1024); out.fd.sync() } }
+            val all = connection.contentLengthLong
+            connection.inputStream.use { input -> tmp.outputStream().use { out ->
+                val piece = ByteArray(64 * 1024)
+                var had = 0L
+                while (true) {
+                    val n = input.read(piece)
+                    if (n < 0) break
+                    out.write(piece, 0, n)
+                    had += n
+                    if (all > 0) progress((had.toFloat() / all).coerceAtMost(1f))
+                }
+                out.fd.sync()
+            } }
             tmp.setReadable(false, false); tmp.setReadable(true, true)
             if (!tmp.renameTo(to)) throw LiChatException("${to.name} nicht gespeichert")
         } catch (e: java.io.IOException) {
@@ -401,6 +423,9 @@ class NewLink(address: String) {
         return Account.linkNumber(code, username, identity, salt, nonce)
     }
 }
+
+/** The only folder for unencrypted copies in between (in the account's folder); emptied when the process starts. */
+const val PLAIN = "klartext"
 
 class Account(val folder: File, private val key: ByteArray) {
     val info: JSONObject
@@ -1700,6 +1725,19 @@ class Account(val folder: File, private val key: ByteArray) {
     fun deleteMessage(cid: String, mid: String) = synchronized(lock) { findMessage(cid, mid)?.put("geloescht", System.currentTimeMillis() / 1000); save() }
 
     /** Back from „Zuletzt gelöscht“: the conversation (and its messages), or one message. */
+    /** (when, what) „Zuletzt gelöscht“ says about a conversation: which messages are gone, not the last one still there. */
+    fun deletedWords(cid: String): Pair<Long, String> = synchronized(lock) {
+        val chat = chat(cid)
+        if (chat.has("geloescht")) {
+            val count = liveMessagesAll(cid).count { !it.optBoolean("system") }
+            return@synchronized chat.optLong("geloescht") to "Ganze Unterhaltung" + if (count > 0) ", $count Nachricht${if (count > 1) "en" else ""}" else ""
+        }
+        val gone = liveMessagesAll(cid).filter { it.has("geloescht") }.sortedBy { it.optLong("geloescht") }
+        val last = gone.lastOrNull() ?: return@synchronized 0L to ""
+        val said = (if (last.optString("from") == username) "Du: " else "") + describe(last)
+        last.optLong("geloescht") to if (gone.size == 1) "Gelöscht: $said" else "${gone.size} Nachrichten gelöscht, zuletzt: $said"
+    }
+
     fun restore(cid: String, mid: String? = null) = synchronized(lock) {
         if (mid == null) {
             chat(cid).remove("geloescht")
@@ -1718,6 +1756,8 @@ class Account(val folder: File, private val key: ByteArray) {
             val chat = chat(c)
             if (chat.has("geloescht") && mid == null && (cid != null || chat.optLong("geloescht") < limit)) {
                 chat.put("messages", JSONArray()); chat.put("geloescht", 1)
+                for (begun in listOf("entwurf", "entwurf_antwort", "entwurf_zitat")) chat.remove(begun)
+                draftFolder(c).deleteRecursively()               // what was begun there goes too
             }
             val kept = JSONArray()
             for (m in liveMessagesAll(c)) {
@@ -1890,11 +1930,21 @@ class Account(val folder: File, private val key: ByteArray) {
         val message = findMessage(fromCid, mid)?.takeIf { canForward(it) } ?: throw LiChatException("Diese Nachricht lässt sich nicht weiterleiten")
         val info = message.optJSONObject("anhang")
         if (info != null) {
-            val data = openAttachment(info)
             val kind = info.optString("art").takeIf { it in KINDS } ?: "datei"
+            val preview = info.optString("vorschau").takeIf { it.isNotEmpty() }?.let { runCatching { unb64(it) }.getOrNull() }
+            if (kind == "video" || kind == "datei") {          // may be big: through a file (52726d8e)
+                val plain = File(File(folder, PLAIN).apply { mkdirs() }, "weiter-" + newMid())
+                try {
+                    while (!openAttachmentTo(info, plain)) Thread.sleep(200)          // it is being opened for the person right now
+                    return sendFile(toCid, plain, info.optString("name", "Datei"), info.optString("mime", "application/octet-stream"), kind,
+                        preview = preview, caption = message.optString("text"), changed = changed, forwarded = true)
+                } finally { plain.delete() }
+            }
+            val data = openAttachment(info)
             val wave = info.optJSONArray("welle")?.let { w -> (0 until w.length()).map { w.optInt(it) } }
             return sendAttachment(toCid, data, info.optString("name", "Datei"), info.optString("mime", "application/octet-stream"), kind,
-                info.optDouble("dauer").takeIf { !it.isNaN() }, caption = message.optString("text"), wave = wave, changed = changed, forwarded = true,
+                info.optDouble("dauer").takeIf { !it.isNaN() }, preview = preview, secret = kind == "bild" && info.optBoolean("geheim"),         // pixelated there too
+                caption = message.optString("text"), wave = wave, changed = changed, forwarded = true,
                 pack = if (kind == "sticker") info.optJSONObject("paket") else null,
                 effect = if (kind == "sticker") info.optString("effekt").takeIf { it in STICKER_EFFECTS } else null)
         }
@@ -2423,27 +2473,43 @@ class Account(val folder: File, private val key: ByteArray) {
             wave, changed, forwarded, null)
     }
 
-    private fun sendPlain(cid: String, data: ByteArray, name: String, mime: String, kind: String, durationS: Double? = null,
+    /** A video or a file out of [file], sealed piece by piece – 100 MB do not fit into a phone's memory several times (52726d8e). */
+    fun sendFile(cid: String, file: File, name: String, mime: String, kind: String, preview: ByteArray? = null, caption: String = "",
+                 changed: () -> Unit = onChange, forwarded: Boolean = false): JSONObject =
+        sendPlain(cid, null, name, mime, kind, preview = preview, caption = caption, changed = changed, forwarded = forwarded, file = file)
+
+    private fun sendPlain(cid: String, data: ByteArray?, name: String, mime: String, kind: String, durationS: Double? = null,
                           preview: ByteArray? = null, once: Boolean = false, secret: Boolean = false, caption: String = "",
                           album: JSONObject? = null, defer: Boolean = false, wave: List<Int>? = null, changed: () -> Unit = onChange,
-                          forwarded: Boolean = false, pack: JSONObject? = null, effect: String? = null): JSONObject {
+                          forwarded: Boolean = false, pack: JSONObject? = null, effect: String? = null, file: File? = null): JSONObject {
         if (kind !in KINDS) throw LiChatException("unbekannte Art von Anhang")
         if ((once || secret) && kind != "bild") throw LiChatException("Einmal-Ansicht und Verpixeln gibt es nur für Fotos")
         chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException(if (cid == CALLS) "Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." else "$it hat dich aus dem Gespräch entfernt") }
-        if (data.size > ATTACHMENT_MAX) throw LiChatException("Anhang zu groß (höchstens 100 MB)")
+        val size = data?.size?.toLong() ?: file!!.length()
+        if (size > ATTACHMENT_MAX) throw LiChatException("Anhang zu groß (höchstens 100 MB)")
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        cipher.updateAAD(ATTACHMENT_MAGIC)
-        val sealed = nonce + cipher.doFinal(data)
         // The bubble is there at once (cf647f61, like Messages): the sealed bytes wait in the outbox under a local id until
         // they are up – then the server's id replaces it. A one-time picture's preview stays out as before.
         val mid = newMid()
         val local = OUTBOX + mid
-        keepSealed(local, sealed)
-        val info = JSONObject().put("id", local).put("schluessel", b64(key)).put("sha256", sha256(sealed)).put("name", name.take(200))
-            .put("mime", mime.take(100)).put("groesse", data.size).put("art", kind)
+        val sum = if (data != null) {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+            cipher.updateAAD(ATTACHMENT_MAGIC)
+            val sealed = nonce + cipher.doFinal(data)
+            keepSealed(local, sealed)
+            sha256(sealed)
+        } else {
+            val target = File(File(folder, "anhaenge").apply { mkdirs() }, local)
+            val tmp = File(target.parentFile, "$local.tmp")
+            val made = inFiles { uniffi.lichat_core.sealFile(file!!.path, tmp.path, key, nonce, ATTACHMENT_MAGIC) }
+            tmp.setReadable(false, false); tmp.setReadable(true, true)
+            if (!tmp.renameTo(target)) { tmp.delete(); throw LiChatException("Anhang nicht gespeichert") }
+            made.hex()
+        }
+        val info = JSONObject().put("id", local).put("schluessel", b64(key)).put("sha256", sum).put("name", name.take(200))
+            .put("mime", mime.take(100)).put("groesse", size).put("art", kind)
         durationS?.let { info.put("dauer", Math.round(it * 10) / 10.0) }
         // A voice message's real wave (1a682a79, like Signal): ~50 bars 0…31 measured while recording.
         if (kind == "sprache" && !wave.isNullOrEmpty()) info.put("welle", JSONArray(wave.take(WAVE_MAX).map { it.coerceIn(0, 31) }))
@@ -2504,7 +2570,7 @@ class Account(val folder: File, private val key: ByteArray) {
             try {
                 val once = info.optBoolean("einmal")
                 val people = members(cid).count { it != username }.coerceAtLeast(1)
-                val answer = server.raw("PUT", if (once) "/v1/anhaenge?einmal=$people" else "/v1/anhaenge", file.readBytes(),
+                val answer = server.upload(if (once) "/v1/anhaenge?einmal=$people" else "/v1/anhaenge", file,
                     progress = { sent, total ->
                         val share = sent.toFloat() / total
                         if (share - (uploads[mid] ?: 0f) >= 0.04f || sent == total) { uploads[mid] = share; changed() }
@@ -2572,6 +2638,16 @@ class Account(val folder: File, private val key: ByteArray) {
         info.optString("effekt").takeIf { it in STICKER_EFFECTS }?.let { stickers.setEffect(sid, it) }
     }
 
+    /** What the core says about files, in words for the person (never a system text). */
+    private fun <T> inFiles(job: () -> T): T = try { job() } catch (e: uniffi.lichat_core.DateiException.Altered) {
+        throw LiChatException("Anhang beschädigt oder verändert")
+    } catch (e: uniffi.lichat_core.DateiException.Storage) {
+        throw LiChatException("Zu wenig Speicherplatz oder kein Zugriff auf die Datei", detail = e.reason)
+    }
+
+    /** Attachments being fetched and opened now: id → share (0…1). The bubble shows it from the first tap on. */
+    val openings = java.util.concurrent.ConcurrentHashMap<String, Float>()
+
     fun openAttachment(info: JSONObject): ByteArray {
         val id = info.getString("id")
         val local = File(File(folder, "anhaenge"), id)
@@ -2584,35 +2660,29 @@ class Account(val folder: File, private val key: ByteArray) {
         return cipher.doFinal(sealed, 12, sealed.size - 12)
     }
 
-    /** Olaf 12.11.2026 („erika kann nichts aus LiChat herunterladen“, a 67 MB APK): the attachment through files – the sealed
-     *  copy is fetched into a file, checked and decrypted piece by piece into [out]; never the whole file in memory. */
-    fun openAttachmentTo(info: JSONObject, out: File) {
+    /** Olaf 12.11.2026 (a 67 MB APK could not be opened), 52726d8e: the attachment through files, by the core – Android's own
+     *  AES-GCM keeps everything in memory until the end. [out] is there only after the whole file proved genuine.
+     *  False: it is being opened already (a second tap). */
+    fun openAttachmentTo(info: JSONObject, out: File, changed: () -> Unit = onChange): Boolean {
         val id = info.getString("id")
-        val local = File(File(folder, "anhaenge").apply { mkdirs() }, id)
-        if (!local.exists()) server.download(fern.keptAt(info), local)
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(256 * 1024)
-        local.inputStream().use { input -> while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) } }
-        if (digest.digest().hex() != info.getString("sha256")) { local.delete(); throw LiChatException("Anhang beschädigt oder verändert") }
-        val iv = ByteArray(12)
-        local.inputStream().use { if (it.read(iv) != 12) throw LiChatException("Anhang beschädigt oder verändert") }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(unb64(info.getString("schluessel")), "AES"), GCMParameterSpec(128, iv))
-        cipher.updateAAD(ATTACHMENT_MAGIC)
-        out.parentFile?.mkdirs()
-        val tmp = File(out.parentFile, out.name + ".tmp")
+        if (openings.putIfAbsent(id, 0f) != null) return false
+        changed()
+        val tmp = File(out.parentFile?.apply { mkdirs() }, out.name + ".tmp")
         try {
-            local.inputStream().use { input ->
-                input.skip(12)
-                tmp.outputStream().use { o ->
-                    while (true) { val n = input.read(buffer); if (n < 0) break; cipher.update(buffer, 0, n)?.let { o.write(it) } }
-                    o.write(cipher.doFinal())
-                }
+            val local = File(File(folder, "anhaenge").apply { mkdirs() }, id)
+            if (!local.exists()) server.download(fern.keptAt(info), local) { share ->
+                val shown = share * 0.95f                 // the rest: decrypting
+                if (shown - (openings[id] ?: 0f) >= 0.03f) { openings[id] = shown; changed() }
             }
-            if (!tmp.renameTo(out)) throw LiChatException("${out.name} nicht gespeichert")
-        } catch (e: javax.crypto.AEADBadTagException) {
-            throw LiChatException("Anhang beschädigt oder verändert")
-        } finally { tmp.delete() }
+            openings[id] = 0.95f
+            changed()
+            val sum = runCatching { info.getString("sha256").chunked(2).map { it.toInt(16).toByte() }.toByteArray() }
+                .getOrElse { throw LiChatException("Anhang beschädigt oder verändert") }
+            try { inFiles { uniffi.lichat_core.openFile(local.path, tmp.path, unb64(info.getString("schluessel")), sum, ATTACHMENT_MAGIC) } }
+            catch (e: LiChatException) { if (e.detail == null && !local.name.startsWith(OUTBOX)) local.delete(); throw e }     // fetched anew next time
+            if (!tmp.renameTo(out)) throw LiChatException("Anhang nicht gespeichert")
+            return true
+        } finally { tmp.delete(); openings.remove(id); changed() }
     }
 
     /** A one-time picture: "eigen" (I sent it), "neu", "geoeffnet" or "abgelaufen" (14 days unopened); else null. */
