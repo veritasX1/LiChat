@@ -771,6 +771,55 @@ class ApiTest(unittest.TestCase):
             cleaner.join()
         self.assertEqual(broken, [])
 
+    def test_status_ends_after_a_day(self):
+        """7fb41993: not a second longer, counted by this server's clock; the file goes with the next clean-up."""
+        _, erika = self.account("erika")
+        _, bernd = self.account("bernd")
+        self.assertEqual(self.call("GET", "/v1/server")[1]["status"], 1)
+        put = lambda data=b"zu", token=erika: self.raw("PUT", "/v1/anhaenge?status=1", data, token=token)          # noqa: E731
+        answer = json.loads(put()[2])
+        self.assertEqual(answer["zeit"], int(self.clock.now))
+        path, stays = f"/v1/anhaenge/{answer['id']}", json.loads(self.raw("PUT", "/v1/anhaenge", b"Foto", token=erika)[2])["id"]
+        self.clock.now += 86399
+        self.assertEqual(self.raw("GET", path, token=bernd)[2], b"zu")
+        self.clock.now += 1
+        self.assertEqual(self.raw("GET", path, token=bernd)[0], 404)
+        self.app.store.purge()
+        self.assertFalse(self.app.store.attachment_path(answer["id"]).exists())
+        self.assertEqual(self.app.store.db.execute("SELECT (SELECT COUNT(*) FROM befristet), (SELECT COUNT(*) FROM attachments)").fetchone(), (0, 1))
+        self.assertEqual(self.raw("GET", f"/v1/anhaenge/{stays}", token=bernd)[2], b"Foto")
+        self.assertEqual(self.call("GET", "/v1/messages", token=bernd)[1]["zeit"], int(self.clock.now))
+
+    def test_status_deleted_by_its_author_only(self):
+        _, erika = self.account("erika")
+        _, bernd = self.account("bernd")
+        status = json.loads(self.raw("PUT", "/v1/anhaenge?status=1", b"zu", token=erika)[2])["id"]
+        path = f"/v1/anhaenge/{status}"
+        not_mine, nothing = self.call("DELETE", path, token=bernd)[:2], self.call("DELETE", "/v1/anhaenge/" + "0" * 32, token=bernd)[:2]
+        self.assertEqual(not_mine, nothing, "nobody can try ids")
+        self.assertEqual(self.raw("GET", path, token=bernd)[2], b"zu")
+        self.assertEqual(self.call("DELETE", path, token=erika)[0], 200)
+        self.assertEqual(self.raw("GET", path, token=bernd)[0], 404)
+        self.assertFalse(self.app.store.attachment_path(status).exists())
+        self.assertEqual(self.app.store.db.execute("SELECT COUNT(*) FROM befristet").fetchone()[0], 0)
+        self.assertEqual(self.raw("DELETE", path)[0], 401)
+
+    def test_status_has_limits(self):
+        from unittest import mock
+        from lichat_server import store as store_module
+        _, erika = self.account("erika")
+        put = lambda data=b"zu": self.raw("PUT", "/v1/anhaenge?status=1", data, token=erika)          # noqa: E731
+        self.assertEqual(self.raw("PUT", "/v1/anhaenge?status=1", b"", token=erika, length=30 * 1024 * 1024)[0], 413)
+        ids = [json.loads(put()[2])["id"] for _ in range(store_module.STATUS_OPEN)]
+        self.assertEqual(put()[0], 413)
+        self.assertEqual(self.raw("PUT", "/v1/anhaenge", b"Foto", token=erika)[0], 200, "ordinary attachments go on")
+        self.call("DELETE", f"/v1/anhaenge/{ids[0]}", token=erika)
+        self.assertEqual(put()[0], 200)
+        self.clock.now += 86400
+        with mock.patch.object(store_module, "STATUS_ALL", 1000):
+            self.assertEqual((put(b"x" * 800)[0], put(b"x" * 300)[0]), (200, 413))
+        self.assertEqual(list((self.app.store.dir / "anhaenge").glob("*.teil")), [])
+
     def test_attachment_gone_after_30_days_and_with_its_device(self):
         _, erika = self.account("erika")
         _, bernd = self.account("bernd")

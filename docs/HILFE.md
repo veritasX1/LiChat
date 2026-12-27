@@ -151,6 +151,30 @@ dazuschreiben, sie markieren (zeichnen, zuschneiden), als **Einmal-Ansicht** sch
 Auf dem Handy geht auch: Mikrofon gedrückt halten und loslassen. Beim Abspielen springst du mit einem Tipp auf die Welle,
 die Geschwindigkeit wechselt zwischen 1×, 1,5× und 2×.
 
+## Status für 24 Stunden
+
+Ein Text, ein Foto oder ein kurzer Clip, der nach 24 Stunden bei allen wieder verschwindet. Das geht ab 1.0.55, sobald auch dein Server
+aktualisiert ist. Vorher zeigt LiChat die Reihe nicht an.
+
+**Ansehen.** Über den Gesprächen steht eine Reihe mit Bildern. Ein farbiger Ring heißt: Da ist etwas Neues. Auf dem Handy blättert ein Tipp rechts
+weiter und links zurück, Halten hält an, nach unten wischen schließt. Auf Ubuntu blättern die Pfeiltasten, die Leertaste hält an, Esc schließt.
+Eine Antwort landet als normale Nachricht in eurem Einzelgespräch.
+
+**Einen Status einstellen.** Auf das + an deinem Bild tippen, Text schreiben oder „Foto oder Clip …“ wählen, dann „Teilen“. Ein Clip wird auf 30 Sekunden
+gekürzt und verkleinert. Ort und Kameradaten entfernt LiChat.
+
+**Wer ihn sieht.** Beim ersten Mal fragt LiChat danach: alle Personen, mit denen du ein Einzelgespräch hast, alle außer einigen, oder nur bestimmte.
+Die Auswahl gilt, bis du sie änderst, und steht immer neben „Teilen“. Die anderen erfahren nicht, wen du ausgewählt hast.
+
+**Gesehen.** Öffnest du deinen eigenen Status, steht unten, wer ihn gesehen hat. Das geht nur, wenn ihr beide Lesebestätigungen eingeschaltet habt.
+Dort löschst du ihn auch vorzeitig.
+
+**Ausblenden oder ausschalten.** Auf ein Bild in der Reihe lange tippen (Ubuntu: Rechtsklick), dann siehst du von dieser Person keinen Status mehr. Sie erfährt
+davon nichts. Ganz ausschalten: auf dem Handy unter Einstellungen › Status, auf Ubuntu im Menü unter „Status …“. Es gibt für Status keine Mitteilungen
+und keine Töne.
+
+**Bildschirmfotos** kann LiChat nicht verhindern. Teile nur, was die ausgewählten Personen auch behalten dürften.
+
 ## Mit Nachrichten arbeiten
 
 **Lange drücken** auf eine Nachricht (oder zweimal tippen; Ubuntu: Rechtsklick oder Doppelklick):

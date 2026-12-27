@@ -165,6 +165,13 @@ Per Bluetooth kündigt ein Handy auf Empfang eine feste Dienstkennung an und, so
 Nummer sieht, verbindet sich und liest das Paket. Rechner kündigen nichts an, sie schreiben ihren Ruf in den Dienst der Handys. Das Gespräch „Rundruf“
 hat keine MLS-Gruppe und keine Mitglieder. Es ist als verlassen gekennzeichnet, damit jeder Weg über das Netz es ablehnt.
 
+### Status für 24 Stunden
+
+Der Inhalt (Text, Foto oder Clip) liegt einmal auf dem Server, mit einem eigenen Schlüssel verschlossen (AES-256-GCM) und auf eine von zehn Größen
+aufgefüllt. Den Schlüssel bekommt jede ausgewählte Person einzeln über das bestehende Einzelgespräch. Eine Gruppe entsteht nicht, und kein Paket sagt, wer den Status
+noch bekommt. Die 24 Stunden zählt der Server. Solange eine App seine Zeit seit dem Start nicht gehört hat, blendet sie Abgelaufenes nur aus und vergisst
+keinen Löschauftrag. Clips verkleinert das Gerät selbst: Android mit Media3, Ubuntu mit ffmpeg. Einzelheiten stehen in [STATUS.md](STATUS.md).
+
 ## Schutz vor Missbrauch
 - Key-Packages: höchstens ein Abruf-Kontingent je Abrufer und Stunde (danach 429), dazu ein MLS-Last-Resort-Package,
   damit niemand den Vorrat eines Geräts leeren kann.

@@ -253,6 +253,10 @@ kbd { font-size: 0.85em; padding: 2px 7px; border-radius: 6px; border: 1px solid
 .docs nav.toc a { display: block; padding: 5px 10px; border-radius: 8px; color: var(--text); opacity: 0.8; }
 .docs nav.toc a:hover { background: var(--accent-soft); text-decoration: none; opacity: 1; }
 .docs nav.toc a.active { background: var(--accent-soft); color: var(--accent-text); opacity: 1; font-weight: 600; }
+.docs article { min-width: 0; overflow-wrap: anywhere; }     /* long lines scroll in their own box, never the page */
+.docs article pre, .docs article table { display: block; max-width: 100%; overflow-x: auto; }
+.docs article pre { overflow-wrap: normal; margin: 14px 0; padding: 12px 16px; font-size: 14.5px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.docs article table { overflow-wrap: break-word; }
 .docs article h1 { font-size: clamp(38px, 5vw, 56px); margin-bottom: 14px; }
 .docs article > .lead { margin-bottom: 40px; }
 .docs article section { padding: 34px 0 30px; border-top: 1px solid var(--line); }

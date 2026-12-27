@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.53/LiChat-1.0.53.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.53<br>
-  <sub>SHA-256 670636b17f5c618d23ed8aad5bf7e04fc0e5c0df35f61eccb6482fc433f2a3f3</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.53"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.53<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.55/LiChat-1.0.55.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.55<br>
+  <sub>SHA-256 2fa0582067784071bedf60483bd6d9b8f5444db2fb7c069ae2a8fce3f8108ffb</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.55"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.55<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -40,6 +40,7 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 - **Schreiben wie gewohnt:** fett, kursiv, durchgestrichen, Code, Zitate und Listen. Unsichtbare Tinte für Spoiler, Effekte wie Konfetti oder Feuerwerk, lautlos oder später senden.
 - **Fotos wie in iOS Nachrichten:** Alben, Bildansicht mit Zoom und Wischen, Teilen und Sichern. Wahlweise in hoher Qualität bis 4096 Pixel. Ort und Kameradaten werden vor dem Senden entfernt.
 - **Sprachnachrichten** mit Welle, vorher anhören, abspielen in 1×, 1,5× oder 2×.
+- **Status für 24 Stunden:** Text, Foto oder kurzer Clip. Du wählst, wer ihn sieht. Danach löscht ihn auch der Server.
 - **Lange drücken:** reagieren, antworten, weiterleiten, anheften, bearbeiten (15 Minuten) und widerrufen (2 Minuten).
 - **Gruppen** mit Namen, Bild und @Erwähnungen.
 - **Einladen per QR-Code:** Wer neu ist, scannt den Code und gibt nur noch seinen Namen ein.

@@ -73,11 +73,11 @@ class Addresses:
         if time.time() - self._address_asked > ASK_S:
             try:
                 about = self.server.call("GET", "/v1/server")
-                address, others = about.get("adresse"), about.get("verbund") == 1
+                address, others, status = about.get("adresse"), about.get("verbund") == 1, about.get("status") == 1
             except LiChatError as error:
                 if not refused(error):
                     raise
-                address, others = None, False                 # an older server
+                address, others, status = None, False, False                 # an older server
             if not isinstance(address, str) or not re.fullmatch(r"[a-z0-9.-]{3,253}", address):
                 address = None
             self._address_asked = time.time()
@@ -85,6 +85,9 @@ class Addresses:
             with self.lock:
                 if others != bool(self.profiles.get("verbund")):
                     self.profiles["verbund"] = others
+                    self.save()
+                if status != bool(self.profiles.get("status_server")):
+                    self.profiles["status_server"] = status
                     self.save()
                 if address and not home:
                     self.device.set_home(address)      # ValueError: not an address

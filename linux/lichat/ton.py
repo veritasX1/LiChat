@@ -18,8 +18,9 @@ except ImportError:
     import lichat_core
 
 CAPS = "audio/x-raw,format=S16LE,rate=48000,channels=1,layout=interleaved"
-SOURCE = os.environ.get("LICHAT_MIKROFON", "autoaudiosrc")
-SINK = os.environ.get("LICHAT_LAUTSPRECHER", "autoaudiosink")
+# named, not looked for: see player.py
+SOURCE = os.environ.get("LICHAT_MIKROFON", "pulsesrc")
+SINK = os.environ.get("LICHAT_LAUTSPRECHER", "pulsesink")
 LISTEN_S = 60
 QUIET = bytes(48000 // 5 * 2)          # a loudspeaker that wakes up swallows the first moment
 

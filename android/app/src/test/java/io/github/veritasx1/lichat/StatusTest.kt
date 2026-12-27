@@ -1,0 +1,467 @@
+package io.github.veritasx1.lichat
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.core.KeyVault
+import io.github.veritasx1.lichat.core.LiChatException
+import io.github.veritasx1.lichat.core.NewLink
+import io.github.veritasx1.lichat.core.STATUS_OPEN_EACH
+import io.github.veritasx1.lichat.core.StatusChoice
+import io.github.veritasx1.lichat.core.b64
+import io.github.veritasx1.lichat.core.readStatus
+import io.github.veritasx1.lichat.core.sealStatus
+import io.github.veritasx1.lichat.core.unb64
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.BufferedReader
+import java.io.File
+import java.nio.file.Files
+
+/** Status for 24 hours (core/Status.kt, 7fb41993, docs/STATUS.md) – the twin of linux/tests/test_status.py. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class StatusTest {
+    private lateinit var server: Process
+    private lateinit var said: BufferedReader
+    private val url = mutableMapOf<String, String>()
+    private val root: File = Files.createTempDirectory("lichat-status").toFile()
+    private val repo = File(System.getProperty("lichat.server")).parentFile
+    private val a = "a.example"
+    private val b = "b.example"
+    private val day = 24 * 3600
+
+    @Before
+    fun start() {
+        // Two servers in one process, both with a clock of their own; a line on its input is run there. „ubuntu“: the other app's own file.
+        val script = """
+import sys, threading, time, types, base64, hashlib, json
+sys.path[:0] = ["${File(repo, "server").absolutePath}", "${File(repo, "linux").absolutePath}"]
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
+from lichat_server import app as module
+class T(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+class Q(WSGIRequestHandler):
+    def log_message(self, *a): pass
+apps, ports, ahead, asked = {}, {}, [0], []
+def ubuntu():
+    import lichat
+    lichat.lichat_core = sys.modules["lichat.lichat_core"] = types.ModuleType("lichat_core")
+    from lichat import account, status
+    return status
+def there(sealed, key):
+    sealed = base64.b64decode(sealed)
+    got = ubuntu().read_status(sealed, {"groesse": len(sealed), "sha256": hashlib.sha256(sealed).hexdigest(), "schluessel": key})
+    return json.dumps({**got, "daten": base64.b64encode(got["daten"]).decode()})
+def back():
+    sealed, key = ubuntu().seal_status({"text": "Grüße 🎂", "stil": "blau", "art": "clip", "laenge": 12, "dauer": 3.5}, b"\0\0\0\x0cftypisom")
+    return " ".join(base64.b64encode(x).decode() for x in (sealed, key))
+def on(address):
+    def front(e, s):
+        asked.append(e["REQUEST_METHOD"] + " " + e["PATH_INFO"])
+        return apps[address](e, s)
+    http = make_server("127.0.0.1", 0, front, server_class=T, handler_class=Q)
+    ports[address] = http.server_port
+    threading.Thread(target=http.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+for address in ("$a", "$b"): on(address)
+places = " ".join(f"{a}=http://127.0.0.1:{p}" for a, p in ports.items())
+for address in ports:
+    apps[address] = module.create_app("${root.absolutePath}/" + address, address=address, federation={"LICHAT_VERBUND": "alle", "LICHAT_VERBUND_TESTZIELE": places})
+    apps[address].store.clock = lambda: time.time() + ahead[0]
+print(ports["$a"], flush=True)
+print(ports["$b"], flush=True)
+for line in sys.stdin:
+    print(eval(line), flush=True)
+"""
+        server = ProcessBuilder("python3", "-c", script).redirectError(ProcessBuilder.Redirect.to(File(root, "server.log"))).start()
+        said = server.inputStream.bufferedReader()
+        for (address in listOf(a, b)) url[address] = "http://127.0.0.1:${said.readLine()}"
+    }
+
+    @After
+    fun stop() { server.destroy(); root.deleteRecursively() }
+
+    private fun serverSide(python: String): String {
+        server.outputStream.apply { write((python + "\n").toByteArray()); flush() }
+        return said.readLine()
+    }
+
+    private fun later(seconds: Int) { serverSide("ahead.__setitem__(0, ahead[0] + $seconds)") }
+    private fun stored() = serverSide("' '.join(r[0] for r in apps['$a'].store.db.execute('SELECT id FROM befristet'))").split(" ").filter { it.isNotEmpty() }
+    /** What asked for a file since the last time. */
+    private fun fetched() = serverSide("[' '.join(x.split('/')[-1] for x in asked if x.startswith('GET') and 'anhaenge' in x), asked.clear()][0]").split(" ").filter { it.isNotEmpty() }
+
+    private fun person(name: String, address: String = a): Account {
+        val file = File(root, "geraete/$name-$address")
+        return Account.register(file, url.getValue(address), serverSide("apps['$address'].store.create_invite()"), name, KeyVault.Plain.create(file)).also { it.fetch() }
+    }
+
+    private fun link(account: Account, name: String): Account {
+        val new = NewLink(account.server.url)
+        val waiting = Thread { new.agree(10, 50) }.apply { start() }
+        val request = account.requestLink(new.code, 10, 50)
+        waiting.join()
+        var done: Account? = null
+        val finish = Thread { val folder = File(root, name); done = Account.linkFinish(folder, new, name, 10, 50) { KeyVault.Plain.create(folder) } }.apply { start() }
+        account.confirmLink(request, 10, 50)
+        finish.join()
+        return done!!
+    }
+
+    private fun round(vararg people: Account, times: Int = 3) = repeat(times) { people.forEach { it.fetch() } }
+    private fun files(a: Account) = File(a.folder, "status").list().orEmpty().toList()
+    private fun fails(job: () -> Unit): String = try { job(); null } catch (e: LiChatException) { e.message!! } ?: throw AssertionError("muss scheitern")
+    private fun ids(a: Account, name: String) = a.status.of(name).map { it.id }
+    private fun good(id: String = "a".repeat(32)) = JSONObject().put("t", "status").put("id", id).put("schluessel", b64(ByteArray(32))).put("sha256", "b".repeat(64))
+        .put("groesse", 16 * 1024 + 28).put("at", System.currentTimeMillis() / 1000)
+
+    private fun friends(vararg names: String, receipts: Boolean = false): List<Account> {
+        val erika = person("erika")
+        val others = names.map { person(it) }
+        for (o in others) {
+            val cid = erika.start(listOf(o.username))
+            round(o, erika)
+            o.send(cid, "Hallo"); erika.send(cid, "Hallo")
+        }
+        round(erika, *others.toTypedArray())
+        return (listOf(erika) + others).onEach { if (receipts) it.readReceipts = true }
+    }
+
+    private fun photo(): ByteArray = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.CYAN) }.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+
+    @Test
+    fun shared_and_seen() {
+        val (erika, max, moritz) = friends("max", "moritz", receipts = true)
+        val first = erika.status.publish("Guten Morgen", "blau")
+        val second = erika.status.publish(data = photo(), kind = "bild")
+        val third = erika.status.publish("drei")
+        fetched()
+        round(max, moritz)
+        assertEquals(listOf("erika"), max.status.peopleWith())
+        assertEquals("nothing is fetched by itself", emptyList<String>(), fetched())
+        val inside = max.status.open("erika", first)
+        assertEquals(Triple("Guten Morgen", "blau", null), Triple(inside.text, inside.style, inside.kind))
+        max.status.loadNext("erika", first)
+        assertEquals("the next one of the same person", listOf(first, second), fetched())
+        assertEquals("image/jpeg", max.status.open("erika", second).mime)
+        erika.fetch()
+        assertEquals("loaded is not seen", emptyMap<String, Long>(), erika.status.mine()[0].viewers)
+        max.status.seen("erika", first)
+        erika.fetch()
+        assertEquals(setOf("max"), erika.status.mine()[0].viewers.keys)
+        assertEquals(listOf(true, false, false), max.status.of("erika").map { it.seen })
+        max.status.answer("erika", third, "Ich komme")
+        erika.fetch()
+        val message = erika.visibleChats().map { erika.chat(it).getJSONArray("messages") }.map { it.getJSONObject(it.length() - 1) }.first { it.optString("text") == "Ich komme" }
+        assertEquals("Status", message.getJSONObject("antwort").getString("gruppe"))
+        assertTrue("nothing in a conversation", moritz.visibleChats().all { c -> moritz.chat(c).getJSONArray("messages").let { l -> (0 until l.length()).all { l.getJSONObject(it).optString("text") == "Hallo" || l.getJSONObject(it).optBoolean("system") } } })
+    }
+
+    @Test
+    fun choice_and_limits() {
+        val (erika, max, moritz) = friends("max", "moritz")
+        erika.status.setChoice(StatusChoice("ausser", setOf("max")))
+        erika.status.publish("nicht für Max")
+        round(max, moritz)
+        assertEquals(emptyList<String>() to listOf("erika"), max.status.peopleWith() to moritz.status.peopleWith())
+        assertTrue("niemand" in fails { erika.status.publish("x", choice = StatusChoice("nur", setOf("niemand.da"))) })
+        fails { erika.status.publish("a".repeat(701)) }
+        fails { erika.status.publish("  ") }
+        fails { erika.status.publish(data = ByteArray(9), kind = "clip", seconds = 31.0) }
+        fails { erika.status.publish(data = ByteArray(9), kind = "datei") }
+        assertEquals(1, stored().size)
+        assertEquals(listOf(16, 16, 256).map { it * 1024 + 28 }, listOf(1, 700, 70_000).map { sealStatus(JSONObject().put("laenge", it), ByteArray(it)).first.size })
+    }
+
+    @Test
+    fun both_apps_read_the_same_file() {
+        val (sealed, key) = sealStatus(JSONObject().put("text", "Grüße 🎂").put("stil", "rot").put("art", "bild").put("laenge", 5), byteArrayOf(-1, -40, -1, 7, 0))
+        val there = JSONObject(serverSide("there('${b64(sealed)}', '${b64(key)}')"))
+        assertEquals(listOf("Grüße 🎂", "rot", "bild", "image/jpeg", b64(byteArrayOf(-1, -40, -1, 7, 0))), listOf("text", "stil", "art", "mime", "daten").map { there.getString(it) })
+        val (theirs, theirKey) = serverSide("back()").split(" ")
+        val bytes = unb64(theirs)
+        val here = readStatus(bytes, JSONObject().put("groesse", bytes.size).put("schluessel", theirKey).put("sha256", java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }))
+        assertEquals(listOf("Grüße 🎂", "blau", "clip", 3.5, 12), listOf(here.text, here.style, here.kind, here.seconds, here.data.size))
+    }
+
+    @Test
+    fun over_after_a_day() {
+        val (erika, max) = friends("max", receipts = true)
+        val id = erika.status.publish("vergeht")
+        max.fetch()
+        max.status.open("erika", id)
+        assertEquals(1 to 1, files(erika).size to files(max).size)
+        later(day - 60)
+        round(erika, max)
+        assertEquals(1 to 1, erika.status.mine().size to max.status.of("erika").size)
+        later(61)
+        round(erika, max, times = 1)
+        assertEquals(emptyList<String>() to emptyList<String>(), files(erika) to files(max))
+        assertFalse(id in erika.profiles.toString() || id in max.profiles.toString())
+        assertTrue("nicht mehr da" in fails { max.status.open("erika", id) })
+    }
+
+    @Test
+    fun a_clock_turned_back_keeps_nothing_longer() {
+        val (erika, max) = friends("max")
+        val id = erika.status.publish("vergeht")
+        max.fetch()
+        max.status.open("erika", id)
+        max.status.wall = { System.currentTimeMillis() / 1000.0 - 5 * day }
+        assertEquals(1, max.status.of("erika").size)
+        max.status.uptime = { 1e6 + day }         // the app just stays open, without a connection
+        assertEquals(0, max.status.of("erika").size)
+        // started again a day later, still without one: gone before anything is shown
+        val file = max.folder
+        max.status.tidy()
+        assertEquals(emptyList<String>() to false, files(max) to Account(file, KeyVault.Plain.load(file)!!).profiles.toString().contains(id))
+    }
+
+    /** Michelle 27.12.: started without a connection, the clock 30 days ahead – what is to be deleted still is, mine come back. */
+    @Test
+    fun a_clock_ahead_at_the_start_forgets_nothing() {
+        val (erika, max) = friends("max")
+        val id = erika.status.publish("weg damit")
+        val stays = erika.status.publish("bleibt")
+        max.fetch()
+        val token = erika.server.token
+        erika.server.token = "falsch"
+        erika.status.delete(listOf(id))
+        erika.server.token = token
+        assertEquals(1 to 2, erika.status.deleting to stored().size)
+        erika.profiles.put("status_uhr", JSONObject().put("zuletzt", 0).put("versatz", 30 * day))
+        erika.save()
+        val again = Account(erika.folder, KeyVault.Plain.load(erika.folder)!!)
+        assertEquals(0 to emptyList<String>(), again.status.mine().size to files(again))
+        round(again, max)
+        assertEquals(Triple(listOf(stays), listOf(stays), listOf(stays)), Triple(stored(), again.status.mine().map { it.id }, ids(max, "erika")))
+    }
+
+    @Test
+    fun a_lie_about_the_time() {
+        val (erika, max) = friends("max")
+        val cid = erika.chatWith("max")
+        erika.groupMessage(cid, good().put("at", System.currentTimeMillis() / 1000 + 9 * day), null)
+        erika.groupMessage(cid, good("c".repeat(32)).put("at", System.currentTimeMillis() / 1000 - day - 5), null)
+        max.fetch()
+        assertEquals(listOf("a".repeat(32)), ids(max, "erika"))
+        assertTrue(max.status.of("erika")[0].until <= System.currentTimeMillis() / 1000 + day + 5)
+    }
+
+    @Test
+    fun deleted() {
+        val (erika, max) = friends("max")
+        val id = erika.status.publish("weg damit")
+        val stays = erika.status.publish("bleibt")
+        max.fetch()
+        max.status.open("erika", id)
+        val key = erika.profiles.getJSONArray("status_meine").getJSONObject(0).let { m -> JSONObject().put("t", "status").apply { for (k in listOf("id", "schluessel", "sha256", "groesse", "at")) put(k, m.get(k)) } }
+        erika.status.delete(listOf(id))
+        assertEquals(listOf(stays) to 0, stored() to erika.status.deleting)
+        erika.groupMessage(erika.chatWith("max"), key, null)            // late, or sent twice
+        max.fetch()
+        assertEquals(listOf(stays) to emptyList<String>(), ids(max, "erika") to files(max))
+        assertFalse(id in erika.profiles.toString())
+    }
+
+    @Test
+    fun nobody_touches_somebody_elses() {
+        val (erika, max, moritz) = friends("max", "moritz", receipts = true)
+        val cid = moritz.start(listOf("max"))
+        round(max, moritz)
+        max.send(cid, "Hallo")
+        val id = erika.status.publish("meins", choice = StatusChoice("nur", setOf("max")))
+        round(max, moritz, erika)
+        moritz.server.call("DELETE", "/v1/anhaenge/$id")
+        moritz.groupMessage(cid, JSONObject().put("t", "status_weg").put("ids", JSONArray(listOf(id))), null)
+        moritz.groupMessage(moritz.chatWith("erika"), JSONObject().put("t", "status_gesehen").put("id", id), null)
+        round(max, erika)
+        assertEquals(Triple(listOf(id), listOf(id), emptyMap<String, Long>()), Triple(stored(), ids(max, "erika"), erika.status.mine()[0].viewers))
+    }
+
+    @Test
+    fun odd_packets_and_too_many() {
+        val (erika, max) = friends("max")
+        val cid = erika.chatWith("max")
+        for ((k, v) in listOf("id" to "../../x", "id" to 7, "schluessel" to "kurz", "schluessel" to JSONObject.NULL, "sha256" to "../x", "groesse" to 5, "groesse" to true, "at" to "gestern", "at" to -1, "at" to 1.5))
+            erika.groupMessage(cid, good().put(k, v), null)
+        for (odd in listOf(JSONObject().put("t", "status_weg"), JSONObject().put("t", "status_weg").put("ids", JSONArray(listOf(7, JSONObject()))), JSONObject().put("t", "status_gesehen").put("id", JSONArray()),
+            good().put("t", "status_eigen").put("an", JSONArray(listOf("max"))))) erika.groupMessage(cid, odd, null)
+        val news = max.fetch()
+        assertEquals(Triple(0, 0, 0), Triple(max.status.of("erika").size, max.status.mine().size, news.count { it.kind == io.github.veritasx1.lichat.core.News.Kind.Problem || it.kind == io.github.veritasx1.lichat.core.News.Kind.System }))
+        for (n in 0 until STATUS_OPEN_EACH + 3) erika.groupMessage(cid, good("%032x".format(n)).put("ort", "boese.example"), null)
+        max.fetch()
+        assertEquals(STATUS_OPEN_EACH, max.status.of("erika").size)
+        assertFalse("boese" in max.profiles.toString())
+        for ((header, media) in listOf(JSONObject().put("art", "bild").put("laenge", 3) to "PNG", JSONObject().put("art", "exe") to "", JSONObject().put("laenge", -1) to "", JSONObject().put("laenge", 1_000_000_000) to "")) {
+            val (sealed, key) = sealStatus(header, media.toByteArray())
+            val sha = java.security.MessageDigest.getInstance("SHA-256").digest(sealed).joinToString("") { "%02x".format(it) }
+            assertTrue("beschädigt" in fails { readStatus(sealed, JSONObject().put("groesse", sealed.size).put("schluessel", b64(key)).put("sha256", sha)) })
+        }
+    }
+
+    @Test
+    fun blocked_groups_and_strangers() {
+        val (erika, max, moritz) = friends("max", "moritz")
+        val lena = person("lena")
+        val first = lena.start(listOf("erika"))               // erika never wrote there
+        val group = max.start(listOf("erika", "moritz"), "Verein")
+        round(erika, lena, max, moritz)
+        lena.groupMessage(first, good(), null)
+        max.groupMessage(group, good(), null)
+        erika.fetch()
+        assertEquals(emptyList<String>() to listOf("max", "moritz"), erika.status.peopleWith() to erika.status.people())
+        val mine = erika.status.publish("von Erika")
+        max.status.publish("von Max")
+        round(erika, max, moritz)
+        assertEquals(listOf("max"), erika.status.peopleWith())
+        erika.block("max")
+        round(max, moritz, erika)
+        assertEquals(Triple(emptyList<String>(), emptyList<String>(), listOf(mine)), Triple(erika.status.peopleWith(), ids(max, "erika"), ids(moritz, "erika")))
+        assertEquals(listOf("moritz"), erika.status.mine()[0].audience)
+        erika.status.publish("nochmal"); max.status.publish("nochmal")
+        round(erika, max)
+        assertEquals(0 to 0, erika.status.of("max").size to max.status.of("erika").size)
+        assertTrue("not told", max.status.mine().all { it.notReached.isEmpty() })
+    }
+
+    @Test
+    fun receipts_need_both_and_muting() {
+        val (erika, max) = friends("max")
+        for ((theirs, mine) in listOf(true to false, false to true)) {
+            erika.readReceipts = mine; max.readReceipts = theirs
+            val id = erika.status.publish("gesehen?")
+            max.fetch()
+            max.status.seen("erika", id)
+            erika.fetch()
+            assertEquals(emptyMap<String, Long>(), erika.status.mine().last().viewers)
+        }
+        max.status.mute("erika")
+        fetched()
+        max.status.loadNext("erika", ids(max, "erika")[0])
+        assertEquals(emptyList<String>() to emptyList<String>(), max.status.peopleWith() to fetched())
+    }
+
+    @Test
+    fun off_asks_for_nothing() {
+        val (erika, max) = friends("max")
+        val first = erika.status.publish("vorher")
+        max.status.publish("von Max")
+        max.fetch()
+        max.status.open("erika", first)
+        max.status.setWanted(false)
+        assertEquals(Triple(emptyList<String>(), 0, listOf(first)), Triple(files(max), max.status.mine().size, stored()))
+        fetched()
+        erika.status.publish("nachher")
+        round(max)
+        assertEquals(emptyList<String>(), fetched())
+        fails { max.status.publish("geht nicht") }
+        max.status.setWanted(true)
+        assertEquals(emptyList<String>(), max.status.peopleWith())
+    }
+
+    @Test
+    fun an_older_server() {
+        val (erika) = friends("max")
+        serverSide("setattr(apps['$a'], 'routes', [r for r in apps['$a'].routes if r[1] != '/v1/server'])")
+        erika.addresses.askAgain()
+        erika.fetch()
+        assertFalse(erika.status.shown)
+        assertTrue("Server" in fails { erika.status.publish("geht nicht") })
+        assertEquals(0, stored().size)
+    }
+
+    @Test
+    fun my_devices() {
+        val (erika, max) = friends("max", receipts = true)
+        val early = erika.status.publish("vorher")
+        val laptop = link(erika, "laptop")
+        round(laptop, erika, max)
+        assertEquals("a new device gets none", 0, laptop.status.mine().size)
+        val id = erika.status.publish("von beiden")
+        round(laptop, max)
+        assertEquals(listOf(id to listOf("max")), laptop.status.mine().map { it.id to it.audience })
+        assertEquals("von beiden", laptop.status.open("erika", id).text)
+        max.status.seen("erika", id)
+        round(laptop, erika)
+        assertEquals(setOf("max") to setOf("max"), laptop.status.mine()[0].viewers.keys to erika.status.mine()[1].viewers.keys)
+        val theirs = max.status.publish("von Max")
+        round(laptop, erika)
+        erika.status.seen("max", theirs)
+        erika.status.mute("max")
+        erika.status.setChoice(StatusChoice("nur", setOf("max")))
+        laptop.fetch()
+        assertEquals(Triple(true, listOf("max"), StatusChoice("nur", setOf("max"))), Triple(laptop.status.of("max")[0].seen, laptop.status.muted, laptop.status.choice))
+        laptop.status.delete(listOf(id))
+        round(erika, max)
+        assertEquals(listOf(early) to listOf(early), erika.status.mine().map { it.id } to ids(max, "erika"))
+        erika.status.setWanted(false)
+        laptop.fetch()
+        assertFalse(laptop.status.wanted || laptop.profiles.has("status_fremde"))
+    }
+
+    @Test
+    fun on_another_server() {
+        val erika = person("erika"); val max = person("max", b)
+        val cid = erika.chatWith(erika.addContactLink(max.contactLink()))
+        round(max, erika)
+        max.send(cid, "Hallo"); round(erika, max)
+        erika.readReceipts = true; max.readReceipts = true
+        val name = "erika@$a"
+        val id = erika.status.publish("über zwei Server")
+        max.fetch()
+        assertEquals("über zwei Server", max.status.open(name, id).text)
+        max.status.seen(name, id)
+        erika.fetch()
+        assertEquals(setOf("max@$b"), erika.status.mine()[0].viewers.keys)
+        val second = erika.status.publish("bald weg")
+        max.fetch()
+        erika.status.delete(listOf(second))
+        assertTrue("nicht mehr da" in fails { max.status.open(name, second) })
+        max.block(name)
+        erika.fetch()
+        erika.status.publish("sieht Max nicht")
+        serverSide("[t.join() for x in apps.values() for t in (x.others.outbox.due.clear(), x.others.outbox.pump())[1]]")
+        erika.fetch()
+        assertEquals("being blocked is not told", emptyList<String>(), erika.status.mine().last().notReached)
+    }
+
+    @Test
+    fun a_key_that_still_waits_goes_with_it() {
+        val erika = person("erika"); val max = person("max", b)
+        val name = erika.addContactLink(max.contactLink())
+        val cid = erika.chatWith(name)
+        round(max, erika)
+        max.send(cid, "Hallo"); round(erika, max)
+        fun waiting() = erika.profiles.optJSONArray("ohne_schluessel").let { l -> (0 until (l?.length() ?: 0)).map { l!!.getJSONObject(it).opt("status") as? String } }
+        val id = erika.status.publish("noch nicht fort")
+        // as if one device had it and another still had to wait for a delivery key
+        fun waits(status: String, part: Boolean) = erika.profiles.put("ohne_schluessel", JSONArray(listOf(JSONObject().put("to", JSONArray(listOf("${max.deviceId}@$b")))
+            .put("blob", "x").put("seit", 1).put("status", status).put("teil", part))))
+        waits(id, true)
+        assertEquals(listOf<String?>(id), waiting())
+        erika.status.delete(listOf(id))
+        assertEquals(emptyList<String?>(), waiting())
+        max.fetch()
+        assertEquals(emptyList<String>(), ids(max, "erika@$a"))
+        assertNull(erika.profiles.optJSONArray("status_loeschen")?.optJSONObject(0))
+        // on none of the devices: nobody hears of it (here Max has it in truth, so it stays – that shows nothing was sent)
+        val second = erika.status.publish("nie angekommen")
+        waits(second, false)
+        erika.status.delete(listOf(second))
+        assertEquals(emptyList<String?>(), waiting())
+        max.fetch()
+        assertEquals(listOf(second), ids(max, "erika@$a"))
+    }
+}

@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
         Notifications.channels(this)
         // Plain copies handed to other apps (a video, a PDF) live only until the next start.
         java.io.File(cacheDir, "geoeffnet").deleteRecursively()
+        if (savedInstanceState == null) ClipMaker.sweep(this)
         opened.value = intent.getStringExtra("gespraech")
         incoming.value = intent
         aktualisieren(intent)
@@ -244,8 +245,9 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     // Behind the pages (keyboard coming and going): the same ground.
     if (window != null) LaunchedEffect(colors) { window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colors.background.toArgb())) }
     // The status bar's clock follows the appearance, also when it changes while LiChat is open (Li-Gestaltung).
+    val darkBars = dark || io.github.veritasx1.lichat.ui.DarkPages.open > 0
     if (window != null) SideEffect {
-        WindowCompat.getInsetsController(window, window.decorView).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+        WindowCompat.getInsetsController(window, window.decorView).run { isAppearanceLightStatusBars = !darkBars; isAppearanceLightNavigationBars = !darkBars }
     }
     var account by remember { mutableStateOf(runCatching { Hub.open(context, vault) }.getOrNull()) }
     val version by Hub.changes.collectAsState()
@@ -378,6 +380,27 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             } else sendFile(uri, false)
         }
     }
+    // Status (7fb41993): whose is looked at, whether one is being made and what was picked for it
+    var statusOf by remember { mutableStateOf<String?>(null) }
+    var statusNew by remember { mutableStateOf(false) }
+    var statusMedia by remember { mutableStateOf<io.github.veritasx1.lichat.ui.StatusMedia?>(null) }
+    var statusPreparing by remember { mutableStateOf<String?>(null) }
+    var statusFailed by remember { mutableStateOf<String?>(null) }
+    var statusCard by remember { mutableStateOf<String?>(null) }       // over the settings: „auswahl“, „aus“
+    val pickStatus = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null || !statusNew) return@rememberLauncherForActivityResult
+        val clip = context.contentResolver.getType(uri)?.startsWith("video/") == true
+        statusPreparing = if (clip) "Der Clip wird vorbereitet …" else "Das Foto wird vorbereitet …"
+        statusFailed = null
+        waitWork({
+            if (clip) ClipMaker.prepare(context, uri).let { io.github.veritasx1.lichat.ui.StatusMedia(it.data, it) }
+            else {
+                val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: throw LiChatException("Dieses Foto lässt sich nicht lesen")
+                io.github.veritasx1.lichat.ui.StatusMedia(Pictures.photo(bytes).first, null)
+            }
+        }) { found, error -> statusPreparing = null; statusFailed = error; if (found != null && statusNew) statusMedia = found }
+    }
+    fun closeStatusMaker() { statusNew = false; statusMedia = null; statusFailed = null }
     fun sendStaged(caption: String) {
         val acc = account ?: return
         val cid = chatId() ?: return
@@ -879,6 +902,11 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             Page.List -> ChatList(acc, version, seen, serverProblem, unrestricted,
                 onOpen = { page = Page.Chat(it) }, onNew = { problem = null; askedNote = null; page = Page.New }, onSettings = { deviceProblem = null; page = Page.Settings },
                 onRequests = { problem = null; page = Page.Requests },
+                onStatus = { statusOf = it }, onHideStatus = { statusCard = "@$it" },
+                onNewStatus = {
+                    if (acc.status.people().isEmpty()) problem = "Einen Status sehen Personen, mit denen du schon ein Einzelgespräch hast. Schreib erst jemandem."
+                    else { problem = null; statusNew = true }
+                },
                 onUnrestrict = { askBattery() }, notifying = notifying, onNotifications = { openNotificationSettings() },
                 onAction = { cid, action ->
                     work({
@@ -1024,6 +1052,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             Page.Settings -> {
                 var requestsOn by remember(version) { mutableStateOf(acc.requests.wanted) }
                 SettingsScreen(acc, preview, unrestricted, failed = problem, onFailedSeen = { problem = null }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onPreview = { preview = it; Settings.setPreview(context, it) },
+                    status = if (acc.profiles.optBoolean("status_server")) { { io.github.veritasx1.lichat.ui.StatusSettings(acc, version, onAudience = { statusCard = "auswahl" }, onOff = { statusCard = "aus" }) } } else null,
                     lock = lockOn, lockAfter = lockAfter, lockPossible = Settings.lockPossible(context),
                     highQuality = hochQualitaet, onHighQuality = { on -> hochQualitaet = on; Settings.setHighQuality(context, on) },
                     updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() }, version = BuildConfig.VERSION_NAME,
@@ -1128,6 +1157,21 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     work({ acc.keepSticker(info) }) { _, error -> problem = error; Hub.changed() }
                 }, onTakePack = signal?.let { s -> { signalAsk = s.getString("id") to s.getString("key") } }, onClose = { stickerTapped = null })
             }
+        }
+        account?.let { acc ->
+            li.material.LiErscheinen(statusNew) { io.github.veritasx1.lichat.ui.StatusMaker(acc, version, statusMedia, statusPreparing, statusFailed,
+                onPick = { pickStatus.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                onDrop = { statusMedia = null; statusFailed = null }, onClose = { closeStatusMaker() }) }
+            li.material.LiErscheinen(statusOf, li.material.LiAuftrittArt.ZOOM) { name -> io.github.veritasx1.lichat.ui.StatusViewer(acc, version, name) { statusOf = null } }
+            li.material.LiErscheinen(statusCard, li.material.LiAuftrittArt.MENUE) { what -> when (what) {
+                "auswahl" -> io.github.veritasx1.lichat.ui.AudienceCard(acc, onClose = { statusCard = null }) { statusCard = null }
+                "aus" -> {
+                    fun off(keep: Boolean) { statusCard = null; work({ acc.status.setWanted(false, keep) }) { _, error -> problem = error; Hub.changed() } }
+                    io.github.veritasx1.lichat.ui.StatusOffCard(onKeep = { off(true) }, onDelete = { off(false) }, onClose = { statusCard = null })
+                }
+                else -> io.github.veritasx1.lichat.ui.ChoiceSheet(listOf("Status von ${acc.display(what.drop(1))} nicht mehr zeigen"), -1,          // „@“ and the name: nobody is called „aus“
+                    onChoose = { statusCard = null; work({ acc.status.mute(what.drop(1)) }) { _, error -> problem = error; Hub.changed() } }, onCancel = { statusCard = null })
+            } }
         }
         li.material.LiErscheinen(photo, li.material.LiAuftrittArt.ZOOM) { (fotos, start) -> BackHandler { photo = null }
             io.github.veritasx1.lichat.ui.Fotoansicht(fotos, start, laden = { i -> account?.openAttachment(i) ?: throw LiChatException("kein Konto") }) { photo = null } }   // zooms out of the tapped photo (card f97a1bd3)

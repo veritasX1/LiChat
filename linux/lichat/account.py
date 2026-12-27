@@ -516,9 +516,10 @@ from .geraeteliste import LEFT_OUT, DeviceLists  # noqa: E402 – needs what sta
 from .adressen import ELSEWHERE, Addresses, OlderLiChat  # noqa: E402
 from .fern import NOT_READY, OLD_CODE, Elsewhere, far  # noqa: E402
 from .anfragen import Requests  # noqa: E402
+from .status import OWN as STATUS_OWN, SHARED as STATUS_SHARED, STAYS_HERE as STATUS_HERE, Status  # noqa: E402
 
 
-class Account(DeviceLists, Addresses, Elsewhere, Requests):
+class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
     """An account in [folder]. Use Account.register(…) once, then Account(folder) to open it. [key]: the sealing key
     from the keyring (the app); without it the key file in the folder (lichat-cli)."""
 
@@ -547,6 +548,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
         self._asked = None          # the mark of the requests waiting at my server (anfragen.py), as it last said
         self._asked_seen = ""       # … and the one I cannot open yet
         self._request_key_checked = 0
+        self._status_clock = None   # (my server's time, seconds this computer ran then) – status.py
+        self._status_heard = False # whether it said that since the start
+        self._status_sending = threading.RLock()
+        self._arrived = None        # when the packet being read reached my server
         self._aside = []            # news from changes caught up beside the mailbox – the next fetch tells them
         self.standing = None        # set by whoever keeps the standing connection and tells its news; called when I am back sooner than it noticed
         self._up_to_date = None     # when the mailbox was last seen to its end (time.time()); None: not since the last break
@@ -576,6 +581,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
         self.server = Server(self.info["server"], token)
         self._renew_token()
         self._put_right()
+        self._tidy_status()
 
     def _put_right(self):
         """At the start: what an ended LiChat left as „Wird gesendet“ is „Nicht gesendet“ (it goes out again with the next
@@ -899,7 +905,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
             archive = {"chats": {c: {**{k: chat.get(k) for k in ("title", "bild", "stumm")}, "messages": [m for m in chat["messages"] if not m.get("morse")]}
                                  for c, chat in self.visible_chats().items() if c != CALLS},
                        "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt", "verfrueht", "koppler", "koppler_an",
-                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "adressen", "adresse_vorrat", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu", "anfrage_warten", "ohne_schluessel", "fern_personen")}}
+                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "adressen", "adresse_vorrat", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu", "anfrage_warten", "ohne_schluessel", "fern_personen", *STATUS_HERE)}}
         data = zlib.compress(json.dumps(archive, ensure_ascii=False).encode(), 9)
         key, nonce = os.urandom(32), os.urandom(12)
         sealed = nonce + AESGCM(key).encrypt(nonce, data, self.HISTORY_MAGIC)
@@ -1488,7 +1494,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
             raise LiChatError(f"{username} ist nicht in diesem Gespräch")
         return chosen
 
-    def _group_message(self, cid, payload, line=None):
+    def _group_message(self, cid, payload, line=None, status=None):
         chat = self.chats[cid]
         if chat.get("removed"):
             raise LiChatError("Du bist nicht mehr in diesem Gespräch")
@@ -1499,7 +1505,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
             packet = self._encrypted(cid, payload)
             self.save()
             targets = self.targets(cid)
-        self._post(targets, b64(MLS + bytes(packet)))
+        self._post(targets, b64(MLS + bytes(packet)), status)
 
     def rename(self, cid, title):
         """The group's name – only inside the conversation, never on the server."""
@@ -2639,9 +2645,13 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
             else:
                 self.blocked.pop(username, None)
             self.save()
+        if on:
+            self._status_block(username, tell=True)
         if on and far(username):
             self.new_delivery_key()
         self._tell_own_devices({"t": "blockiert", "name": username, "an": bool(on)})
+        if on:
+            self._send_status()
 
     def known(self, cid):
         """Bekannt: someone in my contacts, or a chat I wrote in myself; else Unbekannt (Apple's filter)."""
@@ -2779,7 +2789,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
             source, target = Path(folder) / f"ein.{suffix}", Path(folder) / f"aus.{suffix}"
             source.write_bytes(data)
             try:
-                result = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(source), "-map", "0:v?", "-map", "0:a?",
+                result = subprocess.run(["ffmpeg", "-v", "error", "-y", "-protocol_whitelist", "file", "-i", str(source), "-map", "0:v?", "-map", "0:a?",
                                          "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy",
                                          "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
                                          "-movflags", "+faststart", str(target)], capture_output=True, timeout=300)
@@ -3137,7 +3147,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
     def _follow_ups(self):
         """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
         one that fails stays owed for the next fetch and never costs the news."""
-        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_addresses, self._keep_elsewhere):
+        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_addresses, self._keep_elsewhere, self._keep_status):
             try:
                 step()
             except (LiChatError, ValueError, OSError):
@@ -3275,11 +3285,13 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
             # The long wait happens outside the lock; what arrived is fetched again under it, so two processes on one
             # profile never handle (and acknowledge) the same packets twice.
             answer = self.server.call("GET", f"/v1/messages?warten={int(wait)}", timeout=TIMEOUT + wait)
+            self._heard_time(answer.get("zeit"))
             if not answer["messages"]:
                 self._asked = answer.get("anfragen")
                 return [], False
         with self.lock:
             answer = self.server.call("GET", "/v1/messages")
+            self._heard_time(answer.get("zeit"))
             waiting, self._asked = answer["messages"], answer.get("anfragen")
             news, joined, done, more = [], 0, [], False
             handled = set(self.profiles.get("erledigt") or [])
@@ -3292,6 +3304,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
                     continue
                 tag = body = b""
                 try:
+                    self._arrived = item.get("received")
                     blob = unb64(item["blob"])
                     tag, body = blob[:1], blob[1:]
                     if tag == WELCOME:
@@ -3320,6 +3333,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
                     line = self._unreadable(tag, body, error)
                     if line:
                         news.append(line)
+                self._arrived = None
                 done.append(item["id"])
                 if self.profiles.get("verlauf_offen") and not owed and item is not waiting[-1]:
                     more = True
@@ -3446,10 +3460,14 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
                 self.profiles["verlauf_offen"] = {k: str(data.get(k, "")) for k in ("id", "schluessel", "sha256")}
                 return []            # fetch loads it before it goes on
             if data.get("t") == "einstellungen":
-                for key in ("lesebestaetigungen", "tippanzeige", "anfragen_an"):
+                for key in ("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an"):
                     if key in data:
                         self.profiles[key] = bool(data[key])
+                if data.get("status_an") is False:
+                    self.profiles.pop("status_fremde", None)
                 return [{"chat": None, "settings": True}]
+            if data.get("t") in STATUS_OWN:
+                return self._own_status(data)
             if data.get("t") == "gespraech" and data.get("chat") in self.chats and data.get("key") in self.SYNCED_CHAT_KEYS:
                 if data.get("value") is None:
                     self.chats[data["chat"]].pop(data["key"], None)
@@ -3471,6 +3489,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
             if data.get("t") == "blockiert" and isinstance(data.get("name"), str):
                 if data.get("an"):
                     self.blocked[data["name"]] = int(time.time())
+                    self._status_block(data["name"])
                 else:
                     self.blocked.pop(data["name"], None)
                 return [{"chat": None, "settings": True}]
@@ -3487,6 +3506,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests):
             return []
         if sender in self.blocked and data.get("t") in ("text", "anhang", "reaktion", "tippt", "bearbeiten", "zurueckrufen", "profile", "name"):
             return []          # blocked (1f800b4f): nothing from them, no receipt, no notification
+        if data.get("t") in STATUS_SHARED:
+            return self._heard_status(cid, sender, data)
         if data.get("t") in ("text", "anhang") and isinstance(data.get("mid"), str):
             there = self.find_message(cid, data["mid"])
             if there is not None and there.get("from") == sender:

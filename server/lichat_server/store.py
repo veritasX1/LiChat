@@ -25,6 +25,10 @@ ADDRESS = re.compile(r"(?=.*\.)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}
 MAILBOX_BYTES = 32 * 1024 * 1024     # per device: nobody fills a stranger's mailbox (Michelle 4ba8dc07)
 MAILBOX_MESSAGES = 5000
 INVITE_DAYS = 14
+STATUS_S = 24 * 3600                 # a status (7fb41993): not given out a second longer, whoever asks
+STATUS_BYTES = 28 * 1024 * 1024 + 64          # one, filled up to its step (apps: status.py)
+STATUS_OPEN = 30                     # of one person at a time …
+STATUS_ALL = 200 * 1024 * 1024       # … and together
 OPEN_REQUESTS = 100               # that a person has not answered yet …
 OPEN_EACH = 5                     # … and of them from one server: a single one must not fill the list
 NEW_EACH = 10                     # from one server to one person in a day, answered ones included
@@ -90,6 +94,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS attachments (
                 id TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
                 size INTEGER NOT NULL, created REAL NOT NULL);
+            -- Attachments that end sooner: a status (7fb41993).
+            CREATE TABLE IF NOT EXISTS befristet (
+                id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, bis REAL NOT NULL) WITHOUT ROWID;
             -- The order of changes to a group (5f2fec5e): per list (a hash, no name) and epoch the first change, so two at the
             -- same moment cannot split it. zugang: hash of a secret only that epoch's devices know.
             CREATE TABLE IF NOT EXISTS ordnung (
@@ -485,6 +492,7 @@ class Store:
             old = [row[0] for row in self.db.execute("SELECT id FROM attachments WHERE created < ?", (now - KEEP_UNFETCHED,))]
             old += [row[0] for row in self.db.execute(
                 "SELECT a.id FROM attachments a JOIN once o ON o.id = a.id WHERE a.created < ? AND a.created >= ?", (now - KEEP_ONCE, now - KEEP_UNFETCHED))]
+            old += [row[0] for row in self.db.execute("SELECT id FROM befristet WHERE bis <= ?", (now,))]
             self.db.executemany("DELETE FROM attachments WHERE id = ?", [(i,) for i in old])
         for attachment in old:
             self.attachment_path(attachment).unlink(missing_ok=True)
@@ -724,10 +732,17 @@ class Store:
     def attachment_path(self, attachment):
         return self.dir / "anhaenge" / attachment
 
-    def keep_attachment(self, device, stream, size):
+    def keep_attachment(self, device, stream, size, username=None):
         """Stores [size] bytes from [stream] under a new random id (128 bits – whoever knows it may fetch it; it only
-        travels inside the end-to-end encrypted message). Over the device's quota: ValueError."""
+        travels inside the end-to-end encrypted message). Over the device's quota: ValueError. [username]: a status of theirs."""
+        def room():
+            open_, used = self.db.execute("SELECT COUNT(*), COALESCE(SUM(a.size), 0) FROM befristet b JOIN attachments a ON a.id = b.id JOIN devices d ON d.id = a.device "
+                                          "WHERE d.username = ? AND b.bis > ?", (username, self.clock())).fetchone()
+            if open_ >= STATUS_OPEN or used + size > STATUS_ALL:
+                raise ValueError("Status")
         with self.lock:
+            if username:
+                room()
             used = self.db.execute("SELECT COALESCE(SUM(size), 0) FROM attachments WHERE device = ?", (device,)).fetchone()[0]
             if used + size > ATTACHMENTS_PER_DEVICE:
                 raise ValueError("Kontingent")
@@ -747,8 +762,18 @@ class Store:
             part.unlink(missing_ok=True)
             raise EOFError("unvollständig")
         with self.lock:      # name and row together: „forget_orphans“ in between took a finished upload for an orphan
+            if username:                 # others may have come in meanwhile
+                try:
+                    room()
+                except ValueError:
+                    part.unlink(missing_ok=True)
+                    raise
             part.rename(folder / attachment)
-            self.db.execute("INSERT INTO attachments VALUES (?, ?, ?, ?)", (attachment, device, size, self.clock()))
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                self.db.execute("INSERT INTO attachments VALUES (?, ?, ?, ?)", (attachment, device, size, self.clock()))
+                if username:
+                    self.db.execute("INSERT INTO befristet VALUES (?, ?)", (attachment, self.clock() + STATUS_S))
         return attachment
 
     def keep_once(self, attachment, people):
@@ -779,10 +804,18 @@ class Store:
         return True
 
     def attachment(self, attachment):
-        """(path, size) of a kept attachment, or None."""
-        row = self.db.execute("SELECT size FROM attachments WHERE id = ?", (attachment,)).fetchone()
+        """(path, size) of a kept attachment, or None – also from the second on at which its time is over."""
+        row = self.db.execute("SELECT a.size FROM attachments a LEFT JOIN befristet b ON b.id = a.id WHERE a.id = ? AND (b.bis IS NULL OR b.bis > ?)",
+                              (attachment, self.clock())).fetchone()
         path = self.attachment_path(attachment)
         return (path, row[0]) if row and path.exists() else None
+
+    def drop_attachment(self, username, attachment):
+        """One this person has put here, from whichever device. Not said: whether there was one."""
+        with self.lock:
+            mine = self.db.execute("DELETE FROM attachments WHERE id = ? AND device IN (SELECT id FROM devices WHERE username = ?)", (attachment, username)).rowcount
+        if mine:
+            self.attachment_path(attachment).unlink(missing_ok=True)
 
     def forget_orphans(self):
         """Files whose device was signed out (rows gone by cascade) – removed from the disk too."""

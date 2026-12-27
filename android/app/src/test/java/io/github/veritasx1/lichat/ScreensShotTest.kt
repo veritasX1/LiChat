@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
@@ -486,6 +487,30 @@ httpd.serve_forever()
         compose.onNodeWithContentDescription("Foto").performClick()
         compose.waitForIdle()
         org.junit.Assert.assertEquals(1, opened)
+    }
+
+    /** Michelle (1.0.53): above the open menu there was the placeholder instead of the sticker. */
+    @Test
+    fun stickerAboveItsMenu() {
+        bernd.sendAttachment(cid, testSticker(0xFF2979F2.toInt(), true), "sticker.webp", "image/webp", "sticker")
+        erika.fetch()
+        compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) {
+            ChatScreen(erika, cid, 1, null, {}, {}, { _, _ -> }, AttachmentActions(load = { erika.openAttachment(it) })) } }
+        fun blue(node: androidx.compose.ui.test.SemanticsNodeInteraction): Int {        // captureToImage() never ends here
+            val found = node.fetchSemanticsNode(); val place = found.boundsInRoot
+            val view = (found.root as androidx.compose.ui.platform.ViewRootForTest).view
+            val picture = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            compose.runOnUiThread { view.draw(android.graphics.Canvas(picture)) }
+            return (place.left.toInt() until place.right.toInt() step 4).sumOf { x -> (place.top.toInt() until place.bottom.toInt() step 4).count { y ->
+                picture.getPixel(x, y).let { android.graphics.Color.blue(it) > 200 && android.graphics.Color.red(it) < 80 } } }
+        }
+        val stickers = compose.onAllNodesWithContentDescription("Sticker")
+        compose.waitUntil(10_000) { compose.waitForIdle(); blue(stickers[0]) > 100 }
+        stickers[0].performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Antworten").assertExists()
+        stickers.assertCountEquals(2)
+        compose.waitUntil(10_000) { compose.waitForIdle(); blue(stickers[1]) > 100 }
     }
 
     /** Michelle (Gerätetest c5efaa9): a secret picture stood sharp in its bubble after about a minute, untapped. */

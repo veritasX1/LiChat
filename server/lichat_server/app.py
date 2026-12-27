@@ -21,6 +21,8 @@ them once fetched. Endpoints (all JSON, blobs base64):
     POST   /v1/messages/ack         {ids: [...]}  delivered, delete now
     PUT    /v1/anhaenge             raw encrypted bytes (≤ 100 MB, 1 GB per device) -> {id}   (card 9780f3a0)
     PUT    /v1/anhaenge?einmal=<n>  a one-time picture for n other people (fe9f2029): gone after 14 days unopened
+    PUT    /v1/anhaenge?status=1    a status (7fb41993): not given out any more after 24 hours -> {id, zeit}
+    DELETE /v1/anhaenge/<id>        one of my own goes at once; the same answer if there is none or it is not mine
     GET    /v1/anhaenge/<id>        the bytes again (signed in; gone after 30 days; a one-time one: 410 once I opened it)
     POST   /v1/anhaenge/<id>/gesehen  I opened the one-time picture – deleted when every other person has
     Linking another own device (da5cbfcb, since 6c9e0340 bound to that device and confirmed). In this order, each once:
@@ -79,7 +81,7 @@ import urllib.parse
 from collections import defaultdict, deque
 
 from . import VERSION, verbund
-from .store import ATTACHMENT_BYTES, Store, invite_key
+from .store import ATTACHMENT_BYTES, STATUS_BYTES, Store, invite_key
 
 USERNAME = re.compile(r"^[a-z0-9._-]{2,32}$")
 DEVICE = re.compile(r"^[0-9a-f]{16}$")
@@ -89,6 +91,7 @@ MAX_IDENTITY = 1024
 MAX_LIST_ENTRY = 2500         # the core's entries stay below (geraete.rs)
 LINK_OLD = "Bitte LiChat auf beiden Geräten aktualisieren, dann neu koppeln"      # 6c9e0340
 MAX_BODY = 4 * 1024 * 1024
+STATUS_VERSION = 1            # GET /v1/server: attachments can end after a day (7fb41993)
 AWAY_S = 3                     # how long a sender waits for another server before it says „wartet“
 MAX_WAIT = 60                  # seconds one waiting fetch may stay open (nginx: proxy_read_timeout above it)
 
@@ -257,6 +260,7 @@ class App:
             ("POST", r"/v1/pins/einloesen", self.redeem_pin, True),
             ("GET", r"/e/(?P<code>[A-Za-z0-9-]{4,40})", self.invite_page, False),
             ("GET", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})", self.get_attachment, True),
+            ("DELETE", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})", self.drop_attachment, True),
             ("POST", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})/gesehen", self.seen_once, True),
         ]
 
@@ -551,7 +555,7 @@ class App:
     # Other servers (verbund.py, 8cfc426b). My people's side: their app asks here, this server asks there – and does not say for whom.
 
     def about(self, environ, body, me):
-        answer = {"adresse": self.behind_names}
+        answer = {"adresse": self.behind_names, "status": STATUS_VERSION}
         if self.others:
             answer |= {"schluessel": self.others.public_key, "verbund": verbund.VERSION}
         return answer
@@ -830,7 +834,7 @@ class App:
         if not found and wait and self.doorbell.wait(me[0], seen, wait):
             found = self.store.fetch(me[0])
         asked = self.store.requests_mark(me[1]) if self.others else None
-        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"]} for m in found], **({"anfragen": asked} if asked else {})}
+        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"]} for m in found], "zeit": int(self.store.clock()), **({"anfragen": asked} if asked else {})}
 
     def put_attachment(self, environ, body, me):
         try:
@@ -843,16 +847,26 @@ class App:
             raise HttpError(413, "Anhang zu groß (höchstens 100 MB)")
         if not self.send_limit.hit(me[0]):
             raise HttpError(429, "zu viele Anhänge")
+        status = urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).get("status") == ["1"]          # 7fb41993: gone after a day
+        if status and size > STATUS_BYTES:
+            raise HttpError(413, "Der Status ist zu groß")
         try:
-            attachment = self.store.keep_attachment(me[0], environ["wsgi.input"], size)
-        except ValueError:
+            attachment = self.store.keep_attachment(me[0], environ["wsgi.input"], size, me[1] if status else None)
+        except ValueError as error:
+            if str(error) == "Status":
+                raise HttpError(413, "Du hast schon zu viele laufende Status. Lösche einen oder warte, bis einer abläuft")
             raise HttpError(413, "Speicher für Anhänge voll – ältere verschwinden nach 30 Tagen")
         except EOFError:
             raise HttpError(400, "Anhang unvollständig")
         people = urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).get("einmal", [""])[0]
         if people:
             self.store.keep_once(attachment, max(1, min(1000, int(people) if people.isdigit() else 1)))
-        return {"id": attachment}
+        return {"id": attachment, "zeit": int(self.store.clock())}
+
+    def drop_attachment(self, environ, body, me, attachment):
+        """One of my own, at once. The same answer when it is not there or not mine."""
+        self.store.drop_attachment(me[1], attachment)
+        return {"ok": True}
 
     def get_attachment(self, environ, body, me, attachment):
         found = self.store.attachment(attachment)

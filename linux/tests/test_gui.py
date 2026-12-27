@@ -14,6 +14,7 @@ from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 SCRATCH = tempfile.mkdtemp(prefix="lichat-gui-")
+os.environ["LICHAT_LAUTSPRECHER"] = "fakesink sync=true"          # silent, in its own time
 os.environ["LICHAT_MIKROFON"] = "audiotestsrc is-live=true wave=sine volume=0.3"     # a test tone, never the real microphone
 os.environ["XDG_DATA_HOME"] = os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_CACHE_HOME"] = SCRATCH
 ROOT = Path(__file__).resolve().parents[2]

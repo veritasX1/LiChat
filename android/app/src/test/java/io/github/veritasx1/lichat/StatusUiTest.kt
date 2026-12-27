@@ -1,0 +1,227 @@
+package io.github.veritasx1.lichat
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.core.KeyVault
+import io.github.veritasx1.lichat.core.StatusChoice
+import io.github.veritasx1.lichat.ui.*
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.nio.file.Files
+
+/** What a person sees and taps of the status (7fb41993): row, viewer, making one, who sees it, settings. Invented people, own picture. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
+class StatusUiTest {
+    @get:Rule val compose = createComposeRule()
+    private val out = System.getProperty("lichat.shots")
+    private lateinit var server: Process
+    private val root: File = Files.createTempDirectory("lichat-status-ui").toFile()
+    private lateinit var erika: Account
+    private lateinit var max: Account
+    private lateinit var lena: Account
+    private lateinit var photo: ByteArray
+
+    @Before
+    fun people() {
+        TypingAnimation.running = false
+        val repo = File(System.getProperty("lichat.server")).parentFile
+        server = ProcessBuilder("python3", "-c", """
+import sys
+sys.path.insert(0, "${File(repo, "server").absolutePath}")
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
+from lichat_server.app import create_app
+class T(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+class Q(WSGIRequestHandler):
+    def log_message(self, *a): pass
+app = create_app("${File(root, "server").absolutePath}")
+httpd = make_server("127.0.0.1", 0, app, server_class=T, handler_class=Q)
+print(httpd.server_port, *[app.store.create_invite() for _ in range(3)], flush=True)
+httpd.serve_forever()
+""").redirectErrorStream(true).start()
+        val first = server.inputStream.bufferedReader().readLine().split(" ")
+        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:${first[0]}", invite, "$name.mustermann", KeyVault.Plain.create(it)) }
+            .also { it.setName(name.replaceFirstChar(Char::uppercase), "Mustermann"); it.readReceipts = true; it.fetch() }
+        erika = person("erika", first[1]); max = person("max", first[2]); lena = person("lena", first[3])
+        for (other in listOf(max, lena)) {
+            val cid = erika.start(listOf(other.username))
+            other.fetch(); erika.fetch(); other.fetch()
+            other.send(cid, "Hallo"); erika.fetch(); erika.send(cid, "Hallo"); other.fetch(); erika.fetch()
+        }
+        val bitmap = android.graphics.Bitmap.createBitmap(900, 1200, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).apply {
+            drawColor(0xFF7FB8D8.toInt())
+            val p = android.graphics.Paint()
+            p.color = 0xFFD8C48A.toInt(); drawRect(0f, 760f, 900f, 1200f, p)
+            p.color = 0xFFFFE27A.toInt(); drawCircle(700f, 190f, 80f, p)
+        }
+        photo = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+    }
+
+    @After
+    fun stop() { TypingAnimation.running = true; server.destroy(); root.deleteRecursively() }
+
+    private fun shot(name: String) { compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/$name.png") }
+
+    /** The work goes on other threads and comes back on the main one. */
+    private fun until(what: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15_000
+        while (!what()) {
+            assertTrue("zu lange gewartet", System.currentTimeMillis() < end)
+            Thread.sleep(20)
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+    }
+    private fun there(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) { content() } }
+
+    @Test
+    fun the_row_says_what_is_new() {
+        max.status.publish("Guten Morgen!", "blau")
+        erika.fetch()
+        val asked = mutableListOf<String>()
+        show { ChatList(erika, 0, emptyMap(), null, true, {}, {}, {}, {}, onStatus = { asked += it }, onNewStatus = { asked += "neu" }, onHideStatus = { asked += "weg $it" }) }
+        shot("status-1-reihe")
+        compose.onNodeWithContentDescription("Status von Max Mustermann, neu").performClick()
+        compose.onNodeWithContentDescription("Status von Max Mustermann, neu").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("Mein Status").performClick()          // none of mine: make one
+        compose.onNodeWithContentDescription("Neuer Status").performClick()
+        assertEquals(listOf("max.mustermann", "weg max.mustermann", "neu", "neu"), asked)
+    }
+
+    @Test
+    fun looking_answering_and_the_end() {
+        max.status.publish("Guten Morgen! Heute geht es ans Meer.", "blau")
+        max.status.publish("Angekommen", data = photo, kind = "bild")
+        lena.status.publish("Der Kuchen ist fertig", "rosa")
+        erika.fetch()
+        compose.mainClock.autoAdvance = false
+        var closed = 0
+        show { StatusViewer(erika, 0, "max.mustermann") { closed++ } }
+        until { there("Guten Morgen! Heute geht es ans Meer.") }
+        shot("status-2-text")
+        until { erika.status.of("max.mustermann")[0].seen }
+        assertEquals("not yet shown, not yet seen", false, erika.status.of("max.mustermann")[1].seen)
+        compose.onNodeWithContentDescription("Anhalten").performClick()
+        compose.mainClock.advanceTimeBy(20_000)
+        assertTrue("held", there("Guten Morgen! Heute geht es ans Meer."))
+        compose.onNodeWithContentDescription("Status").performTouchInput { click(centerRight) }
+        until { there("Angekommen") }
+        shot("status-3-foto")
+        compose.onNodeWithContentDescription("Antworten").performTextInput("Viel Spaß!")
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithContentDescription("Senden").performClick()
+        until { max.fetch(); max.visibleChats().any { cid -> max.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).any { l.getJSONObject(it).optString("text") == "Viel Spaß!" } } } }
+        until { !there("Viel Spaß!") }
+        compose.onNodeWithContentDescription("Fortsetzen").performClick()
+        compose.mainClock.advanceTimeBy(300)
+        val before = closed
+        until { compose.mainClock.advanceTimeBy(500); closed > before }
+        assertEquals("Lena's does not begin by itself", false, erika.status.of("lena.mustermann")[0].seen)
+    }
+
+    @Test
+    fun a_tap_at_the_end_goes_to_the_next_person() {
+        max.status.publish("Von Max"); lena.status.publish("Von Lena")
+        erika.fetch()
+        val order = erika.status.peopleWith()
+        fun said(name: String) = if (name.startsWith("max")) "Von Max" else "Von Lena"
+        compose.mainClock.autoAdvance = false
+        var closed = 0
+        show { StatusViewer(erika, 0, order[0]) { closed++ } }
+        until { there(said(order[0])) }
+        compose.onNodeWithContentDescription("Status").performTouchInput { click(centerRight) }
+        until { there(said(order[1])) }
+        compose.onNodeWithContentDescription("Status").performTouchInput { click(centerLeft) }
+        until { there(said(order[0])) }
+        compose.onNodeWithContentDescription("Status").performTouchInput { swipeDown() }
+        until { closed > 0 }
+    }
+
+    @Test
+    fun the_first_one_asks_who_sees_it() {
+        var closed = false
+        show { StatusMaker(erika, 0, null, null, null, {}, {}) { closed = true } }
+
+        compose.onNodeWithContentDescription("Text für den Status").performTextInput("Heute Abend Spiele bei uns, wer kommt?")
+        compose.onNodeWithContentDescription("Grün").performClick()
+        shot("status-4-neu")
+        compose.onNodeWithText("Teilen").performClick()
+        compose.waitForIdle()
+        assertTrue(there("Wer sieht deinen Status?") && erika.status.mine().isEmpty())
+        compose.onNodeWithText("Nur …").performClick()
+        compose.onNodeWithText("Übernehmen").assertIsNotEnabled()
+        compose.onNode(hasText("Max Mustermann") and hasAnyAncestor(isToggleable()) or (isToggleable() and hasText("Max Mustermann"))).performClick()
+        shot("status-5-auswahl")
+        compose.onNodeWithText("Übernehmen").performClick()
+        until { closed }
+        assertEquals(listOf(listOf("max.mustermann")), erika.status.mine().map { it.audience })
+        max.fetch(); lena.fetch()
+        assertEquals("gruen", max.status.open("erika.mustermann", erika.status.mine()[0].id).style)
+        assertTrue(lena.status.peopleWith().isEmpty())
+    }
+
+    @Test
+    fun mine_says_who_has_seen_it_and_goes() {
+        val id = erika.status.publish("Mein Tag", "lila", choice = StatusChoice("alle"))
+        max.fetch(); max.status.seen("erika.mustermann", id); erika.fetch()
+        compose.mainClock.autoAdvance = false
+        var closed = 0
+        show { StatusViewer(erika, 0, "erika.mustermann") { closed++ } }
+        until { there("Mein Tag") }
+        compose.onNodeWithText("Gesehen von 1").performClick()
+        until { there("Kann ihn sehen") }
+        assertTrue(compose.onAllNodes(hasText("Max Mustermann, ", substring = true)).fetchSemanticsNodes().isNotEmpty() && there("Lena Mustermann"))
+        shot("status-6-gesehen")
+        compose.onNodeWithText("Fertig").performClick()
+        until { !there("Kann ihn sehen") }
+        compose.onNodeWithContentDescription("Status löschen").performClick()
+        until { there("Abbrechen") }
+        shot("status-6b-loeschen")
+        compose.onNodeWithText("Abbrechen").performClick()
+        until { !there("Abbrechen") }
+        assertEquals("not at the first tap", 1, erika.status.mine().size)
+        assertEquals("the bars are light while it is open", 1, io.github.veritasx1.lichat.ui.DarkPages.open)
+        compose.onNodeWithContentDescription("Status löschen").performClick()
+        until { there("Abbrechen") }
+        compose.onNodeWithText("Status löschen").performClick()
+        until { compose.mainClock.advanceTimeBy(1100); closed > 0 }
+        assertTrue(erika.status.mine().isEmpty())
+        until { max.fetch(); max.status.of("erika.mustermann").isEmpty() }          // gone here at once, the word to Max is still on its way
+    }
+
+    @Test
+    fun the_settings() {
+        erika.status.publish("läuft"); erika.status.mute("max.mustermann")
+        val asked = mutableListOf<String>()
+        show { androidx.compose.foundation.layout.Column { StatusSettings(erika, 0, { asked += "auswahl" }, { asked += "aus" }) } }
+        shot("status-7-einstellungen")
+        assertTrue(there("Status ausgeblendet"))
+        compose.onNodeWithText("Status verwenden").performClick()
+        assertEquals("some of mine are running: asked first", listOf("aus") to true, asked.toList() to erika.status.wanted)
+        compose.onNodeWithText("Wieder zeigen").performClick()
+        until { erika.status.muted.isEmpty() }
+    }
+
+    @Test
+    fun the_size_of_a_clip() {
+        assertEquals(listOf(1280 to 720, 720 to 1280, 640 to 360, 720 to 720, 1280 to 548), listOf(clipSize(3840, 2160), clipSize(1080, 1920), clipSize(640, 360), clipSize(1080, 1080), clipSize(1920, 822)))
+    }
+}

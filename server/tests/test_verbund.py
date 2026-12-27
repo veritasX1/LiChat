@@ -394,7 +394,7 @@ class Asking(Two):
         about = self.b.call("GET", "/v1/server")[1]
         self.assertEqual((about["adresse"], about["verbund"]), ("b.example", 1))
         self.b.app = create_app(self.b.dir.name, clock=self.clock, address="b.example", federation={})
-        self.assertEqual(self.b.call("GET", "/v1/server")[1], {"adresse": "b.example"})
+        self.assertEqual(self.b.call("GET", "/v1/server")[1], {"adresse": "b.example", "status": 1})
         self.assertEqual(self.b.call("POST", "/v1/verbund/zustellen", {"pakete": []})[0], 404)
         self.assertEqual(self.write(self.max, self.erika)[1]["abgelehnt"], [f"{self.erika['device']}@a.example"])
         self.b.open(self.places, LICHAT_VERBUND_GESPERRT="a.example")

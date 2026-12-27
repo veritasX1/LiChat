@@ -160,9 +160,9 @@ class Elsewhere:
                     return name
         return (self.profiles.get("fern_personen") or {}).get(device)
 
-    def _post(self, to, blob):
+    def _post(self, to, blob, status=None):
         """A packet to these devices, wherever they are → the server's answer; {"wartet": [address]}: not there yet, my server keeps
-        trying; {"abgelehnt": [device]}: their server does not take it from me."""
+        trying; {"abgelehnt": [device]}: their server does not take it from me. [status]: whose key it is – taken back if that goes."""
         here, there = split_far(to)
         if not there:
             return self.server.call("POST", "/v1/messages", {"to": here, "blob": blob})
@@ -174,7 +174,7 @@ class Elsewhere:
         if no_key:
             with self.lock:
                 kept = self.profiles.setdefault("ohne_schluessel", [])
-                kept.append({"to": no_key, "blob": blob, "seit": int(time.time())})
+                kept.append({"to": no_key, "blob": blob, "seit": int(time.time()), **({"status": status, "teil": bool(parts)} if status else {})})
                 del kept[:-MOST_KEPT]
                 self.save()
         return {**answer, "abgelehnt": (answer.get("abgelehnt") or []) + nobody,
@@ -204,6 +204,8 @@ class Elsewhere:
                 if not parts and entry["seit"] > limit:
                     continue
                 if parts:
+                    if entry.get("status"):
+                        entry["teil"] = True            # some of their devices may have it from here on
                     try:
                         self.server.call("POST", "/v1/messages", {"to": [], "blob": entry["blob"], "fern": parts})
                     except LiChatError as error:

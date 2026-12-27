@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.53) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.55) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
@@ -90,14 +90,24 @@ Dein Gerät fragt die Listen der Personen ab, mit denen du schreibst: nach dem S
 
 **Anfragen:** Wer nur deine Adresse kennt, kann von einem anderen Server aus anfragen, ob er dir schreiben darf. Fragst du selbst jemanden, gehen deine Adresse, dein angezeigter Name, der Fingerabdruck deiner Schlüssel und dein Zustellschlüssel mit, aber keine Nachricht. Das Paket ist für die andere Person verschlossen und immer gleich groß. Dein Server sieht, wen du fragst. Der andere Server sieht, für wen die Anfrage ist und von welchem Server sie kommt, aber nicht, von wem. Er bekommt dazu ein Kennzeichen, das nur für dich und diese eine Person gilt. Daran erkennt er, wenn du dieselbe Person noch einmal fragst. Ob es eine Person gibt, ob sie Anfragen abgeschaltet hat oder dich blockiert, sagt er nicht. Eine Ausnahme bleibt: Wer einen Namen regelmäßig abfragt, sieht an der geänderten Antwort, wann sich jemand mit diesem Namen anmeldet oder einen neuen Anfrageschlüssel bekommt. Den Schlüssel zum Verschließen liefern die Server. Ein Server, der ihn heimlich austauscht, könnte lesen, was in einer Anfrage steht. In Gespräche käme er damit nicht. Lass dir für eine Person, bei der es darauf ankommt, den Kontakt-Code geben.
 
-Zwei Grenzen gibt es: Hat jemand noch eine ältere Fassung, gibt es für diese Person keine Liste, und LiChat arbeitet wie bisher. Und beim allerersten Kontakt kann LiChat eine Liste noch mit nichts vergleichen. Sicher bist du, wenn du den Kontakt-Code der Person selbst scannst.
+**Status für 24 Stunden** (ab 1.0.55): Stellst du einen Status ein, liegt er verschlüsselt auf deinem Server. Den Schlüssel bekommt jede Person, die du ausgewählt hast, einzeln in eurem Gespräch. Keine erfährt von LiChat, wer ihn sonst sehen darf.
+
+- Der Server sieht, dass du einen Status einstellst, wann und ungefähr wie groß er ist, aber nicht, was darin steht oder ob es Text, Foto oder Clip ist. Weil gleich danach Pakete an die Geräte der Ausgewählten gehen, kann er auch erraten, wer ihn sehen darf.
+- Wer den Status öffnet, holt ihn beim Server ab. In diesem Moment sieht der Server, wer das ist. Er speichert es nicht.
+- Nach 24 Stunden gibt der Server die Datei nicht mehr heraus und löscht sie beim nächsten Aufräumen. Löschst du früher, ist sie auf dem Server sofort weg, bei den anderen, sobald ihr LiChat sich wieder meldet. Ein nicht abgeholter Schlüssel kann bis zu 30 Tage im Postfach liegen, öffnet dann aber nichts mehr. In Sicherungskopien des Betreibers kann die verschlüsselte Datei länger stehen.
+- „Gesehen“ erfährst nur du, und nur wenn ihr beide Lesebestätigungen eingeschaltet habt.
+- Blockierst du jemanden, verschwindet dein Status dort. Mit einer veränderten App könnte die Person ihn bis zum Ablauf trotzdem behalten oder abrufen. Bildschirmfotos kann LiChat nicht verhindern.
+- Schaltest du Status aus, lädt LiChat keinen mehr und löscht die gespeicherten. Schlüssel von anderen kommen weiter an, weil sie von deiner Einstellung nichts erfahren. LiChat wirft sie weg.
+
+Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung, gibt es für diese Person keine Liste, und LiChat arbeitet wie bisher. Und beim allerersten Kontakt kann LiChat eine Liste noch mit nichts vergleichen. Sicher bist du, wenn du den Kontakt-Code der Person selbst scannst.
 
 **Er speichert und löscht:**
 
 | Was | wie lange |
 |---|---|
 | Nachrichten | bis dein Gerät sie abgeholt hat, sonst höchstens 30 Tage |
-| Anhänge (verschlüsselt) | 30 Tage |
+| Anhänge (verschlüsselt), dazu die Kennung des Geräts, das sie hochgeladen hat, Größe und Zeit | 30 Tage |
+| Status (verschlüsselt), dazu dieselben Angaben und die Ablaufzeit | 24 Stunden oder bis du ihn löschst; danach höchstens eine weitere Stunde bis zum Aufräumen, solange der Server benutzt wird |
 | Einmal-Bilder | bis alle sie geöffnet haben, sonst 14 Tage |
 | Einladungen | 7 Tage (vom Nutzer), 14 Tage (vom Betreiber), 10 Minuten (per Ton) |
 | Wer sich mit einer Einladung per Ton angemeldet hat | 1 Stunde, nur für den Einladenden abrufbar |
@@ -114,7 +124,7 @@ Zwei Grenzen gibt es: Hat jemand noch eine ältere Fassung, gibt es für diese P
 
 ## Bibliotheken
 
-- **Android:** AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.
+- **Android:** AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX, ab 1.0.55 Media3 zum Verkleinern der Clips für den Status), Lottie (bewegte Sticker), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.
 - **Verschlüsselung (Rust-Kern):** OpenMLS mit RustCrypto, AES-GCM.
 - **Koppeln und Nachrichten per Ton (Rust-Kern):** ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).
 - **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton), libsecret (Schlüsselbund), Python cryptography.

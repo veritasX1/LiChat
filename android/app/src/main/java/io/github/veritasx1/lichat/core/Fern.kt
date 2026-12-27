@@ -115,7 +115,7 @@ class Elsewhere internal constructor(private val a: Account) {
         }
     }
 
-    private fun whose(device: String): String? = synchronized(a.lock) {
+    internal fun whose(device: String): String? = synchronized(a.lock) {
         for (cid in names(a.chats)) {
             val roster = a.chat(cid).optJSONObject("roster") ?: continue
             names(roster).firstOrNull { device in a.strings(roster.optJSONArray(it)) }?.let { return it }
@@ -160,9 +160,11 @@ class Elsewhere internal constructor(private val a: Account) {
         val limit = System.currentTimeMillis() / 1000 - GIVE_UP_S
         val entries = synchronized(a.lock) { a.profiles.optJSONArray("ohne_schluessel")?.let { l -> (0 until l.length()).map { l.getJSONObject(it) } } }.orEmpty()
         for (entry in entries) {
+            if (synchronized(a.lock) { a.profiles.optJSONArray("ohne_schluessel")?.let { l -> (0 until l.length()).none { l.opt(it) === entry } } != false }) continue       // taken back meanwhile
             val (parts, noKey, _) = parts(splitFar(a.strings(entry.getJSONArray("to"))).second)
             val old = entry.getLong("seit") <= limit
             if (parts.length() == 0 && !old) continue
+            if (parts.length() > 0 && entry.has("status")) synchronized(a.lock) { entry.put("teil", true); a.save() }       // some of their devices may have it from here on
             if (parts.length() > 0) try { a.server.call("POST", "/v1/messages", JSONObject().put("to", JSONArray()).put("blob", entry.getString("blob")).put("fern", parts)) }
                 catch (e: LiChatException) { if (!refused(e)) return }          // with the next one, in the same order
             synchronized(a.lock) {
@@ -175,7 +177,7 @@ class Elsewhere internal constructor(private val a: Account) {
 
     /** A packet to these devices, wherever they are → the server's answer; "wartet" [address]: not there yet, my server keeps trying;
      *  "abgelehnt" [device]: their server does not take it from me. */
-    internal fun post(to: List<String>, blob: String): JSONObject {
+    internal fun post(to: List<String>, blob: String, status: String? = null): JSONObject {
         val (here, there) = splitFar(to)
         val body = JSONObject().put("to", JSONArray(here)).put("blob", blob)
         if (there.isEmpty()) return a.server.call("POST", "/v1/messages", body)
@@ -185,7 +187,7 @@ class Elsewhere internal constructor(private val a: Account) {
         val answer = if (here.isEmpty() && parts.length() == 0) JSONObject() else a.server.call("POST", "/v1/messages", body.put("fern", parts))
         if (noKey.isNotEmpty()) synchronized(a.lock) {
             val kept = a.profiles.optJSONArray("ohne_schluessel") ?: JSONArray().also { a.profiles.put("ohne_schluessel", it) }
-            kept.put(JSONObject().put("to", JSONArray(noKey)).put("blob", blob).put("seit", System.currentTimeMillis() / 1000))
+            kept.put(JSONObject().put("to", JSONArray(noKey)).put("blob", blob).put("seit", System.currentTimeMillis() / 1000).apply { status?.let { put("status", it).put("teil", parts.length() > 0) } })
             while (kept.length() > MOST_KEPT) kept.remove(0)
             a.save()
         }

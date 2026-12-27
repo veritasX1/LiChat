@@ -14,7 +14,7 @@ gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst  # noqa: E402
 
 WAVE_BARS = 50
-SOURCE = os.environ.get("LICHAT_MIKROFON", "autoaudiosrc")      # tests: "audiotestsrc is-live=true wave=sine"
+SOURCE = os.environ.get("LICHAT_MIKROFON", "pulsesrc")      # tests: "audiotestsrc is-live=true wave=sine"
 
 
 def wave(raw):

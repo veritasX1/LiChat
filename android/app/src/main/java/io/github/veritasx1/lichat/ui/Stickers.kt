@@ -183,12 +183,18 @@ private fun WebmSticker(bytes: ByteArray, still: Boolean, modifier: Modifier) {
     }, modifier)
 }
 
+/** The last stickers of the transcript, so the one lifted above the menu is there at once instead of its placeholder. */
+private val stickerBytes = object : android.util.LruCache<String, ByteArray>(4 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ByteArray) = value.size
+}
+
 /** In the conversation: no bubble, 160 dp, a tap offers „Zu meinen Stickern“. */
 @Composable
 fun StickerBubble(info: JSONObject, load: ((JSONObject) -> ByteArray)?, uploading: Float?, onCancel: () -> Unit, onOpen: () -> Unit) {
     val id = info.optString("id")
-    val bytes by produceState<ByteArray?>(null, id) {
-        if (load != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { load(info) }.getOrNull() }
+    val bytes by produceState(stickerBytes.get(id), id) {
+        if (value == null && load != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { load(info) }.getOrNull() }
+            ?.also { if (id.isNotEmpty()) stickerBytes.put(id, it) }
     }
     val label = "Sticker" + (info.optJSONObject("paket")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { " aus „$it“" } ?: "") +
         (EFFECT_NAMES[info.optString("effekt")]?.takeIf { info.optString("effekt").isNotEmpty() }?.let { ", Effekt $it" } ?: "")

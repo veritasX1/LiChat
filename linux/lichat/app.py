@@ -37,7 +37,9 @@ from . import VERSION, farben  # noqa: E402
 from .calc import suggestion  # noqa: E402
 from .formatting import contact_name, formatted, preview_text  # noqa: E402
 from .ink import InkBubble, seconds_shown  # noqa: E402
+from .player import NO_SOUND, Player, get_ready  # noqa: E402
 from .recorder import Recorder  # noqa: E402
+from .status_view import StatusUI  # noqa: E402
 from .sticker_view import StickerUI, hang  # noqa: E402
 
 from .account import (ALBUM_MAX, CALLS, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, Account, LiChatError,  # noqa: E402
@@ -668,7 +670,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(StickerUI, Adw.ApplicationWindow):
+class Window(StickerUI, StatusUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -1404,6 +1406,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         return True
 
     def show_main(self):
+        get_ready()
         # Sidebar: search and „Neue Nachricht“ on top, the conversations below.
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["lichat-sidebar"], width_request=300)
         bar = Adw.HeaderBar(show_title=False, show_end_title_buttons=False, css_classes=["lichat-bar"])
@@ -1493,6 +1496,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.search = Gtk.SearchEntry(placeholder_text="Suchen", css_classes=["lichat-search"])
         self.search.connect("search-changed", lambda *_: self.fill_list())
         sidebar.append(self.search)
+        sidebar.append(self.make_status_row())
         # Pinned conversations as big round pictures on top, three in a row (206118bf).
         self.pins = Gtk.FlowBox(max_children_per_line=3, min_children_per_line=3, selection_mode=Gtk.SelectionMode.NONE,
                                 homogeneous=True, css_classes=["lichat-pins"], margin_start=8, margin_end=8, visible=False)
@@ -1805,6 +1809,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         if hasattr(self, "pins"):
             self.fill_pins()
             self.offer_requests()
+            self.fill_status_row()
         self.close_menus("row_menu")
         self.filling = True
         while (row := self.list.get_row_at_index(0)) is not None:
@@ -3860,7 +3865,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
 
     # ------------------------------------------------------------------------------------------ voice messages (864041bf)
     # Like Messages: ▶ ⇄ ⏸, the wave fills as it plays, the time left counts down, a pause keeps the place, a click or drag
-    # on the wave jumps, at the end it is back at the start. Played here (GStreamer via Gtk.MediaFile), not in another app.
+    # on the wave jumps, at the end it is back at the start. Played here (player.py), not in another app.
 
     WAVE = (6, 12, 18, 10, 16, 8, 14, 20, 12, 6, 10, 16, 8, 12)
 
@@ -3929,10 +3934,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
             fd, name = tempfile.mkstemp(prefix="lichat-vorhoeren-", suffix=".m4a")
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
-            self.record_preview = Gtk.MediaFile.new_for_filename(name)
             self.record_preview_path = Path(name)
-            self.record_preview.connect("notify::ended", lambda m, _p: m.get_ended() and (m.set_playing(False), m.seek(0),
-                                                                                           self.record_play.set_icon_name("media-playback-start-symbolic")))
+            media = self.record_preview = Player(name, on_ended=lambda: (media.set_playing(False), media.seek(0), self.record_play.set_icon_name("media-playback-start-symbolic")))
             self.record_dot.set_visible(False)
             self.record_label.set_label(f"Sprachnachricht  {int(seconds) // 60}:{int(round(seconds)) % 60:02d}")
             self.record_play.set_icon_name("media-playback-start-symbolic")
@@ -3941,6 +3944,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
             return
         media = getattr(self, "record_preview", None)
         if media is not None:
+            if media.get_error():
+                self.show_notice(NO_SOUND)
+                return
             media.set_playing(not media.get_playing())
             self.record_play.set_icon_name("media-playback-pause-symbolic" if media.get_playing() else "media-playback-start-symbolic")
 
@@ -3950,7 +3956,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         recorded, self.recorded = getattr(self, "recorded", None), None
         media = getattr(self, "record_preview", None)
         if media is not None:
-            media.set_playing(False)
+            media.close()
             self.record_preview = None
             self.record_preview_path.unlink(missing_ok=True)
         cid = getattr(self, "recording_for", None)
@@ -4068,9 +4074,13 @@ class Window(StickerUI, Adw.ApplicationWindow):
                     return
                 old = getattr(self, "voice", None)
                 if old:
-                    old["media"].set_playing(False)
-                media = Gtk.MediaFile.new_for_filename(str(path))
-                media.connect("notify::ended", lambda m, _p: (m.get_ended() and (m.set_playing(False), m.seek(0), refresh())))
+                    old["media"].close()
+                media = Player(path, on_ended=lambda: (media.set_playing(False), media.seek(0), refresh()))
+                if media.get_error():
+                    media.close()
+                    self.voice = None
+                    self.show_notice(NO_SOUND)
+                    return
                 self.voice = {"id": key, "media": media}
                 media.play()
                 GLib.timeout_add(100, refresh)

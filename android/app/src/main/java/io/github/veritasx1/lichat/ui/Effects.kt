@@ -192,6 +192,13 @@ val EFFECT_GROUPS = listOf(
     "Bildschirm" to listOf("konfetti", "ballons", "liebe", "feuerwerk"),
     "Text" to listOf("gross", "klein", "schuetteln", "nicken", "zittern"))
 
+/** How many pages dark up to the edges are open; MainActivity sets the bars, for one place alone may do so. */
+object DarkPages { var open by androidx.compose.runtime.mutableIntStateOf(0) }
+
+/** Dark up to the edges: the clock and the battery white while this is open, whatever the appearance. */
+@Composable
+internal fun LightBars() = androidx.compose.runtime.DisposableEffect(Unit) { DarkPages.open++; onDispose { DarkPages.open-- } }
+
 /** f012–f014: choose an effect with a live preview of my own message, then send it with ↑ (✕ or „zurück“ cancels). */
 @Composable
 fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
@@ -205,17 +212,7 @@ fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
         if (kind !in SCREEN_EFFECTS && kind !in TEXT_EFFECTS) Effects.bubble = "vorschau" to replay
     }
     LaunchedEffect(Unit) { choose(chosen) }
-    // dark up to the edges: the clock and the battery white while it is open
-    val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(view) {
-        var context = view.context
-        while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
-        val bars = (context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
-        val before = bars?.let { it.isAppearanceLightStatusBars to it.isAppearanceLightNavigationBars }
-        bars?.isAppearanceLightStatusBars = false
-        bars?.isAppearanceLightNavigationBars = false
-        onDispose { before?.let { (status, navigation) -> bars.isAppearanceLightStatusBars = status; bars.isAppearanceLightNavigationBars = navigation } }
-    }
+    LightBars()
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color(0xFF101012))
         .pointerInput(Unit) { detectTapGestures { } }) {      // no tap reaches the chat behind
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()

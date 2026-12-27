@@ -418,6 +418,8 @@ class Account(val folder: File, private val key: ByteArray) {
     val fern = Elsewhere(this)
     /** Asking them, and being asked (Anfragen.kt). */
     val requests = Requests(this)
+    /** Status for 24 hours (Status.kt). */
+    val status = Status(this)
     private val owePicture = mutableSetOf<String>()
     /** Chat → mids that arrived and still get their „zugestellt“ (card db70d358). */
     private val oweDelivered = mutableMapOf<String, MutableList<String>>()
@@ -474,6 +476,7 @@ class Account(val folder: File, private val key: ByteArray) {
         }
         server = Server(info.getString("server"), token)
         putRight()
+        status.tidy()
     }
 
     /** At the start: what an ended LiChat left as „Wird gesendet“ is „Nicht gesendet“ (it goes out again with the next
@@ -822,7 +825,7 @@ class Account(val folder: File, private val key: ByteArray) {
             }
             val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("koppler"); remove("koppler_an")
                 remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove("fraglich"); remove("listen_fragen")
-                remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("fern_personen") }
+                remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("fern_personen"); STATUS_HERE.forEach { remove(it) } }
             JSONObject().put("chats", list).put("profile", profile).toString().toByteArray()
         }
         val deflater = java.util.zip.Deflater(9)
@@ -1026,7 +1029,7 @@ class Account(val folder: File, private val key: ByteArray) {
             .filter { it != deviceId }.toSortedSet().toList()
     }
 
-    private fun post(targets: List<String>, blob: ByteArray): JSONObject = fern.post(targets, b64(blob))
+    private fun post(targets: List<String>, blob: ByteArray, status: String? = null): JSONObject = fern.post(targets, b64(blob), status)
 
     /** A conversation with these people (all their devices). Every claimed key package must belong to the user and the
      *  device the directory names – the server cannot slip in a device of its own. */
@@ -1338,7 +1341,8 @@ class Account(val folder: File, private val key: ByteArray) {
         throw LiChatException("Die Gruppe wird gerade geändert. Versuch es gleich noch einmal")
     }
 
-    internal fun groupMessage(cid: String, content: JSONObject, line: String?) {
+    /** [status]: whose key this is – taken back if it still waits when that status goes. */
+    internal fun groupMessage(cid: String, content: JSONObject, line: String?, status: String? = null) {
         catchUpFirst()
         val chat = chat(cid)
         if (chat.optString("removed").isNotEmpty()) throw LiChatException("Du bist nicht mehr in diesem Gespräch")
@@ -1348,7 +1352,7 @@ class Account(val folder: File, private val key: ByteArray) {
             save()
             targets(cid) to packet
         }
-        post(targets, byteArrayOf(MLS) + packet)
+        post(targets, byteArrayOf(MLS) + packet, status)
     }
 
     /** The group's name – only inside the conversation, never on the server. */
@@ -1488,8 +1492,10 @@ class Account(val folder: File, private val key: ByteArray) {
     /** Nothing more from this person: messages, reactions, „tippt“ are dropped, no receipts, no notification. */
     fun block(user: String, on: Boolean = true) {
         synchronized(lock) { if (on) blocked.put(user, System.currentTimeMillis() / 1000) else blocked.remove(user); save() }
+        if (on) status.block(user, tell = true)
         if (on && far(user)) fern.newDeliveryKey()
         tellOwnDevices(JSONObject().put("t", "blockiert").put("name", user).put("an", on))
+        if (on) status.send()
     }
 
     private val contactsObject: JSONObject get() = profiles.optJSONObject("kontakte") ?: JSONObject()
@@ -2774,7 +2780,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() {
-        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, addresses::keep, fern::keep))
+        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, addresses::keep, fern::keep, status::keep))
             try { step() } catch (_: Exception) { }
     }
 
@@ -2882,13 +2888,16 @@ class Account(val folder: File, private val key: ByteArray) {
         renewTokenIfDue()
         val path = if (waitS > 0) "/v1/messages?warten=$waitS" else "/v1/messages"
         val before = synchronized(emptying) { emptied }
-        fun waiting(answer: JSONObject): JSONArray { requests.mark = answer.opt("anfragen") as? String; return answer.getJSONArray("messages") }
+        fun waiting(answer: JSONObject): JSONArray { requests.mark = answer.opt("anfragen") as? String; status.heardTime(answer.opt("zeit")); return answer.getJSONArray("messages") }
         val first = waiting(server.call("GET", path, timeoutS = TIMEOUT_S + waitS))
         // Another one worked through it meanwhile: once more, so that nothing is read twice.
         return synchronized(emptying) {
             workThrough(if (emptied == before) first else waiting(server.call("GET", "/v1/messages"))).also { emptied++ }
         }
     }
+
+    /** When the packet being read reached my server; 0: not known. */
+    private var arrived = 0.0
 
     private fun workThrough(waiting: JSONArray): Pair<List<News>, Boolean> {
         val news = mutableListOf<News>()
@@ -2924,7 +2933,7 @@ class Account(val folder: File, private val key: ByteArray) {
                             lists.came(cid, emptySet())
                             news.addAll(earlyOnes(cid))
                         }
-                        MLS -> when (val got = receivePacket(blob, mark, received)) {
+                        MLS -> when (val got = try { arrived = received.takeIf { !it.isNaN() } ?: 0.0; receivePacket(blob, mark, received) } finally { arrived = 0.0 }) {
                             is Got.News -> news.addAll(got.news.map { it.copy(received = received) })
                             is Got.Ahead -> behind = got.cid
                         }
@@ -3085,9 +3094,11 @@ class Account(val folder: File, private val key: ByteArray) {
                             return emptyList()        // fetch loads it before it goes on
                         }
                         "einstellungen" -> {
-                            for (k in listOf("lesebestaetigungen", "tippanzeige", "anfragen_an")) if (data.has(k)) profiles.put(k, data.getBoolean(k))
+                            for (k in listOf("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an")) if (data.has(k)) profiles.put(k, data.getBoolean(k))
+                            if (!status.wanted) profiles.remove("status_fremde")
                             return listOf(News(null, News.Kind.Settings))
                         }
+                        in STATUS_OWN -> { status.heardOwn(data, arrived); return listOf(News(null, News.Kind.Settings)) }
                         "gespraech" -> {
                             val key = data.optString("key")
                             val target = chats.optJSONObject(data.optString("chat"))
@@ -3103,6 +3114,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         }
                         "blockiert" -> {
                             if (data.optBoolean("an")) blocked.put(data.optString("name"), System.currentTimeMillis() / 1000) else blocked.remove(data.optString("name"))
+                            if (data.optBoolean("an")) status.block(data.optString("name"))
                             return listOf(News(null, News.Kind.Settings))
                         }
                         "stumm" -> {
@@ -3125,6 +3137,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 val kind = data.optString("t")
                 if (blocked.has(sender) && kind in setOf("text", "anhang", "reaktion", "tippt", "bearbeiten", "zurueckrufen", "profile", "name"))
                     return emptyList()     // blocked (1f800b4f): nothing from them, no receipt, no notification
+                if (kind in STATUS_SHARED) return if (status.heard(cid, sender, data, arrived)) listOf(News(null, News.Kind.Settings)) else emptyList()
                 if (kind in setOf("text", "anhang")) data.optString("mid").takeIf { it.isNotEmpty() }?.let { findMessage(cid, it) }?.let { there ->
                     if (there.optString("from") == sender) {
                         // Sent again because only the server's answer got lost (dff8b7a0): it is here – say „zugestellt“ once more.

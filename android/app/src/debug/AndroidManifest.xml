@@ -3,5 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity android:name=".InkProbe" android:exported="true" />
+        <!-- … and one that makes a clip for a status smaller and plays it (7fb41993) -->
+        <activity android:name=".ClipProbe" android:exported="true" />
     </application>
 </manifest>

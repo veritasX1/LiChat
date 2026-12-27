@@ -35,8 +35,10 @@ nano deploy/.env
 In `deploy/.env` stehen zwei Zeilen, die jeder Server braucht:
 
 ```
-LICHAT_DOMAIN=chat.example.org        # deine Adresse, ohne https://
-LICHAT_DATEN=/srv/lichat/daten        # wo die Datenbank liegt
+# deine Adresse, ohne https://
+LICHAT_DOMAIN=chat.example.org
+# wo die Datenbank liegt
+LICHAT_DATEN=/srv/lichat/daten
 ```
 
 Dazu kommt auf Wunsch eine dritte Zeile, die Adresse hinter den Namen:
@@ -132,6 +134,9 @@ erst ein, wenn alle ihre Apps aktualisiert haben: Ein Gerät mit einer älteren 
 Mit 1.0.53 kommen Tabellen für die Verbindung zu anderen Servern dazu, auch sie entstehen beim Start von selbst. Die Verbindung bleibt aus, bis
 du sie einschaltest. Das Abbild enthält dafür zusätzlich das Python-Paket cryptography.
 
+Mit 1.0.55 kommt eine Tabelle für den Status dazu (Dateien, die nach 24 Stunden gelöscht werden), auch sie entsteht beim Start von selbst.
+Die Apps zeigen den Status erst, wenn der Server aktualisiert ist.
+
 Die Apps verbinden sich danach von selbst neu. Was in der kurzen Pause gesendet wurde, geht automatisch nach.
 
 ## Mit anderen Servern verbinden (in Erprobung)
@@ -140,7 +145,9 @@ Ab Werk aus, ab 1.0.53 möglich. Bisher ist das nur mit Testservern geprüft, no
 Voraussetzung ist eine `LICHAT_ADRESSE`. In `deploy/.env`:
 
 ```
-LICHAT_VERBUND=liste                       # nur Server auf der Liste; „alle“: jeder außer den gesperrten
+# „liste“: nur Server auf der Liste
+# „alle“: jeder außer den gesperrten
+LICHAT_VERBUND=liste
 LICHAT_VERBUND_SERVER=example.net
 LICHAT_VERBUND_GESPERRT=
 ```
@@ -171,9 +178,12 @@ sudo docker compose -f deploy/docker-compose.yml up -d
 Ob alles stimmt, sagen diese Befehle:
 
 ```
-sudo docker exec lichat-server python3 -m lichat_server.admin verbund                      # Einstellungen, bekannte Server, was noch wartet
-sudo docker exec lichat-server python3 -m lichat_server.admin verbund-pruefen              # finden andere diesen Server?
-sudo docker exec lichat-server python3 -m lichat_server.admin verbund-pruefen example.net  # ist der andere erreichbar?
+# Einstellungen, bekannte Server, was noch wartet
+sudo docker exec lichat-server python3 -m lichat_server.admin verbund
+# Finden andere diesen Server?
+sudo docker exec lichat-server python3 -m lichat_server.admin verbund-pruefen
+# Ist der andere erreichbar?
+sudo docker exec lichat-server python3 -m lichat_server.admin verbund-pruefen example.net
 ```
 
 Manche Router lassen Anfragen aus dem eigenen Netz an die eigene öffentliche Adresse nicht zu. Dann schlägt der zweite Befehl fehl, obwohl von

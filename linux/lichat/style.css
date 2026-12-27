@@ -188,3 +188,34 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-lamp { background: #000; color: #808080; transition: none; }
 .lichat-lamp.lit { background: #fff; }
 .lichat-eye { background: #000; border-radius: 12px; }
+
+/* ---------- status (7fb41993) ---------- */
+.lichat-status-cell { padding: 4px 2px; border-radius: 12px; font-weight: 400; }
+.lichat-status-media { background-image: none; background-color: #000000; }
+.lichat-status-ring { border-radius: 999px; padding: 3px; border: 2px solid transparent; }
+.lichat-status-new { border-color: @lc_accent; }
+.lichat-status-seen { border-color: rgba(120, 120, 128, 0.45); }
+.lichat-status-plus { background-color: @lc_mine; color: @lc_on_mine; border-radius: 999px; min-width: 18px; min-height: 18px; padding: 0; -gtk-icon-size: 12px; }
+.lichat-status-view { background-color: #000000; color: #ffffff; }
+.lichat-status-view button.lichat-status-tool { color: #ffffff; background-color: rgba(0, 0, 0, 0.35); box-shadow: none; }
+.lichat-status-view button.lichat-status-tool:hover { background-color: rgba(60, 60, 60, 0.7); }
+.lichat-status-top { background-image: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0)); padding: 10px 12px 26px 12px; }
+.lichat-status-bottom { background-image: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6)); padding: 26px 12px 12px 12px; }
+.lichat-status-time { font-size: 11px; color: rgba(255, 255, 255, 0.85); }
+.lichat-status-bar trough, .lichat-status-bar progress { min-height: 3px; border-radius: 2px; min-width: 4px; }
+.lichat-status-bar trough { background-color: rgba(255, 255, 255, 0.35); }
+.lichat-status-bar progress { background-color: #ffffff; }
+.lichat-status-caption { color: #ffffff; font-size: 15px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.lichat-status-text { color: #ffffff; font-weight: 600; font-size: 24px; }
+.lichat-status-text-long { font-size: 17px; }
+.lichat-status-answer { background-color: rgba(0, 0, 0, 0.4); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 16px; box-shadow: none; }
+.lichat-status-answer > text > placeholder { color: #ffffff; opacity: 0.85; }
+.lichat-status-blau { background-image: linear-gradient(160deg, #1d63d8, #12357f); }
+.lichat-status-gruen { background-image: linear-gradient(160deg, #1f7a45, #0d4527); }
+.lichat-status-orange { background-image: linear-gradient(160deg, #b8500b, #7a2c06); }
+.lichat-status-rosa { background-image: linear-gradient(160deg, #b8306f, #701a47); }
+.lichat-status-lila { background-image: linear-gradient(160deg, #6a3fc4, #3a2080); }
+.lichat-status-grau { background-image: linear-gradient(160deg, #4a4d57, #26282e); }
+.lichat-status-dot { border-radius: 999px; min-width: 28px; min-height: 28px; padding: 0; border: 3px solid transparent; background-clip: padding-box; box-shadow: none; }
+.lichat-status-dot:checked { border-color: @lc_text; }
+.lichat-status-card { border-radius: 12px; }

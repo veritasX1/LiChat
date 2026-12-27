@@ -3,7 +3,7 @@
 received sticker over, the keeping time, and sticker files dragged or pasted into the input. The core is sticker.py.
 
 Moving stickers (animated WebP, APNG, GIF) run here frame by frame from Pillow as Gdk.MemoryTextures, a WebM through
-Gtk.MediaFile (muted, in a loop); with GNOME's animations off only the first frame. TGS (Lottie) cannot be drawn on
+player.py (without sound, in a loop); with GNOME's animations off only the first frame. TGS (Lottie) cannot be drawn on
 Ubuntu – a calm stand-in says so. Network only for a Signal pack, and only after a question that names the server."""
 
 import gzip
@@ -14,6 +14,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
+from .player import Player
 from . import sticker as core
 from .account import ALBUM_MAX
 
@@ -99,7 +100,7 @@ def webm_still(data, box=SIZE * 2):
     transparency that ffmpeg's own VP8/VP9 decoder drops."""
     for decoder in (["-c:v", "libvpx-vp9"], ["-c:v", "libvpx"], []):
         try:
-            result = subprocess.run(["ffmpeg", "-v", "error", *decoder, "-i", "pipe:0", "-frames:v", "1",
+            result = subprocess.run(["ffmpeg", "-v", "error", "-protocol_whitelist", "pipe", *decoder, "-i", "pipe:0", "-frames:v", "1",
                                      "-vf", f"scale={box}:{box}:force_original_aspect_ratio=decrease",
                                      "-f", "image2pipe", "-c:v", "png", "pipe:1"],
                                     input=data, capture_output=True, timeout=20)
@@ -431,11 +432,10 @@ class StickerUI:
         if kind == "webm":
             path, still = shown[2], shown[3]
             if animations_on() or still is None:
-                media = Gtk.MediaFile.new_for_filename(str(path))
-                media.set_muted(True)
-                media.set_loop(True)
-                media.play()
-                picture.set_from_paintable(media)
+                if still is not None:
+                    picture.set_from_paintable(still)
+                weak = picture.weak_ref()                       # the pictures come to it, but do not keep it
+                Player(path, lambda paint: weak() is not None and weak().set_from_paintable(paint), sound=False, loop=True, owner=picture).play()
             else:
                 picture.set_from_paintable(still)
             return

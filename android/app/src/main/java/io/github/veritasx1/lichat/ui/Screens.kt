@@ -191,7 +191,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
              onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onUnrestrict: () -> Unit,
              notifying: Boolean = true, onNotifications: () -> Unit = {}, onAction: (String, String) -> Unit = { _, _ -> },
              onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, failed: String? = null, onFailedSeen: () -> Unit = {},
-             onRequests: () -> Unit = {}) {
+             onRequests: () -> Unit = {}, onStatus: (String) -> Unit = {}, onNewStatus: () -> Unit = {}, onHideStatus: (String) -> Unit = {}) {
     val colors = palette()
     var query by remember { mutableStateOf("") }
     // Filter like Messages (1f800b4f, a0ceee6e): Alle / Bekannte / Unbekannte / Ungelesen / Zuletzt gelöscht.
@@ -241,6 +241,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
                     style = style(13f, 400, colors.accent), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clickable(onClick = onUnrestrict))
                 if (problem != null) BasicText(problem, style = style(13f, 400, colors.red), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
+            if (filter == "alle" && query.isBlank() && account.status.shown) item { StatusRow(account, version, onStatus, onNewStatus, onHideStatus) }
             val asking = if (filter == "alle" && query.isBlank()) account.requests.list.size else 0
             if (asking > 0) item { RequestsRow(asking, onRequests) }
             if (pinned.isNotEmpty() && query.isBlank()) item {
@@ -713,7 +714,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     // Like iOS 27 (card f97a1bd3): the reactions and the menu grow out of the pressed bubble, the backdrop fades.
     li.material.LiErscheinen(menuFor, li.material.LiAuftrittArt.MENUE) { m ->
         val mine = m.optString("from") == account.username
-        MessageMenu(m, account, mine, bounds[m.optString("mid")], { Reacted(m, account) { Bubble(m, mine, maxLines = 6) } }, onReact = { emoji -> onReact(m.optString("mid"), emoji); menuFor = null },
+        MessageMenu(m, account, mine, bounds[m.optString("mid")], { Reacted(m, account) { Bubble(m, mine, load = actions.load, maxLines = 6) } }, onReact = { emoji -> onReact(m.optString("mid"), emoji); menuFor = null },
             onReply = { replyTo = m; menuFor = null }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.optString("text"))); menuFor = null },
             onClose = { menuFor = null },
             onEdit = if (account.canEdit(m)) ({ replyTo = null; editing = m; menuFor = null }) else null,
@@ -2501,7 +2502,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
                    updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, version: String = "", updateStatus: String? = null,
                    lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {},
-                   failed: String? = null, onFailedSeen: () -> Unit = {}) {
+                   failed: String? = null, onFailedSeen: () -> Unit = {}, status: (@Composable () -> Unit)? = null) {
     val colors = palette()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var choosingLock by remember { mutableStateOf(false) }
@@ -2581,6 +2582,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             SwitchRow("Tipp-Anzeige senden", typing, onTyping)
         }
+        status?.invoke()
         if (requests != null) Section("ANDERE SERVER", footer = "Personen auf anderen Servern können anfragen, ob sie dir schreiben dürfen. Sie erfahren nicht, ob du das ausgeschaltet hast. " +
             "Wer deinen Kontakt-Code hat, braucht keine Anfrage.") {
             SwitchRow("Anfragen annehmen", requests, onRequests)
