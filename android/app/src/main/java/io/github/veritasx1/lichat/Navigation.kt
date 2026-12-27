@@ -9,7 +9,7 @@ import li.material.liBlattFlaeche
 /** Where „Zurück“ leads from a page; null on the list. */
 fun parent(page: Page): Page? = when (page) {
     Page.List -> null
-    is Page.Chat, Page.New, Page.Settings -> Page.List
+    is Page.Chat, Page.New, Page.Settings, Page.Requests -> Page.List
     is Page.Info -> Page.Chat(page.cid)
     Page.Look -> Page.Settings
 }

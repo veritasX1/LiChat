@@ -28,7 +28,7 @@ Termine und kann sich ändern. Fehler, durch die Nachrichten verloren gehen oder
 - **Einfacher einrichten:** ein eigener Server auch ohne Vorkenntnisse, mit einem Assistenten und einer Anleitung in
   einfachen Worten.
 - **Server verbinden:** mit Leuten auf anderen Servern schreiben, ähnlich wie bei E-Mail oder Mastodon.
-  Das Konzept steht in [SERVERVERBUND.md](SERVERVERBUND.md).
+  Seit 1.0.53 in Erprobung, ab Werk aus. Das Konzept steht in [SERVERVERBUND.md](SERVERVERBUND.md).
 - **Fediverse:** Eine Brücke ist möglich, sobald es dort einen fertigen Standard für verschlüsselte Nachrichten gibt.
 
 ## Was es nicht geben wird

@@ -1,12 +1,12 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 27. Dezember 2026 (Android und Ubuntu 1.0.47) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.53) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
 ## Kurz gesagt
 
-- Deine Nachrichten gehen nur über **einen** Server: den, den du selbst einträgst. Ab Werk ist keiner eingetragen.
+- Deine App spricht nur mit **einem** Server: dem, den du selbst einträgst. Ab Werk ist keiner eingetragen. Zu Personen auf anderen Servern reicht er deine Nachrichten weiter, wenn sein Betreiber das eingeschaltet hat.
 - Zwei weitere Verbindungen gibt es, beide in deiner Hand: Die Android-App fragt lisoftware.de nach Updates (abschaltbar), und ein Signal-Sticker-Paket lädt LiChat nur, wenn du es verlangst.
 - Nachrichten, Fotos, Sprachnachrichten und Dateien sind **Ende-zu-Ende-verschlüsselt** (MLS nach RFC 9420). Der Server leitet nur Pakete weiter, die er nicht lesen kann.
 - Keine Werbung, keine Tracker, keine Telemetrie, keine Google-Dienste, kein Firebase.
@@ -80,6 +80,16 @@ Dein Gerät fragt die Listen der Personen ab, mit denen du schreibst: nach dem S
 
 **Adresse des Servers** (seit 1.0.47): Dein Gerät fragt deinen LiChat-Server nach dem Einrichten, nach dem Start der App und danach höchstens einmal am Tag nach seiner Adresse, zum Beispiel example.org. Es schickt dabei nichts über dich mit außer deiner normalen Anmeldung am Server. Hat der Server eine Adresse, steht sie danach in deinen Gesprächen hinter den Namen.
 
+**Andere Server** (seit 1.0.53, in Erprobung, nur wenn der Betreiber deines Servers das eingeschaltet hat, ab Werk ist es aus): Du kannst dann auch mit Personen auf anderen LiChat-Servern schreiben. Deine App spricht weiter nur mit deinem eigenen Server, und der reicht die verschlüsselten Pakete weiter. Lesen kann sie keiner der beiden.
+
+- Dein Server sieht, an welchen Server und an welche Geräte dort etwas geht. Fragt deine App nach den Geräten oder Schlüsseln einer Person, sieht er deren Namen.
+- Der andere Server sieht, von welchem Server etwas kommt, für welche Geräte, wann und wie groß. Deinen Namen und deine IP-Adresse nennt ihm dein Server nicht. Auf einem Server mit sehr wenigen Leuten lässt sich trotzdem erraten, wer schreibt. Hat ein Server nur einen Nutzer, ist es immer derselbe.
+- Fotos und Dateien bleiben verschlüsselt auf dem Server der Person, die sie gesendet hat. Öffnest du eine, holt dein Server sie dort ab und behält keine Kopie. Der andere Server sieht dabei ein Kennzeichen, das für dich und diese eine Datei gilt, damit er weiß, wann alle sie haben.
+- In einer Gruppe mit Personen auf anderen Servern erfahren alle Mitglieder die ganzen Adressen der anderen. Die Reihenfolge der Änderungen führt der Server der Person, die das Gespräch begonnen hat.
+- Dein Kontakt-Code enthält einen Zustellschlüssel. Wer ihn hat, darf dir von einem anderen Server aus schreiben. Dein eigener Server speichert davon nur eine Prüfsumme. Der Server des Absenders bekommt ihn beim Senden und hebt ihn mit dem Paket auf, solange dein Server nicht erreichbar ist. Blockierst du jemanden auf einem anderen Server, macht LiChat einen neuen und teilt ihn deinen Gesprächspartnern verschlüsselt mit. Der alte gilt noch sieben Tage.
+
+**Anfragen:** Wer nur deine Adresse kennt, kann von einem anderen Server aus anfragen, ob er dir schreiben darf. Fragst du selbst jemanden, gehen deine Adresse, dein angezeigter Name, der Fingerabdruck deiner Schlüssel und dein Zustellschlüssel mit, aber keine Nachricht. Das Paket ist für die andere Person verschlossen und immer gleich groß. Dein Server sieht, wen du fragst. Der andere Server sieht, für wen die Anfrage ist und von welchem Server sie kommt, aber nicht, von wem. Er bekommt dazu ein Kennzeichen, das nur für dich und diese eine Person gilt. Daran erkennt er, wenn du dieselbe Person noch einmal fragst. Ob es eine Person gibt, ob sie Anfragen abgeschaltet hat oder dich blockiert, sagt er nicht. Eine Ausnahme bleibt: Wer einen Namen regelmäßig abfragt, sieht an der geänderten Antwort, wann sich jemand mit diesem Namen anmeldet oder einen neuen Anfrageschlüssel bekommt. Den Schlüssel zum Verschließen liefern die Server. Ein Server, der ihn heimlich austauscht, könnte lesen, was in einer Anfrage steht. In Gespräche käme er damit nicht. Lass dir für eine Person, bei der es darauf ankommt, den Kontakt-Code geben.
+
 Zwei Grenzen gibt es: Hat jemand noch eine ältere Fassung, gibt es für diese Person keine Liste, und LiChat arbeitet wie bisher. Und beim allerersten Kontakt kann LiChat eine Liste noch mit nichts vergleichen. Sicher bist du, wenn du den Kontakt-Code der Person selbst scannst.
 
 **Er speichert und löscht:**
@@ -93,6 +103,12 @@ Zwei Grenzen gibt es: Hat jemand noch eine ältere Fassung, gibt es für diese P
 | Wer sich mit einer Einladung per Ton angemeldet hat | 1 Stunde, nur für den Einladenden abrufbar |
 | Reihenfolge der Änderungen je Gruppe: eine Kennung ohne Namen, eine laufende Nummer, die verschlüsselte Änderung | 30 Tage, die letzte Nummer ohne Inhalt bis zu 1 Jahr |
 | Geräteliste mit allen früheren Einträgen | solange das Konto besteht |
+| Pakete für andere Server, die gerade nicht erreichbar sind, samt dem Zustellschlüssel der Empfänger | bis sie zugestellt sind, sonst höchstens 30 Tage |
+| Kennungen schon angekommener Pakete von anderen Servern, damit keines doppelt ankommt | 31 Tage |
+| Prüfsumme deines Zustellschlüssels | solange das Konto besteht, die eines ersetzten 7 Tage |
+| Adresse und öffentlicher Schlüssel anderer Server | auf Dauer |
+| Anfragen an dich (verschlossen) | bis du antwortest, sonst höchstens 30 Tage; dass schon gefragt wurde, bis zu 30 Tage |
+| dein öffentlicher Schlüssel für Anfragen, ob du welche willst und von welchen Servern nicht | solange das Konto besteht |
 | Kontakt-PIN, Kopplungscode | 10 Minuten |
 | Anmeldeschlüssel der Geräte | nur als Prüfsumme |
 
@@ -102,7 +118,7 @@ Zwei Grenzen gibt es: Hat jemand noch eine ältere Fassung, gibt es für diese P
 - **Verschlüsselung (Rust-Kern):** OpenMLS mit RustCrypto, AES-GCM.
 - **Koppeln und Nachrichten per Ton (Rust-Kern):** ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).
 - **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton), libsecret (Schlüsselbund), Python cryptography.
-- **Server:** nur die Python-Standardbibliothek, im Docker-Abbild zusätzlich gunicorn.
+- **Server:** die Python-Standardbibliothek, im Docker-Abbild zusätzlich gunicorn und für die Verbindung zu anderen Servern Python cryptography.
 - Keine Werbe-, Analyse- oder Absturz-Bibliotheken.
 
 ## Unser Wertekompass
@@ -111,7 +127,7 @@ Zwei Grenzen gibt es: Hat jemand noch eine ältere Fassung, gibt es für diese P
 |---|---|
 | Privatsphäre zuerst | Ende-zu-Ende-verschlüsselt, keine Telefonnummer, Metadaten aus Medien entfernt, Server löscht sofort. ✔ |
 | Kontrolle beim Menschen | eigener Server möglich, Lesebestätigungen und Tipp-Anzeige ab Werk aus, Mitteilungsvorschau ab Werk aus, App-Sperre wählbar. ✔ |
-| Netz nur, wenn nötig | Nachrichten nur über deinen eigenen Server, Update-Suche abschaltbar, keine Vorschauen aus dem Netz. ✔ |
+| Netz nur, wenn nötig | Deine App spricht nur mit deinem eigenen Server, Update-Suche abschaltbar, keine Vorschauen aus dem Netz. ✔ |
 | Keine KI ab Werk | LiChat enthält keine KI. ✔ |
 | Kostenlos für immer | keine Käufe, keine Abos, keine Werbung. Quelltext unter GPL-3.0. ✔ |
 

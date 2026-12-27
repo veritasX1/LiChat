@@ -42,6 +42,7 @@ from .sticker_view import StickerUI, hang  # noqa: E402
 
 from .account import (ALBUM_MAX, CALLS, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, Account, LiChatError,  # noqa: E402
                       complete_server, emoji_only, find_links, short, unb64)
+from .fern import CodeNeeded  # noqa: E402
 
 APP_ID = "io.github.veritasx1.LiChat"
 HERE = Path(__file__).resolve().parent
@@ -93,7 +94,8 @@ def lc(widget, name):
 
 
 def initials(name):
-    parts = [p for p in name.replace(".", " ").replace("_", " ").replace("-", " ").split() if p]
+    """„EM“ for „Erika Mustermann“ and „erika.mustermann@example.org“ – the server is no part of the name."""
+    parts = [p for p in name.partition("@")[0].replace(".", " ").replace("_", " ").replace("-", " ").split() if p]
     return ("".join(p[0] for p in parts[:2]) or "?").upper()
 
 
@@ -1415,6 +1417,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         menu.append("Darstellung …", "win.darstellung")
         menu.append("Lesebestätigungen senden", "win.lesebestaetigungen")
         menu.append("Tipp-Anzeige senden", "win.tippanzeige")
+        self.main_menu = menu
         menu.append("Wege ohne Netz unter „+“ anbieten", "win.koppler")
         menu.append("Rundruf an alle in der Nähe …", "win.rundruf")
         menu.append("Meshtastic-Funkgerät (Versuch) …", "win.funkgeraet")
@@ -1435,6 +1438,14 @@ class Window(StickerUI, Adw.ApplicationWindow):
         typing = Gio.SimpleAction.new_stateful("tippanzeige", None, GLib.Variant.new_boolean(self.account.typing_indicator))
         typing.connect("change-state", self.on_typing_setting)
         self.add_action(typing)
+        # Requests from other servers (8cfc426b): on by default; in the menu once my server is connected with others.
+        wanted = Gio.SimpleAction.new_stateful("anfragen", None, GLib.Variant.new_boolean(self.account.requests_wanted))
+        wanted.connect("change-state", self.on_requests_setting)
+        self.add_action(wanted)
+        waiting = Gio.SimpleAction.new("anfragenliste", None)
+        waiting.connect("activate", lambda *_: self.show_requests())
+        self.add_action(waiting)
+        self.requests_in_menu = False
         # Messages by sound (f0e9923d, 68425a40): offered from the start, only this device can hide it – nothing sounds or listens before a tap there.
         sound = Gio.SimpleAction.new_stateful("koppler", None, GLib.Variant.new_boolean(self.account.sound_on))
         sound.connect("change-state", self.on_sound_setting)
@@ -1488,6 +1499,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
         sidebar.append(self.pins)
         self.filter_label = Gtk.Label(css_classes=["lichat-filter"], xalign=0, margin_start=16, visible=False)
         sidebar.append(self.filter_label)
+        self.requests_button = Gtk.Button(css_classes=["flat", "lichat-requests"], margin_start=8, margin_end=8, visible=False)
+        self.requests_button.connect("clicked", lambda *_: self.show_requests())
+        sidebar.append(self.requests_button)
         self.list = Gtk.ListBox(css_classes=["lichat-list"], selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.connect("row-selected", self.on_row)
         sidebar.append(Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
@@ -1790,6 +1804,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         wanted = self.search.get_text().strip().lower() if hasattr(self, "search") else ""
         if hasattr(self, "pins"):
             self.fill_pins()
+            self.offer_requests()
         self.close_menus("row_menu")
         self.filling = True
         while (row := self.list.get_row_at_index(0)) is not None:
@@ -1957,6 +1972,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
             self.leave_sound()
         if getattr(self, "mic", None) is not None:
             self.show_mic()
+        if getattr(self, "notice_in", None) not in (None, (self.current, self.composing)):
+            self.show_notice(None)          # belongs where it happened, never to the conversation opened next (3fb44499)
         self.offer_sound()
         self.show_question()
         self.switch_draft()
@@ -2457,7 +2474,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         hear.connect("clicked", lambda *_: (button.popdown(), self.listen("kontakt", self, lambda link: self.open_chat_with(
             lambda: self.account.add_contact_link(link, seen=False)[0]))))
         box.append(hear)
-        entry = Gtk.Entry(placeholder_text="Kontakt-Link oder PIN einfügen", width_chars=32)
+        entry = Gtk.Entry(placeholder_text="Kontakt-Link, PIN oder Adresse (max@example.org)", width_chars=36)
         box.append(entry)
 
         def add(*_):
@@ -2466,7 +2483,9 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 return
             button.popdown()
             account = self.account
-            if text.startswith("lichat://"):
+            if "@" in text and not text.startswith("lichat://"):
+                self.open_chat_with(lambda: account.name_of_address(text))
+            elif text.startswith("lichat://"):
                 if (Account.parse_link(text) or {}).get("weiter"):
                     self.offer_contact(text)
                 else:
@@ -2490,7 +2509,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
                                                                hscrollbar_policy=Gtk.PolicyType.NEVER)))
 
     def open_chat_with(self, find_user):
-        """Someone found by code, PIN or a tap: into my contacts and straight into the conversation with them."""
+        """Someone found by code, PIN, address or a tap: into my contacts and straight into the conversation with them."""
         account = self.account
 
         def done(cid, error):
@@ -2500,7 +2519,114 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 self.current = cid
                 self.fill_list()
                 self.show_conversation()
-        self.worker.do(lambda: account.chat_with(find_user()), done)
+
+        def job():
+            try:
+                return account.chat_with(find_user())
+            except CodeNeeded as error:
+                GLib.idle_add(self.offer_to_ask, error.name)
+                raise
+        self.worker.do(job, done)
+
+    def offer_to_ask(self, name):
+        """Somebody on another server whose code I do not have: they can be asked (anfragen.py)."""
+        dialog = Adw.AlertDialog(heading="Anfrage senden?",
+                                 body=f"Du hast noch keinen Kontakt-Code von {name}. Du kannst fragen, ob ihr euch schreiben könnt.\n\n"
+                                      "Mit der Anfrage gehen deine Adresse und dein Name mit, aber keine Nachricht. Du erfährst nur etwas, wenn sie angenommen wird.")
+        dialog.add_response("nein", "Abbrechen")
+        dialog.add_response("ja", "Anfrage senden")
+        dialog.set_response_appearance("ja", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("ja")
+        account = self.account
+
+        def sent(_name, error):
+            if error:
+                self.show_notice(error)
+            else:
+                self.show_info(f"Anfrage gesendet. Nimmt {name} sie an, erscheint das Gespräch in deiner Liste.", 10)
+        dialog.connect("response", lambda _d, answer: answer == "ja" and self.worker.do(lambda: account.ask_to_write(name), sent))
+        self.ask_dialog = dialog
+        dialog.present(self)
+        return False
+
+    def offer_requests(self):
+        """The line above the conversations while somebody waits for an answer – no sound, no notification."""
+        if self.account.connected and not self.requests_in_menu:
+            before = next(i for i in range(self.main_menu.get_n_items())
+                          if self.main_menu.get_item_attribute_value(i, "action", None).get_string() == "win.koppler")
+            self.main_menu.insert(before, "Anfragen von anderen Servern annehmen", "win.anfragen")
+            self.main_menu.insert(before + 1, "Anfragen und gesperrte Server …", "win.anfragenliste")
+            self.requests_in_menu = True
+        self.lookup_action("anfragen").set_state(GLib.Variant.new_boolean(self.account.requests_wanted))
+        count = len(self.account.requests)
+        self.requests_button.set_label("1 Anfrage" if count == 1 else f"{count} Anfragen")
+        self.requests_button.set_visible(count > 0 and self.filter == "alle")
+
+    def show_requests(self):
+        """Who asks: name, whole address, since when – annehmen, löschen, blockieren."""
+        account = self.account
+        dialog = Adw.AlertDialog(heading="Anfragen")
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        note = Gtk.Label(wrap=True, xalign=0, css_classes=["lichat-notice"], visible=False)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.append(Gtk.ScrolledWindow(child=rows, max_content_height=360, propagate_natural_height=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        box.append(note)
+        dialog.set_extra_child(box)
+        dialog.add_response("fertig", "Fertig")
+
+        def show(cid=None, error=None):
+            dialog.set_body("Diese Personen möchten dir schreiben. Den Namen wählt jeder selbst, verlass dich auf die Adresse darunter. "
+                            "Wer abgelehnt wird, erfährt davon nichts." if account.requests else "")
+            note.set_label(error or "")
+            note.set_visible(bool(error))
+            self.fill_list()
+            if isinstance(cid, str):             # accepted: straight into the conversation
+                dialog.force_close()
+                self.composing, self.current = False, cid
+                self.fill_list()
+                self.show_conversation()
+                return
+            rows.set_sensitive(True)
+            while (child := rows.get_first_child()) is not None:
+                rows.remove(child)
+
+            def doing(label, look, job):
+                button = Gtk.Button(label=label, css_classes=look, halign=Gtk.Align.START)
+                button.connect("clicked", lambda *_: (rows.set_sensitive(False), self.worker.do(job, show)))
+                rows.append(button)
+            waiting = sorted(account.requests, key=lambda r: r["name"].partition("@")[2])          # by server, the oldest first
+            for n, request in enumerate(waiting):
+                one = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                one.append(Gtk.Label(label=request["anzeige"] or request["name"].partition("@")[0], xalign=0, css_classes=["lichat-name"], wrap=True))
+                one.append(Gtk.Label(label=request["name"], xalign=0, css_classes=["lichat-subtitle"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR))
+                one.append(Gtk.Label(label=f"seit {time.strftime('%d.%m.%Y, %H:%M', time.localtime(request['eingang']))}", xalign=0, css_classes=["lichat-subtitle"]))
+                line = Gtk.Box(spacing=6, margin_top=4)
+                for label, look, job in (("Annehmen", "suggested-action", lambda r=request["id"]: account.accept_request(r)),
+                                         ("Löschen", "flat", lambda r=request["id"]: account.decline_request(r)),
+                                         ("Blockieren", "lichat-remove", lambda r=request["id"]: account.decline_request(r, block=True))):
+                    button = Gtk.Button(label=label, css_classes=[look] if look != "lichat-remove" else ["flat", look])
+
+                    def go(_b, job=job, line=line):
+                        line.set_sensitive(False)
+                        self.worker.do(job, show)
+                    button.connect("clicked", go)
+                    line.append(button)
+                one.append(line)
+                rows.append(one)
+                address = request["name"].partition("@")[2]
+                if n + 1 == len(waiting) or waiting[n + 1]["name"].partition("@")[2] != address:
+                    count = sum(r["name"].partition("@")[2] == address for r in waiting)
+                    if count > 1:
+                        doing(f"Alle {count} von {address} löschen", ["flat"], lambda a=address: account.answer_server(a))
+                    doing(f"Keine Anfragen mehr von {address}", ["flat", "lichat-remove"], lambda a=address: account.answer_server(a, True))
+            if not account.requests:
+                rows.append(Gtk.Label(label="Keine offenen Anfragen", css_classes=["lichat-subtitle"]))
+            for address in account.request_blocks:
+                rows.append(Gtk.Label(label=f"Keine Anfragen von {address}", xalign=0, css_classes=["lichat-subtitle"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR))
+                doing(f"{address} wieder zulassen", ["flat"], lambda a=address: account.answer_server(a, False))
+        show()
+        self.requests_dialog = dialog
+        dialog.present(self)
 
     def add_people(self, cid, members):
         """Add people to a group (4da136eb): search, my contacts with check boxes, who is in already greyed out, an exact
@@ -2755,6 +2881,7 @@ class Window(StickerUI, Adw.ApplicationWindow):
         self.notice.remove_css_class("lichat-notice-info")       # a problem is red again (show_info makes it grey)
         self.notice.set_label(text or "")
         self.notice.set_visible(bool(text))
+        self.notice_in = (self.current, self.composing)
 
     # ------------------------------------------------------------------------------------------ server work
 
@@ -2780,7 +2907,11 @@ class Window(StickerUI, Adw.ApplicationWindow):
                 return
 
             def job():
-                cid = account.start(names)
+                try:
+                    cid = account.start([account.name_of_address(n) if "@" in n else n for n in names])
+                except CodeNeeded as error:
+                    GLib.idle_add(self.offer_to_ask, error.name)
+                    raise
                 account.send(cid, text)
                 return cid
         elif getattr(self, "editing", None):
@@ -3448,11 +3579,12 @@ class Window(StickerUI, Adw.ApplicationWindow):
             retry.connect("clicked", lambda *_: self.retry(cid, message["mid"]))
             return retry
         line = Gtk.Box(spacing=3, halign=Gtk.Align.END, css_classes=["lichat-meta"])
-        line.append(Gtk.Label(label=time.strftime("%H:%M", time.localtime(message["at"])), css_classes=["lichat-meta"]))
+        clock = time.strftime("%H:%M", time.localtime(message["at"]))
+        line.append(Gtk.Label(label=f"Wartet · {clock}" if state == "unterwegs" else clock, css_classes=["lichat-meta"]))
         mark = Gtk.DrawingArea(content_width=17, content_height=11)
         mark.set_draw_func(self.draw_tick, state)
         line.append(mark)
-        words = {"wartet": "Wird gesendet", "gesendet": "Gesendet", "zugestellt": "Zugestellt", "gelesen": "Gelesen"}[state]
+        words = {"wartet": "Wird gesendet", "unterwegs": "Wartet auf den anderen Server seit", "gesendet": "Gesendet", "zugestellt": "Zugestellt", "gelesen": "Gelesen"}[state]
         line.set_tooltip_text(f"{words} {time.strftime('%H:%M', time.localtime(at))}")
         line.update_property([Gtk.AccessibleProperty.LABEL], [f"{words} {time.strftime('%H:%M', time.localtime(at))}"])
         return line
@@ -3467,8 +3599,8 @@ class Window(StickerUI, Adw.ApplicationWindow):
             cr.set_source_rgba(*((0.92, 0.92, 0.96, 0.6) if dark else (0.24, 0.24, 0.26, 0.6)))
         cr.set_line_cap(1)   # round
         cr.set_line_join(1)
-        cr.set_line_width(1.3 if state == "wartet" else 1.6)
-        if state == "wartet":            # a small clock
+        cr.set_line_width(1.3 if state in ("wartet", "unterwegs") else 1.6)
+        if state in ("wartet", "unterwegs"):            # a small clock
             cr.arc(8.5, 5.5, 4.3, 0, 6.2832)
             cr.move_to(8.5, 3.2); cr.line_to(8.5, 5.7); cr.line_to(10.1, 6.7)
         elif state == "gesendet":        # one tick
@@ -4462,6 +4594,11 @@ class Window(StickerUI, Adw.ApplicationWindow):
         action.set_state(value)
         account = self.account
         self.worker.do(lambda: account.set_typing_indicator(value.get_boolean()), lambda *_: self.show_conversation())
+
+    def on_requests_setting(self, action, value):
+        action.set_state(value)
+        account = self.account
+        self.worker.do(lambda: account.set_requests_wanted(value.get_boolean()), lambda _r, error: self.show_notice(error))
 
     def on_sound_setting(self, action, value):
         action.set_state(value)

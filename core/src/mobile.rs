@@ -46,6 +46,13 @@ fn key(bytes: &[u8]) -> Result<[u8; 32], CoreError> {
     bytes.try_into().map_err(|_| CoreError::Malformed { reason: "Schlüssel muss 32 Bytes haben".into() })
 }
 
+/// A key package and whom it was asked for, „name@server“.
+#[derive(uniffi::Record)]
+pub struct AskedPackage {
+    pub asked: String,
+    pub key_package: Vec<u8>,
+}
+
 #[derive(uniffi::Record)]
 pub struct Started {
     pub conversation: Vec<u8>,
@@ -154,8 +161,32 @@ impl Device {
         self.with(|d| d.start_conversation(&key_packages)).map(|s| Started { conversation: s.conversation, welcome: s.welcome })
     }
 
+    /// The same with the whole address, for people on other servers.
+    pub fn key_packages_for_others(&self, count: u32) -> Result<Vec<Vec<u8>>, CoreError> {
+        self.with(|d| d.key_packages_for_others(count as usize))
+    }
+
+    pub fn last_resort_key_package_for_others(&self) -> Result<Vec<u8>, CoreError> {
+        self.with(|d| d.last_resort_key_package_for_others())
+    }
+
+    /// startConversation and addMembers with people on other servers: each key package with the „name@server“ it was asked for.
+    pub fn start_conversation_with_others(&self, key_packages: Vec<AskedPackage>) -> Result<Started, CoreError> {
+        let asked: Vec<_> = key_packages.into_iter().map(|p| (p.asked, p.key_package)).collect();
+        self.with(|d| d.start_conversation_with_others(&asked)).map(|s| Started { conversation: s.conversation, welcome: s.welcome })
+    }
+
+    pub fn add_others(&self, conversation: Vec<u8>, key_packages: Vec<AskedPackage>) -> Result<Started, CoreError> {
+        let asked: Vec<_> = key_packages.into_iter().map(|p| (p.asked, p.key_package)).collect();
+        self.with(|d| d.add_others(&conversation, &asked)).map(|s| Started { conversation: s.conversation, welcome: s.welcome })
+    }
+
     pub fn join(&self, welcome: Vec<u8>) -> Result<Vec<u8>, CoreError> {
         self.with(|d| d.join(&welcome))
+    }
+
+    pub fn inviter(&self) -> Vec<u8> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).inviter()
     }
 
     pub fn encrypt(&self, conversation: Vec<u8>, payload: Vec<u8>) -> Result<Vec<u8>, CoreError> {
@@ -283,6 +314,29 @@ pub fn geraete_pruefen(name: String, bekannt: Option<GeraeteStand>, eintraege: V
     let known = bekannt.map(crate::geraete::Known::try_from).transpose()?;
     let k = crate::geraete::check(&name, known.as_ref(), &eintraege, &getroffen)?;
     Ok(GeraeteStand { account: k.account.to_vec(), number: k.number, last: k.last.to_vec(), name: k.name, devices: k.devices })
+}
+
+/// Asking somebody on another server (anfrage.rs).
+#[derive(uniffi::Record)]
+pub struct RequestKey {
+    pub private_key: Vec<u8>,
+    pub public_key: Vec<u8>,
+}
+
+#[uniffi::export]
+pub fn new_request_key() -> Result<RequestKey, CoreError> {
+    let (private_key, public_key) = crate::anfrage::new_key()?;
+    Ok(RequestKey { private_key, public_key })
+}
+
+#[uniffi::export]
+pub fn seal_request(public_key: Vec<u8>, to: String, plain: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+    Ok(crate::anfrage::seal(&public_key, &to, &plain)?)
+}
+
+#[uniffi::export]
+pub fn open_request(private_key: Vec<u8>, to: String, sealed: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+    Ok(crate::anfrage::open(&private_key, &to, &sealed)?)
 }
 
 /// Whose a claimed key package is (signature checked) – compared with the directory before a conversation starts.

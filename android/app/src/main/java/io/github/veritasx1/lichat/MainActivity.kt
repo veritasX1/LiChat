@@ -92,6 +92,7 @@ sealed class Page {
     data class Info(val cid: String) : Page()
     data object Settings : Page()
     data object Look : Page()
+    data object Requests : Page()
 }
 
 /** The app lock's state (99eea3f7): locked at a cold start and after the chosen time in the background. */
@@ -260,6 +261,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     }
     var busy by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<Page>(Page.List) }
+    // It belongs where it happened, never to the conversation opened next (3fb44499).
+    LaunchedEffect(page) { problem = null }
     val seen = remember { mutableStateMapOf<String, Int>() }
     var preview by remember { mutableStateOf(Settings.preview(context)) }
     var lockOn by remember { mutableStateOf(Settings.lock(context)) }
@@ -543,6 +546,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var scanFor by remember { mutableStateOf("koppeln") }                 // what the scanner looks for: koppeln | kontakt
     var sharing by remember { mutableStateOf<io.github.veritasx1.lichat.ui.Sharing?>(null) }   // a contact, mine or another's (89aae55d, 47363330)
     var sendingContact by remember { mutableStateOf<String?>(null) }                 // its link while a conversation is chosen
+    var asking by remember { mutableStateOf<String?>(null) }                         // 8cfc426b: „max@b.example“, whose code I do not have
+    var askedNote by remember { mutableStateOf<String?>(null) }
+    var answering by remember { mutableStateOf(false) }
+    fun <T> orAsk(job: () -> T): T = try { job() } catch (e: io.github.veritasx1.lichat.core.CodeNeeded) { Handler(Looper.getMainLooper()).post { asking = e.name }; throw e }
     var offered by remember { mutableStateOf<String?>(null) }                        // a passed-on contact: added only after „Hinzufügen“
     // Olaf 10.10.: invite by QR code – my invitation while shown (code, link); a scanned/opened one on the setup screen.
     var inviting by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -870,7 +877,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().then(if (sheet) androidx.compose.ui.Modifier.blur(16.dp) else androidx.compose.ui.Modifier)) {
         Navigation(page, onBack = { page = it }) { p -> when (p) {
             Page.List -> ChatList(acc, version, seen, serverProblem, unrestricted,
-                onOpen = { page = Page.Chat(it) }, onNew = { problem = null; page = Page.New }, onSettings = { deviceProblem = null; page = Page.Settings },
+                onOpen = { page = Page.Chat(it) }, onNew = { problem = null; askedNote = null; page = Page.New }, onSettings = { deviceProblem = null; page = Page.Settings },
+                onRequests = { problem = null; page = Page.Requests },
                 onUnrestrict = { askBattery() }, notifying = notifying, onNotifications = { openNotificationSettings() },
                 onAction = { cid, action ->
                     work({
@@ -881,7 +889,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                             "loeschen" -> acc.deleteChat(cid); "wiederherstellen" -> acc.restore(cid); "endgueltig" -> acc.purge(cid)
                         }
                     }) { _, error -> problem = error; Hub.changed() }
-                }, onShare = { user, sound -> share(acc, user, sound) })
+                }, onShare = { user, sound -> share(acc, user, sound) },
+                failed = problem, onFailedSeen = { problem = null })
             is Page.Chat -> {
                 LaunchedEffect(p.cid) { Notifications.cancel(context, p.cid) }    // opened = read (2e35e6a3)
                 LaunchedEffect(version, p.cid) {
@@ -961,19 +970,20 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             }
             Page.New -> {
                 // 89aae55d (Olaf 10.10.): someone new by QR code or PIN, someone known by a tap – straight into the conversation.
-                fun openWith(job: () -> String) = work({ acc.chatWith(job()) }) { cid, error ->
+                fun openWith(job: () -> String) = work({ orAsk { acc.chatWith(job()) } }) { cid, error ->
                     problem = error
                     Hub.changed()
                     if (cid != null) page = Page.Chat(cid)
                 }
-                NewMessage(problem, onCancel = { page = Page.List }, people = remember(version) { acc.knownPeople().map { it to acc.display(it) } },
+                NewMessage(problem, note = askedNote, onAddress = { typed -> problem = null; askedNote = null; openWith { acc.requests.nameOf(typed) } }, onCancel = { page = Page.List }, people = remember(version) { acc.knownPeople().map { it to acc.display(it) } },
                     onScan = { problem = null; startScan("kontakt") }, onHear = { startHearing("kontakt") },
                     onMyCode = { share(acc, null, false) }, onShare = { user, sound -> share(acc, user, sound) }, onLink = { offered = it },
                     onCalls = { problem = null; work({ acc.callsOpen() }) { cid, error -> problem = error; Hub.changed(); if (cid != null) page = Page.Chat(cid) } },
                     onPin = { pin -> problem = null; openWith { acc.redeemPin(pin) } },
                     onPick = { user -> openWith { user } },
                     onInvite = { inviting = null; invitingOpen = true; work({ acc.newInvite() }) { made, error -> problem = error; if (made != null) inviting = made else invitingOpen = false } }) { names, text ->
-                    work({ acc.start(names).also { acc.send(it, text) } }) { cid, error ->
+                    askedNote = null
+                    work({ orAsk { acc.start(names.map { if ('@' in it) acc.requests.nameOf(it) else it }) }.also { acc.send(it, text) } }) { cid, error ->
                         problem = error
                         Hub.changed()
                         if (cid != null) page = Page.Chat(cid)
@@ -981,9 +991,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 }
             }
             is Page.Info -> {
-                LaunchedEffect(problem) { problem?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show(); problem = null } }
                 fun groupWork(job: () -> Unit) = work(job) { _, error -> problem = error; Hub.changed() }
-                Details(acc, p.cid, version, onBack = { page = Page.Chat(p.cid) }, onRemove = { name -> groupWork { acc.remove(p.cid, listOf(name)) } },
+                Details(acc, p.cid, version, failed = problem, onFailedSeen = { problem = null }, onBack = { page = Page.Chat(p.cid) }, onRemove = { name -> groupWork { acc.remove(p.cid, listOf(name)) } },
                     group = GroupActions(
                         rename = { name -> groupWork { acc.rename(p.cid, name) } },
                         picture = { groupPictureFor = p.cid; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -1002,10 +1011,19 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             Page.Look -> io.github.veritasx1.lichat.ui.LookScreen(appearance, colorsId, darkWanted,
                 onAppearance = { appearance = it; Settings.setAppearance(context, it) },
                 onColors = { colorsId = it; Settings.setColors(context, it) }, onBack = { page = Page.Settings })
+            Page.Requests -> io.github.veritasx1.lichat.ui.RequestsScreen(remember(version) { acc.requests.list }, answering, problem, { problem = null }, onBack = { page = Page.List },
+                onAccept = { request -> answering = true; work({ acc.requests.accept(request.id) }) { cid, error -> answering = false; problem = error; Hub.changed(); if (cid != null) page = Page.Chat(cid) } },
+                onDecline = { request, block -> answering = true; work({ acc.requests.decline(request.id, block) }) { _, error ->
+                    answering = false; problem = error; Hub.changed()
+                    if (error == null && acc.requests.list.isEmpty() && page == Page.Requests) page = Page.List
+                } },
+                onServer = { address, block -> answering = true; work({ acc.requests.answerServer(address, if (block) true else null) }) { _, error ->
+                    answering = false; problem = error; Hub.changed()
+                    if (error == null && acc.requests.list.isEmpty() && page == Page.Requests) page = Page.List
+                } })
             Page.Settings -> {
-                // no line of its own for the rest (name, picture) – never silent
-                LaunchedEffect(problem) { problem?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show(); problem = null } }
-                SettingsScreen(acc, preview, unrestricted, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onPreview = { preview = it; Settings.setPreview(context, it) },
+                var requestsOn by remember(version) { mutableStateOf(acc.requests.wanted) }
+                SettingsScreen(acc, preview, unrestricted, failed = problem, onFailedSeen = { problem = null }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onPreview = { preview = it; Settings.setPreview(context, it) },
                     lock = lockOn, lockAfter = lockAfter, lockPossible = Settings.lockPossible(context),
                     highQuality = hochQualitaet, onHighQuality = { on -> hochQualitaet = on; Settings.setHighQuality(context, on) },
                     updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() }, version = BuildConfig.VERSION_NAME,
@@ -1035,6 +1053,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         work({ acc.setName(first, last) }) { _, error -> if (ownName === typed) ownName = null; problem = error; Hub.changed() }
                     },
                     typing = typingOn, onTyping = { on -> typingOn = on; work({ acc.typingIndicator = on }) { _, _ -> Hub.changed() } },
+                    requests = requestsOn.takeIf { acc.fern.connected },
+                    blockedServers = remember(version) { acc.requests.blockedServers },
+                    onAllowServer = { address -> work({ acc.requests.answerServer(address, false) }) { _, error -> problem = error; Hub.changed() } },
+                    onRequests = { on -> requestsOn = on; work({ acc.requests.setWanted(on) }) { _, error -> problem = error; Hub.changed() } },
                     sound = soundOn, onSound = { on -> soundOn = on; work({ acc.soundOn = on }) { _, error -> problem = error } },
                     radio = meshRadio, radioPossible = radio && android.os.Build.VERSION.SDK_INT >= 31, onRadio = { where -> meshRadio = where; Settings.setRadio(context, where) },
                     devices = devices, linking = linking, deviceProblem = deviceProblem,
@@ -1196,6 +1218,15 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     problem = error
                     Hub.changed()
                     if (cid != null) page = Page.Chat(cid)
+                }
+            })
+        } }
+        account?.let { acc -> li.material.LiErscheinen(asking, li.material.LiAuftrittArt.DIALOG) { name ->
+            io.github.veritasx1.lichat.ui.AskCard(name, onNo = { asking = null }, onYes = {
+                asking = null
+                work({ acc.requests.ask(name) }) { _, error ->
+                    problem = error
+                    if (error == null) askedNote = "Anfrage gesendet. Nimmt $name sie an, erscheint das Gespräch in deiner Liste."
                 }
             })
         } }

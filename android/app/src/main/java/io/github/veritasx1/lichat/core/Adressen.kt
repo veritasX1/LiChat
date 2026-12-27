@@ -52,7 +52,10 @@ class Addresses internal constructor(private val a: Account) {
         val bare = name.trimStart('@')
         val home = home ?: return name
         if ('@' !in bare) return name
-        if (bare.substringAfter('@') != home) throw LiChatException(elsewhereText(name))
+        if (bare.substringAfter('@') != home) {
+            if (a.fern.connected && Regex("[a-z0-9._-]+@[a-z0-9.-]{3,253}").matches(bare)) return bare          // needs their contact code (Fern.kt)
+            throw LiChatException(elsewhereText(name))
+        }
         return bare.substringBefore('@')
     }
 
@@ -66,10 +69,21 @@ class Addresses internal constructor(private val a: Account) {
     /** Right after signing in. Not reached: with the first fetch. */
     internal fun first() { try { learn() } catch (_: Exception) { } }
 
+    /** A contact from [address]: right after the start my server may not have said yet whether it is connected with others – so it is
+     *  asked first. Throws without a connection. */
+    internal fun askBefore(address: String?) {
+        if (address == null || older || home != null && (address == home || a.fern.connected)) return
+        asked = 0
+        learn()
+    }
+
     private fun learn() {
         val now = System.currentTimeMillis()
         if (now - asked > ASK_MS) {
-            val address = try { a.server.call("GET", "/v1/server").opt("adresse") as? String } catch (e: LiChatException) { if (refused(e)) null else throw e }
+            val about = try { a.server.call("GET", "/v1/server") } catch (e: LiChatException) { if (refused(e)) JSONObject() else throw e }
+            val address = about.opt("adresse") as? String
+            val others = about.optInt("verbund") == 1
+            synchronized(a.lock) { if (others != a.profiles.optBoolean("verbund")) { a.profiles.put("verbund", others); a.save() } }
             asked = now
             if (address != null && Regex("[a-z0-9.-]{3,253}").matches(address)) synchronized(a.lock) {
                 val home = home
@@ -84,6 +98,7 @@ class Addresses internal constructor(private val a: Account) {
             }
         }
         val home = home ?: return
+        a.fern.keepSupply()          // before I say that I know addresses: then my other devices take me in (heard)
         if (a.profiles.optString("adresse_vorrat") == home) return
         // The supply on the server does not say yet that this device knows addresses.
         val (packages, reserve) = synchronized(a.lock) { (a.device.keyPackages(SUPPLY.toUInt()) to a.device.lastResortKeyPackage()).also { a.save() } }
@@ -117,7 +132,7 @@ class Addresses internal constructor(private val a: Account) {
         return me in short && (short - known).all { said(it) }
     }
 
-    private fun open(cid: String) = a.chat(cid).optString("removed").isEmpty() && a.turnOf(cid) != null && a.lists.held(cid) == null
+    internal fun open(cid: String) = a.chat(cid).optString("removed").isEmpty() && a.turnOf(cid) != null && a.lists.held(cid) == null
 
     /** Once in each conversation from before, and again when somebody came in. Where my key package said it already: nothing. */
     private fun tell() {
@@ -136,6 +151,9 @@ class Addresses internal constructor(private val a: Account) {
             synchronized(a.lock) { a.chat(cid).put("adresse_gesagt", mark); a.save() }
         }
     }
+
+    /** Before somebody from elsewhere comes in here: me, if I have not yet. */
+    internal fun takeNow(cid: String) { taken = 0; synchronized(a.lock) { later.remove(cid) }; take() }
 
     /** My whole address, in every conversation whose devices all know what that is. */
     private fun take() {

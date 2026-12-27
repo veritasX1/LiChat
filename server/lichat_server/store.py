@@ -9,6 +9,8 @@ Rules from the concept (Olaf's note 1a8a84fc, Michelle's test plan S3):
 """
 
 import hashlib
+import json
+import os
 import re
 import secrets
 import sqlite3
@@ -23,6 +25,12 @@ ADDRESS = re.compile(r"(?=.*\.)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}
 MAILBOX_BYTES = 32 * 1024 * 1024     # per device: nobody fills a stranger's mailbox (Michelle 4ba8dc07)
 MAILBOX_MESSAGES = 5000
 INVITE_DAYS = 14
+OPEN_REQUESTS = 100               # that a person has not answered yet …
+OPEN_EACH = 5                     # … and of them from one server: a single one must not fill the list
+NEW_EACH = 10                     # from one server to one person in a day, answered ones included
+BLOCKED_SERVERS = 500             # that one person wants no requests from
+KEY_GRACE = 7 * 24 * 3600            # how long an old delivery key still opens the door, so that everybody can get the new one
+OUTBOX_PACKETS, OUTBOX_BYTES = 5000, 64 * 1024 * 1024        # waiting for one other server
 LIST_MAX = 4096      # entries of a list of devices: what the apps check at most (geraete.rs)
 INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
@@ -91,6 +99,33 @@ class Store:
             CREATE TABLE IF NOT EXISTS geraeteliste (
                 username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, nummer INTEGER NOT NULL,
                 pruefsumme BLOB NOT NULL, eintrag BLOB NOT NULL, PRIMARY KEY (username, nummer)) WITHOUT ROWID;
+            -- Other servers (verbund.py, 8cfc426b). Who may deliver to a person from outside: whoever has their key, kept as a hash.
+            CREATE TABLE IF NOT EXISTS zustellschluessel (
+                pruefsumme TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, gueltig_bis REAL);
+            -- Key packages with the whole address, for conversations across servers.
+            CREATE TABLE IF NOT EXISTS ganze_pakete (
+                id INTEGER PRIMARY KEY, device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE, blob BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS ganze_reserve (
+                device TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, blob BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS andere_server (
+                adresse TEXT PRIMARY KEY, ort TEXT NOT NULL, schluessel TEXT NOT NULL, ort_bis REAL NOT NULL, gewarnt REAL NOT NULL DEFAULT 0);
+            -- Requests from people on other servers, sealed for the person (core/src/anfrage.rs). offen: 0, they want none – the key stays, so
+            -- nobody sees that from outside. paket NULL: answered; whoever asked is not heard again for a while.
+            CREATE TABLE IF NOT EXISTS anfrageschluessel (
+                username TEXT PRIMARY KEY REFERENCES accounts(username) ON DELETE CASCADE, schluessel TEXT NOT NULL, offen INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS anfragen_gesperrt (
+                username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, adresse TEXT NOT NULL, PRIMARY KEY (username, adresse));
+            CREATE TABLE IF NOT EXISTS anfragen (
+                id TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, adresse TEXT NOT NULL, wer TEXT NOT NULL,
+                paket BLOB, eingang REAL NOT NULL, UNIQUE (username, adresse, wer));
+            -- On the way to another server – without a word about who sent it; gone as soon as it is there.
+            CREATE TABLE IF NOT EXISTS ausgang (
+                id INTEGER PRIMARY KEY, adresse TEXT NOT NULL, schluessel TEXT NOT NULL, geraete TEXT NOT NULL, blob BLOB NOT NULL,
+                kennung TEXT NOT NULL, erstellt REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS ausgang_adresse ON ausgang(adresse, id);
+            -- Came from another server already: the same packet sent again is not delivered twice.
+            CREATE TABLE IF NOT EXISTS angekommen (
+                adresse TEXT NOT NULL, kennung TEXT NOT NULL, antwort TEXT NOT NULL, erstellt REAL NOT NULL, PRIMARY KEY (adresse, kennung)) WITHOUT ROWID;
             -- One-time pictures (fe9f2029): gone once every other person has opened it – the server only counts names.
             CREATE TABLE IF NOT EXISTS once (
                 id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, people INTEGER NOT NULL, seen TEXT NOT NULL DEFAULT '');
@@ -189,7 +224,7 @@ class Store:
     def _forget_device(self, device):
         """Everything of a signed-out device, at once (Michelle 09.10.: its mailbox must not stay): mailbox, key packages,
         last resort, attachment entries – explicitly, not only by cascade – then the device."""
-        for table in ("messages", "key_packages", "last_resort", "attachments"):
+        for table in ("messages", "key_packages", "last_resort", "ganze_pakete", "ganze_reserve", "attachments"):
             self.db.execute(f"DELETE FROM {table} WHERE device = ?", (device,))
         self.db.execute("DELETE FROM devices WHERE id = ?", (device,))
 
@@ -303,6 +338,10 @@ class Store:
                                (username,)).fetchall()
         return [{"device": d, "identity": i} for d, i in rows]
 
+    def ready_for_others(self, username):
+        """The devices of this person that can be in a conversation with people on other servers: those with key packages for it."""
+        return {row[0] for row in self.db.execute("SELECT r.device FROM ganze_reserve r JOIN devices d ON d.id = r.device WHERE d.username = ?", (username,))}
+
     # The signed list of devices ----------------------------------------------------------------
 
     def device_list(self, username, start, most=200):
@@ -354,39 +393,42 @@ class Store:
             path.write_text(wanted + "\n")
         return kept or wanted or None
 
-    def add_key_packages(self, device, blobs, instead=False):
-        """[instead]: in place of the supply still there (its packages say something that no longer holds)."""
+    def add_key_packages(self, device, blobs, instead=False, whole=False):
+        """[instead]: in place of the supply still there (its packages say something that no longer holds). [whole]: those with the
+        whole address."""
+        table = "ganze_pakete" if whole else "key_packages"
         with self.lock:
             if instead and len(blobs) <= MAX_KEY_PACKAGES:
-                self.db.execute("DELETE FROM key_packages WHERE device = ?", (device,))
-            have = self.db.execute("SELECT COUNT(*) FROM key_packages WHERE device = ?", (device,)).fetchone()[0]
+                self.db.execute(f"DELETE FROM {table} WHERE device = ?", (device,))
+            have = self.db.execute(f"SELECT COUNT(*) FROM {table} WHERE device = ?", (device,)).fetchone()[0]
             if have + len(blobs) > MAX_KEY_PACKAGES:
                 raise ValueError("too many")
-            self.db.executemany("INSERT INTO key_packages (device, blob) VALUES (?, ?)", [(device, b) for b in blobs])
+            self.db.executemany(f"INSERT INTO {table} (device, blob) VALUES (?, ?)", [(device, b) for b in blobs])
             return have + len(blobs)
 
-    def set_last_resort(self, device, blob):
+    def set_last_resort(self, device, blob, whole=False):
         """The device's last-resort key package (MLS RFC 9420 §16.8): handed out when the supply is empty and never
         used up, so nobody can make a device unreachable by claiming all its packages (Michelle 3c7ea47d)."""
         with self.lock:
-            self.db.execute("INSERT OR REPLACE INTO last_resort VALUES (?, ?)", (device, blob))
+            self.db.execute(f"INSERT OR REPLACE INTO {'ganze_reserve' if whole else 'last_resort'} VALUES (?, ?)", (device, blob))
 
-    def claim_key_packages(self, username, only=None):
+    def claim_key_packages(self, username, only=None, whole=False):
         """One key package per device of the user (or only of device [only]); each package is used only once (MLS) –
         when none is left, the device's last-resort package (kept)."""
         out = []
+        supply, reserve = ("ganze_pakete", "ganze_reserve") if whole else ("key_packages", "last_resort")
         with self.lock:
             for device, _identity in self.db.execute(
                     "SELECT id, identity FROM devices WHERE username = ? ORDER BY created", (username,)).fetchall():
                 if only and device != only:
                     continue
-                row = self.db.execute("SELECT id, blob FROM key_packages WHERE device = ? ORDER BY id LIMIT 1",
+                row = self.db.execute(f"SELECT id, blob FROM {supply} WHERE device = ? ORDER BY id LIMIT 1",
                                       (device,)).fetchone()
                 if row:
-                    self.db.execute("DELETE FROM key_packages WHERE id = ?", (row[0],))
+                    self.db.execute(f"DELETE FROM {supply} WHERE id = ?", (row[0],))
                     out.append({"device": device, "key_package": row[1]})
                 else:
-                    last = self.db.execute("SELECT blob FROM last_resort WHERE device = ?", (device,)).fetchone()
+                    last = self.db.execute(f"SELECT blob FROM {reserve} WHERE device = ?", (device,)).fetchone()
                     if last:
                         out.append({"device": device, "key_package": last[0], "last_resort": True})
         return out
@@ -433,6 +475,10 @@ class Store:
             self.db.execute("DELETE FROM invites WHERE expires < ?", (now,))
             self.db.execute("DELETE FROM invite_used WHERE expires < ?", (now,))
             self.db.execute("DELETE FROM pins WHERE expires < ?", (now,))
+            self.db.execute("DELETE FROM zustellschluessel WHERE gueltig_bis < ?", (now,))
+            self.db.execute("DELETE FROM anfragen WHERE eingang < ?", (now - KEEP_UNFETCHED,))
+            self.db.execute("DELETE FROM ausgang WHERE erstellt < ?", (now - KEEP_UNFETCHED,))
+            self.db.execute("DELETE FROM angekommen WHERE erstellt < ?", (now - KEEP_UNFETCHED - 86400,))
             # Changes as long as unfetched messages; what only says who may change next, a year (else a quiet group is open).
             self.db.execute("DELETE FROM ordnung WHERE erstellt < ? AND (aenderung IS NOT NULL OR erstellt < ?)",
                             (now - KEEP_UNFETCHED, now - 365 * 86400))
@@ -471,6 +517,189 @@ class Store:
         row = self.db.execute("SELECT aenderung FROM ordnung WHERE liste = ? AND epoche = ? AND zugang = ?",
                               (name, epoch, hashlib.sha256(bytes.fromhex(access)).hexdigest())).fetchone()
         return row[0] if row else None
+
+    # Other servers (verbund.py) --------------------------------------------------------------------
+
+    def server_key(self):
+        """This server's own signing key – made once, readable for the server only."""
+        path = self.dir / "serverschluessel"
+        if not path.exists():
+            with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+                out.write(secrets.token_bytes(32))
+        return path.read_bytes()
+
+    def other_server(self, address):
+        row = self.db.execute("SELECT ort, schluessel, ort_bis FROM andere_server WHERE adresse = ?", (address,)).fetchone()
+        return dict(zip(("ort", "schluessel", "ort_bis"), row)) if row else None
+
+    def remember_server(self, address, place, key, until):
+        """The key only the first time: another one never takes its place by itself."""
+        with self.lock:
+            self.db.execute("INSERT INTO andere_server (adresse, ort, schluessel, ort_bis) VALUES (?, ?, ?, ?) "
+                            "ON CONFLICT (adresse) DO UPDATE SET ort = excluded.ort, ort_bis = excluded.ort_bis WHERE schluessel = excluded.schluessel",
+                            (address, place, key, until))
+
+    def server_warned(self, address):
+        """True once a day: time to say it again."""
+        with self.lock:
+            return self.db.execute("UPDATE andere_server SET gewarnt = ? WHERE adresse = ? AND gewarnt < ?",
+                                   (self.clock(), address, self.clock() - 86400)).rowcount == 1
+
+    def forget_server(self, address):
+        with self.lock:
+            return self.db.execute("DELETE FROM andere_server WHERE adresse = ?", (address,)).rowcount == 1
+
+    def delivery_key(self, username):
+        """The hash of the key that counts now, or None."""
+        row = self.db.execute("SELECT pruefsumme FROM zustellschluessel WHERE username = ? AND gueltig_bis IS NULL", (username,)).fetchone()
+        return row[0] if row else None
+
+    def set_delivery_key(self, username, hashed, instead, always=False):
+        """A person's first delivery key, or a new one for [instead] – that one still opens for a while. [always]: whatever it is. False: another of their
+        devices was quicker."""
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute("SELECT pruefsumme FROM zustellschluessel WHERE username = ? AND gueltig_bis IS NULL", (username,)).fetchone()
+            now = row[0] if row else None
+            if now == hashed:
+                return True
+            if (now != instead and not always) or self.db.execute("SELECT 1 FROM zustellschluessel WHERE pruefsumme = ?", (hashed,)).fetchone():
+                return False
+            # the one before that is over at once
+            self.db.execute("DELETE FROM zustellschluessel WHERE username = ? AND gueltig_bis IS NOT NULL", (username,))
+            self.db.execute("UPDATE zustellschluessel SET gueltig_bis = ? WHERE username = ?", (self.clock() + KEY_GRACE, username))
+            self.db.execute("INSERT INTO zustellschluessel VALUES (?, ?, NULL)", (hashed, username))
+            return True
+
+    # Requests ------------------------------------------------------------------------------------
+
+    def request_key(self, username):
+        """(public key, whether they want requests), or None."""
+        row = self.db.execute("SELECT schluessel, offen FROM anfrageschluessel WHERE username = ?", (username,)).fetchone()
+        return (row[0], bool(row[1])) if row else None
+
+    def set_request_key(self, username, key, wanted, always=False):
+        """False: there is another key already, of another of their devices."""
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute("SELECT schluessel FROM anfrageschluessel WHERE username = ?", (username,)).fetchone()
+            if row and row[0] != key:
+                if not always:
+                    return False
+                self.db.execute("DELETE FROM anfragen WHERE username = ?", (username,))         # nobody can open them any more
+            self.db.execute("INSERT OR REPLACE INTO anfrageschluessel VALUES (?, ?, ?)", (username, key, int(wanted)))
+            return True
+
+    def keep_request(self, username, address, who, packet):
+        """One from each: a new one takes the place of the last, after an answer none counts for a while. No server gets more than a few
+        places; with the list full, the oldest of whichever server has the most makes room."""
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            found = self.request_key(username)
+            if not found or not found[1] or address in self.request_blocks(username):
+                return
+            if self.db.execute("UPDATE anfragen SET paket = ? WHERE username = ? AND adresse = ? AND wer = ? AND paket IS NOT NULL",
+                               (packet, username, address, who)).rowcount:
+                return
+            if self.db.execute("SELECT 1 FROM anfragen WHERE username = ? AND adresse = ? AND wer = ?", (username, address, who)).fetchone():
+                return                       # answered
+            each = dict(self.db.execute("SELECT adresse, COUNT(*) FROM anfragen WHERE username = ? AND paket IS NOT NULL GROUP BY adresse", (username,)))
+            today = self.db.execute("SELECT COUNT(*) FROM anfragen WHERE username = ? AND adresse = ? AND eingang > ?", (username, address, self.clock() - 86400)).fetchone()[0]
+            mine = each.get(address, 0)
+            if mine >= OPEN_EACH or today >= NEW_EACH:
+                return
+            if sum(each.values()) >= OPEN_REQUESTS:
+                loudest = max(each, key=each.get)
+                if each[loudest] <= mine + 1:            # nobody has more than their share
+                    return
+                self.db.execute("DELETE FROM anfragen WHERE id = (SELECT id FROM anfragen WHERE username = ? AND adresse = ? AND paket IS NOT NULL "
+                                "ORDER BY eingang, rowid LIMIT 1)", (username, loudest))
+            self.db.execute("INSERT INTO anfragen VALUES (?, ?, ?, ?, ?, ?)", (secrets.token_hex(8), username, address, who, packet, self.clock()))
+
+    def request_blocks(self, username):
+        """The servers this person wants no requests from."""
+        return [row[0] for row in self.db.execute("SELECT adresse FROM anfragen_gesperrt WHERE username = ? ORDER BY adresse", (username,))]
+
+    def requests_from(self, username, address, block=None):
+        """All that wait from one server are answered. [block]: none from there any more (True), or again (False). False: too many blocked."""
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if block is False:
+                self.db.execute("DELETE FROM anfragen_gesperrt WHERE username = ? AND adresse = ?", (username, address))
+                return True
+            if block:
+                blocked = self.request_blocks(username)
+                if address not in blocked and len(blocked) >= BLOCKED_SERVERS:
+                    return False
+                self.db.execute("INSERT OR IGNORE INTO anfragen_gesperrt VALUES (?, ?)", (username, address))
+            self.db.execute("UPDATE anfragen SET paket = NULL WHERE username = ? AND adresse = ? AND paket IS NOT NULL", (username, address))
+            return True
+
+    def requests(self, username):
+        return [{"id": i, "server": a, "paket": p, "eingang": t} for i, a, p, t in self.db.execute(
+            "SELECT id, adresse, paket, eingang FROM anfragen WHERE username = ? AND paket IS NOT NULL ORDER BY eingang", (username,))]
+
+    def requests_mark(self, username):
+        """Changes with every request that comes, goes or is replaced, and with the blocked servers; None without any."""
+        waiting = [r["id"].encode() + r["paket"][:32] for r in self.requests(username)] + [f"/{a}".encode() for a in self.request_blocks(username)]
+        return hashlib.sha256(b"".join(waiting)).hexdigest()[:16] if waiting else None
+
+    def answer_request(self, username, request):
+        with self.lock:
+            return self.db.execute("UPDATE anfragen SET paket = NULL WHERE username = ? AND id = ? AND paket IS NOT NULL", (username, request)).rowcount == 1
+
+    def opened_by(self, key):
+        """Whose delivery key this is, or None."""
+        row = self.db.execute("SELECT username FROM zustellschluessel WHERE pruefsumme = ? AND (gueltig_bis IS NULL OR gueltig_bis > ?)",
+                              (hashlib.sha256(bytes.fromhex(key)).hexdigest(), self.clock())).fetchone()
+        return row[0] if row else None
+
+    def deliver_from(self, address, mark, username, devices, blob):
+        """A packet from another server for devices of [username] – once, however often it is sent. → (answer, devices to ring for)"""
+        row = self.db.execute("SELECT antwort FROM angekommen WHERE adresse = ? AND kennung = ?", (address, mark)).fetchone()
+        if row:
+            return json.loads(row[0]), []
+        theirs = {d["device"] for d in self.devices(username)}
+        known, unknown, full = self.deliver([d for d in devices if d in theirs], blob)
+        answer = {"unknown": sorted(set(unknown) | set(devices) - theirs), "full": full}
+        with self.lock:
+            self.db.execute("INSERT OR IGNORE INTO angekommen VALUES (?, ?, ?, ?)", (address, mark, json.dumps(answer), self.clock()))
+        return answer, known
+
+    def outbox_put(self, address, key, devices, blob, mark):
+        with self.lock:
+            count, size = self.db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(blob)), 0) FROM ausgang WHERE adresse = ?", (address,)).fetchone()
+            if count >= OUTBOX_PACKETS or size + len(blob) > OUTBOX_BYTES:
+                return False
+            self.db.execute("INSERT INTO ausgang (adresse, schluessel, geraete, blob, kennung, erstellt) VALUES (?, ?, ?, ?, ?, ?)",
+                            (address, key, json.dumps(devices), blob, mark, self.clock()))
+            return True
+
+    def outbox_next(self, address, count, size):
+        """The oldest ones, together at most [size] bytes – but always one."""
+        out, total = [], 0
+        for i, key, devices, blob, mark in self.db.execute("SELECT id, schluessel, geraete, blob, kennung FROM ausgang WHERE adresse = ? ORDER BY id LIMIT ?",
+                                                           (address, count)):
+            total += len(blob)
+            if out and total > size:
+                break
+            out.append({"id": i, "schluessel": key, "geraete": json.loads(devices), "blob": blob, "kennung": mark})
+        return out
+
+    def outbox_done(self, ids):
+        with self.lock:
+            self.db.executemany("DELETE FROM ausgang WHERE id = ?", [(i,) for i in ids])
+
+    def other_servers(self):
+        """For the operator: [(address, how much waits for it)]"""
+        return self.db.execute("SELECT adresse, SUM(n) FROM (SELECT adresse, 0 AS n FROM andere_server UNION ALL SELECT adresse, 1 FROM ausgang) "
+                               "GROUP BY adresse ORDER BY adresse").fetchall()
+
+    def outbox_addresses(self):
+        return [row[0] for row in self.db.execute("SELECT DISTINCT adresse FROM ausgang")]
+
+    def outbox_marks(self, address):
+        return {row[0] for row in self.db.execute("SELECT kennung FROM ausgang WHERE adresse = ?", (address,))}
 
     # Contact PINs --------------------------------------------------------------------------------
 

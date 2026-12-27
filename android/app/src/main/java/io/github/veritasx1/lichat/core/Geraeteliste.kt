@@ -36,6 +36,9 @@ private const val MINE = "Auf dem Server steht eine Geräteliste für dein Konto
 internal fun heldText(by: String, name: String) = "Über $by kam wieder ein nicht bestätigtes Gerät unter dem Namen von $name in die Gruppe. LiChat sendet hier nichts, " +
     "bis du entscheidest."
 
+/** A server that never comes to an end is not listened to any longer. */
+private const val MOST_ENTRIES = 10_000
+
 /** The devices an entry names (its form: geraete.rs; checked by the core before). */
 private fun named(entry: ByteArray): Set<String> {
     val at = 38 + (entry[37].toInt() and 0xff)
@@ -130,12 +133,12 @@ class DeviceLists internal constructor(private val a: Account) {
     private fun ask(name: String, start: Int): Pair<List<ByteArray>, Int?> {
         val entries = mutableListOf<ByteArray>()
         while (true) {
-            val answer = try { a.server.call("GET", "/v1/users/${URLEncoder.encode(name, "UTF-8")}/geraeteliste?ab=${start + entries.size}") }
+            val answer = try { if (far(name)) a.fern.ask("geraeteliste", name, JSONObject().put("ab", start + entries.size)) else a.server.call("GET", "/v1/users/${URLEncoder.encode(name, "UTF-8")}/geraeteliste?ab=${start + entries.size}") }
                 catch (e: LiChatException) { if (refused(e)) return emptyList<ByteArray>() to null else throw e }
-            val more = a.strings(answer.getJSONArray("eintraege")).map { unb64(it) }
+            val (more, last) = understood(name) { a.strings(answer.getJSONArray("eintraege")).map { unb64(it) } to answer.getInt("letzter") }
             entries += more
-            val last = answer.getInt("letzter")
             if (more.isEmpty() || start + entries.size > last) return entries to last
+            if (entries.size > MOST_ENTRIES) throw odd(name)
         }
     }
 
@@ -445,9 +448,9 @@ class DeviceLists internal constructor(private val a: Account) {
             val open = synchronized(a.lock) { a.chat(cid).optJSONArray("ungefragt")?.optJSONArray(0) } ?: break
             val user = open.getString(0)
             fun text(i: Int) = open.optString(i).takeIf { !open.isNull(i) }
-            if (synchronized(a.lock) { a.turnOf(cid) != null } && known(user) == null) {
+            if (synchronized(a.lock) { a.turnOf(cid) != null && user in a.members(cid) } && known(user) == null) {        // who is out again holds nobody up
                 val asked = synchronized(a.lock) { a.chat(cid).getJSONArray("ungefragt").let { l -> (0 until l.length()).map { l.getJSONArray(it) } }.filter { it.getString(0) == user }.map { it.getString(1) }.toSet() }
-                refresh(user, asked)
+                try { refresh(user, asked) } catch (e: LiChatException) { throw a.fern.notChecked(user, e) }
             }
             synchronized(a.lock) {
                 note(Doubt(cid, setOf(user to open.getString(1)), text(2), text(3)))

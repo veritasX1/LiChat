@@ -42,6 +42,8 @@ class Addresses:
         if home and "@" in name.lstrip("@"):
             short, _, address = name.lstrip("@").partition("@")
             if address != home:
+                if self.connected and re.fullmatch(r"[a-z0-9._-]+", short) and re.fullmatch(r"[a-z0-9.-]{3,253}", address):
+                    return f"{short}@{address}"          # needs their contact code (fern.py)
                 raise LiChatError(ELSEWHERE.format(name=name))
             return short
         return name
@@ -60,19 +62,30 @@ class Addresses:
         except (LiChatError, ValueError, OSError):
             pass
 
+    def _ask_before(self, address):
+        """A contact from [address]: right after the start my server may not have said yet whether it is connected with others – so
+        it is asked first. Raises without a connection."""
+        if address and not (self.device.home and (address == self.device.home or self.connected)):
+            self._address_asked = 0
+            self._learn_address()
+
     def _learn_address(self):
         if time.time() - self._address_asked > ASK_S:
             try:
-                address = self.server.call("GET", "/v1/server").get("adresse")
+                about = self.server.call("GET", "/v1/server")
+                address, others = about.get("adresse"), about.get("verbund") == 1
             except LiChatError as error:
                 if not refused(error):
                     raise
-                address = None                 # an older server
+                address, others = None, False                 # an older server
             if not isinstance(address, str) or not re.fullmatch(r"[a-z0-9.-]{3,253}", address):
                 address = None
             self._address_asked = time.time()
             home = self.device.home
             with self.lock:
+                if others != bool(self.profiles.get("verbund")):
+                    self.profiles["verbund"] = others
+                    self.save()
                 if address and not home:
                     self.device.set_home(address)      # ValueError: not an address
                     self.save()
@@ -91,6 +104,8 @@ class Addresses:
             with self.lock:
                 self.profiles["adresse_vorrat"] = self.device.home
                 self.save()
+        if self.connected:
+            self._keep_whole_supply()          # before I say that I know addresses: then my other devices take me in (_heard_address)
 
     # ------------------------------------------------------------------------------------------ who knows addresses
 

@@ -432,6 +432,62 @@ httpd.serve_forever()
         io.github.veritasx1.lichat.ui.SecretShown.ids.clear()
     }
 
+    /** 8cfc426b: who asks from another server; the card to ask somebody; their address typed under „Neue Nachricht“. */
+    @Test
+    fun requests() {
+        val all = listOf("Erika Mustermann" to "erika.mustermann", "" to "max.mustermann").mapIndexed { i, (shown, name) ->
+            io.github.veritasx1.lichat.core.Request("$i", "$name@example.org", shown, "", null, "", 1_798_300_000L + i) }
+        val done = mutableListOf<String>()
+        shot("5a-anfragen") { io.github.veritasx1.lichat.ui.RequestsScreen(all, false, null, {}, {}, { done += "an ${it.id}" }, { r, block -> done += "$block ${r.id}" },
+            { address, block -> done += "$block $address" }) }
+        compose.onNodeWithText("max.mustermann@example.org").assertExists()
+        compose.onNodeWithText("max.mustermann").assertExists()
+        compose.onAllNodesWithText("Annehmen")[0].performClick()
+        compose.onAllNodesWithText("Löschen")[1].performClick()
+        compose.onAllNodesWithText("Blockieren")[1].performClick()
+        compose.onNodeWithText("Alle 2 von example.org löschen").performScrollTo().performClick()
+        compose.onNodeWithText("Keine Anfragen mehr von example.org").performScrollTo().performClick()
+        org.junit.Assert.assertEquals(listOf("an 0", "false 1", "true 1", "false example.org", "true example.org"), done)
+    }
+
+    @Test
+    fun askingSomebody() {
+        var typed = ""
+        var yes = false
+        shot("5b-anfrage-stellen") {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier) {
+                io.github.veritasx1.lichat.ui.NewMessage(null, {}, note = "Anfrage gesendet.", onAddress = { typed = it }) { _, _ -> }
+                if (typed.isNotEmpty()) io.github.veritasx1.lichat.ui.AskCard(typed, { yes = true }, {})
+            }
+        }
+        compose.onNodeWithText("Anfrage gesendet.").assertExists()
+        compose.onNodeWithContentDescription("An").performTextInput("max@example.org")
+        compose.onNodeWithText("An max@example.org schreiben").performClick()
+        org.junit.Assert.assertEquals("max@example.org", typed)
+    }
+
+    /** 855f0079: a long press on what has a tap of its own – photo, one-time picture, file – opens the menu, not the viewer. */
+    @Test
+    fun longPressOnAnAttachment() {
+        bernd.sendAttachment(cid, testJpeg(0xFF3366CC.toInt()), "einmal.jpg", "image/jpeg", "bild", once = true)
+        bernd.sendAttachment(cid, ByteArray(4_000), "Packliste.pdf", "application/pdf", "datei")
+        erika.fetch()
+        var opened = 0
+        compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) {
+            ChatScreen(erika, cid, 1, null, {}, {}, { _, _ -> }, AttachmentActions(open = { opened++ }, openOnce = { opened++ })) } }
+        for (label in listOf("Datei Packliste.pdf", "Foto, Einmal-Ansicht, Tippen zum Ansehen", "Foto")) {
+            compose.onNodeWithContentDescription(label).performTouchInput { longClick() }
+            compose.waitForIdle()
+            compose.onNodeWithText("Antworten").assertExists(label)
+            org.junit.Assert.assertEquals(label, 0, opened)
+            compose.onNodeWithText("Antworten").performClick()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithContentDescription("Foto").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(1, opened)
+    }
+
     /** Michelle (Gerätetest c5efaa9): a secret picture stood sharp in its bubble after about a minute, untapped. */
     @Test
     fun secretStaysPixelatedWhenThePhotoLoads() {

@@ -192,7 +192,7 @@ fun StickerBubble(info: JSONObject, load: ((JSONObject) -> ByteArray)?, uploadin
     }
     val label = "Sticker" + (info.optJSONObject("paket")?.optString("name")?.takeIf { it.isNotEmpty() }?.let { " aus „$it“" } ?: "") +
         (EFFECT_NAMES[info.optString("effekt")]?.takeIf { info.optString("effekt").isNotEmpty() }?.let { ", Effekt $it" } ?: "")
-    Box(Modifier.size(160.dp).clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+    Box(Modifier.size(160.dp).tapOrMenu(onTap = onOpen).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         val b = bytes
         val effect = info.optString("effekt").takeIf { it in EFFECT_NAMES && it.isNotEmpty() }
         val still by produceState<android.graphics.Bitmap?>(null, id, b, effect) {

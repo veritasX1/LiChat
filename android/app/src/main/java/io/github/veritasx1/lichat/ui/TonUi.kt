@@ -294,7 +294,7 @@ internal fun LeavingStops(stop: () -> Unit) {
 }
 
 @Composable
-private fun TonCard(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
+internal fun TonCard(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)).clickable(enabled = false) {}, contentAlignment = Alignment.Center) {

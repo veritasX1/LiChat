@@ -328,6 +328,7 @@ fn who_knows_addresses() {
     let cid = started.conversation;
     erika.join(&started.welcome).unwrap();
     carla.join(&started.welcome).unwrap();
+    assert_eq!((erika.inviter(), carla.inviter(), bernd.inviter()), (bernd.identity_key(), bernd.identity_key(), vec![]));
     let both = |d: &Device| { let mut k = d.knowing_addresses(&cid).unwrap(); k.sort(); k };
     let mut expected = vec![erika.identity_key(), bernd.identity_key()];
     expected.sort();

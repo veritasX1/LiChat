@@ -1,6 +1,6 @@
-# LiChat server on the Pi: Python standard library + gunicorn, nothing else.
+# LiChat server: Python standard library + gunicorn; cryptography signs what goes to other servers (verbund.py).
 FROM python:3.12-slim
-RUN pip install --no-cache-dir gunicorn==23.0.0 && useradd --uid 1000 --create-home lichat
+RUN pip install --no-cache-dir gunicorn==23.0.0 cryptography==46.0.5 && useradd --uid 1000 --create-home lichat
 WORKDIR /app
 COPY server/lichat_server /app/lichat_server
 COPY server/wsgi.py server/gunicorn.conf.py /app/

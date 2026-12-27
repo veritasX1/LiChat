@@ -204,8 +204,20 @@ bleibt deine Nachricht als „Nicht gesendet“ stehen:
 Damit das wirkt, brauchen alle in einem Gespräch und der Server 1.0.45 oder neuer.
 
 **Ganze Adresse.** Hat dein Server eine Adresse, heißt du dort zum Beispiel „erika@example.org“. Sie steht in den Einstellungen und
-unter „Mein Kontakt“, die der anderen in den Infos eines Gesprächs. Zum Schreiben reicht weiter der kurze Name. Leute auf
-anderen Servern erreichst du damit noch nicht. Hat jemand in einer Unterhaltung eine ältere App als 1.0.47, bleibt dort alles wie bisher.
+unter „Mein Kontakt“, die der anderen in den Infos eines Gesprächs. Zum Schreiben reicht weiter der kurze Name. Hat jemand in einer Unterhaltung eine ältere App als 1.0.47, bleibt dort alles wie bisher.
+
+**Leute auf anderen Servern (in Erprobung).** Das geht ab 1.0.53, wenn der Betreiber deines Servers und der des anderen die Verbindung zwischen
+Servern eingeschaltet haben. Am einfachsten scannst du
+den Kontakt-Code der Person oder öffnest ihren Link. Kennst du nur ihre Adresse, tippe sie unter „Neue Nachricht“ ein, zum Beispiel
+„max@example.org“. LiChat bietet dann an, eine Anfrage zu senden. Nimmt sie an, erscheint das Gespräch in deiner Liste. Lehnt sie ab, erfährst
+du es nicht.
+
+**Anfragen an dich** von anderen Servern stehen oben in der Liste, ohne Ton und ohne Mitteilung. Du siehst Name und Adresse und kannst annehmen, löschen oder
+blockieren. Unter den Anfragen eines Servers kannst du auch alle von dort löschen oder keine mehr von dort annehmen. Den Namen wählt jeder
+selbst, verlass dich deshalb auf die Adresse. Gar keine Anfragen mehr: auf Android unter Einstellungen → Andere
+Server, unter Ubuntu im Menü „Anfragen von anderen Servern annehmen“. Gesperrte
+Server lässt du an derselben Stelle wieder zu, unter Ubuntu im Menü „Anfragen und gesperrte Server“. Wer deinen Kontakt-Code hat, kann dir
+trotzdem schreiben.
 
 **App-Sperre (Android).** Einstellungen → App-Sperre: Fingerabdruck, Gesicht oder Bildschirmsperre. Solange gesperrt,
 zeigen Mitteilungen keinen Inhalt.

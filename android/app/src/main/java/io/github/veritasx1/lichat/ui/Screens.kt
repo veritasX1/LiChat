@@ -112,7 +112,8 @@ import java.util.Locale
 
 // ---------------------------------------------------------------------------------------------- pieces
 
-fun initials(name: String) = name.split('.', '_', '-', ' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1) }
+/** „EM“ for „Erika Mustermann“ and „erika.mustermann@example.org“ – the server is no part of the name. */
+fun initials(name: String) = name.substringBefore('@').split('.', '_', '-', ' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1) }
     .uppercase().ifEmpty { "?" }
 
 /** A round picture: the person's profile picture (end-to-end) or the initials on grey, like Messages. */
@@ -176,12 +177,21 @@ private fun messages(chat: JSONObject) = chat.getJSONArray("messages").let { a -
 
 // ---------------------------------------------------------------------------------------------- list
 
+/** What just did not work: here, at once, whole and however far the page is scrolled (3fb44499). A tap puts it away. */
+@Composable
+internal fun FailedNote(text: String?, onSeen: () -> Unit) {
+    if (text != null) BasicText(text, style = style(13f, 400, palette().red),
+        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Hinweis schließen", onClick = onSeen).padding(horizontal = 16.dp, vertical = 8.dp)
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: String?, unrestricted: Boolean,
              onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onUnrestrict: () -> Unit,
              notifying: Boolean = true, onNotifications: () -> Unit = {}, onAction: (String, String) -> Unit = { _, _ -> },
-             onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }) {
+             onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, failed: String? = null, onFailedSeen: () -> Unit = {},
+             onRequests: () -> Unit = {}) {
     val colors = palette()
     var query by remember { mutableStateOf("") }
     // Filter like Messages (1f800b4f, a0ceee6e): Alle / Bekannte / Unbekannte / Ungelesen / Zuletzt gelöscht.
@@ -212,6 +222,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
             TextButton("Filter", colors.accent) { choosingFilter = true }
             IconButton(Glyph.Compose, "Neue Nachricht", colors.accent, onLongClick = { shareMenu = true }, onClick = onNew)
         }
+        if (failed != problem) FailedNote(failed, onFailedSeen)
         LazyColumn(Modifier.weight(1f)) {
             item {
                 LargeTitle(FILTERS.first { it.first == filter }.second.let { if (filter == "alle") "Nachrichten" else it })
@@ -230,6 +241,8 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
                     style = style(13f, 400, colors.accent), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clickable(onClick = onUnrestrict))
                 if (problem != null) BasicText(problem, style = style(13f, 400, colors.red), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
+            val asking = if (filter == "alle" && query.isBlank()) account.requests.list.size else 0
+            if (asking > 0) item { RequestsRow(asking, onRequests) }
             if (pinned.isNotEmpty() && query.isBlank()) item {
                 // Pinned as big round pictures, three in a row (206118bf).
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -595,14 +608,14 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     if (!mine && isGroup && info == null && !m.optBoolean("morse")) Box(Modifier.padding(end = 6.dp)) { Avatar(account.display(m.optString("from")), account.picture(m.optString("from")), 28.dp) }
                     // While its menu is open the bubble is shown lifted – the original is hidden (Michelle 20eb5cc5).
                     Reacted(m, account, gestures.alpha(if (menuFor?.optString("mid") == mid && mid.isNotEmpty()) 0f else 1f)) {
-                        Bubble(m, mine, Modifier.onGloballyPositioned { if (mid.isNotEmpty()) bounds[mid] = it.boundsInWindow() }
+                        androidx.compose.runtime.CompositionLocalProvider(LocalBubbleMenu provides { if (mid.isNotEmpty()) menuFor = m }) { Bubble(m, mine, Modifier.onGloballyPositioned { if (mid.isNotEmpty()) bounds[mid] = it.boundsInWindow() }
                             .bubbleEffect(m.optString("effekt"), mid).textEffect(m.optString("effekt")),
                             // a tap on a text bubble uncovers its spoiler or invisible ink (like iOS; a screen reader's double tap too)
                             Modifier.combinedClickable(onClick = { if (album == null) info?.let { actions.open(it) } ?: run { if (mid.isNotEmpty() && inkRanges(m).isNotEmpty()) SpoilerShown.show(mid, m.optString("text").length) } },
                                 onLongClick = { if (mid.isNotEmpty()) menuFor = m },
                                 onDoubleClick = { if (mid.isNotEmpty()) menuFor = m }),        // f038: double tap – the tapbacks, like iOS
                             playing = info != null && actions.playing == info.optString("id"), open = actions.open, load = actions.load, actions = actions,
-                            album = album)
+                            album = album) }
                     }
                 }
                 }
@@ -779,6 +792,7 @@ fun VoiceBubble(info: JSONObject, mine: Boolean, playing: Boolean, paused: Boole
                 .map { it * 31 / 20 }
     }
     val seconds = left ?: info.optDouble("dauer", 0.0).toInt()
+    val menu = LocalBubbleMenu.current
     Column(Modifier.width(260.dp).clip(RoundedCornerShape(18.dp)).background(if (mine) colors.mine else colors.theirs)
         .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -792,10 +806,10 @@ fun VoiceBubble(info: JSONObject, mine: Boolean, playing: Boolean, paused: Boole
                 else GlyphIcon(if (playing && !paused) Glyph.Pause else Glyph.Play, inner, 20.dp)
             }
             androidx.compose.foundation.Canvas(Modifier.padding(start = 10.dp).weight(1f).height(30.dp).then(if (playing) Modifier.pointerInput(id) {
-                    detectTapGestures { offset -> seek(offset.x / size.width); fraction = offset.x / size.width }
+                    detectTapGestures(onLongPress = { menu?.invoke() }) { offset -> seek(offset.x / size.width); fraction = offset.x / size.width }
                 }.pointerInput("$id-ziehen") {
                     detectHorizontalDragGestures { change, _ -> change.consume(); val f = (change.position.x / size.width).coerceIn(0f, 1f); seek(f); fraction = f }
-                } else Modifier.clickable(onClick = onToggle))
+                } else Modifier.tapOrMenu(onTap = onToggle))
                 .semantics { contentDescription = if (playing) "Abgespielt ${(fraction * 100).toInt()} Prozent" else "Welle der Sprachnachricht" }) {
                 val step = size.width / bars.size
                 val bar = (step * 0.55f).coerceAtLeast(1.5f)
@@ -851,6 +865,16 @@ fun albumRuns(list: List<JSONObject>): AlbumRuns {
     return AlbumRuns(leaders, hidden)
 }
 
+/** What a long press on a bubble does – also on the picture, sticker or file in it, which has its own tap (855f0079: it opened the viewer). */
+internal val LocalBubbleMenu = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.tapOrMenu(enabled: Boolean = true, onTap: () -> Unit): Modifier {
+    val menu = LocalBubbleMenu.current
+    return combinedClickable(enabled = enabled || menu != null, onLongClick = menu, onClick = { if (enabled) onTap() })
+}
+
 /** One photo of an album: the small preview at once, the photo itself once loaded (like a single photo bubble). */
 @Composable
 fun AlbumTile(info: JSONObject, load: ((JSONObject) -> ByteArray)?, modifier: Modifier, uploading: Float?, onCancel: () -> Unit, onOpen: () -> Unit) {
@@ -866,7 +890,7 @@ fun AlbumTile(info: JSONObject, load: ((JSONObject) -> ByteArray)?, modifier: Mo
             }?.also { FullImages.cache.put(id, it) }
         }
     }
-    Box(modifier.background(palette().fill).clickable(onClick = onOpen), contentAlignment = Alignment.Center) {
+    Box(modifier.background(palette().fill).tapOrMenu(onTap = onOpen), contentAlignment = Alignment.Center) {
         (full ?: small)?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         if (uploading != null) UploadRing(uploading, Color.White, Modifier.size(36.dp).clip(CircleShape).background(Color(0x99000000)), onCancel)
     }
@@ -1551,7 +1575,7 @@ fun OnceBubble(m: JSONObject, mine: Boolean, onOpen: () -> Unit) {
     val active = state == "neu"
     val foreground = if (mine) colors.onMine else if (active) colors.label else colors.secondary
     Row(Modifier.clip(RoundedCornerShape(18.dp)).background(if (mine) colors.mine else colors.theirs)
-        .clickable(enabled = active, onClick = onOpen).semantics { contentDescription = "Foto, Einmal-Ansicht, $note" }
+        .tapOrMenu(active, onOpen).semantics { contentDescription = "Foto, Einmal-Ansicht, $note" }
         .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(22.dp).border(2.dp, if (active) colors.accent.takeIf { !mine } ?: colors.onMine else foreground, CircleShape),
             contentAlignment = Alignment.Center) { BasicText("1", style = style(12f, 700, if (active && !mine) colors.accent else foreground)) }
@@ -1680,11 +1704,11 @@ fun TickLine(tick: Pair<String, Long>, at: Long, onRetry: () -> Unit) {
             modifier = Modifier.fillMaxWidth().clickable(onClick = onRetry).padding(end = 4.dp, top = 1.dp, bottom = 2.dp))
         return
     }
-    val words = when (state) { "wartet" -> "Wird gesendet"; "zugestellt" -> "Zugestellt"; "gelesen" -> "Gelesen"; else -> "Gesendet" }
+    val words = when (state) { "wartet" -> "Wird gesendet"; "unterwegs" -> "Wartet auf den anderen Server seit"; "zugestellt" -> "Zugestellt"; "gelesen" -> "Gelesen"; else -> "Gesendet" }
     val label = "$words " + SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(whenAt * 1000))
     Row(Modifier.fillMaxWidth().padding(end = 2.dp, top = 1.dp, bottom = 2.dp).semantics(mergeDescendants = true) { contentDescription = label },
         horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-        BasicText(time, style = style(11f, 400, colors.secondary))
+        BasicText(if (state == "unterwegs") "Wartet · $time" else time, style = style(11f, 400, colors.secondary))
         TickGlyph(state, if (state == "gelesen") colors.read else colors.secondary, Modifier.padding(start = 3.dp))
     }
 }
@@ -1695,12 +1719,12 @@ fun TickGlyph(state: String, color: Color, modifier: Modifier = Modifier) {
     run {
         androidx.compose.foundation.Canvas(modifier.size(17.dp, 11.dp)) {
             val s = size.width / 17f
-            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (state == "wartet") 1.3f else 1.6f) * s,
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (state == "wartet" || state == "unterwegs") 1.3f else 1.6f) * s,
                 cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
             fun line(vararg p: Pair<Float, Float>) = drawPath(androidx.compose.ui.graphics.Path().apply {
                 moveTo(p[0].first * s, p[0].second * s); p.drop(1).forEach { lineTo(it.first * s, it.second * s) } }, color, style = stroke)
             when (state) {
-                "wartet" -> { drawCircle(color, 4.3f * s, androidx.compose.ui.geometry.Offset(8.5f * s, 5.5f * s), style = stroke)
+                "wartet", "unterwegs" -> { drawCircle(color, 4.3f * s, androidx.compose.ui.geometry.Offset(8.5f * s, 5.5f * s), style = stroke)
                               line(8.5f to 3.2f, 8.5f to 5.7f, 10.1f to 6.7f) }
                 "gesendet" -> line(4f to 5.8f, 6.6f to 8.4f, 12.6f to 2.4f)
                 else -> { line(1.2f to 5.8f, 3.8f to 8.4f, 9.8f to 2.4f); line(7.4f to 8.1f, 7.7f to 8.4f, 13.7f to 2.4f) }
@@ -1980,7 +2004,7 @@ fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((
     if ((kind == "bild" || kind == "video") && preview != null) {
         val width = 220.dp
         val height = width * (preview.height.toFloat() / preview.width.coerceAtLeast(1)).coerceIn(0.4f, 1.6f)
-        Box(Modifier.size(width, height).clip(RoundedCornerShape(18.dp)).clickable { if (hidden) SecretShown.ids.add(id) else onOpen() }
+        Box(Modifier.size(width, height).clip(RoundedCornerShape(18.dp)).tapOrMenu { if (hidden) SecretShown.ids.add(id) else onOpen() }
             .semantics { contentDescription = if (hidden) "Geheimbild, tippen zum Aufdecken" else label }, contentAlignment = Alignment.Center) {
             val bytes = gifBytes
             if (hidden) {
@@ -2004,7 +2028,7 @@ fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((
     }
     val foreground = if (mine) colors.onMine else colors.label
     Row(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp)).background(if (mine) colors.mine else colors.theirs)
-        .clickable(onClick = onOpen).semantics { contentDescription = label }.padding(horizontal = 12.dp, vertical = 9.dp),
+        .tapOrMenu(onTap = onOpen).semantics { contentDescription = label }.padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (uploading != null) UploadRing(uploading, foreground, Modifier.padding(end = 8.dp).size(28.dp), onCancel)
         run {
@@ -2082,6 +2106,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
 fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String, String>> = emptyList(), onScan: () -> Unit = {},
                onMyCode: () -> Unit = {}, onPin: (String) -> Unit = {}, onPick: (String) -> Unit = {}, onInvite: () -> Unit = {}, onHear: () -> Unit = {},
                onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, onLink: (String) -> Unit = {}, onCalls: (() -> Unit)? = null,
+               note: String? = null, onAddress: (String) -> Unit = {},
                onSend: (List<String>, String) -> Unit) {
     val colors = palette()
     var to by remember { mutableStateOf("") }
@@ -2130,6 +2155,11 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
             }
             // a contact link pasted into „An:“
             if (pasted != null) TextButton("Kontakt $pasted hinzufügen …", colors.accent) { onLink(to.trim()); to = "" }
+            // 8cfc426b: somebody by their whole address; who I do not know yet can be asked
+            if (pasted == null && ',' !in to && Regex("@?[a-z0-9._-]{2,32}@[a-z0-9-]+(\\.[a-z0-9-]+)+(:[0-9]{1,5})?").matches(typed) && matches.none { it.first == typed })
+                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onAddress(typed) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    BasicText("An $typed schreiben", style = style(17f, 400, colors.accent))
+                }
             if (matches.isNotEmpty()) BasicText(if (typed.isEmpty()) "KONTAKTE" else "VORSCHLÄGE", style = style(13f, 400, colors.secondary),
                 modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
             matches.take(30).forEach { (user, name) ->
@@ -2147,6 +2177,8 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
             }
         }
         if (problem != null) BasicText(problem, style = style(12f, 400, colors.red), modifier = Modifier.padding(horizontal = 16.dp))
+        else if (note != null) BasicText(note, style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
         InputBar(onSend = { text -> onSend(to.split(',', ';', ' ').map { it.trim().lowercase() }.filter { it.isNotEmpty() }, text) })
     }
     shareMenu?.let { (user, name) -> ShareMenu(name, { shareMenu = null }) { onShare(user, it) } }
@@ -2156,7 +2188,7 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
 
 @Composable
 fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onRemove: (String) -> Unit,
-            group: GroupActions = GroupActions()) {
+            group: GroupActions = GroupActions(), failed: String? = null, onFailedSeen: () -> Unit = {}) {
     val colors = palette()
     val members = remember(version, cid) { runCatching { account.members(cid) }.getOrDefault(emptyList()) }
     val code = remember(version, cid) { runCatching { account.safetyCode(cid) }.getOrDefault("") }
@@ -2182,10 +2214,12 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
         PhotoViewer(picture) { big = false }
         return
     }
-    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime)).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime))) {
         Box(Modifier.fillMaxWidth().height(52.dp)) {
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
         }
+        FailedNote(failed, onFailedSeen)
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.clip(CircleShape).semantics { contentDescription = "Bild" }
                 .clickable(enabled = picture != null || (isGroup && active)) { if (picture != null) big = true else group.picture() }) {
@@ -2226,7 +2260,7 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         val shown = if (member == account.username) "Ich" else account.display(member)
                         BasicText(shown, style = style(17f, 400, colors.label))
-                        account.addresses.full(member).takeIf { account.addresses.home != null }?.let { BasicText(it, style = style(13f, 400, colors.secondary)) }
+                        account.addresses.full(member).takeIf { account.addresses.home != null && it != shown }?.let { BasicText(it, style = style(13f, 400, colors.secondary)) }
                     }
                     // In a group someone can be taken out (test plan S2).
                     if (members.size > 2 && member != account.username && active) TextButton("Entfernen", colors.red) { onRemove(member) }
@@ -2239,6 +2273,7 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
                 BasicText("Personen hinzufügen", style = style(17f, 400, colors.accent), modifier = Modifier.padding(start = 12.dp))
             }
         }
+        if (isGroup) Spacer(Modifier.height(20.dp))
         if (person != null) Section(null) {
             BasicText("Kontakt teilen …", style = style(17f, 400, colors.accent),
                 modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { group.share(person) }.padding(16.dp))
@@ -2269,6 +2304,7 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
         }
         Spacer(Modifier.height(24.dp))
     }
+      }
 }
 
 /** What the details of a group can do (card d45b319a) – the activity does the work. */
@@ -2458,23 +2494,27 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    onUnrestrict: () -> Unit, onBack: () -> Unit, look: String = "Automatisch · Blau", onLook: () -> Unit = {}, notifying: Boolean = true, onNotifications: () -> Unit = {},
                    receipts: Boolean = false, onReceipts: (Boolean) -> Unit = {}, ownName: Pair<String, String>? = null, onName: (String, String) -> Unit = { _, _ -> },
                    typing: Boolean = false, onTyping: (Boolean) -> Unit = {}, sound: Boolean = false, onSound: (Boolean) -> Unit = {},
+                   requests: Boolean? = null, onRequests: (Boolean) -> Unit = {}, blockedServers: List<String> = emptyList(), onAllowServer: (String) -> Unit = {},
                    radio: String = "", radioPossible: Boolean = true, onRadio: (String) -> Unit = {},
                    devices: List<Account.OwnDevice>? = null, linking: String? = null, deviceProblem: String? = null, onAddDevice: (String) -> Unit = {},
                    onRemoveDevice: (String) -> Unit = {}, onScanDevice: () -> Unit = {}, onHearDevice: () -> Unit = {},
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
                    updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, version: String = "", updateStatus: String? = null,
-                   lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {}) {
+                   lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {},
+                   failed: String? = null, onFailedSeen: () -> Unit = {}) {
     val colors = palette()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var choosingLock by remember { mutableStateOf(false) }
     var choosingKeep by remember { mutableStateOf(false) }
     val keepNames = listOf("tag" to "1 Tag", "woche" to "1 Woche", "monat" to "1 Monat", "immer" to "Immer")
     var stickerKeep by remember { mutableStateOf(runCatching { account.stickers.index().optString("behalten", "woche") }.getOrDefault("woche")) }
-    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime)).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime))) {
         Box(Modifier.fillMaxWidth().height(52.dp)) {
             BasicText("Einstellungen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
         }
+        FailedNote(failed, onFailedSeen)
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Section(null) {
             Row(Modifier.fillMaxWidth().clickable(onClick = onPicture).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(account.username, account.picture(account.username), 56.dp)
@@ -2540,6 +2580,20 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             SwitchRow("Lesebestätigungen senden", receipts, onReceipts)
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             SwitchRow("Tipp-Anzeige senden", typing, onTyping)
+        }
+        if (requests != null) Section("ANDERE SERVER", footer = "Personen auf anderen Servern können anfragen, ob sie dir schreiben dürfen. Sie erfahren nicht, ob du das ausgeschaltet hast. " +
+            "Wer deinen Kontakt-Code hat, braucht keine Anfrage.") {
+            SwitchRow("Anfragen annehmen", requests, onRequests)
+            blockedServers.forEach { address ->
+                Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        BasicText(address, style = style(17f, 400, colors.label))
+                        BasicText("Keine Anfragen von hier", style = style(13f, 400, colors.secondary))
+                    }
+                    TextButton("Zulassen", colors.accent) { onAllowServer(address) }
+                }
+            }
         }
         // f0e9923d: only adds an entry to the ⊕ menu, nothing sounds or listens from here
         Section("OHNE NETZ", footer = "Kurze Texte an ein Gerät in der Nähe, per Bluetooth oder als Töne. In Einzelgesprächen unter „+“. Bluetooth, " +
@@ -2672,6 +2726,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
         }
         BasicText("LiChat ${io.github.veritasx1.lichat.BuildConfig.VERSION_NAME} · lisoftware.de/lichat", style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp))
+      }
     }
     // over the page, not in its scrolling column – there they opened somewhere below the fold (e18e7a37)
     li.material.LiErscheinen(choosingLock) { ChoiceSheet(LOCK_TIMES.map { it.second }, LOCK_TIMES.indexOfFirst { it.first == lockAfter },

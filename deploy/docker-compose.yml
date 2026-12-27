@@ -9,6 +9,10 @@ services:
       LICHAT_TRUSTED_PROXIES: "172.30.0.1"   # nginx through the bridge: X-Real-IP is believed only from there
       LICHAT_OEFFENTLICH: "https://${LICHAT_DOMAIN:?LICHAT_DOMAIN in deploy/.env eintragen}"   # for invitation links
       LICHAT_ADRESSE: "${LICHAT_ADRESSE:-}"   # behind the names („erika@example.org“); fixed from the first start with it, empty: none
+      # Verbindung zu anderen LiChat-Servern (docs/SERVER.md): leer oder „aus“, „alle“ oder „liste“
+      LICHAT_VERBUND: "${LICHAT_VERBUND:-}"
+      LICHAT_VERBUND_SERVER: "${LICHAT_VERBUND_SERVER:-}"
+      LICHAT_VERBUND_GESPERRT: "${LICHAT_VERBUND_GESPERRT:-}"
     volumes:
       - ${LICHAT_DATEN:?LICHAT_DATEN in deploy/.env eintragen}:/daten   # on a disk, never on a Pi's SD card
     networks: [lichat]

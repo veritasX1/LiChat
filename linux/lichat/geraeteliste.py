@@ -14,9 +14,11 @@ import time
 import urllib.parse
 
 from .account import LiChatError, b64, lichat_core, refused, unb64      # account.py has them ready when it imports this
+from .fern import far, odd, understood
 
 TOLD = 100          # entries that go along in a conversation – more is asked from the server
 AGAIN_S = 24 * 3600
+MOST_ENTRIES = 10000     # a server that never comes to an end is not listened to any longer
 LEFT_OUT = "Ein Gerät von {name} ist nicht bestätigt und wurde nicht aufgenommen. Frag {name}, ob ein neues Gerät dazugekommen ist."
 TAKEN_OUT = "Über {by} kam ein Gerät unter dem Namen von {name} in die Gruppe. {name} hat es nicht bestätigt, LiChat hat es entfernt."
 INSIDE = ("In dieser Unterhaltung ist ein Gerät unter dem Namen von {name}, das {name} nicht bestätigt hat. LiChat sendet hier nichts, "
@@ -99,15 +101,19 @@ class DeviceLists:
         entries, last = [], 0
         while True:
             try:
-                answer = self.server.call("GET", f"/v1/users/{urllib.parse.quote(name)}/geraeteliste?ab={start + len(entries)}")
+                answer = self._ask_far("geraeteliste", name, ab=start + len(entries)) if far(name) else \
+                    self.server.call("GET", f"/v1/users/{urllib.parse.quote(name)}/geraeteliste?ab={start + len(entries)}")
             except LiChatError as error:
                 if refused(error):
                     return [], None
                 raise
-            entries += [unb64(e) for e in answer["eintraege"]]
-            last = int(answer["letzter"])
+            with understood(name):
+                entries += [unb64(e) for e in answer["eintraege"]]
+                last = int(answer["letzter"])
             if not answer["eintraege"] or start + len(entries) > last:
                 return entries, last
+            if len(entries) > MOST_ENTRIES:
+                raise odd(name)
 
     def _refresh_list(self, name, but=()):
         """[name]'s list from the server, checked. The answer is what _learn says. For a first one the devices I know vouch
@@ -419,9 +425,12 @@ class DeviceLists:
             chat = self.chats[cid]
             while chat.get("ungefragt"):
                 user, key, by, by_key = chat["ungefragt"][0]
-                if cid in self._groups() and not chat.get("removed"):
+                if cid in self._groups() and not chat.get("removed") and user in self.members(cid):        # who is out again holds nobody up
                     if not self._known_list(user):
-                        self._refresh_list(user, {unb64(e[1]) for e in chat["ungefragt"] if e[0] == user})
+                        try:
+                            self._refresh_list(user, {unb64(e[1]) for e in chat["ungefragt"] if e[0] == user})
+                        except LiChatError as error:
+                            raise self._not_checked(user, error) from None
                     self._note(cid, {(user, unb64(key))}, by, unb64(by_key) if by_key else None)
                 chat["ungefragt"].pop(0)
             chat.pop("ungefragt", None)

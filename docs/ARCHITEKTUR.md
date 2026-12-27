@@ -64,6 +64,38 @@ dem kurzen Namen, übersetzt wird nur im Kern (`shown` in `core/src/lib.rs`).
 - Danach kommt kein Gerät mit einer älteren App mehr hinein. Die App sagt, wer zuerst aktualisieren muss.
 - Kurze Namen neben Adressen eines anderen Servers nimmt der Kern nirgends an: nicht beim Anlegen, Hinzufügen, Beitreten oder Ändern.
 
+### Andere Server
+
+In Erprobung, ab Werk aus (`LICHAT_VERBUND`, `server/lichat_server/verbund.py`, `linux/lichat/fern.py`, `core/Fern.kt`).
+
+- Die App spricht nur mit dem eigenen Server (`/v1/fern/…`, `POST /v1/messages` mit `fern`), der mit dem anderen (`/v1/verbund/…`). Jede
+  Anfrage zwischen Servern ist mit Ed25519 unterschrieben (nach RFC 9421), gilt fünf Minuten, einmal und nur für diesen Empfänger.
+  Für wen gefragt oder von wem zugestellt wird, steht nicht darin.
+- Den Schlüssel eines anderen Servers merkt sich der Server beim ersten Mal. Einen anderen nimmt er danach nicht von selbst an.
+- Er verbindet sich nur mit öffentlichen Internetadressen, Port 443, mit gültigem Zertifikat und ohne Umleitungen. Geprüft wird die Adresse,
+  zu der die Verbindung wirklich geht.
+- Zustellschlüssel: 256 Bit je Person, von der App erzeugt. Der eigene Server kennt nur die Prüfsumme, der Server eines Absenders reicht ihn
+  weiter. Ohne ihn gibt es von außen weder Geräte noch Schlüsselpakete, und Post wird nicht angenommen. Falscher Schlüssel und unbekannter
+  Name sehen gleich aus. Er steht im eigenen Kontakt-Code, nicht in einem weitergegebenen Kontakt. Beim Blockieren gibt es einen neuen, der
+  alte gilt noch sieben Tage, damit ihn alle bekommen.
+- Was nicht ankommt, wartet verschlüsselt im Ausgang, der Reihe nach, höchstens 30 Tage. Doppelt Gesendetes stellt der andere nur einmal zu.
+- In solchen Gesprächen gilt ein zweiter Vorrat an Key-Packages mit der ganzen Adresse. Die Reihenfolge der Änderungen führt der Server
+  der Person, die das Gespräch begonnen hat, auch wenn sie später geht. Ist er nicht erreichbar, kann man weiter schreiben, aber die Gruppe
+  nicht ändern.
+- Ein Anhang bleibt auf dem Server der Person, die ihn gesendet hat. Der eigene Server holt ihn beim Öffnen und reicht ihn durch, ohne ihn
+  zu speichern. Wer ihn öffnet, erfährt der andere Server nicht, nur ein Kennzeichen je Person und Anhang für das Aufräumen.
+- In einer Gruppe gibt weiter, wer jemanden hinzufügt, welche Zustellschlüssel er kennt. Was eine Person selbst sagt, geht immer vor. Fehlt
+  ein Schlüssel noch, wartet das verschlüsselte Paket auf dem Gerät des Absenders, höchstens 30 Tage.
+- In eine bestehende Gruppe kommt jemand von einem anderen Server erst, wenn alle Geräte darin ihre ganze Adresse haben.
+- Wer neu in eine Gruppe kommt, schreibt erst, wenn sich die Geräte der anderen prüfen lassen. Antwortet einer der Server nicht, sagt die App,
+  welcher.
+
+- Anfragen (`core/src/anfrage.rs`, `linux/lichat/anfragen.py`, `core/Anfragen.kt`): Jede Person hat einen eigenen Schlüssel dafür (X25519), ihre Geräte
+  geben ihn sich in der Gerätegruppe weiter. Die öffentliche Hälfte liegt beim Server (`PUT /v1/anfragen`). Wer fragt, holt sie über den
+  eigenen Server und verschließt damit Adresse, Namen, Fingerabdruck und Zustellschlüssel (HPKE nach RFC 9180, an die Empfängeradresse gebunden,
+  immer 1072 Byte). Für unbekannte Namen liefert der Server einen festen Scheinschlüssel, und die Antwort auf eine Anfrage ist immer gleich.
+  Angenommen wird wie mit einem Kontakt-Code: Name und Fingerabdruck müssen zum Verzeichnis passen. Die Person bleibt ungeprüft.
+
 ### Namen in Gruppen
 
 Bei jeder Änderung prüft der Kern die Namen (seit 1.0.39). Ein Mitglied kann in einer Gruppe nicht den Namen wechseln, vorgesehen ist nur ein

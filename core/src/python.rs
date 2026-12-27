@@ -88,6 +88,26 @@ impl Device {
         Ok(PyBytes::new(py, &self.inner.last_resort_key_package().map_err(err)?))
     }
 
+    /// The same two with the whole address, for people on other servers.
+    fn key_packages_for_others<'py>(&self, py: Python<'py>, count: usize) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+        Ok(self.inner.key_packages_for_others(count).map_err(err)?.iter().map(|k| PyBytes::new(py, k)).collect())
+    }
+
+    fn last_resort_key_package_for_others<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.last_resort_key_package_for_others().map_err(err)?))
+    }
+
+    /// start_conversation and add_members with people on other servers: [(„name@server“ it was asked for, key package)]
+    fn start_conversation_with_others<'py>(&mut self, py: Python<'py>, key_packages: Vec<(String, Vec<u8>)>) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+        let started = self.inner.start_conversation_with_others(&key_packages).map_err(err)?;
+        Ok((PyBytes::new(py, &started.conversation), PyBytes::new(py, &started.welcome)))
+    }
+
+    fn add_others<'py>(&mut self, py: Python<'py>, conversation: &[u8], key_packages: Vec<(String, Vec<u8>)>) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+        let started = self.inner.add_others(conversation, &key_packages).map_err(err)?;
+        Ok((PyBytes::new(py, &started.conversation), PyBytes::new(py, &started.welcome)))
+    }
+
     /// -> (user name, public signature key) of a claimed key package, its signature checked.
     #[staticmethod]
     fn key_package_owner<'py>(py: Python<'py>, key_package: &[u8]) -> PyResult<(String, Bound<'py, PyBytes>)> {
@@ -114,6 +134,10 @@ impl Device {
 
     fn join<'py>(&mut self, py: Python<'py>, welcome: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
         Ok(PyBytes::new(py, &self.inner.join(welcome).map_err(err)?))
+    }
+
+    fn inviter<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.inner.inviter())
     }
 
     fn encrypt<'py>(&mut self, py: Python<'py>, conversation: &[u8], payload: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
@@ -530,6 +554,23 @@ fn geraete_pruefen<'py>(py: Python<'py>, name: &str, bekannt: Option<Known>, ein
     Ok((PyBytes::new(py, &k.account), k.number, PyBytes::new(py, &k.last), k.name, k.devices.iter().map(|d| PyBytes::new(py, d)).collect()))
 }
 
+/// Asking somebody on another server (anfrage.rs): -> (private, public)
+#[pyfunction]
+fn anfrage_schluessel<'py>(py: Python<'py>) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+    let (private, public) = crate::anfrage::new_key().map_err(err)?;
+    Ok((PyBytes::new(py, &private), PyBytes::new(py, &public)))
+}
+
+#[pyfunction]
+fn anfrage_verschliessen<'py>(py: Python<'py>, public: &[u8], to: &str, plain: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+    Ok(PyBytes::new(py, &crate::anfrage::seal(public, to, plain).map_err(err)?))
+}
+
+#[pyfunction]
+fn anfrage_oeffnen<'py>(py: Python<'py>, private: &[u8], to: &str, sealed: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+    Ok(PyBytes::new(py, &crate::anfrage::open(private, to, sealed).map_err(err)?))
+}
+
 #[pymodule]
 fn lichat_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Device>()?;
@@ -545,5 +586,8 @@ fn lichat_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(morse, m)?)?;
     m.add_function(wrap_pyfunction!(ton_senden, m)?)?;
     m.add_function(wrap_pyfunction!(geraete_pruefen, m)?)?;
+    m.add_function(wrap_pyfunction!(anfrage_schluessel, m)?)?;
+    m.add_function(wrap_pyfunction!(anfrage_verschliessen, m)?)?;
+    m.add_function(wrap_pyfunction!(anfrage_oeffnen, m)?)?;
     Ok(())
 }

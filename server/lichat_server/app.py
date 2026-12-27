@@ -43,7 +43,21 @@ them once fetched. Endpoints (all JSON, blobs base64):
     POST   /v1/pins/einloesen       {pin} -> {username}  (wrong PINs: 10 per 15 min and device)
     GET    /e/<code>                an invitation as a page: „In LiChat öffnen“, QR code, the code to type (card 4fe6d0ee)
     GET    /v1/health
-    GET    /v1/server               {adresse}: what stands behind the names here, „erika@<adresse>“; null: none
+    GET    /v1/server               {adresse}: what stands behind the names here, „erika@<adresse>“; null: none. Connected with
+                                    other servers (verbund.py): also {schluessel, verbund: 1}
+    PUT    /v1/zustellschluessel    {schluessel: sha256 hex, statt?: the one before}  who has it may write to me from other servers
+    POST   /v1/fern/geraete | schluesselpakete | geraeteliste   {name: "erika@b.example", schluessel, device?, ab?}  as above, about
+                                    somebody on another server (signed in; this server asks there and does not say for whom)
+    POST   /v1/fern/ordnung/<list>[/nachholen]   {adresse, …}  the order of changes, kept by another server
+    GET    /v1/fern/anhaenge/<id>?adresse=…      an attachment kept there, passed through; POST …/gesehen?adresse=…
+    POST   /v1/messages             … "fern": [{adresse, schluessel, to}] -> also {wartet: [address, …], abgelehnt: [id@address, …]}
+    POST   /v1/verbund/…            from other servers only, signed: zustellen, geraete, schluesselpakete, geraeteliste, ordnung, nachholen, anhang, gesehen,
+           anfrageschluessel, anfrage
+    POST   /v1/fern/anfrageschluessel {name}  → {schluessel}; POST /v1/fern/anfrage {name, paket} → {ok}, whatever comes of it: may I write
+           to somebody whose code I do not have? The packet is sealed for them (core/src/anfrage.rs)
+    PUT    /v1/anfragen {schluessel, offen, ersetzen?}; GET → {schluessel, offen, anfragen: [{id, server, paket, eingang}]};
+           DELETE …/<id>: answered, whatever the answer was; POST /v1/anfragen/server {adresse, sperren?}: all from there are answered,
+           true: none from there any more, false: again
 
 Signed in = header "Authorization: Bearer <token>" (the device token from register).
 
@@ -64,16 +78,18 @@ import traceback
 import urllib.parse
 from collections import defaultdict, deque
 
-from . import VERSION
+from . import VERSION, verbund
 from .store import ATTACHMENT_BYTES, Store, invite_key
 
 USERNAME = re.compile(r"^[a-z0-9._-]{2,32}$")
 DEVICE = re.compile(r"^[0-9a-f]{16}$")
+REQUEST_BYTES = 32 + 1024 + 16        # core/src/anfrage.rs, always
 MAX_BLOB = 256 * 1024          # one MLS message; attachments come later as separate encrypted uploads
 MAX_IDENTITY = 1024
 MAX_LIST_ENTRY = 2500         # the core's entries stay below (geraete.rs)
 LINK_OLD = "Bitte LiChat auf beiden Geräten aktualisieren, dann neu koppeln"      # 6c9e0340
 MAX_BODY = 4 * 1024 * 1024
+AWAY_S = 3                     # how long a sender waits for another server before it says „wartet“
 MAX_WAIT = 60                  # seconds one waiting fetch may stay open (nginx: proxy_read_timeout above it)
 
 
@@ -159,10 +175,12 @@ def unb64(text, limit):
 
 
 class App:
-    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None, address=None):
+    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None, address=None, federation=None):
         self.store = Store(data_dir or os.environ.get("LICHAT_DATA", "./data"), clock=clock)
         # The address behind the names (8cfc426b) – not where the server is (LICHAT_DOMAIN). Every app remembers it for good.
         self.behind_names = self.store.fixed_address((os.environ.get("LICHAT_ADRESSE", "") if address is None else address).strip().lower())
+        # Other servers (verbund.py): None as long as nobody turned it on. [federation]: the settings, else from the environment.
+        self.others = verbund.Federation.from_settings(self.store, self.behind_names, os.environ if federation is None else federation, clock)
         self.doorbell = Doorbell()
         # X-Real-IP only from our own reverse proxy (Michelle ddb9b934): LICHAT_TRUSTED_PROXIES="127.0.0.1" on the Pi.
         proxies = os.environ.get("LICHAT_TRUSTED_PROXIES", "") if trusted_proxies is None else trusted_proxies
@@ -177,6 +195,17 @@ class App:
         self.pin_failures = Limiter(10, 900, clock)
         self.link_limit = Limiter(20, 3600, clock)          # new link codes per address
         self.link_failures = Limiter(10, 900, clock)        # wrong codes typed on an existing device
+        # From other servers: per server, and for what a stranger could use up per person.
+        self.others_limit = Limiter(3000, 600, clock)
+        self.others_claims = Limiter(300, 3600, clock)
+        self.others_turns = Limiter(600, 3600, clock)
+        self.new_servers = Limiter(10, 3600, clock)         # per internet address
+        self.any_new_server = Limiter(100, 3600, clock)
+        self.new_addresses = Limiter(20, 3600, clock)       # servers never heard of that a person sends to
+        self.loading_limit = Limiter(1200, 3600, clock)     # attachments from elsewhere, per device
+        self.my_requests = Limiter(20, 86400, clock)         # asking strangers, per person here …
+        self.their_requests = Limiter(200, 86400, clock)     # … and all of another server
+        self.asking_limit = Limiter(120, 3600, clock)       # my people asking elsewhere, per device
         self.public = (os.environ.get("LICHAT_OEFFENTLICH") or "https://exampleserver.lisoftware.de").rstrip("/")
         # 30 days for unfetched messages and attachments: the server tidies up by itself, at most once an hour, beside
         # the requests (it said so in the README, but „purge“ only ran by hand – found for 1.0).
@@ -209,7 +238,18 @@ class App:
             ("POST", r"/v1/ordnung/(?P<name>[0-9a-f]{64})", self.take_turn, True),
             ("POST", r"/v1/ordnung/(?P<name>[0-9a-f]{64})/nachholen", self.turn_taken, True),
             ("GET", r"/v1/health", lambda env, body, me: {"ok": True, "version": VERSION}, False),
-            ("GET", r"/v1/server", lambda env, body, me: {"adresse": self.behind_names}, False),
+            ("GET", r"/v1/server", self.about, False),
+            ("PUT", r"/v1/zustellschluessel", self.set_delivery_key, True),
+            ("POST", r"/v1/fern/(?P<what>geraete|schluesselpakete|geraeteliste)", self.ask_elsewhere, True),
+            ("POST", r"/v1/fern/ordnung/(?P<name>[0-9a-f]{64})(?P<again>(?:/nachholen)?)", self.turn_elsewhere, True),
+            ("POST", r"/v1/fern/(?P<what>anfrageschluessel|anfrage)", self.request_elsewhere, True),
+            ("PUT", r"/v1/anfragen", self.set_requests, True),
+            ("GET", r"/v1/anfragen", self.requests, True),
+            ("POST", r"/v1/anfragen/server", self.requests_of_server, True),
+            ("DELETE", r"/v1/anfragen/(?P<request>[0-9a-f]{16})", self.answer_request, True),
+            ("POST", r"/v1/verbund/(?P<what>anfrageschluessel|anfrage|zustellen|geraete|schluesselpakete|geraeteliste|ordnung|nachholen|anhang|gesehen)", self.from_elsewhere, False),
+            ("GET", r"/v1/fern/anhaenge/(?P<attachment>[0-9a-f]{32})(?P<seen>)", self.attachment_elsewhere, True),
+            ("POST", r"/v1/fern/anhaenge/(?P<attachment>[0-9a-f]{32})(?P<seen>/gesehen)", self.attachment_elsewhere, True),
             ("PUT", r"/v1/anhaenge", self.put_attachment, True),
             ("POST", r"/v1/pins", self.new_pin, True),
             ("POST", r"/v1/einladungen", self.new_invite, True),
@@ -251,14 +291,14 @@ class App:
                                       ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
                                       ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")])
             return [data]
-        if isinstance(payload, Raw):
+        if isinstance(payload, (Raw, verbund.Passing)):
             start_response("200 OK", [("Content-Type", "application/octet-stream"), ("Content-Length", str(payload.size)),
                                       ("Cache-Control", "no-store")])
             return payload
         data = json.dumps(payload).encode()
         reason = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
                   405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large", 426: "Upgrade Required",
-                  429: "Too Many Requests", 500: "Internal Server Error"}.get(status, "Error")
+                  429: "Too Many Requests", 500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable"}.get(status, "Error")
         start_response(f"{status} {reason}", [("Content-Type", "application/json"), ("Content-Length", str(len(data))),
                                               ("Cache-Control", "no-store")])
         return [data]
@@ -306,7 +346,7 @@ class App:
             length = 0
         if length > MAX_BODY:
             raise HttpError(413, "zu groß")
-        raw = environ["wsgi.input"].read(length) if length else b""
+        raw = environ["lichat.body"] = environ["wsgi.input"].read(length) if length else b""
         try:
             data = json.loads(raw or b"{}")
         except ValueError:
@@ -348,7 +388,8 @@ class App:
         devices = self.store.devices(name)
         if not devices:
             raise HttpError(404, "unbekannt")
-        return {"username": name, "devices": devices}
+        ready = self.store.ready_for_others(name) if self.others else ()
+        return {"username": name, "devices": [{**d, "verbund": True} if d["device"] in ready else d for d in devices]}
 
     def device_list(self, environ, body, me, name):
         start = urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).get("ab", ["1"])[0]
@@ -452,12 +493,12 @@ class App:
             raise HttpError(400, "key_packages fehlt")
         blobs = [unb64(p, MAX_BLOB) for p in packages]
         try:
-            return {"count": self.store.add_key_packages(me[0], blobs, body.get("ersetzen") is True)}
+            return {"count": self.store.add_key_packages(me[0], blobs, body.get("ersetzen") is True, body.get("ganz") is True)}
         except ValueError:
             raise HttpError(409, "zu viele Key-Packages")
 
     def upload_last_resort(self, environ, body, me):
-        self.store.set_last_resort(me[0], unb64(body.get("key_package"), MAX_BLOB))
+        self.store.set_last_resort(me[0], unb64(body.get("key_package"), MAX_BLOB), body.get("ganz") is True)
         return {"ok": True}
 
     def claim_key_packages(self, environ, body, me, name):
@@ -465,8 +506,11 @@ class App:
             raise HttpError(404, "unbekannt")
         if not self.claim_limit.hit((me[0], name)):
             raise HttpError(429, "zu viele Abrufe")
+        return self.claimed(name, body)
+
+    def claimed(self, name, body, whole=False):
         return {"key_packages": [{"device": p["device"], "key_package": b64(p["key_package"]), "last_resort": p.get("last_resort", False)}
-                                 for p in self.store.claim_key_packages(name, only=str(body.get("device") or "") or None)]}
+                                 for p in self.store.claim_key_packages(name, str(body.get("device") or "") or None, whole or body.get("ganz") is True)]}
 
     # Order of group changes (5f2fec5e): the server says whose change is first, never what it is or who is in the group.
 
@@ -493,13 +537,287 @@ class App:
     def send(self, environ, body, me):
         if not self.send_limit.hit(me[0]):
             raise HttpError(429, "zu viele Nachrichten")
-        to = body.get("to")
-        if not isinstance(to, list) or not to or len(to) > 1000 or not all(
+        to, away = body.get("to"), body.get("fern") or []
+        if not isinstance(to, list) or not (to or away) or len(to) > 1000 or not all(
                 isinstance(d, str) and DEVICE.fullmatch(d) for d in to):
             raise HttpError(400, "Empfänger fehlen")
-        known, unknown, full = self.store.deliver(sorted(set(to)), unb64(body.get("blob"), MAX_BLOB))
+        blob = unb64(body.get("blob"), MAX_BLOB)
+        away = self.check_away(away) if away else []
+        known, unknown, full = self.store.deliver(sorted(set(to)), blob)
         self.doorbell.ring(known)
-        return {"delivered": known, "unknown": unknown, "full": full}
+        answer = {"delivered": known, "unknown": unknown, "full": full}
+        return {**answer, **self.send_away(me[1], away, blob, answer)} if away else answer
+
+    # Other servers (verbund.py, 8cfc426b). My people's side: their app asks here, this server asks there – and does not say for whom.
+
+    def about(self, environ, body, me):
+        answer = {"adresse": self.behind_names}
+        if self.others:
+            answer |= {"schluessel": self.others.public_key, "verbund": verbund.VERSION}
+        return answer
+
+    def set_delivery_key(self, environ, body, me):
+        """{schluessel: sha256 of it, statt?: sha256 of the one before, ersetzen?: whatever there is} → {ok}; 409: another one of my
+        devices was quicker"""
+        if not self.list_limit.hit(me[1]):
+            raise HttpError(429, "zu viele Änderungen")
+        if not self.store.set_delivery_key(me[1], self.hex64(body, "schluessel"), self.hex64(body, "statt") if body.get("statt") else None,
+                                           body.get("ersetzen") is True):
+            raise HttpError(409, "Es gibt schon einen anderen Zustellschlüssel")
+        return {"ok": True}
+
+    def need_others(self, address):
+        if not self.others:
+            raise HttpError(403, "Dieser Server ist nicht mit anderen verbunden")
+        if not self.others.talks_to(address):
+            raise HttpError(403, "Mit diesem Server ist dein Server nicht verbunden")
+
+    def ask(self, me, address, what, body):
+        return self.said(address, lambda: self.others.ask(me[1], address, what, body))
+
+    @staticmethod
+    def said(address, job):
+        """[job] asks another server; what goes wrong there, in words for the app."""
+        try:
+            return job()
+        except verbund.Busy:
+            raise HttpError(503, "Es laufen gerade viele Anfragen an andere Server. Versuch es gleich noch einmal")
+        except verbund.Odd:
+            raise HttpError(502, f"Der Server {address} hat unverständlich geantwortet")
+        except verbund.Unreachable:
+            raise HttpError(502, f"Der Server {address} ist gerade nicht erreichbar")
+        except verbund.Refused as error:
+            raise HttpError(error.status if error.status in (403, 404, 409, 410) else 502, f"Der Server {address} hat abgelehnt")
+        except verbund.Stranger:
+            raise HttpError(403, f"Die Verbindung zu {address} ist nicht sicher und deshalb gesperrt")
+
+    @staticmethod
+    def whole_name(body):
+        name, _, address = str(body.get("name", "")).partition("@")
+        if not USERNAME.fullmatch(name) or not verbund.is_address(address):
+            raise HttpError(400, "Name mit Adresse fehlt")
+        return name, address
+
+    def ask_elsewhere(self, environ, body, me, what):
+        """What this server answers about its own people – about somebody elsewhere: {name: "erika@b.example", schluessel, …}."""
+        name, address = self.whole_name(body)
+        self.need_others(address)
+        if not self.asking_limit.hit(me[0]):
+            raise HttpError(429, "zu viele Abrufe")
+        question = {"name": name, "schluessel": self.hex64(body, "schluessel")}
+        if what == "schluesselpakete" and DEVICE.fullmatch(str(body.get("device", ""))):
+            question["device"] = body["device"]
+        if what == "geraeteliste":
+            question["ab"] = body["ab"] if isinstance(body.get("ab"), int) and 0 < body["ab"] < 10 ** 6 else 1
+        return self.ask(me, address, what, question)
+
+    def request_elsewhere(self, environ, body, me, what):
+        name, address = self.whole_name(body)
+        self.need_others(address)
+        if what == "anfrageschluessel":
+            if not self.asking_limit.hit(me[0]):
+                raise HttpError(429, "zu viele Abrufe")
+            return self.ask(me, address, what, {"name": name})
+        packet = self.request_packet(body)
+        if not self.my_requests.hit(me[1]):
+            raise HttpError(429, "Heute sind keine weiteren Anfragen möglich")
+        return self.ask(me, address, what, {"name": name, "paket": packet, "wer": self.others.who(f"anfrage/{name}@{address}", me[1])})
+
+    @staticmethod
+    def request_packet(body):
+        packet = unb64(body.get("paket"), REQUEST_BYTES)
+        if len(packet) != REQUEST_BYTES:
+            raise HttpError(400, "Anfrage ungültig")
+        return b64(packet)
+
+    def request_from(self, address, body, what):
+        """Whether there is somebody of that name here, and whether they want requests: the answer is the same, and as quick."""
+        name = str(body.get("name", ""))
+        if not USERNAME.fullmatch(name):
+            raise HttpError(400, "Name fehlt")
+        if what == "anfrageschluessel":
+            found = self.store.request_key(name)
+            nobody = self.others.nobody(name)
+            return {"schluessel": found[0] if found else nobody}
+        packet, who = unb64(self.request_packet(body), REQUEST_BYTES), self.hex64(body, "wer")
+        if not self.their_requests.hit(address):
+            raise HttpError(429, "zu viele Anfragen")
+        threading.Thread(target=self.store.keep_request, args=(name, address, who, packet), daemon=True).start()
+        return {"ok": True}
+
+    def set_requests(self, environ, body, me):
+        key = unb64(body.get("schluessel"), 32)
+        if len(key) != 32 or not isinstance(body.get("offen"), bool):
+            raise HttpError(400, "Schlüssel fehlt")
+        if not self.list_limit.hit(me[1]):
+            raise HttpError(429, "zu viele Änderungen")
+        if not self.store.set_request_key(me[1], b64(key), body["offen"], body.get("ersetzen") is True):
+            raise HttpError(409, "Es gibt schon einen anderen Schlüssel für Anfragen")
+        return {"ok": True}
+
+    def requests(self, environ, body, me):
+        key, wanted = self.store.request_key(me[1]) or (None, True)
+        return {"schluessel": key, "offen": wanted, "gesperrt": self.store.request_blocks(me[1]), "anfragen": [{**r, "paket": b64(r["paket"])} for r in self.store.requests(me[1])]}
+
+    def requests_of_server(self, environ, body, me):
+        address, block = body.get("adresse"), body.get("sperren")
+        if not verbund.is_address(address) or block not in (None, True, False):
+            raise HttpError(400, "Adresse fehlt")
+        if not self.list_limit.hit(me[1]):
+            raise HttpError(429, "zu viele Änderungen")
+        if not self.store.requests_from(me[1], address, block):
+            raise HttpError(409, "Du hast schon zu viele Server gesperrt")
+        return {"ok": True}
+
+    def answer_request(self, environ, body, me, request):
+        if not self.store.answer_request(me[1], request):
+            raise HttpError(404, "Anfrage nicht mehr da")
+        return {"ok": True}
+
+    def attachment_elsewhere(self, environ, body, me, attachment, seen):
+        """An attachment stays on the server of whoever sent it; this one passes it through when it is opened and keeps nothing.
+        ?adresse=…; /gesehen: somebody here opened a one-time picture."""
+        address = urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).get("adresse", [""])[0]
+        self.need_others(address)
+        if not self.loading_limit.hit(me[0]):
+            raise HttpError(429, "zu viele Abrufe")
+        question = {"id": attachment, "wer": self.others.who(f"{address}/{attachment}", me[1])}
+        if seen:
+            return self.ask(me, address, "gesehen", question)
+        return self.said(address, lambda: self.others.attachment(me[1], address, question, ATTACHMENT_BYTES))
+
+    def attachment_for_others(self, address, body, seen):
+        attachment, who = str(body.get("id", "")), f"{self.hex64(body, 'wer')}@{address}"
+        if not re.fullmatch(r"[0-9a-f]{32}", attachment):
+            raise HttpError(400, "Anhang fehlt")
+        return self.seen_once(None, None, (None, who), attachment) if seen else self.get_attachment(None, None, (None, who), attachment)
+
+    def turn_elsewhere(self, environ, body, me, name, again):
+        address = str(body.get("adresse", ""))
+        try:
+            self.need_others(address)
+        except HttpError as error:
+            raise HttpError(503, error.message)            # not a no from the list itself: the app must not go on without it
+        epoch, access = self.turn_epoch(body, me)
+        question = {"liste": name, "epoche": epoch, "zugang": access}
+        if not again:
+            question |= {"naechster": self.hex64(body, "naechster"), "aenderung": b64(unb64(body.get("aenderung"), MAX_BLOB))}
+        try:
+            return self.ask(me, address, "nachholen" if again else "ordnung", question)
+        except HttpError as error:
+            if error.status == 403 and "gesperrt" in error.message:
+                raise HttpError(503, error.message)
+            raise
+
+    def check_away(self, away):
+        if not isinstance(away, list) or len(away) > 100 or not all(isinstance(a, dict) for a in away):
+            raise HttpError(400, "Empfänger fehlen")
+        for part in away:
+            self.hex64(part, "schluessel")
+            to = part.get("to")
+            if not isinstance(to, list) or not 0 < len(to) <= 100 or not all(isinstance(d, str) and DEVICE.fullmatch(d) for d in to):
+                raise HttpError(400, "Empfänger fehlen")
+        return away
+
+    def send_away(self, person, away, blob, answer):
+        """[away]: [{adresse, schluessel, to}]. What does not get there within a moment waits here: „wartet“ names those servers."""
+        marks, closed, new = {}, [], {}
+        for part in away:
+            devices = sorted(set(part["to"]))
+            if not self.others or not self.others.talks_to(str(part.get("adresse", ""))):
+                closed += [f"{d}@{part.get('adresse')}" for d in devices]       # the others get it all the same
+                continue
+            if part["adresse"] not in new and not self.store.other_server(part["adresse"]):
+                # Never heard of: whoever writes with somebody has asked there before. A few all the same – not any number of them.
+                new[part["adresse"]] = self.new_addresses.hit(person)
+            mark = new.get(part["adresse"], True) and self.others.outbox.put(part["adresse"], part["schluessel"], devices, blob)
+            if mark:
+                marks[mark] = (part["adresse"], devices)
+            else:
+                answer["full"] = answer["full"] + [f"{d}@{part['adresse']}" for d in devices]
+        if not marks:
+            return {"full": answer["full"], "wartet": [], "abgelehnt": closed}
+        # A server that is off does not make every message to a group slow for whoever writes it. Is there nobody else, one try is worth it.
+        unlikely = {m for m, (address, _) in marks.items() if self.others.outbox.troubled(address)}
+        if len(unlikely) == len(marks) and not answer["delivered"]:
+            unlikely = set()
+        for address in {a for a, _ in marks.values()}:
+            self.others.outbox.go(address, person)
+        results = self.others.outbox.results(list(marks), AWAY_S, unlikely)
+        more = {"wartet": sorted({marks[m][0] for m in marks if m not in results}), "abgelehnt": closed}
+        for mark, said in results.items():
+            address, devices = marks[mark]
+            if said.get("abgelehnt"):
+                more["abgelehnt"] += [f"{d}@{address}" for d in devices]
+            for kind in ("unknown", "full"):
+                answer[kind] = answer[kind] + [f"{d}@{address}" for d in devices if d in (said.get(kind) or [])]
+        return {"unknown": answer["unknown"], "full": answer["full"], **more}
+
+    # … and the other servers' side: signed by one of them. A person is only there for who has their delivery key.
+
+    def from_elsewhere(self, environ, body, me, what):
+        if not self.others:
+            raise HttpError(404, "unbekannt")
+
+        def new_server():
+            if not self.new_servers.hit(self.address(environ)) or not self.any_new_server.hit(""):
+                raise HttpError(429, "zu viele neue Server")
+        try:
+            address = self.others.who_asks(environ, environ["lichat.body"], new_server)
+        except (verbund.Stranger, verbund.Refused):
+            raise HttpError(403, "nicht angenommen")
+        except verbund.Unreachable:
+            raise HttpError(503, "deine Adresse ist gerade nicht erreichbar")
+        self.others.outbox.awake(address)
+        if not self.others_limit.hit(address):
+            raise HttpError(429, "zu viel auf einmal")
+        if what == "zustellen":
+            return self.delivered_from(address, body)
+        if what in ("ordnung", "nachholen"):
+            return self.turn_for_others(address, body, what == "nachholen")
+        if what in ("anhang", "gesehen"):
+            return self.attachment_for_others(address, body, what == "gesehen")
+        if what in ("anfrageschluessel", "anfrage"):
+            return self.request_from(address, body, what)
+        name = str(body.get("name", ""))
+        if self.store.opened_by(self.hex64(body, "schluessel")) != name or not name:
+            raise HttpError(404, "unbekannt")
+        if what == "geraete":
+            return {"devices": self.store.devices(name)}
+        if what == "geraeteliste":
+            start = body.get("ab") if isinstance(body.get("ab"), int) and not isinstance(body.get("ab"), bool) else 1
+            entries, last = self.store.device_list(name, max(1, min(start, 10 ** 6)))
+            return {"eintraege": [b64(e) for e in entries], "letzter": last}
+        if not self.others_claims.hit(address) or not self.claim_limit.hit((address, name)):
+            raise HttpError(429, "zu viele Abrufe")
+        return self.claimed(name, body, whole=True)
+
+    def delivered_from(self, address, body):
+        packets = body.get("pakete")
+        if not isinstance(packets, list) or not 0 < len(packets) <= verbund.BATCH:
+            raise HttpError(400, "pakete fehlen")
+        answers = []
+        for packet in packets:
+            to = packet.get("to") if isinstance(packet, dict) else None
+            if not isinstance(to, list) or not 0 < len(to) <= 100 or not all(isinstance(d, str) and DEVICE.fullmatch(d) for d in to) \
+                    or not re.fullmatch(r"[0-9a-f]{32}", str(packet.get("kennung", ""))):
+                raise HttpError(400, "Paket ungültig")
+            blob = unb64(packet.get("blob"), MAX_BLOB)
+            name = self.store.opened_by(self.hex64(packet, "schluessel"))
+            if name is None:
+                answers.append({"abgelehnt": True})
+                continue
+            answer, ring = self.store.deliver_from(address, packet["kennung"], name, sorted(set(to)), blob)
+            self.doorbell.ring(ring)
+            answers.append(answer)
+        return {"pakete": answers}
+
+    def turn_for_others(self, address, body, again):
+        if not self.others_turns.hit(address):
+            raise HttpError(429, "zu viele Änderungen")
+        name = self.hex64(body, "liste")
+        me = (f"@{address}",)            # turn_epoch counts per device, here per server
+        return self.turn_taken(None, body, me, name) if again else self.take_turn(None, body, me, name)
 
     def mailbox(self, environ, body, me):
         query = urllib.parse.parse_qs(environ.get("QUERY_STRING", ""))
@@ -511,7 +829,8 @@ class App:
         found = self.store.fetch(me[0])
         if not found and wait and self.doorbell.wait(me[0], seen, wait):
             found = self.store.fetch(me[0])
-        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"]} for m in found]}
+        asked = self.store.requests_mark(me[1]) if self.others else None
+        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"]} for m in found], **({"anfragen": asked} if asked else {})}
 
     def put_attachment(self, environ, body, me):
         try:

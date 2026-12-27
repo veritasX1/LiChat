@@ -15,6 +15,7 @@ pub mod koppler;
 pub mod licht;
 #[cfg(feature = "ton")]
 pub mod morseton;
+pub mod anfrage;
 pub mod geraete;
 pub mod mesh;
 pub mod rundruf;
@@ -181,6 +182,8 @@ pub struct Device {
     credential: CredentialWithKey,
     identity: String,
     conversations: HashMap<Vec<u8>, MlsGroup>,
+    /// The signature key of whoever let this device in last ([`Device::join`]); not kept.
+    inviter: Vec<u8>,
 }
 
 impl Device {
@@ -193,7 +196,7 @@ impl Device {
             credential: BasicCredential::new(identity.as_bytes().to_vec()).into(),
             signature_key: signer.to_public_vec().into(),
         };
-        Ok(Self { home: None, provider, signer, credential, identity: identity.to_string(), conversations: HashMap::new() })
+        Ok(Self { home: None, provider, signer, credential, identity: identity.to_string(), conversations: HashMap::new(), inviter: Vec::new() })
     }
 
     pub fn identity(&self) -> &str {
@@ -277,12 +280,21 @@ impl Device {
     /// The „letzte Reserve“ (server: PUT /v1/key-packages/last-resort): a key package that stays usable after a
     /// conversation was started with it, so a device is reachable even when someone emptied its supply.
     pub fn last_resort_key_package(&self) -> Result<Vec<u8>, Error> {
+        self.reserve(&self.credential)
+    }
+
+    /// The same with the whole address, for people on other servers.
+    pub fn last_resort_key_package_for_others(&self) -> Result<Vec<u8>, Error> {
+        self.reserve(&self.addressed()?)
+    }
+
+    fn reserve(&self, credential: &CredentialWithKey) -> Result<Vec<u8>, Error> {
         // The leaf has to name the extension it carries, or every validation refuses it („UnsupportedExtension“).
         let capabilities = self.abilities(&[ExtensionType::LastResort]);
         let bundle = KeyPackage::builder()
             .leaf_node_capabilities(capabilities)
             .mark_as_last_resort()
-            .build(CIPHERSUITE, &self.provider, &self.signer, self.credential.clone())
+            .build(CIPHERSUITE, &self.provider, &self.signer, credential.clone())
             .map_err(mls)?;
         bundle.key_package().tls_serialize_detached().map_err(mls)
     }
@@ -415,8 +427,8 @@ impl Device {
             self.conversations.remove(&id);
         }
         let staged = processed.into_staged_welcome(&self.provider, None).map_err(mls)?;
+        let sender = staged.welcome_sender().map_err(mls)?.signature_key().as_slice().to_vec();
         if let Some(keys) = earlier {
-            let sender = staged.welcome_sender().map_err(mls)?.signature_key().as_slice().to_vec();
             if !keys.contains(&sender) {
                 return Err(Error::Mls("Wiederaufnahme von jemandem, der nicht im Gespräch war".into()));
             }
@@ -431,7 +443,13 @@ impl Device {
         self.unmixed(&names)?;
         let conversation = group.group_id().as_slice().to_vec();
         self.conversations.insert(conversation.clone(), group);
+        self.inviter = sender;
         Ok(conversation)
+    }
+
+    /// Whose device let this one in with the last [`Device::join`] (signature key).
+    pub fn inviter(&self) -> Vec<u8> {
+        self.inviter.clone()
     }
 
     /// Encrypts [payload] for everyone in the conversation.
@@ -779,7 +797,7 @@ impl Device {
             group.set_configuration(provider.storage(), &Self::join_config()).map_err(mls)?;
             conversations.insert(id, group);
         }
-        Ok(Self { home, provider, signer, credential, identity, conversations })
+        Ok(Self { home, provider, signer, credential, identity, conversations, inviter: Vec::new() })
     }
 
     /// The conversations this device is in.

@@ -86,6 +86,7 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-pin { border-radius: 12px; padding: 2px; }
 .lichat-pin-on { background-color: alpha(@lc_accent, 0.15); }
 .lichat-pin-name { font-size: 11px; color: @lc_pin_name; }
+.lichat-requests { font-weight: 600; color: @lc_accent; }
 .lichat-filter { font-size: 11px; font-weight: 600; color: @lc_grey; margin-top: 4px; }
 /* Links in bubbles (22c918ce): underlined in the bubble's text colour on blue, blue on grey */
 .lichat-mine link { color: @lc_on_mine; text-decoration: underline; }

@@ -129,11 +129,76 @@ du Server und Apps aktualisierst, ist dabei egal. Die Gerätelisten gibt es aber
 Mit 1.0.47 kann der Server eine Adresse hinter den Namen bekommen (Schritt 2). Ohne `LICHAT_ADRESSE` ändert sich nichts. Trag sie am besten
 erst ein, wenn alle ihre Apps aktualisiert haben: Ein Gerät mit einer älteren App kommt in umgestellte Gespräche erst nach dem Update hinein.
 
+Mit 1.0.53 kommen Tabellen für die Verbindung zu anderen Servern dazu, auch sie entstehen beim Start von selbst. Die Verbindung bleibt aus, bis
+du sie einschaltest. Das Abbild enthält dafür zusätzlich das Python-Paket cryptography.
+
 Die Apps verbinden sich danach von selbst neu. Was in der kurzen Pause gesendet wurde, geht automatisch nach.
+
+## Mit anderen Servern verbinden (in Erprobung)
+
+Ab Werk aus, ab 1.0.53 möglich. Bisher ist das nur mit Testservern geprüft, noch nicht zwischen zwei Servern im Internet. Eingeschaltet können eure Leute mit Personen auf anderen LiChat-Servern schreiben, auch in Gruppen und mit Fotos, Sprachnachrichten und Dateien.
+Voraussetzung ist eine `LICHAT_ADRESSE`. In `deploy/.env`:
+
+```
+LICHAT_VERBUND=liste                       # nur Server auf der Liste; „alle“: jeder außer den gesperrten
+LICHAT_VERBUND_SERVER=example.net
+LICHAT_VERBUND_GESPERRT=
+```
+
+Läuft der Server unter einem anderen Namen als seine Adresse, zum Beispiel unter `chat.example.org` mit der Adresse `example.org`, muss
+`https://example.org/.well-known/lichat` sagen, wo er steht:
+
+```
+{"fassung": 1, "server": "https://chat.example.org"}
+```
+
+Mit nginx geht das im `server`-Block von `example.org` so:
+
+```
+location = /.well-known/lichat {
+    default_type application/json;
+    return 200 '{"fassung": 1, "server": "https://chat.example.org"}';
+}
+```
+
+Beide Namen brauchen ein gültiges Zertifikat, und der Server muss über Port 443 erreichbar sein. Umleitungen nimmt LiChat nicht an, auch
+nicht von `example.org` auf `www.example.org`. Nach jeder Änderung an `deploy/.env` den Container neu starten:
+
+```
+sudo docker compose -f deploy/docker-compose.yml up -d
+```
+
+Ob alles stimmt, sagen diese Befehle:
+
+```
+sudo docker exec lichat-server python3 -m lichat_server.admin verbund                      # Einstellungen, bekannte Server, was noch wartet
+sudo docker exec lichat-server python3 -m lichat_server.admin verbund-pruefen              # finden andere diesen Server?
+sudo docker exec lichat-server python3 -m lichat_server.admin verbund-pruefen example.net  # ist der andere erreichbar?
+```
+
+Manche Router lassen Anfragen aus dem eigenen Netz an die eigene öffentliche Adresse nicht zu. Dann schlägt der zweite Befehl fehl, obwohl von
+außen alles geht. Bitte in dem Fall jemanden mit einem anderen Server, deinen zu prüfen.
+
+**Einen Server sperren.** Trag ihn bei `LICHAT_VERBUND_GESPERRT` ein, mehrere mit Komma getrennt, und starte neu. Danach geht nichts mehr dorthin,
+und von dort wird nichts mehr angenommen. Die Sperre gilt auch, wenn der Server auf deiner Liste steht.
+
+**Wer darf eure Leute anschreiben?** Von außen nur, wer ihren Kontakt-Code hat. Alle anderen können über die Adresse eine Anfrage stellen. Sie
+enthält keinen Text und keinen Link, und jeder kann Anfragen in seiner App abschalten. Je Person sind 20 Anfragen am Tag möglich, von einem
+anderen Server zusammen 200. Eine Person bekommt von einem Server höchstens 10 am Tag und hat höchstens 5 offene von dort. In der App kann sie
+alle von einem Server löschen oder keine mehr von dort annehmen.
+
+Der Server erzeugt beim ersten Start damit einen eigenen Schlüssel (`serverschluessel` im Datenordner) und unterschreibt damit seine
+Anfragen. Die Datei gehört in die Sicherung: Mit einem neuen Schlüssel nehmen die anderen nichts mehr von ihm an. Meldet dein
+Server im Protokoll, dass ein anderer einen neuen Schlüssel hat, frag dort nach. Stimmt es, hilft
+`sudo docker exec lichat-server python3 -m lichat_server.admin server-vergessen example.net`.
 
 ## Was der Server von allein tut
 
 - Abgeholte Nachrichten löscht er sofort.
+- Was für einen anderen Server bestimmt ist, der gerade aus ist, bewahrt er höchstens 30 Tage auf und versucht es immer wieder.
+- Fotos und Dateien von anderen Servern reicht er nur durch. Gespeichert sind sie auf dem Server der Person, die sie gesendet hat.
+- Anfragen von anderen Servern bewahrt er verschlossen auf, bis sie beantwortet sind, höchstens 30 Tage. Danach merkt er sich bis zum Ende dieser
+  Zeit nur, dass schon gefragt wurde.
 - Nicht abgeholte Nachrichten und Anhänge löscht er nach 30 Tagen. Ein Einmal-Bild ist weg, sobald alle es geöffnet
   haben, ungeöffnet nach 14 Tagen. Abgelaufene Einladungen und PINs fallen ebenfalls weg. Der Aufräumlauf startet höchstens einmal
   pro Stunde von selbst.

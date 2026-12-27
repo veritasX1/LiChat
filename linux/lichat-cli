@@ -191,7 +191,7 @@ def main(argv):
         cid = account.chat(args[0] if args else "")
         print(f"— {account.title(cid)} —")
         count = 0
-        marks = {"wartet": "◷", "fehler": "! nicht gesendet", "gesendet": "✓", "zugestellt": "✓✓", "gelesen": "✓✓ gelesen"}
+        marks = {"wartet": "◷", "unterwegs": "◷ wartet", "fehler": "! nicht gesendet", "gesendet": "✓", "zugestellt": "✓✓", "gelesen": "✓✓ gelesen"}
         for m in account.chats[cid]["messages"]:
             if m.get("system"):
                 print(f"{when(m['at'])} — {m['text']}")
