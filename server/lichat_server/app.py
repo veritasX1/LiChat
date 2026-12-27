@@ -61,6 +61,8 @@ them once fetched. Endpoints (all JSON, blobs base64):
            DELETE …/<id>: answered, whatever the answer was; POST /v1/anfragen/server {adresse, sperren?}: all from there are answered,
            true: none from there any more, false: again
 
+    /v1/fediverse…          the bridge into the Fediverse (fediverse.py, docs/FEDIVERSE-SCHNITTSTELLE.md); from there: /.well-known/webfinger, /fedi/…
+
 Signed in = header "Authorization: Bearer <token>" (the device token from register).
 
 Instant delivery (Olaf 09.10.: „wie bei einem echten Messenger“): every app keeps one waiting GET /v1/messages?warten=…
@@ -80,7 +82,7 @@ import traceback
 import urllib.parse
 from collections import defaultdict, deque
 
-from . import VERSION, verbund
+from . import VERSION, fediverse, verbund
 from .store import ATTACHMENT_BYTES, STATUS_BYTES, Store, invite_key
 
 USERNAME = re.compile(r"^[a-z0-9._-]{2,32}$")
@@ -101,12 +103,17 @@ class Limiter:
 
     def __init__(self, limit, window, clock=time.time):
         self.limit, self.window, self.clock = limit, window, clock
-        self.events = defaultdict(deque)
+        self.events, self.cleaned = defaultdict(deque), 0
         self.lock = threading.Lock()
 
     def hit(self, key):
         with self.lock:
-            events, now = self.events[key], self.clock()
+            now = self.clock()
+            if len(self.events) > 10_000 and now - self.cleaned > 60:
+                self.cleaned = now                # keys come from outside: only those that still count are kept
+                for old in [k for k, seen in self.events.items() if not seen or seen[-1] < now - self.window]:
+                    del self.events[old]
+            events = self.events[key]
             while events and events[0] < now - self.window:
                 events.popleft()
             if len(events) >= self.limit:
@@ -178,13 +185,15 @@ def unb64(text, limit):
 
 
 class App:
-    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None, address=None, federation=None):
+    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None, address=None, federation=None, bridge=None):
         self.store = Store(data_dir or os.environ.get("LICHAT_DATA", "./data"), clock=clock)
         # The address behind the names (8cfc426b) – not where the server is (LICHAT_DOMAIN). Every app remembers it for good.
         self.behind_names = self.store.fixed_address((os.environ.get("LICHAT_ADRESSE", "") if address is None else address).strip().lower())
         # Other servers (verbund.py): None as long as nobody turned it on. [federation]: the settings, else from the environment.
         self.others = verbund.Federation.from_settings(self.store, self.behind_names, os.environ if federation is None else federation, clock)
         self.doorbell = Doorbell()
+        # Into the Fediverse (fediverse.py): None as long as nobody turned it on.
+        self.bridge = fediverse.Bridge.from_settings(self.store, self.doorbell, self.behind_names, os.environ if bridge is None else bridge, clock)
         # X-Real-IP only from our own reverse proxy (Michelle ddb9b934): LICHAT_TRUSTED_PROXIES="127.0.0.1" on the Pi.
         proxies = os.environ.get("LICHAT_TRUSTED_PROXIES", "") if trusted_proxies is None else trusted_proxies
         self.trusted_proxies = {p.strip() for p in proxies.split(",") if p.strip()}
@@ -253,6 +262,14 @@ class App:
             ("POST", r"/v1/verbund/(?P<what>anfrageschluessel|anfrage|zustellen|geraete|schluesselpakete|geraeteliste|ordnung|nachholen|anhang|gesehen)", self.from_elsewhere, False),
             ("GET", r"/v1/fern/anhaenge/(?P<attachment>[0-9a-f]{32})(?P<seen>)", self.attachment_elsewhere, True),
             ("POST", r"/v1/fern/anhaenge/(?P<attachment>[0-9a-f]{32})(?P<seen>/gesehen)", self.attachment_elsewhere, True),
+            ("GET", r"/v1/fediverse", self.my_bridge(lambda b, me, body: b.state(me)), True),
+            ("PUT", r"/v1/fediverse", self.my_bridge(lambda b, me, body: b.switch_on(me, body), self.list_limit), True),
+            ("DELETE", r"/v1/fediverse", self.my_bridge(lambda b, me, body: b.switch_off(me[1])), True),
+            ("DELETE", r"/v1/fediverse/profil", self.my_bridge(lambda b, me, body: b.leave(me[1])), True),
+            ("PUT", r"/v1/fediverse/geraet", self.my_bridge(lambda b, me, body: b.join(me, body), self.list_limit), True),
+            ("POST", r"/v1/fediverse/suchen", self.my_bridge(lambda b, me, body: b.search(me, body)), True),
+            ("POST", r"/v1/fediverse/senden", self.my_bridge(lambda b, me, body: b.send(me, body)), True),
+            ("POST", r"/v1/fediverse/sperren", self.my_bridge(lambda b, me, body: b.block(me, body)), True),
             ("PUT", r"/v1/anhaenge", self.put_attachment, True),
             ("POST", r"/v1/pins", self.new_pin, True),
             ("POST", r"/v1/einladungen", self.new_invite, True),
@@ -263,6 +280,14 @@ class App:
             ("DELETE", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})", self.drop_attachment, True),
             ("POST", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})/gesehen", self.seen_once, True),
         ]
+        if self.bridge:                # what the outside may ask; else there is no such path
+            self.routes += [
+                ("GET", r"/\.well-known/webfinger", self.shown(lambda b, env: b.webfinger(urllib.parse.parse_qs(env.get("QUERY_STRING", "")).get("resource", [""])[0])), False),
+                ("GET", r"/fedi/server", self.shown(lambda b, env: b.server_actor()), False),
+                ("GET", r"/fedi/p/(?P<mark>[0-9a-f]{32})", self.shown(lambda b, env, mark: b.profile(mark)), False),
+                ("GET", r"/fedi/p/(?P<mark>[0-9a-f]{32})/ausgang", self.shown(lambda b, env, mark: b.nothing(mark)), False),
+                ("POST", r"/fedi/p/(?P<mark>[0-9a-f]{32})/eingang", self.from_fediverse, False),
+            ]
 
     # WSGI ----------------------------------------------------------------------------------------
 
@@ -274,6 +299,8 @@ class App:
         def run():
             try:
                 self.store.purge()
+                if self.bridge:
+                    self.bridge.tidy()
             finally:
                 self.purging.release()
         threading.Thread(target=run, daemon=True).start()
@@ -299,11 +326,15 @@ class App:
             start_response("200 OK", [("Content-Type", "application/octet-stream"), ("Content-Length", str(payload.size)),
                                       ("Cache-Control", "no-store")])
             return payload
-        data = json.dumps(payload).encode()
-        reason = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
+        kind = "application/json"
+        if isinstance(payload, fediverse.Document):
+            status, kind, data = payload.status, payload.kind, payload.data
+        else:
+            data = json.dumps(payload).encode()
+        reason = {200: "OK", 202: "Accepted", 410: "Gone", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
                   405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large", 426: "Upgrade Required",
                   429: "Too Many Requests", 500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable"}.get(status, "Error")
-        start_response(f"{status} {reason}", [("Content-Type", "application/json"), ("Content-Length", str(len(data))),
+        start_response(f"{status} {reason}", [("Content-Type", kind), ("Content-Length", str(len(data))),
                                               ("Cache-Control", "no-store")])
         return [data]
 
@@ -319,7 +350,7 @@ class App:
             if verb != method:
                 continue
             me = self.authenticate(environ) if signed_in else None
-            body = {} if handler == self.put_attachment else self.body(environ, method)
+            body = {} if handler in (self.put_attachment, self.from_fediverse) else self.body(environ, method)
             return handler(environ, body, me, **match.groupdict())
         raise HttpError(405 if allowed else 404, "unbekannt")
 
@@ -424,6 +455,8 @@ class App:
             raise HttpError(400, "Dieses Gerät meldet sich mit DELETE /v1/devices/me ab")
         if not self.store.remove_own_device(me[1], device):
             raise HttpError(404, "kein Gerät von dir")
+        if self.bridge:
+            self.bridge.device_gone(me[1])
         return {"ok": True}
 
     # Linking, in the order of the steps (6c9e0340). An app from before it never falls back to the unconfirmed way.
@@ -489,6 +522,8 @@ class App:
 
     def remove_me(self, environ, body, me):
         self.store.remove_device(me[0])
+        if self.bridge:
+            self.bridge.device_gone(me[1])
         return {"ok": True}
 
     def upload_key_packages(self, environ, body, me):
@@ -558,7 +593,46 @@ class App:
         answer = {"adresse": self.behind_names, "status": STATUS_VERSION}
         if self.others:
             answer |= {"schluessel": self.others.public_key, "verbund": verbund.VERSION}
+        if self.bridge:
+            answer["fediverse"] = fediverse.VERSION
         return answer
+
+    def my_bridge(self, what, limit=None):
+        """What an app asks of the bridge. What goes wrong has a fixed word: {"error", "grund"}."""
+        def handler(environ, body, me):
+            try:
+                if not self.bridge:
+                    raise fediverse.Trouble("bruecke_aus")
+                if limit and not limit.hit(me[1]):
+                    raise fediverse.Trouble("zu_viele", warten=int(limit.window))
+                return what(self.bridge, me, body)
+            except fediverse.Trouble as error:
+                raise HttpError(error.status, error.text, {"grund": error.reason, **error.more})
+        return handler
+
+    def shown(self, what):
+        def handler(environ, body, me, **more):
+            try:
+                return what(self.bridge, environ, **more)
+            except fediverse.NotTaken as error:
+                raise HttpError(error.status, "unbekannt")
+        return handler
+
+    def from_fediverse(self, environ, body, me, mark):
+        try:
+            length = int(environ.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            length = -1
+        if not 0 < length <= fediverse.MAX_IN:
+            raise HttpError(413 if length > 0 else 400, "nicht angenommen")
+        raw = environ["wsgi.input"].read(length)
+        names = {"host": "HTTP_HOST", "content-type": "CONTENT_TYPE", "content-length": "CONTENT_LENGTH"}
+        query = environ.get("QUERY_STRING", "")
+        path = environ.get("PATH_INFO", "") + (f"?{query}" if query else "")
+        try:
+            return self.bridge.take(mark, path, lambda name: environ.get(names.get(name) or "HTTP_" + name.upper().replace("-", "_")), raw, self.address(environ))
+        except fediverse.NotTaken as error:
+            raise HttpError(error.status, "nicht angenommen")
 
     def set_delivery_key(self, environ, body, me):
         """{schluessel: sha256 of it, statt?: sha256 of the one before, ersetzen?: whatever there is} → {ok}; 409: another one of my
@@ -834,7 +908,7 @@ class App:
         if not found and wait and self.doorbell.wait(me[0], seen, wait):
             found = self.store.fetch(me[0])
         asked = self.store.requests_mark(me[1]) if self.others else None
-        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"]} for m in found], "zeit": int(self.store.clock()), **({"anfragen": asked} if asked else {})}
+        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"], **({"art": m["art"]} if m["art"] else {})} for m in found], "zeit": int(self.store.clock()), **({"anfragen": asked} if asked else {})}
 
     def put_attachment(self, environ, body, me):
         try:

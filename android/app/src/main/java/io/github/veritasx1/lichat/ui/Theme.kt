@@ -59,7 +59,9 @@ val APPEARANCES = listOf("auto" to "Automatisch", "hell" to "Hell", "dunkel" to 
  *  the others, Inter (close to SF Pro) – the values of ~/Team/LI-GESTALTUNG.md. With another combination ground, bars and
  *  cells are mixed from its ground and the others' bubble, as in linux/lichat/farben.py; warning red, switch green and the
  *  ⊕ menu stay (on a foreign palette the red only moves as far as it must to be readable). */
-class Palette(val dark: Boolean, private val shades: Shades? = null, foreign: Boolean = false) {
+class Palette(val dark: Boolean, private val shades: Shades? = null, private val foreign: Boolean = false, private val otherNet: Boolean = false) {
+    /** The same for a conversation in the Fediverse (a18c028c): my bubbles in its colour, in every combination. */
+    fun fediverse() = if (otherNet) this else Palette(dark, shades, foreign, true)
     /** Another combination than Blau: all text reaches 4.5:1 there. */
     val tinted = shades != null
     private fun pick(own: Color, tint: (Shades) -> Color) = if (shades == null) own else tint(shades)
@@ -84,9 +86,13 @@ class Palette(val dark: Boolean, private val shades: Shades? = null, foreign: Bo
     val separator = pick(if (dark) Color(0xFF38383A) else Color(0xFFC6C6C8)) { mixed(it.theirs, label, 0.12f) }
     /** Links, text buttons, signs, the unread dot, the cursor. */
     val accent = pick(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) { it.accent }
+    /** The Fediverse: my bubbles there, its sign and button. */
+    val fediFill = if (shades == null) FEDI_COLOR else fediColor(shades.mine, shades.theirs)
     /** My bubbles and filled buttons; [onMine] stands on it – white, on many palettes black. */
-    val mine = pick(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) { it.mine }
-    val onMine = pick(Color.White) { it.onMine }
+    val mine = if (otherNet) fediFill else pick(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) { it.mine }
+    val onMine = if (otherNet) Color.White else pick(Color.White) { it.onMine }
+    /** „unverschlüsselt“ as text, readable on every surface. */
+    val fedi = readable(fediFill, surfaces)
     /** The accent where the ground is black in both appearances (Markieren). */
     val accentOnBlack = if (tinted) readable(accent, listOf(Color.Black)) else accent
     /** ✓✓ „gelesen“: a grey accent (Graphit) would look like „zugestellt“, so there it stays blue. */
@@ -108,6 +114,30 @@ class Palette(val dark: Boolean, private val shades: Shades? = null, foreign: Bo
         return if (!tinted) text.copy(alpha = alpha) else (if (luminance(text) > 0.18f) Color.Black else Color.White).copy(alpha = alpha)
     }
 }
+
+/** The Fediverse, not encrypted: the same on Ubuntu, under white letters. */
+val FEDI_COLOR = Color(0xFFB34A00)
+/** Instead of it where LiChat's own bubbles, or the others', are nearly that colour. */
+internal val FEDI_OTHER = Color(0xFF6B2FA0)
+
+/** Too close to tell apart: less than 0.15 in Oklab. The same on Ubuntu, shared/farben/fediverse-faelle.json. */
+fun fediColor(mine: Color, theirs: Color) = if (minOf(distance(FEDI_COLOR, mine), distance(FEDI_COLOR, theirs)) < 0.15) FEDI_OTHER else FEDI_COLOR
+
+/** How different two colours look (Oklab). */
+fun distance(a: Color, b: Color): Double {
+    fun lab(c: Color): DoubleArray {
+        fun part(v: Float) = if (v <= 0.04045f) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+        val r = part(c.red); val g = part(c.green); val u = part(c.blue)
+        val l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * u)
+        val m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * u)
+        val s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * u)
+        return doubleArrayOf(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+    }
+    val x = lab(a); val y = lab(b)
+    return Math.sqrt((0..2).sumOf { (x[it] - y[it]) * (x[it] - y[it]) })
+}
+/** LiChat beside it in the choice of the net – dark enough for white letters. */
+internal val NET_COLOR = Color(0xFF0062CC)
 
 /** Straight between two sRGB colours. */
 fun mixed(a: Color, b: Color, part: Float) =

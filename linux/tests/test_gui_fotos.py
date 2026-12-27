@@ -83,30 +83,30 @@ def main():
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_port}"
-    berta, erika = (Account.register(Path(SCRATCH) / n, url, server.store.create_invite(), n) for n in ("berta", "erika.mustermann"))
-    cid = berta.start(["erika.mustermann"])
+    erika, erika = (Account.register(Path(SCRATCH) / n, url, server.store.create_invite(), n) for n in ("erika", "erika.mustermann"))
+    cid = erika.start(["erika.mustermann"])
     erika.fetch()
     for n, colour in enumerate((RED, (60, 160, 90), BLUE)):
         erika.send_attachment(cid, picture(colour), f"foto{n}.jpg", "image/jpeg", "bild")
     erika.send_attachment(cid, picture((90, 90, 90)), "einmal.jpg", "image/jpeg", "bild", once=True)
     erika.send_attachment(cid, picture((200, 120, 0)), "geheim.jpg", "image/jpeg", "bild", secret=True)
-    berta.fetch()
+    erika.fetch()
     Adw.init()
     app_module.load_css()
     app = Adw.Application(application_id="de.example.LiChatFotos")
     app.register()
     app_module.DEFAULTS["erklaert"] = True
-    window = app_module.Window(app, account=berta, folder=berta.folder)
+    window = app_module.Window(app, account=erika, folder=erika.folder)
     window.present()
     window.current = cid
     window.show_conversation()
     settle(1)
     launched = []
     Gtk.FileLauncher.launch = lambda self, *_: launched.append(self)
-    infos = [m["anhang"] for m in berta.chats[cid]["messages"] if m.get("anhang")]
+    infos = [m["anhang"] for m in erika.chats[cid]["messages"] if m.get("anhang")]
 
     # --- the viewer (c9aeff7c): a click on the bubble opens it here
-    mid = next(m["mid"] for m in berta.chats[cid]["messages"] if (m.get("anhang") or {}).get("name") == "foto1.jpg")
+    mid = next(m["mid"] for m in erika.chats[cid]["messages"] if (m.get("anhang") or {}).get("name") == "foto1.jpg")
     next(w for w in walk(window.bubble_of[mid]) if isinstance(w, Gtk.Button)).emit("clicked")
     until(lambda: getattr(window, "viewer", None) is not None)
     viewer = window.viewer
@@ -132,7 +132,7 @@ def main():
     target = Path(SCRATCH) / "gesichert.jpg"
     viewer.save_to(target)
     until(target.exists)
-    assert target.read_bytes() == berta.open_attachment(viewer.message["anhang"])
+    assert target.read_bytes() == erika.open_attachment(viewer.message["anhang"])
     board = Gdk.Clipboard(display=window.get_display())
     viewer.get_clipboard = lambda: board
     viewer.copy()
@@ -211,7 +211,7 @@ def main():
 
     # they wait with their conversation, also in a new window
     window.staged_keeper.jobs.join()
-    assert [p["name"] for p in berta.draft_photos(cid)] == [s.name for s in window.staged]
+    assert [p["name"] for p in erika.draft_photos(cid)] == [s.name for s in window.staged]
     window.switch_staged(None)
     assert not window.staged
     window.switch_staged(cid)
@@ -274,11 +274,11 @@ def main():
     window.input.set_text("Vom Ausflug")
     window.send()
     assert not window.staged and not window.input.strip_scroll.get_visible()
-    until(lambda: sum(1 for m in berta.chats[cid]["messages"] if m["from"] == "berta" and m.get("status") == "gesendet") == 4, 30)
+    until(lambda: sum(1 for m in erika.chats[cid]["messages"] if m["from"] == "erika" and m.get("status") == "gesendet") == 4, 30)
     window.staged_keeper.jobs.join()
-    assert not berta.draft_photos(cid)
+    assert not erika.draft_photos(cid)
     erika.fetch()
-    got = [m for m in erika.chats[cid]["messages"] if m["from"] == "berta" and m.get("anhang")]
+    got = [m for m in erika.chats[cid]["messages"] if m["from"] == "erika" and m.get("anhang")]
     assert [m.get("text", "") for m in got] == ["", "", "", "Vom Ausflug"] and got[0]["anhang"]["geheim"], got
     came = [erika.open_attachment(m["anhang"]) for m in got]
     assert all(b"Testkamera" not in c for c in came)
@@ -290,7 +290,7 @@ def main():
     with Image.open(io.BytesIO(came[2])) as image:
         assert image.size == (128, 256) and near(image.getpixel((64, 30)), BLUE)
     settle(1)
-    for m in [m for m in berta.chats[cid]["messages"] if (m.get("anhang") or {}).get("art") == "bild" and m.get("mid") in window.bubble_of]:
+    for m in [m for m in erika.chats[cid]["messages"] if (m.get("anhang") or {}).get("art") == "bild" and m.get("mid") in window.bubble_of]:
         frame = next((w for w in walk(window.bubble_of[m["mid"]]) if w.has_css_class("lichat-photo")), None)
         assert frame is None or 200 <= frame.get_width() <= 242 and frame.get_height() <= 242, \
             (m["anhang"]["name"], frame.get_width(), frame.get_height())        # an album is as wide as a single photo

@@ -1,0 +1,242 @@
+[
+ {
+  "art": "GET",
+  "pfad": "/.well-known/webfinger?resource=acct%3Aneu%40lichat.test",
+  "kopf": {
+   "Host": "lichat.test",
+   "User-Agent": "gotosocial/0.22.6+git-bca68fa (+https://a.test)",
+   "Accept": "application/jrd+json,application/json",
+   "Accept-Encoding": "zstd,gzip",
+   "Date": "Sun, 27 Dec 2026 19:58:06 GMT",
+   "Signature": "keyId=\"https://a.test/users/erika/main-key\",algorithm=\"hs2019\",headers=\"(request-target) host date\",signature=\"B9ICPBTMDt3r5yAZEsmOYbkp/afq2aTAFeXcV5G3IZI8umPvP1JKLoQETXE4A7vlnE7z6VRtD5KkXd2bY+2FhfEMSXExtuiT3llDu5JgO/WjuJzmnA8KKgFTuEYlT/Dx3x4MOjdbpt0Sc4J6QrGvG/ul5hJ+YtbWOVstoKHh0k+cXzno3aJrisxbmQAhbl5/+J4Qtq66TSNZf4Urn4qwo8Z5zKMnldIRk2Njx+7fd7osDV75QDyLm8a4IbGKe520m582nXFWz0UzCm/PRHaJzG8gaFvoUuzaNskB+Z0dtnK2+mfAJ3hhZjdiacRgmw0oEV9OXSOU1hDS/Ta7ySOXZw==\""
+  }
+ },
+ {
+  "art": "GET",
+  "pfad": "/fedi/neu",
+  "kopf": {
+   "Host": "lichat.test",
+   "User-Agent": "gotosocial/0.22.6+git-bca68fa (+https://a.test)",
+   "Accept": "application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\",application/activity+json",
+   "Accept-Charset": "utf-8",
+   "Accept-Encoding": "zstd,gzip",
+   "Date": "Sun, 27 Dec 2026 19:58:06 GMT",
+   "Signature": "keyId=\"https://a.test/users/erika/main-key\",algorithm=\"hs2019\",headers=\"(request-target) host date\",signature=\"KRWWgvcf5A8UQfSSKi+GGx/j/5itDW2hS5Brefj/8Eu9abiTIojYZ1vjkWOaAuDnRSDT1ohYGWJtfuahu1978sMepWn7SRkfeAxu6oG/0Zt3ZzNCKMEjrYbqoXy5LaWPYFZT7RHFdM1VuJPb4h48ezHSQd8kxdO9J6MbghfiSHdp7Nbe99bjqhdDbRrQ2JpCykXAv+zsDblCh69e6KXxOcUmVyYE5Gx8csh+CWvhnk2TxQHCEYieA1Qxwajsvq2fH0H5quDp/179sAN3f4RoRsKyJfqFrY4laqn5+NF0iOnrh+BESmxpImdwf8I9KqUUdc/byYSbCmfDdCT3JPb7Aw==\""
+  }
+ },
+ {
+  "art": "GET",
+  "pfad": "/fedi/neu/outbox",
+  "kopf": {
+   "Host": "lichat.test",
+   "User-Agent": "gotosocial/0.22.6+git-bca68fa (+https://a.test)",
+   "Accept": "application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\",application/activity+json",
+   "Accept-Charset": "utf-8",
+   "Accept-Encoding": "zstd,gzip",
+   "Date": "Sun, 27 Dec 2026 19:58:06 GMT",
+   "Signature": "keyId=\"https://a.test/users/erika/main-key\",algorithm=\"hs2019\",headers=\"(request-target) host date\",signature=\"pwzOYx09NW+smveOUYCI6NKPr7LZ3U48T91rKYU81/fbwJpjekECvb8IFB1W8Ik7T7ZPWiJUa9UNfQAsdOcf26T00zK2LTywCZJT7+wjocJuoj4is85HZ6C1KPec1Ci0Cy7dncASmZs8RxMyTog01lkRU9n+Rw0XDuqNwyvsUlgBHM+fGmRhaFXEwgQBQIMEJZquAExr67IzmbeTs/9etAcsV6BvGDbIT/vDW8MhoJbCXlx4Nq7/6oFKBhjUa38QxoXA+Qt76gXiH+bjzXXyaI6cBJ4qjr30Vgc2gEgDWmYI78dpStgLYFzLhqfF8CDQjYTsgvpeYjkUnMw+f1LMww==\""
+  }
+ },
+ {
+  "art": "POST",
+  "pfad": "/fedi/neu/inbox",
+  "kopf": {
+   "Host": "lichat.test",
+   "User-Agent": "gotosocial/0.22.6+git-bca68fa (+https://a.test)",
+   "Content-Length": "2444",
+   "Accept-Charset": "utf-8",
+   "Accept-Encoding": "zstd,gzip",
+   "Content-Type": "application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\"",
+   "Date": "Sun, 27 Dec 2026 19:58:06 GMT",
+   "Digest": "SHA-256=LfhfPAsZKy9l9KM/uow1gxdiECEsaBvoKcGKa8mdDCo=",
+   "Signature": "keyId=\"https://a.test/users/erika/main-key\",algorithm=\"hs2019\",headers=\"(request-target) host date digest\",signature=\"O+8ywj+F/NNOEFSZhsWToPjhxAi3mWmLLueRyxWH0pUnOdUhKyDJ1RzNCiMNQdxY6tBPU4yE/CNNUSi3NYGAIK+4dG4Klc1PNuQ5JlQVAODS2pmZ8+7AnxB66YpfIcEJ8fuV/JpXbyX21wsClHa8aeZABm+moCHZ1UEgS7axAUj83fFVRCQ670c3IxzvkTEQ34LsqLKQW5G+l5Ou114x1A40fcRafx5rgZh/pQ+OMnnmpmQmGAS+HiIWNaEOSFvLn6yMcs96vZczEnnx+WLLwlOhrM8Prdp5KCPdZb9SluPDolVROBhGxbQaFtAdEk5VFPIYfqQQhjWArjvymq8o4g==\""
+  },
+  "inhalt": {
+   "@context": [
+    "https://gotosocial.org/ns",
+    "https://www.w3.org/ns/activitystreams"
+   ],
+   "actor": "https://a.test/users/erika",
+   "id": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/activity#Create",
+   "object": {
+    "attributedTo": "https://a.test/users/erika",
+    "content": "<p><span class=\"h-card\"><a href=\"https://lichat.test/fedi/neu\" class=\"u-url mention\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">@<span>neu</span></a></span> Hallo Neu, Grüße & &lt;b>Zeichen&lt;/b> <a href=\"https://example.org\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">https://example.org</a><br>zweite Zeile</p>",
+    "contentMap": {
+     "en": "<p><span class=\"h-card\"><a href=\"https://lichat.test/fedi/neu\" class=\"u-url mention\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">@<span>neu</span></a></span> Hallo Neu, Grüße & &lt;b>Zeichen&lt;/b> <a href=\"https://example.org\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">https://example.org</a><br>zweite Zeile</p>"
+    },
+    "id": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5",
+    "interactionPolicy": {
+     "canAnnounce": {
+      "automaticApproval": [
+       "https://a.test/users/erika"
+      ]
+     },
+     "canLike": {
+      "automaticApproval": [
+       "https://a.test/users/erika",
+       "https://lichat.test/fedi/neu"
+      ]
+     },
+     "canQuote": {
+      "automaticApproval": [
+       "https://a.test/users/erika"
+      ]
+     },
+     "canReply": {
+      "automaticApproval": [
+       "https://a.test/users/erika",
+       "https://lichat.test/fedi/neu"
+      ]
+     }
+    },
+    "published": "2026-12-27T20:58:06+01:00",
+    "replies": {
+     "first": {
+      "id": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/replies?page=true",
+      "next": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/replies?page=true&only_other_accounts=false",
+      "partOf": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/replies",
+      "type": "CollectionPage"
+     },
+     "id": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/replies",
+     "type": "Collection"
+    },
+    "tag": {
+     "href": "https://lichat.test/fedi/neu",
+     "name": "@neu@lichat.test",
+     "type": "Mention"
+    },
+    "to": "https://lichat.test/fedi/neu",
+    "type": "Note",
+    "url": "https://a.test/@erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5"
+   },
+   "published": "2026-12-27T20:58:06+01:00",
+   "to": "https://lichat.test/fedi/neu",
+   "type": "Create"
+  }
+ },
+ {
+  "art": "POST",
+  "pfad": "/fedi/neu/inbox",
+  "kopf": {
+   "Host": "lichat.test",
+   "User-Agent": "gotosocial/0.22.6+git-bca68fa (+https://a.test)",
+   "Content-Length": "2054",
+   "Accept-Charset": "utf-8",
+   "Accept-Encoding": "zstd,gzip",
+   "Content-Type": "application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\"",
+   "Date": "Sun, 27 Dec 2026 19:58:07 GMT",
+   "Digest": "SHA-256=X9sVk4Msjmf1FkNnRmCpJeoB6AolUB0eapSmvwWUwEc=",
+   "Signature": "keyId=\"https://a.test/users/erika/main-key\",algorithm=\"hs2019\",headers=\"(request-target) host date digest\",signature=\"JtsOMmWLZdOsEQkbSGoCL3YLux+jJ1itShHJuNle01gMgKyp8FfsZPBENrAkvf9kCWjqoZJBRErwktqve55xsJ6TeKuaOcWRe6ukgkapQHKF1K9ck5YZ+Wj1/gDJbp/ZnH26C7aZF55dkZ5GV4JHwM6/x6v7C1CGhSW2StzquJWsdGhx6OWGMJ5YkgnJ41571iyTc9aG6n8v6bPEGoztxGETx2kRDIRa0q+NyI/2xSgvK6cFxRPaOL55kun/ExBeIlttU0GZdNNHq4UJ7uys1HP5s7mIBPjx5vCQS7Mvr1BR1W02utD5MNib0/EUrIuAQwU8CTOs7dflvWknreBXYw==\""
+  },
+  "inhalt": {
+   "@context": [
+    "https://gotosocial.org/ns",
+    "https://www.w3.org/ns/activitystreams"
+   ],
+   "actor": "https://a.test/users/erika",
+   "id": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/activity#Update",
+   "object": {
+    "attributedTo": "https://a.test/users/erika",
+    "content": "<p><span class=\"h-card\"><a href=\"https://lichat.test/fedi/neu\" class=\"u-url mention\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">@<span>neu</span></a></span> geändert</p>",
+    "contentMap": {
+     "en": "<p><span class=\"h-card\"><a href=\"https://lichat.test/fedi/neu\" class=\"u-url mention\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">@<span>neu</span></a></span> geändert</p>"
+    },
+    "id": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5",
+    "interactionPolicy": {
+     "canAnnounce": {
+      "automaticApproval": [
+       "https://a.test/users/erika"
+      ]
+     },
+     "canLike": {
+      "automaticApproval": [
+       "https://a.test/users/erika",
+       "https://lichat.test/fedi/neu"
+      ]
+     },
+     "canQuote": {
+      "automaticApproval": [
+       "https://a.test/users/erika"
+      ]
+     },
+     "canReply": {
+      "automaticApproval": [
+       "https://a.test/users/erika",
+       "https://lichat.test/fedi/neu"
+      ]
+     }
+    },
+    "published": "2026-12-27T20:58:06+01:00",
+    "replies": {
+     "first": {
+      "id": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/replies?page=true",
+      "next": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/replies?page=true&only_other_accounts=false",
+      "partOf": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/replies",
+      "type": "CollectionPage"
+     },
+     "id": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/replies",
+     "type": "Collection"
+    },
+    "tag": {
+     "href": "https://lichat.test/fedi/neu",
+     "name": "@neu@lichat.test",
+     "type": "Mention"
+    },
+    "to": "https://lichat.test/fedi/neu",
+    "type": "Note",
+    "updated": "2026-12-27T20:58:07+01:00",
+    "url": "https://a.test/@erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5"
+   },
+   "published": "2026-12-27T20:58:06+01:00",
+   "to": "https://lichat.test/fedi/neu",
+   "type": "Update"
+  }
+ },
+ {
+  "art": "POST",
+  "pfad": "/fedi/neu/inbox",
+  "kopf": {
+   "Host": "lichat.test",
+   "User-Agent": "gotosocial/0.22.6+git-bca68fa (+https://a.test)",
+   "Content-Length": "341",
+   "Accept-Charset": "utf-8",
+   "Accept-Encoding": "zstd,gzip",
+   "Content-Type": "application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\"",
+   "Date": "Sun, 27 Dec 2026 19:58:07 GMT",
+   "Digest": "SHA-256=VPkcDTmYw85Ecisf46p54WTq8i5/UmwpZlmrsdTjQhw=",
+   "Signature": "keyId=\"https://a.test/users/erika/main-key\",algorithm=\"hs2019\",headers=\"(request-target) host date digest\",signature=\"l/xOefQZI5oI7J9dzrmS+9cD3+eEod+4r8uJyFL23EXbdrrHufQCIz9il3lStX1JjDy7T+K5X5ZN1KBBmWZ1Thy7lltRPxt0eVgVYAv6nmtSK1ZBdLZ1PjsrvBfr788hyNTohdMim9SGDgIegFPg7awUR9U0QBmmXIXiiimaae0NdzkmtPovsOhfcS/UtNeLFzUIk9iG5uHgoNxxeWTuHHV7sNp5+LOysusxC3FEeyspF6BKJl7lnjPj9h35zZTMkCCsnTFqXBnNIdlDMaq85mP5X0QnEkYwZWODcoH1ynjNI+hvyrYoT5jNMsVKxKcKWkZuC6RDiJKddH5Yk5YoIQ==\""
+  },
+  "inhalt": {
+   "@context": "https://www.w3.org/ns/activitystreams",
+   "actor": "https://a.test/users/erika",
+   "id": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5/activity#Delete",
+   "object": "https://a.test/users/erika/statuses/01MAWH9W0VGPACRTBK2X8YQBH5",
+   "published": "2026-12-27T20:58:06+01:00",
+   "to": "https://lichat.test/fedi/neu",
+   "type": "Delete"
+  }
+ },
+ {
+  "art": "POST",
+  "pfad": "/fedi/neu/inbox",
+  "kopf": {
+   "Host": "lichat.test",
+   "User-Agent": "gotosocial/0.22.6+git-bca68fa (+https://a.test)",
+   "Content-Length": "249",
+   "Accept-Charset": "utf-8",
+   "Accept-Encoding": "zstd,gzip",
+   "Content-Type": "application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\"",
+   "Date": "Sun, 27 Dec 2026 19:58:07 GMT",
+   "Digest": "SHA-256=AlPaal+YO/SYNgna1WR3gCGWOdsQzN7L3beO6aB+Cwo=",
+   "Signature": "keyId=\"https://a.test/users/erika/main-key\",algorithm=\"hs2019\",headers=\"(request-target) host date digest\",signature=\"KPB3XxDLfANK+fitP2oJFgYfdaTzmut6hiBb8vaYcTlWetuaVO8suA2Nn74xo4lryDebiLSbTrL9+L15nHwwjMFqZIBhMi2iy7ILgmy+xq7R+zi/B2hmVs7/kUjrbB6jeD+3VkmISQjq/5f+3VcVc9kf1WA0a7QITqWje7hGPGVG4w1ZRbuegT15Ovwa1ZxV7EAyjAYJ6hH+IN9l/HN5kSe2j+0jtVKt0nTLiOdyKRy4A1nxU38jsZp+RDgUTywdvN+d9nPZPdO7Mnh14PE4izvlhD6dfMHOPVHMk/97qVyd0sK2EGuS7E6zDm80Q+BC+CZ0SQ1J8E7OQQKVddVZKw==\""
+  },
+  "inhalt": {
+   "@context": "https://www.w3.org/ns/activitystreams",
+   "actor": "https://a.test/users/erika",
+   "id": "https://a.test/users/erika/follow/01GJDD6JJD3KCC9BWY2F9JN647",
+   "object": "https://lichat.test/fedi/neu",
+   "to": "https://lichat.test/fedi/neu",
+   "type": "Follow"
+  }
+ }
+]

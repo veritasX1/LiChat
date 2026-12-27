@@ -1,8 +1,9 @@
 /* LiChat – the look of Messages on the Mac (macOS 15 Sequoia, no Liquid Glass): Inter, light grey sidebar with the
    chosen conversation in blue, white transcript, blue bubbles for me (LiChat network), grey for the others.
-   Dark appearance through .lichat-dark (set by the window). The colours named @lc_… come from farben.py (e18e7a37). */
+   Dark appearance through .lichat-dark (set by the window). The colours named @lc_… come from farben.py (e18e7a37).
+   Font sizes in pt, never px: only pt follows „Großer Text“. At 100 % 0.75pt is one pixel, 9.75pt the 13 px of the Mac. */
 
-window.lichat, .lichat-sidebar, .lichat-transcript, .lichat-setup { font-family: Inter, "Ubuntu Sans", sans-serif; font-size: 13px; }
+window.lichat, .lichat-sidebar, .lichat-transcript, .lichat-setup { font-family: Inter, "Ubuntu Sans", sans-serif; font-size: 9.75pt; }
 
 window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-color: @lc_ground; color: @lc_text; }
 .lichat-sidebar { background-color: @lc_side; color: @lc_text; }
@@ -12,8 +13,8 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-tool { background: none; box-shadow: none; border-radius: 6px; min-height: 28px; min-width: 32px; color: @lc_tool; }
 .lichat-tool:hover { background-color: rgba(120, 120, 128, 0.14); }
 .lichat-search { border-radius: 7px; min-height: 28px; background-color: rgba(120, 120, 128, 0.12); box-shadow: none; margin: 0 10px 8px 10px; }
-.lichat-title { font-weight: 600; font-size: 13px; }
-.lichat-subtitle { font-size: 11px; color: @lc_quiet; }
+.lichat-title { font-weight: 600; font-size: 9.75pt; }
+.lichat-subtitle { font-size: 8.25pt; color: @lc_quiet; }
 .lichat-hairline { background-color: rgba(60, 60, 67, 0.18); min-height: 1px; }
 .lichat-dark .lichat-hairline { background-color: rgba(84, 84, 88, 0.6); }
 
@@ -22,11 +23,11 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-list > row { border-radius: 8px; margin: 0 8px; padding: 0; }
 .lichat-list > row:selected { background-color: @lc_mine; color: @lc_on_mine; }
 .lichat-list > row:selected .lichat-preview, .lichat-list > row:selected .lichat-time { color: @lc_on_mine_quiet; }
-.lichat-name { font-weight: 600; font-size: 13px; }
-.lichat-preview { font-size: 13px; color: @lc_quiet; }
+.lichat-name { font-weight: 600; font-size: 9.75pt; }
+.lichat-preview { font-size: 9.75pt; color: @lc_quiet; }
 .lichat-preview.lichat-list-typing { color: @lc_accent; }
 .lichat-list > row:selected .lichat-list-typing { color: @lc_on_mine; }
-.lichat-time { font-size: 12px; color: @lc_quiet; }
+.lichat-time { font-size: 9pt; color: @lc_quiet; }
 .lichat-unread { background-color: @lc_unread; border-radius: 999px; min-width: 9px; min-height: 9px; }
 .lichat-avatar { border-radius: 999px; color: #ffffff; font-weight: 600; background-image: linear-gradient(#a5abb8, #858994); }
 .lichat-avatar-picture { border-radius: 999px; }
@@ -34,27 +35,28 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
    initial (Michelle 73bbcdfc). */
 .lichat-avatar:selected, .lichat-list > row:selected .lichat-avatar {
   background-color: transparent; background-image: linear-gradient(#a5abb8, #858994); color: #ffffff; }
-.lichat-avatar-small { font-size: 11px; }
-.lichat-avatar-big { font-size: 15px; }
+.lichat-avatar-small { font-size: 8.25pt; }
+.lichat-avatar-big { font-size: 11.25pt; }
 
 /* ---------- transcript ---------- */
-.lichat-bubble { border-radius: 18px; padding: 6px 12px; font-size: 13px; }
+.lichat-bubble { border-radius: 18px; padding: 6px 12px; font-size: 9.75pt; }
 .lichat-mine { background-color: @lc_mine; color: @lc_on_mine; }
 .lichat-theirs { background-color: @lc_theirs; color: @lc_on_theirs; }
-.lichat-sender { font-size: 11px; color: @lc_quiet; margin: 6px 0 1px 12px; }
-.lichat-stamp { font-size: 11px; color: @lc_quiet; font-weight: 600; margin: 12px 0 4px 0; }
-.lichat-empty { font-size: 15px; color: @lc_empty; }
-.lichat-notice { font-size: 11px; color: @lc_red; }
-.lichat-meta { font-size: 11px; color: @lc_quiet; margin: 1px 4px 0 0; font-feature-settings: "tnum"; }
-.lichat-failed { color: @lc_red; font-size: 11px; padding: 0 4px; min-height: 0; }
-.lichat-quote { font-size: 12px; color: @lc_quiet; border: 1px solid rgba(120, 120, 128, 0.2); border-radius: 12px; padding: 3px 9px; margin-top: 4px; }
-.lichat-reactions { font-size: 13px; background-color: @lc_raised; border-radius: 12px; padding: 1px 7px; margin: -8px -4px 0 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
-.lichat-tapback { font-size: 22px; min-width: 40px; min-height: 40px; border-radius: 20px; }
+.lichat-sender { font-size: 8.25pt; color: @lc_quiet; margin: 6px 0 1px 12px; }
+.lichat-stamp { font-size: 8.25pt; color: @lc_quiet; font-weight: 600; margin: 12px 0 4px 0; }
+.lichat-empty { font-size: 11.25pt; color: @lc_empty; }
+.lichat-notice { font-size: 8.25pt; color: @lc_red; }
+.lichat-meta { font-size: 8.25pt; color: @lc_quiet; margin: 1px 4px 0 0; font-feature-settings: "tnum"; }
+.lichat-failed { color: @lc_red; font-size: 8.25pt; padding: 0 4px; min-height: 0; }
+.lichat-quote { font-size: 9pt; color: @lc_quiet; border: 1px solid rgba(120, 120, 128, 0.2); border-radius: 12px; padding: 3px 9px; margin-top: 4px; }
+.lichat-reactions { font-size: 9.75pt; background-color: @lc_raised; border-radius: 12px; padding: 1px 7px; margin: -8px -4px 0 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+.lichat-tapback { font-size: 16.5pt; min-width: 40px; min-height: 40px; border-radius: 20px; }
 .lichat-tapback-on { background-color: alpha(@lc_mine, 0.25); }
 .lichat-attachment { padding: 0; background: none; box-shadow: none; }
 .lichat-photo { border-radius: 18px; }
-.lichat-play { color: #ffffff; font-size: 28px; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
-.lichat-remove { color: @lc_red; font-size: 12px; min-height: 22px; padding: 0 6px; }
+.lichat-play { color: #ffffff; font-size: 21pt; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.lichat-remove { color: @lc_red; font-size: 9pt; min-height: 22px; padding: 0 6px; }
+button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 22px; padding: 0 6px; }
 
 /* ---------- input ---------- */
 .lichat-input { border-radius: 16px; min-height: 30px; border: 1px solid rgba(60, 60, 67, 0.25); background-color: @lc_field; box-shadow: none; padding: 0 10px; }
@@ -63,48 +65,48 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-input:focus-within { border-color: @lc_unread; box-shadow: 0 0 0 1px @lc_unread; }
 .lichat-dark .lichat-input { border-color: rgba(235, 235, 245, 0.25); color: @lc_text; }
 .lichat-dark .lichat-input-view text { color: @lc_text; }
-.lichat-to { font-size: 13px; color: @lc_quiet_always; }
+.lichat-to { font-size: 9.75pt; color: @lc_quiet_always; }
 .lichat-to-entry { background: none; box-shadow: none; border: none; }
 
 /* ---------- setup ---------- */
-.lichat-big { font-size: 22px; font-weight: 700; }
+.lichat-big { font-size: 16.5pt; font-weight: 700; }
 .lichat-field { border-radius: 6px; min-height: 28px; }
 .lichat-blue { background-color: @lc_mine; color: @lc_on_mine; border-radius: 6px; font-weight: 600; min-height: 28px; padding: 0 14px; }
 .lichat-blue:disabled { background-color: rgba(120, 120, 128, 0.2); color: rgba(255, 255, 255, 0.8); }
-.lichat-code { font-family: "Inter", monospace; font-feature-settings: "tnum"; font-size: 15px; letter-spacing: 1px; }
+.lichat-code { font-family: "Inter", monospace; font-feature-settings: "tnum"; font-size: 11.25pt; letter-spacing: 1px; }
 .lichat-typing { color: @lc_grey; letter-spacing: 2px; }
 .lichat-new-pill { background-color: @lc_pill; color: @lc_on_mine; border-radius: 16px; padding: 4px 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); }
-.lichat-unsent { color: @lc_grey; font-style: italic; font-size: 12px; margin: 4px 6px; }
-.lichat-edited { color: @lc_accent; font-size: 11px; font-weight: 600; padding: 0 6px; min-height: 0; }
+.lichat-unsent { color: @lc_grey; font-style: italic; font-size: 9pt; margin: 4px 6px; }
+.lichat-edited { color: @lc_accent; font-size: 8.25pt; font-weight: 600; padding: 0 6px; min-height: 0; }
 .lichat-version { color: @lc_grey; }
 .lichat-destructive { color: @lc_red; }
 .lichat-suggestion { background-color: @lc_suggestion; color: @lc_accent; font-weight: 600; border-radius: 14px; padding: 2px 12px; min-height: 0; }
-.lichat-code { font-size: 36px; font-weight: 700; letter-spacing: 4px; margin: 12px 0; }
+.lichat-code { font-size: 27pt; font-weight: 700; letter-spacing: 4px; margin: 12px 0; }
 .lichat-link { color: @lc_accent; }
 .lichat-qr { border-radius: 12px; }
 .lichat-pins { margin-top: 6px; }
 .lichat-pin { border-radius: 12px; padding: 2px; }
 .lichat-pin-on { background-color: alpha(@lc_accent, 0.15); }
-.lichat-pin-name { font-size: 11px; color: @lc_pin_name; }
+.lichat-pin-name { font-size: 8.25pt; color: @lc_pin_name; }
 .lichat-requests { font-weight: 600; color: @lc_accent; }
-.lichat-filter { font-size: 11px; font-weight: 600; color: @lc_grey; margin-top: 4px; }
+.lichat-filter { font-size: 8.25pt; font-weight: 600; color: @lc_grey; margin-top: 4px; }
 /* Links in bubbles (22c918ce): underlined in the bubble's text colour on blue, blue on grey */
 .lichat-mine link { color: @lc_on_mine; text-decoration: underline; }
 .lichat-theirs link { color: @lc_accent; text-decoration: underline; }
 .lichat-voice { padding: 4px 12px 4px 4px; }
-.lichat-voice-button { min-width: 28px; min-height: 28px; padding: 0; font-size: 15px; color: inherit; }
-.lichat-voice-time { font-size: 13px; font-feature-settings: "tnum"; }
-.lichat-unheard { font-size: 9px; color: @accent_color; margin-left: -2px; }   /* never heard (1a682a79) */
+.lichat-voice-button { min-width: 28px; min-height: 28px; padding: 0; font-size: 11.25pt; color: inherit; }
+.lichat-voice-time { font-size: 9.75pt; font-feature-settings: "tnum"; }
+.lichat-unheard { font-size: 6.75pt; color: @accent_color; margin-left: -2px; }   /* never heard (1a682a79) */
 
 /* ---------- voice recording (f0-12) ---------- */
 .lichat-recording { border-radius: 16px; min-height: 30px; padding: 0 4px; background-color: rgba(120, 120, 128, 0.12); }
 .lichat-record-dot { color: @lc_red; }
-.lichat-send { background-color: @lc_mine; color: @lc_on_mine; min-width: 26px; min-height: 26px; padding: 0; margin: 2px 0; font-weight: 700; font-size: 15px; }
-.lichat-peek-time { font-size: 11px; color: @lc_quiet; min-width: 36px; }
+.lichat-send { background-color: @lc_mine; color: @lc_on_mine; min-width: 26px; min-height: 26px; padding: 0; margin: 2px 0; font-weight: 700; font-size: 11.25pt; }
+.lichat-peek-time { font-size: 8.25pt; color: @lc_quiet; min-width: 36px; }
 
 /* ---------- ⊕ menu like Messages (f0-01) ---------- */
-.lichat-plus-entry { padding: 4px 12px 4px 4px; border-radius: 20px; font-size: 15px; }
-.lichat-plus-about { font-size: 12px; opacity: 0.6; }
+.lichat-plus-entry { padding: 4px 12px 4px 4px; border-radius: 20px; font-size: 11.25pt; }
+.lichat-plus-about { font-size: 9pt; opacity: 0.6; }
 .lichat-plus-icon { min-width: 32px; min-height: 32px; border-radius: 16px; color: #ffffff; }
 .lichat-plus-blue { background-color: #0a84ff; }
 .lichat-plus-orange { background-color: #ff9500; }
@@ -114,25 +116,25 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 
 /* ---------- polls (f076) ---------- */
 .lichat-poll { padding: 10px 8px 6px; }
-.lichat-poll-question { font-size: 15px; font-weight: 600; margin: 0 6px; }
-.lichat-poll-small { font-size: 12px; opacity: 0.75; margin: 0 6px; }
+.lichat-poll-question { font-size: 11.25pt; font-weight: 600; margin: 0 6px; }
+.lichat-poll-small { font-size: 9pt; opacity: 0.75; margin: 0 6px; }
 .lichat-poll button { color: inherit; font-weight: 400; min-height: 28px; padding: 6px; border-radius: 10px; }
 .lichat-poll button:disabled { opacity: 1; filter: none; }
 .lichat-poll button:hover { background-color: alpha(currentColor, 0.1); }
-.lichat-poll-mark { min-width: 18px; min-height: 18px; border-radius: 11px; border: 1.5px solid currentColor; font-size: 12px; font-weight: 700; }
+.lichat-poll-mark { min-width: 18px; min-height: 18px; border-radius: 11px; border: 1.5px solid currentColor; font-size: 9pt; font-weight: 700; }
 .lichat-poll-square { border-radius: 6px; }
 .lichat-poll-chosen { background-color: alpha(currentColor, 0.2); }
 .lichat-poll-count { font-feature-settings: "tnum"; }
 .lichat-poll-bar { margin-left: 29px; }
 .lichat-poll-bar trough { min-height: 4px; border-radius: 2px; background-color: alpha(currentColor, 0.2); }
 .lichat-poll-bar progress { min-height: 4px; border-radius: 2px; background-color: currentColor; }
-.lichat-poll-seen { font-size: 12px; }
+.lichat-poll-seen { font-size: 9pt; }
 .lichat-poll-maker { --accent-bg-color: @lc_mine; --accent-fg-color: @lc_on_mine; --accent-color: @lc_accent; }
 
 /* ---------- one to three emoji alone, big without a bubble (f015) ---------- */
-.lichat-big-emoji { font-size: 44px; padding: 0 4px; }
-.lichat-big-emoji-2 { font-size: 38px; }
-.lichat-big-emoji-3 { font-size: 32px; }
+.lichat-big-emoji { font-size: 33pt; padding: 0 4px; }
+.lichat-big-emoji-2 { font-size: 28.5pt; }
+.lichat-big-emoji-3 { font-size: 24pt; }
 
 /* ---------- effects like Messages (f012–f014): bubble once, text in a loop ---------- */
 @keyframes lichat-knall { 0% { transform: translateY(-60px) scale(2.6); opacity: 0.2; } 30% { transform: translateY(0) scale(1); opacity: 1; }
@@ -156,13 +158,13 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-effekt-zittern { animation: lichat-zittern 240ms linear infinite; }
 
 /* ---------- Darstellung (e18e7a37) ---------- */
-.lichat-look-card { padding: 4px; border-radius: 12px; font-weight: 400; font-size: 12px; }
+.lichat-look-card { padding: 4px; border-radius: 12px; font-weight: 400; font-size: 9pt; }
 .lichat-look-on { font-weight: 600; }
 
 /* ---------- message actions (49bec05f) ---------- */
 .lichat-pinbar { padding: 2px 8px 2px 12px; border-bottom: 1px solid rgba(60, 60, 67, 0.15); }
-.lichat-forwarded { font-size: 12px; font-style: italic; color: @lc_quiet; margin: 2px 6px 0 6px; }
-.lichat-starred { font-size: 11px; font-weight: 600; color: #ff9500; margin: 0 6px; }
+.lichat-forwarded { font-size: 9pt; font-style: italic; color: @lc_quiet; margin: 2px 6px 0 6px; }
+.lichat-starred { font-size: 8.25pt; font-weight: 600; color: #ff9500; margin: 0 6px; }
 .lichat-pin-text { font-weight: 400; }
 
 /* ---------- stickers (32c97057): no bubble in the transcript, the drawer at ⊕ ---------- */
@@ -170,17 +172,17 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-sticker-button, .lichat-sticker-button:hover, .lichat-sticker-button:active { background: none; box-shadow: none; padding: 0; }
 .lichat-sticker-standin { border-radius: 28px; background-color: rgba(118, 118, 128, 0.12); }
 .lichat-dark .lichat-sticker-standin { background-color: rgba(118, 118, 128, 0.24); }
-.lichat-sticker-standin-sign { font-size: 64px; }
-.lichat-sticker-standin-text { font-size: 13px; font-weight: 600; }
-.lichat-sticker-standin-note, .lichat-sticker-empty, .lichat-sticker-hint { font-size: 12px; color: @lc_quiet; }
-.lichat-sticker-empty { font-size: 13px; }
-.lichat-sticker-tab { border-radius: 6px; min-height: 26px; padding: 0 10px; font-size: 13px; }
+.lichat-sticker-standin-sign { font-size: 48pt; }
+.lichat-sticker-standin-text { font-size: 9.75pt; font-weight: 600; }
+.lichat-sticker-standin-note, .lichat-sticker-empty, .lichat-sticker-hint { font-size: 9pt; color: @lc_quiet; }
+.lichat-sticker-empty { font-size: 9.75pt; }
+.lichat-sticker-tab { border-radius: 6px; min-height: 26px; padding: 0 10px; font-size: 9.75pt; }
 .lichat-sticker-tab:checked { background-color: rgba(118, 118, 128, 0.2); font-weight: 600; }
 .lichat-sticker-cell { padding: 4px; border-radius: 10px; }
 .lichat-sticker-cell:hover { background-color: rgba(118, 118, 128, 0.14); }
-.lichat-sticker-pin { color: #ff9500; font-size: 13px; }
-.lichat-sticker-thumb-sign { font-size: 34px; }
-.lichat-sticker-action { font-size: 13px; color: @lc_action; border-radius: 6px; }
+.lichat-sticker-pin { color: #ff9500; font-size: 9.75pt; }
+.lichat-sticker-thumb-sign { font-size: 25.5pt; }
+.lichat-sticker-action { font-size: 9.75pt; color: @lc_action; border-radius: 6px; }
 .lichat-sticker-preview { border-radius: 12px; }
 .lichat-notice.lichat-notice-info { color: @lc_quiet; }
 .lichat-sticker-bg-hell { background-color: #ffffff; box-shadow: inset 0 0 0 1px rgba(60, 60, 67, 0.18); }
@@ -189,16 +191,16 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
   background-image: linear-gradient(45deg, #d1d1d6 25%, transparent 25%, transparent 75%, #d1d1d6 75%),
                     linear-gradient(45deg, #d1d1d6 25%, transparent 25%, transparent 75%, #d1d1d6 75%);
   background-size: 20px 20px; background-position: 0 0, 10px 10px; }
-.lichat-sticker-bg-choice { font-size: 12px; min-height: 22px; padding: 0 8px; }
+.lichat-sticker-bg-choice { font-size: 9pt; min-height: 22px; padding: 0 8px; }
 .lichat-level block.filled { background-color: @lc_accent; }
 
 /* 47363330: a contact card in the conversation */
-.lichat-contact .lichat-name { font-size: 15px; }
-.lichat-contact-kind { font-size: 12px; opacity: 0.75; }
+.lichat-contact .lichat-name { font-size: 11.25pt; }
+.lichat-contact-kind { font-size: 9pt; opacity: 0.75; }
 /* f0e9923d: this conversation sounds */
 .lichat-sound-bar { padding: 8px 8px 10px 14px; border-radius: 14px; background-color: alpha(@lc_accent, 0.12); }
 .lichat-sound-sign { color: @lc_accent; }
-.lichat-sound-send { background-color: @lc_accent; color: white; }
+.lichat-sound-send { background-color: @lc_mine; color: @lc_on_mine; }
 .lichat-sound-send:disabled { background-color: alpha(@lc_accent, 0.35); }
 
 /* 9dc45951: the screen as a torch, and what the camera sees */
@@ -218,13 +220,13 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-status-view button.lichat-status-tool:hover { background-color: rgba(60, 60, 60, 0.7); }
 .lichat-status-top { background-image: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0)); padding: 10px 12px 26px 12px; }
 .lichat-status-bottom { background-image: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6)); padding: 26px 12px 12px 12px; }
-.lichat-status-time { font-size: 11px; color: rgba(255, 255, 255, 0.85); }
+.lichat-status-time { font-size: 8.25pt; color: rgba(255, 255, 255, 0.85); }
 .lichat-status-bar trough, .lichat-status-bar progress { min-height: 3px; border-radius: 2px; min-width: 4px; }
 .lichat-status-bar trough { background-color: rgba(255, 255, 255, 0.35); }
 .lichat-status-bar progress { background-color: #ffffff; }
-.lichat-status-caption { color: #ffffff; font-size: 15px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
-.lichat-status-text { color: #ffffff; font-weight: 600; font-size: 24px; }
-.lichat-status-text-long { font-size: 17px; }
+.lichat-status-caption { color: #ffffff; font-size: 11.25pt; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.lichat-status-text { color: #ffffff; font-weight: 600; font-size: 18pt; }
+.lichat-status-text-long { font-size: 12.75pt; }
 .lichat-status-answer { background-color: rgba(0, 0, 0, 0.4); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 16px; box-shadow: none; }
 .lichat-status-answer > text > placeholder { color: #ffffff; opacity: 0.85; }
 .lichat-status-blau { background-image: linear-gradient(160deg, #1d63d8, #12357f); }
@@ -241,7 +243,7 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-input.lichat-drop { border-color: @lc_accent; box-shadow: 0 0 0 2px @lc_accent; }
 .lichat-staged { padding: 0; border-radius: 12px; min-width: 72px; min-height: 72px; background-color: rgba(120, 120, 128, 0.2); }
 .lichat-staged-away { min-width: 22px; min-height: 22px; padding: 0; margin: 3px; -gtk-icon-size: 12px; color: #ffffff; background-image: none; background-color: rgba(0, 0, 0, 0.6); box-shadow: none; }
-.lichat-staged-once { margin: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; font-weight: 700; color: #ffffff; background-color: rgba(0, 0, 0, 0.6); }
+.lichat-staged-once { margin: 4px; padding: 0 6px; border-radius: 8px; font-size: 8.25pt; font-weight: 700; color: #ffffff; background-color: rgba(0, 0, 0, 0.6); }
 .lichat-viewer { background-color: #000000; color: #ffffff; }
 .lichat-viewer-bar { background-color: #1c1c1e; color: #ffffff; box-shadow: none; }
 .lichat-viewer-bar button:not(.lichat-blue) { color: #ffffff; }
@@ -253,3 +255,16 @@ button.lichat-markup-tool:hover { background-color: rgba(255, 255, 255, 0.3); }
 button.lichat-markup-tool:checked { color: #000000; background-color: #ffffff; }
 button.lichat-markup-colour { padding: 3px; min-width: 26px; min-height: 26px; border: 2px solid transparent; }
 button.lichat-markup-colour:checked { background-color: transparent; border-color: #ffffff; }
+
+/* ---------- the Fediverse, not encrypted (a18c028c): its own colour in every combination ---------- */
+.lichat-fedi .lichat-mine { background-color: @lc_fedi; color: #ffffff; }
+.lichat-fedi .lichat-mine link { color: #ffffff; }
+.lichat-fedi .lichat-input { border-color: @lc_fedi_text; }
+.lichat-fedi .lichat-input:focus-within { border-color: @lc_fedi_text; box-shadow: 0 0 0 1px @lc_fedi_text; }
+.lichat-fedi-open { font-size: 8.25pt; font-weight: 600; color: @lc_fedi_text; }
+.lichat-fedi-sign { font-size: 7.5pt; font-weight: 600; color: #ffffff; background-color: @lc_fedi; border-radius: 6px; padding: 0 5px; margin: 0 6px; }
+button.lichat-fedi-hint, button.lichat-fedi-link { font-weight: 400; background-image: none; box-shadow: none; }
+.lichat-fedi-hint-do { font-weight: 600; text-decoration: underline; }
+button.lichat-fedi-accept { background-image: none; background-color: @lc_fedi; color: #ffffff; box-shadow: none; }
+button.lichat-fedi-accept:hover { background-color: shade(@lc_fedi, 0.9); }
+.lichat-fedi-alt { font-size: 9pt; }

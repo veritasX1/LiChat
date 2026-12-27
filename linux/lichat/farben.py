@@ -8,6 +8,9 @@ from pathlib import Path
 
 APPEARANCES = (("auto", "Automatisch"), ("hell", "Hell"), ("dunkel", "Dunkel"))
 READABLE = 4.5
+# a18c028c: my bubbles in the Fediverse, white on it 5.6; the second where a combination's own bubbles look too much like the first.
+# The same on Android, and shared/farben/fediverse-faelle.json says for which combinations.
+FEDIVERSE, FEDIVERSE_OTHER, APART = (179, 74, 0), (107, 47, 160), 0.15
 HERE = Path(__file__).resolve().parent
 WHITE, BLACK = (255, 255, 255), (0, 0, 0)
 BLUE = {"hell": (0, 122, 255), "dunkel": (10, 132, 255)}
@@ -111,6 +114,22 @@ def tones(key, dark):
             "red": readable(red, solid) if is_foreign(combination) else red}
 
 
+def distance(a, b):
+    """How different two colours look (Oklab)."""
+    def lab(color):
+        r, g, u = ((v / 255 / 12.92) if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in color)
+        l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * u) ** (1 / 3)
+        m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * u) ** (1 / 3)
+        s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * u) ** (1 / 3)
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+    return sum((x - y) ** 2 for x, y in zip(lab(a), lab(b))) ** 0.5
+
+
+def fediverse(mine, theirs):
+    return FEDIVERSE_OTHER if min(distance(FEDIVERSE, mine), distance(FEDIVERSE, theirs)) < APART else FEDIVERSE
+
+
 def is_dark(key, dark):
     return version(find(key), dark)[1]
 
@@ -118,20 +137,28 @@ def is_dark(key, dark):
 def named(key, dark):
     """What style.css calls @lc_…, for the chosen combination."""
     t = tones(key, dark)
+    grounds = [rgb(BLAU[n][dark]) for n in ("lc_ground", "lc_side", "lc_raised")] if t is None else t["grounds"]
+    there = fediverse(*(rgb(BLAU[n][dark]) for n in ("lc_mine", "lc_theirs"))) if t is None else fediverse(t["mine"], t["theirs"])
+    there = {"lc_fedi": hexa(there), "lc_fedi_text": hexa(readable(there, grounds))}
     if t is None:
-        return {name: pair[dark] for name, pair in BLAU.items()}
+        return {**{name: pair[dark] for name, pair in BLAU.items()}, **there}
     colors = {"ground": "ground", "side": "side", "text": "text", "mine": "mine", "on_mine": "on_mine", "on_mine_quiet": "on_mine",
               "theirs": "theirs", "on_theirs": "text", "suggestion": "theirs", "accent": "accent", "action": "accent", "pill": "mine",
               "read": "read", "pinned": "accent", "unread": "accent", "quiet": "quiet", "quiet_always": "quiet", "grey": "quiet",
               "tool": "quiet", "pin_name": "text", "empty": "quiet", "placeholder": "quiet", "field": "ground", "raised": "dialog", "red": "red"}
-    return {f"lc_{name}": hexa(t[value]) for name, value in colors.items()}
+    return {**{f"lc_{name}": hexa(t[value]) for name, value in colors.items()}, **there}
 
 
 def css(key, dark, variables=True):
     """The colours as CSS: style.css's names, and outside of Blau also libadwaita's (dialogs, menus, switches, selection)."""
     out = [f"@define-color {name} {value};" for name, value in named(key, dark).items()]
     t = tones(key, dark)
-    if t is not None:
+    if t is None:            # the buttons in LiChat's blue too, not in the system's accent colour (Michelle 27.12.: white on Ubuntu's orange is 3.4)
+        theme = {"accent_color": BLAU["lc_action"][dark], "accent_bg_color": BLAU["lc_mine"][dark], "accent_fg_color": BLAU["lc_on_mine"][dark]}
+        out += [f"@define-color {name} {value};" for name, value in theme.items()]
+        if variables:
+            out.append(":root { " + " ".join(f"--{n.replace('_', '-')}: {v};" for n, v in theme.items()) + " }")
+    else:
         theme = {"accent_color": "accent", "accent_bg_color": "mine", "accent_fg_color": "on_mine", "window_bg_color": "ground",
                  "window_fg_color": "text", "view_bg_color": "ground", "view_fg_color": "text", "headerbar_bg_color": "side",
                  "headerbar_fg_color": "text", "dialog_bg_color": "dialog", "dialog_fg_color": "text", "popover_bg_color": "dialog",

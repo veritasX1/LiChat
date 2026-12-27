@@ -1,0 +1,2117 @@
+{
+ "hinweis": "Fediverse, App-Seite (a18c028c, docs/FEDIVERSE-SCHNITTSTELLE.md): beide Apps lesen diese Datei. gespraeche: Schritte nacheinander (Pakete der Brücke, und fedi_* von einem eigenen Gerät), dann genau diese Gespräche; bei jede_reihenfolge für jede Reihenfolge der Schritte, Nachrichten dann nach Zeit verglichen. Graue Zeilen zählen nicht mit, fehlende Felder heißen: nicht vorhanden. antwort ist der gezeigte Text der beantworteten Nachricht. bezug: worauf sich eine neue Nachricht bezieht, die Nachrichten in der Reihenfolge ihrer Ankunft. Ein Zitat gibt es nur, wenn sich die Nachricht nicht auf die unmittelbar davor stehende bezieht (Systemzeilen und bei mir gelöschte zählen nicht).",
+ "gespraeche": [
+  {
+   "name": "erste Nachricht ist eine Anfrage",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "Hallo"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "dieselbe Nachricht zweimal",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "Hallo"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ich habe geschrieben: keine Anfrage",
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 90,
+     "text": "Guten Tag"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo",
+     "antwort_mid": "abababababababab"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "Guten Tag",
+       "status": "gesendet"
+      },
+      {
+       "von": "sie",
+       "text": "Hallo"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ich habe auf einem anderen Gerät geantwortet: Anfrage erledigt",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    },
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 110,
+     "text": "Guten Tag"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "Hallo"
+      },
+      {
+       "von": "ich",
+       "text": "Guten Tag",
+       "status": "gesendet"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "auf dem anderen Gerät angenommen",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    },
+    {
+     "t": "fedi_gespraech",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "stand": "angenommen"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "Hallo"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "auf dem anderen Gerät abgelehnt",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    },
+    {
+     "t": "fedi_gespraech",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "stand": "abgelehnt"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "bearbeitet, in jeder Reihenfolge",
+   "jede_reihenfolge": true,
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "geaendert",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 200,
+     "text": "zwei"
+    },
+    {
+     "t": "geaendert",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 300,
+     "text": "drei"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "drei",
+       "bearbeitet": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gleiche Sekunde: die später angekommene gilt",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "geaendert",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "zwei"
+    },
+    {
+     "t": "geaendert",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "drei"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "drei",
+       "bearbeitet": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Bearbeitung ohne Änderung ist keine",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "geaendert",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 200,
+     "text": "eins"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "eins"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Bearbeitung bringt Inhaltswarnung und nimmt Anhang",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "eins",
+     "anhaenge": [
+      {
+       "art": "bild",
+       "url": "https://b.example/1.png",
+       "alt": "See"
+      }
+     ]
+    },
+    {
+     "t": "geaendert",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 200,
+     "text": "eins",
+     "hinweis": "Vorsicht"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "eins",
+       "hinweis": "Vorsicht",
+       "bearbeitet": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gelöscht, danach zählt keine Bearbeitung",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "eins",
+     "hinweis": "Vorsicht"
+    },
+    {
+     "t": "geloescht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "id": "https://b.example/notes/1"
+    },
+    {
+     "t": "geaendert",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 200,
+     "text": "zwei"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "",
+       "geloescht": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gelöscht, unbekannt: verwerfen",
+   "schritte": [
+    {
+     "t": "geloescht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "id": "https://b.example/notes/1"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/2",
+     "at": 100,
+     "text": "zwei"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "zwei"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Löschen und Bearbeiten nur durch dieselbe Person",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "geloescht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max2",
+     "id": "https://b.example/notes/1"
+    },
+    {
+     "t": "geaendert",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max2",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 200,
+     "text": "böse"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "eins"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Zustellung, in jeder Reihenfolge",
+   "jede_reihenfolge": true,
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "zustellung",
+     "id": "abababababababab",
+     "stand": "zugestellt"
+    },
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "cdcdcdcdcdcdcdcd",
+     "at": 110,
+     "text": "zwei"
+    },
+    {
+     "t": "zustellung",
+     "id": "cdcdcdcdcdcdcdcd",
+     "stand": "gescheitert",
+     "grund": "nicht_erreichbar"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "eins",
+       "status": "zugestellt"
+      },
+      {
+       "von": "ich",
+       "text": "zwei",
+       "status": "fehler",
+       "gescheitert": "nicht_erreichbar"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "zugestellt bleibt zugestellt",
+   "jede_reihenfolge": true,
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "zustellung",
+     "id": "abababababababab",
+     "stand": "zugestellt"
+    },
+    {
+     "t": "zustellung",
+     "id": "abababababababab",
+     "stand": "gescheitert",
+     "grund": "neustart"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "eins",
+       "status": "zugestellt"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "anderes Konto hinter der Adresse",
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 110,
+     "text": "zwei"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max2",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/2",
+     "at": 120,
+     "text": "drei"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/3",
+     "at": 130,
+     "text": "vier"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": true,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "eins",
+       "status": "gesendet"
+      },
+      {
+       "von": "sie",
+       "text": "zwei"
+      }
+     ]
+    },
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max2",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "drei"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Konto weg: Verlauf bleibt, nichts Neues",
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 110,
+     "text": "zwei"
+    },
+    {
+     "t": "konto_weg",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/2",
+     "at": 120,
+     "text": "drei"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": true,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "eins",
+       "status": "gesendet"
+      },
+      {
+       "von": "sie",
+       "text": "zwei"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gelöschtes Gespräch: wieder eine Anfrage",
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "fedi_gespraech",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "stand": "geloescht"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 110,
+     "text": "zwei"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "zwei"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Antwort auf eine Nachricht der anderen Person",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/2",
+     "at": 110,
+     "text": "zwei"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/3",
+     "at": 120,
+     "text": "drei",
+     "antwort_auf": "https://b.example/notes/1"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/4",
+     "at": 130,
+     "text": "vier",
+     "antwort_auf": "https://b.example/notes/99"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "eins"
+      },
+      {
+       "von": "sie",
+       "text": "zwei"
+      },
+      {
+       "von": "sie",
+       "text": "drei",
+       "antwort": "eins"
+      },
+      {
+       "von": "sie",
+       "text": "vier"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Antwort zeigt nur die Inhaltswarnung",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "eins",
+     "hinweis": "Vorsicht"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/2",
+     "at": 110,
+     "text": "zwei"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/3",
+     "at": 120,
+     "text": "drei",
+     "antwort_auf": "https://b.example/notes/1"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "eins",
+       "hinweis": "Vorsicht"
+      },
+      {
+       "von": "sie",
+       "text": "zwei"
+      },
+      {
+       "von": "sie",
+       "text": "drei",
+       "antwort": "Vorsicht"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kein Zitat der unmittelbar vorigen Nachricht",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/2",
+     "at": 110,
+     "text": "zwei",
+     "antwort_auf": "https://b.example/notes/1"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "eins"
+      },
+      {
+       "von": "sie",
+       "text": "zwei"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Antwort auf meine vorletzte Nachricht: mit Zitat",
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "cdcdcdcdcdcdcdcd",
+     "at": 110,
+     "text": "zwei"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 120,
+     "text": "drei",
+     "antwort_mid": "abababababababab"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "eins",
+       "status": "gesendet"
+      },
+      {
+       "von": "ich",
+       "text": "zwei",
+       "status": "gesendet"
+      },
+      {
+       "von": "sie",
+       "text": "drei",
+       "antwort": "eins"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Name bleibt eine Zeile und sieht nie wie eine Adresse aus",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max‮\nMuster@mann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Muster mann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "Hallo"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "nicht mehr als 20 Nachrichten je Anfrage",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 101,
+     "text": "1"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/2",
+     "at": 102,
+     "text": "2"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/3",
+     "at": 103,
+     "text": "3"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/4",
+     "at": 104,
+     "text": "4"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/5",
+     "at": 105,
+     "text": "5"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/6",
+     "at": 106,
+     "text": "6"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/7",
+     "at": 107,
+     "text": "7"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/8",
+     "at": 108,
+     "text": "8"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/9",
+     "at": 109,
+     "text": "9"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/10",
+     "at": 110,
+     "text": "10"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/11",
+     "at": 111,
+     "text": "11"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/12",
+     "at": 112,
+     "text": "12"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/13",
+     "at": 113,
+     "text": "13"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/14",
+     "at": 114,
+     "text": "14"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/15",
+     "at": 115,
+     "text": "15"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/16",
+     "at": 116,
+     "text": "16"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/17",
+     "at": 117,
+     "text": "17"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/18",
+     "at": 118,
+     "text": "18"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/19",
+     "at": 119,
+     "text": "19"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/20",
+     "at": 120,
+     "text": "20"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/21",
+     "at": 121,
+     "text": "21"
+    },
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/22",
+     "at": 122,
+     "text": "22"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "3"
+      },
+      {
+       "von": "sie",
+       "text": "4"
+      },
+      {
+       "von": "sie",
+       "text": "5"
+      },
+      {
+       "von": "sie",
+       "text": "6"
+      },
+      {
+       "von": "sie",
+       "text": "7"
+      },
+      {
+       "von": "sie",
+       "text": "8"
+      },
+      {
+       "von": "sie",
+       "text": "9"
+      },
+      {
+       "von": "sie",
+       "text": "10"
+      },
+      {
+       "von": "sie",
+       "text": "11"
+      },
+      {
+       "von": "sie",
+       "text": "12"
+      },
+      {
+       "von": "sie",
+       "text": "13"
+      },
+      {
+       "von": "sie",
+       "text": "14"
+      },
+      {
+       "von": "sie",
+       "text": "15"
+      },
+      {
+       "von": "sie",
+       "text": "16"
+      },
+      {
+       "von": "sie",
+       "text": "17"
+      },
+      {
+       "von": "sie",
+       "text": "18"
+      },
+      {
+       "von": "sie",
+       "text": "19"
+      },
+      {
+       "von": "sie",
+       "text": "20"
+      },
+      {
+       "von": "sie",
+       "text": "21"
+      },
+      {
+       "von": "sie",
+       "text": "22"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "nur brauchbare Anhänge",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "",
+     "anhaenge": [
+      {
+       "art": "bild",
+       "url": "https://b.example/1.png",
+       "alt": "See"
+      },
+      {
+       "art": "neu",
+       "url": "https://b.example/2"
+      },
+      {
+       "art": "bild",
+       "url": "http://b.example/3"
+      },
+      {
+       "art": "bild",
+       "url": "https://bank.example@b.example/4"
+      },
+      "x"
+     ]
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": true,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "",
+       "anhaenge": [
+        {
+         "art": "bild",
+         "url": "https://b.example/1.png",
+         "alt": "See"
+        },
+        {
+         "art": "datei",
+         "url": "https://b.example/2",
+         "alt": ""
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "erneut gesendet: ersetzt die alte",
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "zustellung",
+     "id": "abababababababab",
+     "stand": "gescheitert",
+     "grund": "neustart"
+    },
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "cdcdcdcdcdcdcdcd",
+     "at": 200,
+     "text": "eins",
+     "ersetzt": "abababababababab"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "eins",
+       "status": "gesendet"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "erneut gesendet: der Bescheid zur alten kommt zu spät",
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "cdcdcdcdcdcdcdcd",
+     "at": 200,
+     "text": "eins",
+     "ersetzt": "abababababababab"
+    },
+    {
+     "t": "zustellung",
+     "id": "abababababababab",
+     "stand": "gescheitert",
+     "grund": "neustart"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "eins",
+       "status": "gesendet"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "erneut gesendet: eine zugestellte bleibt",
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins"
+    },
+    {
+     "t": "zustellung",
+     "id": "abababababababab",
+     "stand": "zugestellt"
+    },
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "cdcdcdcdcdcdcdcd",
+     "at": 200,
+     "text": "zwei",
+     "ersetzt": "abababababababab"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "eins",
+       "status": "zugestellt"
+      },
+      {
+       "von": "ich",
+       "text": "zwei",
+       "status": "gesendet"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ersetzt trifft nie eine Nachricht der anderen Person",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    },
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "cdcdcdcdcdcdcdcd",
+     "at": 200,
+     "text": "zwei",
+     "ersetzt": "ae50b1e3eeb414ad"
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "sie",
+       "text": "Hallo"
+      },
+      {
+       "von": "ich",
+       "text": "zwei",
+       "status": "gesendet"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ersetzt nennt eine unbekannte oder unbrauchbare Kennung",
+   "schritte": [
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "abababababababab",
+     "at": 100,
+     "text": "eins",
+     "ersetzt": "efefefefefefefef"
+    },
+    {
+     "t": "fedi_gesendet",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "mid": "cdcdcdcdcdcdcdcd",
+     "at": 200,
+     "text": "zwei",
+     "ersetzt": 5
+    }
+   ],
+   "ergebnis": [
+    {
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "anfrage": false,
+     "weg": false,
+     "nachrichten": [
+      {
+       "von": "ich",
+       "text": "eins",
+       "status": "gesendet"
+      },
+      {
+       "von": "ich",
+       "text": "zwei",
+       "status": "gesendet"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "unbrauchbar: Zeit als Text",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": "gestern",
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: Zeit als Wahrheitswert",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": true,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: Zeit negativ",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": -1,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: Text ist eine Zahl",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": 5
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: Kennung leer",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: Kennung zu lang",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: Konto ohne https",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "http://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: Konto mit fremdem Server davor",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max@b.example",
+     "wer": "https://bank.example@b.example/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: keine Adresse",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "max",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: Leerzeichen in der Adresse",
+   "schritte": [
+    {
+     "t": "nachricht",
+     "adresse": "ma x@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  },
+  {
+   "name": "unbrauchbar: unbekannte Art",
+   "schritte": [
+    {
+     "t": "neu",
+     "adresse": "max@b.example",
+     "wer": "https://b.example/users/max",
+     "name": "Max Mustermann",
+     "id": "https://b.example/notes/1",
+     "at": 100,
+     "text": "Hallo"
+    }
+   ],
+   "ergebnis": []
+  }
+ ],
+ "mids": [
+  {
+   "wer": "https://b.example/users/max",
+   "id": "https://b.example/notes/1",
+   "mid": "ae50b1e3eeb414ad"
+  },
+  {
+   "wer": "https://ü.example/x",
+   "id": "https://ü.example/ö",
+   "mid": "b2f52d0a97d83d7e"
+  }
+ ],
+ "adressen": [
+  {
+   "getippt": " @Max@B.example ",
+   "adresse": "max@b.example"
+  },
+  {
+   "getippt": "max@b.example",
+   "adresse": "max@b.example"
+  },
+  {
+   "getippt": "max_m.1-x@social.b.example",
+   "adresse": "max_m.1-x@social.b.example"
+  },
+  {
+   "getippt": "max",
+   "adresse": null
+  },
+  {
+   "getippt": "max@",
+   "adresse": null
+  },
+  {
+   "getippt": "@max",
+   "adresse": null
+  },
+  {
+   "getippt": "max@localhost",
+   "adresse": null
+  },
+  {
+   "getippt": "max@b.example/x",
+   "adresse": null
+  },
+  {
+   "getippt": "a@b@c.example",
+   "adresse": null
+  },
+  {
+   "getippt": "ma x@b.example",
+   "adresse": null
+  },
+  {
+   "getippt": "",
+   "adresse": null
+  }
+ ],
+ "gesperrt": [
+  {
+   "gesperrt": [
+    "max@b.example"
+   ],
+   "adresse": "max@b.example",
+   "wer": "https://b.example/users/max",
+   "trifft": true
+  },
+  {
+   "gesperrt": [
+    "max@b.example"
+   ],
+   "adresse": "moritz@b.example",
+   "wer": "https://b.example/users/moritz",
+   "trifft": false
+  },
+  {
+   "gesperrt": [
+    "b.example"
+   ],
+   "adresse": "x@sub.b.example",
+   "wer": "https://sub.b.example/x",
+   "trifft": true
+  },
+  {
+   "gesperrt": [
+    "b.example"
+   ],
+   "adresse": "x@xb.example",
+   "wer": "https://xb.example/x",
+   "trifft": false
+  },
+  {
+   "gesperrt": [
+    "b.example"
+   ],
+   "adresse": "y@firma.example",
+   "wer": "https://social.b.example/y",
+   "trifft": true
+  },
+  {
+   "gesperrt": [],
+   "adresse": "max@b.example",
+   "wer": "https://b.example/users/max",
+   "trifft": false
+  }
+ ],
+ "bezug": [
+  {
+   "name": "leeres Gespräch",
+   "nachrichten": [],
+   "bezug": {}
+  },
+  {
+   "name": "letzte von der anderen Person",
+   "nachrichten": [
+    {
+     "von": "ich",
+     "mid": "abababababababab",
+     "at": 100,
+     "status": "zugestellt"
+    },
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 110
+    }
+   ],
+   "bezug": {
+    "antwort_auf": "https://b.example/notes/1"
+   }
+  },
+  {
+   "name": "letzte von mir, gesendet",
+   "nachrichten": [
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 100
+    },
+    {
+     "von": "ich",
+     "mid": "abababababababab",
+     "at": 110,
+     "status": "gesendet"
+    }
+   ],
+   "bezug": {
+    "antwort_mid": "abababababababab"
+   }
+  },
+  {
+   "name": "letzte von mir, zugestellt",
+   "nachrichten": [
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 100
+    },
+    {
+     "von": "ich",
+     "mid": "abababababababab",
+     "at": 110,
+     "status": "zugestellt"
+    }
+   ],
+   "bezug": {
+    "antwort_mid": "abababababababab"
+   }
+  },
+  {
+   "name": "gescheiterte und wartende zählen nicht",
+   "nachrichten": [
+    {
+     "von": "ich",
+     "mid": "abababababababab",
+     "at": 100,
+     "status": "zugestellt"
+    },
+    {
+     "von": "ich",
+     "mid": "cdcdcdcdcdcdcdcd",
+     "at": 110,
+     "status": "fehler"
+    },
+    {
+     "von": "ich",
+     "mid": "efefefefefefefef",
+     "at": 120,
+     "status": "wartet"
+    }
+   ],
+   "bezug": {
+    "antwort_mid": "abababababababab"
+   }
+  },
+  {
+   "name": "gelöschte zählen nicht",
+   "nachrichten": [
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 100
+    },
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/2",
+     "at": 110,
+     "zurueckgerufen": true
+    }
+   ],
+   "bezug": {
+    "antwort_auf": "https://b.example/notes/1"
+   }
+  },
+  {
+   "name": "Systemzeilen zählen nicht",
+   "nachrichten": [
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 100
+    },
+    {
+     "system": true,
+     "at": 120
+    }
+   ],
+   "bezug": {
+    "antwort_auf": "https://b.example/notes/1"
+   }
+  },
+  {
+   "name": "nach der Zeit, nicht nach der Ankunft",
+   "nachrichten": [
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/2",
+     "at": 200
+    },
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 100
+    }
+   ],
+   "bezug": {
+    "antwort_auf": "https://b.example/notes/2"
+   }
+  },
+  {
+   "name": "gleiche Sekunde: die später angekommene",
+   "nachrichten": [
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 100
+    },
+    {
+     "von": "ich",
+     "mid": "abababababababab",
+     "at": 100,
+     "status": "gesendet"
+    }
+   ],
+   "bezug": {
+    "antwort_mid": "abababababababab"
+   }
+  },
+  {
+   "name": "nur gescheiterte: kein Bezug",
+   "nachrichten": [
+    {
+     "von": "ich",
+     "mid": "abababababababab",
+     "at": 100,
+     "status": "fehler"
+    }
+   ],
+   "bezug": {}
+  },
+  {
+   "name": "später hinausgegangen als die letzte von der anderen Person (raus_um): meine",
+   "nachrichten": [
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 110
+    },
+    {
+     "von": "ich",
+     "mid": "abababababababab",
+     "at": 100,
+     "raus_um": 120,
+     "status": "gesendet"
+    },
+    {
+     "von": "ich",
+     "mid": "cdcdcdcdcdcdcdcd",
+     "at": 101,
+     "status": "wartet"
+    }
+   ],
+   "bezug": {
+    "antwort_mid": "abababababababab"
+   }
+  }
+ ]
+}

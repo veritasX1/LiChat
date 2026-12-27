@@ -26,7 +26,7 @@ import gi  # noqa: E402
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
-from gi.repository import Adw, Gdk, GLib, Graphene, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gtk  # noqa: E402
 
 from lichat import app as app_module  # noqa: E402
 from lichat.account import Account  # noqa: E402
@@ -158,6 +158,28 @@ def main():
     settle(0.3)
     assert "Super, bis dann 🙂" in texts(window.bubbles)
     shot(window, "03-gespraech.png")
+
+    # It is open, but another window is in front: a notification – gone as soon as LiChat is in front again (Michelle 27.12.)
+    program, gone, front = window.get_application(), [], [False]
+    real_withdraw = program.withdraw_notification
+    program.withdraw_notification = lambda name: (gone.append(name), real_withdraw(name))
+    window.is_active, window.last_notification = lambda: front[0], None
+    front[0] = True
+    GObject.Object.notify(window, "is-active")
+    until(lambda: erika.chats[cid].get("gelesen_mid") == erika.chats[cid]["messages"][-1]["mid"])
+    front[0] = False
+    gone.clear()
+    bernd.send(cid, "Noch etwas")
+    until(lambda: window.last_notification is not None)
+    settle(0.3)
+    assert erika.unread(cid) == 1 and f"lichat-{cid}" not in gone, gone
+    front[0] = True
+    GObject.Object.notify(window, "is-active")
+    until(lambda: erika.unread(cid) == 0)
+    assert f"lichat-{cid}" in gone
+    erika.delete_message(cid, erika.chats[cid]["messages"][-1]["mid"])
+    del window.is_active, program.withdraw_notification
+    window.show_conversation()
 
     # Bernd's profile picture arrives end-to-end and shows in the list (our own test picture, never a real photo).
     from PIL import Image
@@ -530,7 +552,7 @@ def main():
 
     # After a restart the conversations are there again (sealed on disk).
     again = Account(window.folder)
-    assert set(again.visible_chats()) == {cid, group} and again.own_group_id() and len(again.chats[cid]["messages"]) == 18  # + Geheim- und Einmal-Bild, „Noch was: Grillkohle?“, Grillen um 7, widerrufen, Neu eins/zwei
+    assert set(again.visible_chats()) == {cid, group} and again.own_group_id() and len(again.chats[cid]["messages"]) == 19  # + „Noch etwas“ (gelöscht), Geheim- und Einmal-Bild, „Noch was: Grillkohle?“, Grillen um 7, widerrufen, Neu eins/zwei
 
     # f0-07: two fingers to the left show every time, letting go hides them; to the right on a bubble answers it.
     window.open_chat(cid)

@@ -523,6 +523,21 @@ class Pictures(Base):
         self.assertEqual(sum("Profilbild" in n.get("problem", "") for n in news), 2)
         self.assertIsNone(bernd.picture("erika"))
 
+    def test_picture_beside_a_conversation_that_is_over(self):
+        """„Rundruf“ and a group I was taken out of have nobody to tell: my picture still changes, and the others see it."""
+        erika, bernd, carla = self.person("erika"), self.person("bernd"), self.person("carla")
+        group, pair = erika.start(["bernd", "carla"], "Gruppe"), bernd.start(["carla"])
+        bernd.fetch()
+        carla.fetch()
+        erika.remove(group, ["bernd"])
+        bernd.fetch()
+        self.assertTrue(bernd.chats[group].get("removed"))
+        bernd.calls_open()
+        bernd.set_picture(test_image(self.root / "b.jpg"))
+        carla.fetch()
+        self.assertEqual(carla.profiles["people"]["bernd"], bernd.profiles["me"])
+        self.assertIn(pair, carla.chats)
+
 
 class Attachments(Base):
     """Card 9780f3a0: photos, videos, voice and files end to end – the server only ever sees encrypted bytes."""
@@ -755,6 +770,30 @@ class Ticks(Base):
         self.assertEqual([n["text"] for n in bernd.fetch() if "text" in n], ["Erstens", "Datei: Liste.txt: Zweitens"])
         self.assertEqual([erika.tick(cid, m)[0] for m in erika.chats[cid]["messages"][-3:]], ["fehler", "gesendet", "gesendet"])
         self.assertEqual(erika.resend_failed(), 0)
+
+    def test_resend_now_although_the_connection_stands(self):
+        """Only the sending failed (Michelle 27.12.): again at once, then after 15 s, 1, 5 and 15 minutes; a new failure starts anew."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        token, start, tried = erika.server.token, int(time.time()), []
+        erika.server.token = "falsch"
+        with self.assertRaises(LiChatError):
+            erika.send(cid, "Erstens")
+        real = erika.resend_failed
+        erika.resend_failed = lambda now=None, changed=None: (tried.append(now - start), real(now))[1]
+        for second in range(0, 4000, 5):
+            erika.resend_now(start + second)
+        self.assertEqual(tried, [0, 15, 75, 375, 1275])
+        with self.assertRaises(LiChatError):
+            erika.send(cid, "Zweitens")
+        erika.resend_now(start + 4000)
+        self.assertEqual(tried[-1], 4000)
+        erika.server.token = token
+        self.assertEqual(erika.resend_now(start + 4005), 0)
+        self.assertEqual(erika.resend_now(start + 4015), 2)
+        self.assertEqual([n["text"] for n in bernd.fetch() if "text" in n], ["Erstens", "Zweitens"])
+        self.assertEqual(erika.resend_now(start + 9000), 0)
 
     def _offline(self, account):
         """The server is out of reach for [account]; the returned function brings it back."""

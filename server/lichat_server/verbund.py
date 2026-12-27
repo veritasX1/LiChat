@@ -217,12 +217,81 @@ def signature_base(method, path, digest, to, params):
     return (f'"@method": {method}\n"@path": {path}\n"content-digest": {digest}\n"lichat-an": {to}\n"@signature-params": {params}').encode()
 
 
-class Federation:
+class Caller:
+    """Asks other servers: only open addresses, never longer than it may, nothing followed."""
+
+    def __init__(self):
+        self.context = ssl.create_default_context()
+
+    def _connection(self, base, until):
+        connection = CheckedConnection(urllib.parse.urlsplit(base).hostname, timeout=CONNECT_S, context=self.context)
+        connection.until = until
+        return connection
+
+    def _request(self, base, method, path, body=None, headers=None, limit=MAX_ANSWER, until=None, follow=False):
+        """→ (status, bytes). Never follows a redirect; [follow]: also says where it leads. [until]: time.monotonic() at which it is
+        cut off."""
+        answer, over, ends = self._open(base, method, path, body, headers, until or time.monotonic() + TOTAL_S)
+        try:
+            data = b""
+            while chunk := answer.read1(65536):
+                data += chunk
+                if len(data) > limit:
+                    raise Refused(502)
+            if over.is_set() or answer.length:        # cut off, or not all of it came: that is no answer
+                raise Unreachable("unvollständig")
+            return (answer.status, data, answer.headers.get("Location")) if follow else (answer.status, data)
+        except (OSError, http.client.HTTPException) as error:
+            raise Unreachable(type(error).__name__) from error
+        finally:
+            for end in ends:
+                end()
+
+    def _open(self, base, method, path, body, headers, until, slowest=None):
+        """→ (answer with nothing read yet, event: cut off, what ends it). [slowest]: once it answers, it gets as long as what it sends
+        needs at that many bytes per second."""
+        connection = self._connection(base, until)
+        over, line = threading.Event(), []
+
+        def cut_off():
+            over.set()
+            try:
+                socket.socket.shutdown(line[0] if line else connection.sock, socket.SHUT_RDWR)        # past the TLS part: that one is in use right now
+            except (OSError, TypeError):
+                pass
+
+        def timer(seconds):
+            end = threading.Timer(max(0, seconds), cut_off)         # however slowly it trickles in
+            end.daemon = True
+            end.start()
+            return end
+        end = timer(until - time.monotonic())
+        try:
+            connection.connect()
+            line.append(connection.sock)            # with „Connection: close“ http.client forgets it while the answer is still coming in
+            if over.is_set():                       # while there was nothing to cut off yet
+                raise Unreachable("zu langsam")
+            connection.request(method, path, body=body, headers={"Accept": "application/json", "User-Agent": "LiChat", **(headers or {})})
+            answer = connection.getresponse()
+            if slowest and answer.status == 200:
+                end.cancel()
+                end = timer(TOTAL_S + (answer.length or 0) / slowest)
+            return answer, over, [connection.close, answer.close, end.cancel]
+        except BaseException as error:
+            end.cancel()
+            connection.close()
+            if isinstance(error, (OSError, http.client.HTTPException)):
+                raise Unreachable(type(error).__name__) from error
+            raise
+
+
+class Federation(Caller):
     """[mode]: "alle" – every server but the [blocked] ones; "liste" – only those on [allowed]. [places]: for test servers only –
     {address: base URL}, there without https and on any address."""
 
     def __init__(self, store, home, mode, allowed=(), blocked=(), places=None, clock=time.time):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        super().__init__()
         self.store, self.home, self.mode, self.clock = store, home, mode, clock
         self.allowed, self.blocked, self.places = set(allowed), set(blocked), dict(places or {})
         self.secret = store.server_key()
@@ -230,7 +299,6 @@ class Federation:
         self.public_key = base64.b64encode(self.key.public_key().public_bytes_raw()).decode()
         self.nonces, self.nonce_lock = {}, threading.Lock()
         self.asking, self.heard, self.loading = Places(ASKING, ASKING_EACH), Places(HEARD, 1), Places(LOADING, LOADING_EACH)
-        self.context = ssl.create_default_context()
         self.outbox = Outbox(self)
 
     @classmethod
@@ -265,65 +333,11 @@ class Federation:
 
     # ---------------------------------------------------------------------------------------------- asking others
 
-    def _request(self, base, method, path, body=None, headers=None, limit=MAX_ANSWER, until=None):
-        """→ (status, bytes). Never follows a redirect. [until]: time.monotonic() at which it is cut off."""
-        answer, over, ends = self._open(base, method, path, body, headers, until or time.monotonic() + TOTAL_S)
-        try:
-            data = b""
-            while chunk := answer.read1(65536):
-                data += chunk
-                if len(data) > limit:
-                    raise Refused(502)
-            if over.is_set() or answer.length:        # cut off, or not all of it came: that is no answer
-                raise Unreachable("unvollständig")
-            return answer.status, data
-        except (OSError, http.client.HTTPException) as error:
-            raise Unreachable(type(error).__name__) from error
-        finally:
-            for end in ends:
-                end()
-
-    def _open(self, base, method, path, body, headers, until, slowest=None):
-        """→ (answer with nothing read yet, event: cut off, what ends it). [slowest]: once it answers, it gets as long as what it sends
-        needs at that many bytes per second."""
-        url = urllib.parse.urlsplit(base)
+    def _connection(self, base, until):
         if base in self.places.values():
-            connection = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=CONNECT_S)
-        else:
-            connection = CheckedConnection(url.hostname, timeout=CONNECT_S, context=self.context)
-            connection.until = until
-        over, line = threading.Event(), []
-
-        def cut_off():
-            over.set()
-            try:
-                socket.socket.shutdown(line[0] if line else connection.sock, socket.SHUT_RDWR)        # past the TLS part: that one is in use right now
-            except (OSError, TypeError):
-                pass
-
-        def timer(seconds):
-            end = threading.Timer(max(0, seconds), cut_off)         # however slowly it trickles in
-            end.daemon = True
-            end.start()
-            return end
-        end = timer(until - time.monotonic())
-        try:
-            connection.connect()
-            line.append(connection.sock)            # with „Connection: close“ http.client forgets it while the answer is still coming in
-            if over.is_set():                       # while there was nothing to cut off yet
-                raise Unreachable("zu langsam")
-            connection.request(method, path, body=body, headers={"Accept": "application/json", "User-Agent": "LiChat", **(headers or {})})
-            answer = connection.getresponse()
-            if slowest and answer.status == 200:
-                end.cancel()
-                end = timer(TOTAL_S + (answer.length or 0) / slowest)
-            return answer, over, [connection.close, answer.close, end.cancel]
-        except BaseException as error:
-            end.cancel()
-            connection.close()
-            if isinstance(error, (OSError, http.client.HTTPException)):
-                raise Unreachable(type(error).__name__) from error
-            raise
+            url = urllib.parse.urlsplit(base)
+            return http.client.HTTPConnection(url.hostname, url.port or 80, timeout=CONNECT_S)
+        return super()._connection(base, until)
 
     def _small(self, base, path, until):
         status, data = self._request(base, "GET", path, limit=MAX_SMALL, until=until)

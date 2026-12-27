@@ -62,7 +62,7 @@ fun LookScreen(appearance: String, colorsId: String, darkWanted: Boolean, onAppe
     val found = remember(query) { query.trim().let { q -> if (q.isEmpty()) schemes.more else schemes.more.filter { it.name.contains(q, ignoreCase = true) } } }
     val whole: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             Row(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onBack)
                 .semantics(mergeDescendants = true) { contentDescription = "Zurück zu Einstellungen" }.heightIn(min = 44.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphIcon(Glyph.Back, colors.accent, 24.dp)

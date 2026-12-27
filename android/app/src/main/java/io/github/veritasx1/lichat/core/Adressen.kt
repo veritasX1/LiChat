@@ -86,6 +86,8 @@ class Addresses internal constructor(private val a: Account) {
             synchronized(a.lock) { if (others != a.profiles.optBoolean("verbund")) { a.profiles.put("verbund", others); a.save() } }
             val status = about.optInt("status") == 1
             synchronized(a.lock) { if (status != a.profiles.optBoolean("status_server")) { a.profiles.put("status_server", status); a.save() } }
+            val fediverse = about.optInt("fediverse") == 1
+            synchronized(a.lock) { if (fediverse != a.profiles.optBoolean("fedi_server")) { a.profiles.put("fedi_server", fediverse); a.save() } }
             asked = now
             if (address != null && Regex("[a-z0-9.-]{3,253}").matches(address)) synchronized(a.lock) {
                 val home = home

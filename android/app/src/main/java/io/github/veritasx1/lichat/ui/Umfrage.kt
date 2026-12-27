@@ -39,7 +39,7 @@ import org.json.JSONObject
 class PollActions(val me: String = "", val name: (String) -> String = { it }, val result: (JSONObject) -> Map<String, List<Int>> = { Umfrage.result(it) },
                   val onVote: ((List<Int>) -> Unit)? = null, val onOpen: (() -> Unit)? = null)
 
-private fun votes(count: Int) = when (count) { 0 -> "Noch keine Stimmen"; 1 -> "1 Person hat abgestimmt"; else -> "$count Personen haben abgestimmt" }
+private fun votes(count: Int) = when (count) { 0 -> "Noch keine Stimme"; 1 -> "1 Person hat abgestimmt"; else -> "$count Personen haben abgestimmt" }
 
 /** The question, the answers with their share, how many took part. A tap on an answer chooses it, another takes it back. */
 @Composable
@@ -70,7 +70,9 @@ fun PollBubble(m: JSONObject, poll: JSONObject, mine: Boolean, actions: PollActi
                 role = if (several) Role.Checkbox else Role.RadioButton
                 if (open != null) onClick(if (chosen) "Stimme zurücknehmen" else "Abstimmen") { open(if (chosen) own - k else if (several) (own + k).sorted() else listOf(k)); true }
             }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!ended || chosen) Box(Modifier.size(22.dp).clip(CircleShape).then(if (chosen) Modifier.background(text) else Modifier.border(1.5.dp, quiet, CircleShape)),
+                // square: more than one can be chosen
+                val mark = if (several) RoundedCornerShape(6.dp) else CircleShape
+                if (!ended || chosen) Box(Modifier.size(22.dp).clip(mark).then(if (chosen) Modifier.background(text) else Modifier.border(1.5.dp, quiet, mark)),
                     contentAlignment = Alignment.Center) { if (chosen) GlyphIcon(Glyph.Check, if (mine) colors.mine else colors.theirs, 14.dp) }
                 else Spacer(Modifier.width(22.dp))
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
@@ -95,7 +97,7 @@ fun PollBubble(m: JSONObject, poll: JSONObject, mine: Boolean, actions: PollActi
 private fun PollPage(title: String, left: Pair<String, () -> Unit>?, right: Triple<String, Boolean, () -> Unit>, content: @Composable ColumnScope.() -> Unit) {
     val colors = palette()
     Column(Modifier.liBlattFlaeche().fillMaxSize().background(colors.grouped).clickable(enabled = false) {}.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             left?.let { Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton(it.first, colors.accent, onClick = it.second) } }
             BasicText(title, style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton(right.first, if (right.second) colors.accent else colors.tertiary, 600, enabled = right.second, onClick = right.third) }

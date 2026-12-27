@@ -16,6 +16,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .player import Player
 from . import sticker as core
+from .fedi_view import NOT_HERE as FEDI_NOT
 from .photo_view import is_photo
 
 SIZE = 160              # in the transcript (about 160 pt on the iPhone)
@@ -232,6 +233,28 @@ def spoken(emoji="", name="", pack=""):
 def texture(frame):
     data, width, height, _ms = frame
     return Gdk.MemoryTexture.new(width, height, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(data), width * 4)
+
+
+def reachable(widget):
+    """Whether Tab stops at it or at something in it."""
+    child = widget.get_first_child()
+    while child is not None:
+        if reachable(child):
+            return True
+        child = child.get_next_sibling()
+    return widget.get_focusable()
+
+
+def menu_key(widget, show):
+    """What a right click opens, from the keyboard too: the menu key or Shift+F10 while [widget] or something in it has the focus."""
+    def pressed(controller, key, _code, state):
+        if key != Gdk.KEY_Menu and not (key == Gdk.KEY_F10 and state & Gdk.ModifierType.SHIFT_MASK):
+            return False
+        show(controller)
+        return True
+    keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)      # before the text's own „Kopieren“ menu
+    keys.connect("key-pressed", pressed)
+    widget.add_controller(keys)
 
 
 def hang(popover, widget):
@@ -668,6 +691,7 @@ class StickerUI:
         for gesture in (Gtk.GestureClick(button=3), Gtk.GestureLongPress()):
             gesture.connect("pressed", show)
             widget.add_controller(gesture)
+        menu_key(widget, show)
         widget.show_sticker_menu = show
 
     def pin_sticker(self, sid, on):
@@ -1061,6 +1085,9 @@ class StickerUI:
 
     def on_drop(self, _target, value, _x, _y):
         self.input.remove_css_class("lichat-drop")
+        if self.fedi_here():
+            self.show_notice(FEDI_NOT)
+            return True
         if isinstance(value, Gdk.Texture):          # a picture out of a web page (607207cd)
             self.take_picture(value)
             return True
@@ -1074,6 +1101,10 @@ class StickerUI:
     def on_paste(self, view):
         clipboard = view.get_clipboard()
         formats = clipboard.get_formats()
+        if self.fedi_here() and (formats.contain_gtype(Gdk.FileList) or formats.contain_gtype(Gdk.Texture) and not formats.contain_gtype(GObject.TYPE_STRING)):
+            view.stop_emission_by_name("paste-clipboard")
+            self.show_notice(FEDI_NOT)
+            return
         if not formats.contain_gtype(Gdk.FileList):
             # A picture itself – a screenshot, „Bild kopieren“ in the browser. With text beside it the text is meant.
             if formats.contain_gtype(Gdk.Texture) and not formats.contain_gtype(GObject.TYPE_STRING):

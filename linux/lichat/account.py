@@ -134,6 +134,7 @@ class LiChatError(Exception):
         self.suggestions = list(suggestions or [])
         self.detail = detail
         self.status = status
+        self.grund, self.warten = "", 0          # why, in a word the Fediverse bridge has for it, and seconds to wait (fedi.py)
 
 
 class HistoryBroken(LiChatError):
@@ -182,16 +183,20 @@ def tidy_attachment(info):
             info.pop("vorschau")
 
 
+NO_HOST, NO_TLS, NO_WAY = UNREACHABLE = ("Server nicht gefunden. Besteht eine Internetverbindung?", "Keine sichere Verbindung zum Server möglich.",
+                                         "Keine Verbindung zum Server. LiChat versucht es gleich wieder.")
+
+
 def unreachable(error):
     """No way to the server: one plain sentence per kind – the raw text (public IP, port, own address) never on the
     screen, only as detail (Michelle 8e7a493b)."""
     reason = getattr(error, "reason", error)
     if isinstance(reason, socket.gaierror):
-        text = "Server nicht gefunden. Besteht eine Internetverbindung?"
+        text = NO_HOST
     elif isinstance(reason, ssl.SSLError):
-        text = "Keine sichere Verbindung zum Server möglich."
+        text = NO_TLS
     else:
-        text = "Keine Verbindung zum Server. LiChat versucht es gleich wieder."
+        text = NO_WAY
     return LiChatError(text, detail=repr(reason))
 
 
@@ -439,7 +444,10 @@ class Server:
             except ValueError:
                 answer = {}
             names = [n for n in answer.get("vorschlaege") or [] if isinstance(n, str)][:3]
-            raise said_no(path, str(answer.get("error") or error.reason), error.code, names) from None
+            no = said_no(path, str(answer.get("error") or error.reason), error.code, names)
+            no.grund = answer["grund"] if isinstance(answer.get("grund"), str) else ""
+            no.warten = min(max(answer["warten"], 1), 86400) if type(answer.get("warten")) is int else 60
+            raise no from None
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:     # the last: broken off in the middle
             raise unreachable(error) from None
 
@@ -522,10 +530,12 @@ from .adressen import ELSEWHERE, Addresses, OlderLiChat  # noqa: E402
 from .fern import NOT_READY, OLD_CODE, Elsewhere, far  # noqa: E402
 from .anfragen import Requests  # noqa: E402
 from . import umfrage  # noqa: E402
+from .fedi import HERE as FEDI_HERE, OWN as FEDI_OWN, Fediverse, is_fedi_id, only_lichat  # noqa: E402
 from .status import OWN as STATUS_OWN, SHARED as STATUS_SHARED, STAYS_HERE as STATUS_HERE, Status  # noqa: E402
 
 
-class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
+@only_lichat
+class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
     """An account in [folder]. Use Account.register(…) once, then Account(folder) to open it. [key]: the sealing key
     from the keyring (the app); without it the key file in the folder (lichat-cli)."""
 
@@ -542,6 +552,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         # Held while the state changes (never during a wait at the server): the app's window reads under it too – and a
         # second lichat-cli on the same profile waits for it (Michelle 09.10.: „warten“ + „abholen“ overwrote each other).
         self.lock = ProfileLock(self)
+        self._fedi_telling = threading.Lock()
         self._seen = self._disk_mark()
         self._owe_packages = 0      # welcomes whose key package still has to be replaced
         self._owe_picture = set()   # chats that learn my picture once their roster is known
@@ -862,7 +873,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
 
     def visible_chats(self):
         """The conversations people see (without my devices' own group)."""
-        return {cid: chat for cid, chat in self.chats.items() if not chat.get("intern")}
+        return {cid: chat for cid, chat in self.chats.items() if not chat.get("intern") and not chat.get("anfrage")}      # fedi.py: requests stand apart
 
     def own_group(self):
         """My devices' own group – made when there is a second device and none yet (sync_own_devices keeps it complete)."""
@@ -896,6 +907,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         """A note to my other devices (settings), if I have any."""
         if payload.get("chat") == CALLS:          # only on this device
             return
+        if is_fedi_id(payload.get("chat")):       # the cid may be another one there
+            chat = self.chats[payload["chat"]]
+            if payload.get("key") == "gelesen_mid" and payload.get("value"):
+                self._fedi_tell({"t": "fedi_gelesen", "adresse": chat["adresse"], "wer": chat["wer"], "mid": payload["value"]})
+            return
         cid = self.own_group_id()
         if cid and self.targets(cid):
             self._group_message(cid, payload)
@@ -909,9 +925,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         import zlib
         with self.lock:
             archive = {"chats": {c: {**{k: chat.get(k) for k in ("title", "bild", "stumm")}, "messages": [m for m in chat["messages"] if not m.get("morse")]}
-                                 for c, chat in self.visible_chats().items() if c != CALLS},
+                                 for c, chat in self.visible_chats().items() if c != CALLS and not is_fedi_id(c)},
+                       "fediverse": self._fedi_history(),
                        "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt", "verfrueht", "koppler", "koppler_an",
-                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "adressen", "adresse_vorrat", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu", "anfrage_warten", "ohne_schluessel", "fern_personen", *STATUS_HERE)}}
+                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "adressen", "adresse_vorrat", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu", "anfrage_warten", "ohne_schluessel", "fern_personen", *STATUS_HERE, *FEDI_HERE)}}
         data = zlib.compress(json.dumps(archive, ensure_ascii=False).encode(), 9)
         key, nonce = os.urandom(32), os.urandom(12)
         sealed = nonce + AESGCM(key).encrypt(nonce, data, self.HISTORY_MAGIC)
@@ -966,6 +983,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
                 if m.get("status") == "wartet":
                     m["status"] = "gesendet"       # the other device was still sending it – it does that, not this one
             self._once_each(chat)
+        self._take_fedi_history(archive.get("fediverse"))
         profile = archive.get("profile", {})
         for key, value in profile.items():
             if key in ("people", "names", "kontakte") and isinstance(value, dict):
@@ -1563,7 +1581,9 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         sends = []
         with self.lock:
             self.profiles["me"] = picture or None
-            for cid in self.chats:
+            for cid, chat in self.chats.items():
+                if chat.get("removed"):              # „Rundruf“, or I am no longer in it: nobody there to tell
+                    continue
                 if self._guarded(cid):
                     self._owe_picture.add(cid)       # once the person has decided
                     continue
@@ -1774,11 +1794,13 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         """People I could write to without typing their exact name: contacts, everyone in my conversations, and everyone who
         ever wrote in one of them (also someone taken out of a group since – Michelle 4da136eb)."""
         people = set(self.contacts) | {u for chat in self.visible_chats().values() for u in chat.get("roster", {})} \
-            | {m.get("from") for chat in self.visible_chats().values() for m in chat.get("messages", []) if m.get("from") and not m.get("system")}
+            | {m.get("from") for chat in self.visible_chats().values() for m in chat.get("messages", []) if m.get("from") and not m.get("system") and not is_fedi_id(m["from"])}
         return sorted(people - {self.username, None})
 
     def display(self, username):
         """What people see: „Vorname Nachname“ when that person told us (end to end), else the user name."""
+        if is_fedi_id(username):
+            return username[5:]            # the whole address: their name can be the same as somebody's in LiChat
         if username == self.username:
             mine = self.profiles.get("name") or {}
         else:
@@ -2039,13 +2061,13 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
 
     def can_edit(self, message, now=None):
         now = now or time.time()
-        return (message.get("from") == self.username and bool(message.get("text")) and not message.get("zurueckgerufen") and not message.get("morse")
+        return (message.get("from") == self.username and not message.get("netz") and bool(message.get("text")) and not message.get("zurueckgerufen") and not message.get("morse")
                 and message.get("mid") and not message.get("umfrage") and now - message.get("at", 0) <= EDIT_WINDOW
                 and len(message.get("bearbeitet", [])) < EDIT_MAX)
 
     def can_unsend(self, message, now=None):
         now = now or time.time()
-        return (message.get("from") == self.username and message.get("mid") and not message.get("zurueckgerufen") and not message.get("morse")
+        return (message.get("from") == self.username and not message.get("netz") and message.get("mid") and not message.get("zurueckgerufen") and not message.get("morse")
                 and now - message.get("at", 0) <= UNSEND_WINDOW)
 
     def edit(self, cid, mid, text):
@@ -2070,7 +2092,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
 
     def can_forward(self, message):
         """f044: what the sender protected, a one-time picture or a called-back message is not passed on."""
-        return not (message.get("zurueckgerufen") or message.get("morse") or (message.get("anhang") or {}).get("einmal")
+        return not (message.get("netz") or message.get("zurueckgerufen") or message.get("morse") or (message.get("anhang") or {}).get("einmal")
                     or (message.get("schutz") and message.get("from") != self.username) or message.get("system"))
 
     def forward(self, from_cid, mid, to_cid, changed=None):
@@ -2255,21 +2277,39 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
             payload["antwort"] = message["antwort"]
         return self._deliver(cid, message, payload)
 
+    def _failed(self, now):
+        with self.lock:
+            return sorted(((cid, m) for cid, chat in self.chats.items() if not chat.get("removed") for m in chat["messages"]
+                           if m.get("from") == self.username and m.get("status") == "fehler" and self._may_leave(cid, m) and now - m.get("at", 0) <= RESEND_S),
+                          key=lambda pair: pair[1].get("at", 0))
+
     def resend_failed(self, now=None, changed=None):
         """The connection is back: what failed (my own messages from the last day) goes out again, oldest first."""
         now = int(time.time()) if now is None else now
-        with self.lock:
-            failed = sorted(((cid, m) for cid, chat in self.chats.items() if not chat.get("removed")
-                             for m in chat["messages"]
-                             if m.get("from") == self.username and m.get("status") == "fehler" and self._may_leave(cid, m) and now - m.get("at", 0) <= RESEND_S),
-                            key=lambda pair: pair[1].get("at", 0))
         sent = 0
-        for cid, message in failed:
+        for cid, message in self._failed(now):
             try:
                 sent += self.retry(cid, message["mid"], changed) is not None
             except LiChatError:
                 pass
-        return sent
+        return sent + self.fedi_resend(now, changed)
+
+    RESEND_AFTER = (15, 60, 300, 900)
+    _again = (frozenset(), 0, 0)            # what had failed, how often tried, when next
+
+    def resend_now(self, now=None):
+        """Only the sending failed, the waiting fetch lives on: nobody would try again (Michelle 27.12.). Called every few seconds while
+        connected; tries at once, then after 15 s, 1, 5 and 15 minutes. A message that failed newly starts this anew. As on Android."""
+        now = int(time.time()) if now is None else now
+        waiting = frozenset([m["mid"] for _, m in self._failed(now)] + [mid for _, _, mid in self._fedi_failed(now)])
+        before, tries, due = self._again
+        if not waiting <= before:
+            tries = due = 0
+        if not waiting or tries > len(self.RESEND_AFTER) or now < due:
+            self._again = (waiting, tries, due) if waiting else (waiting, 0, 0)
+            return 0
+        self._again = (waiting, tries + 1, now + (self.RESEND_AFTER + (0,))[tries])
+        return self.resend_failed(now)
 
     # ------------------------------------------------------------------------------------------ delivery state (db70d358)
 
@@ -2588,7 +2628,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         """The chat is on screen: it counts as read up to its last message (on all my devices – card 300129f8), and with
         read receipts on (for this chat – 3c0400ad) the others learn which of their messages were read."""
         self._read_up_to(cid)
-        if not self.receipts_for(cid) or self._guarded(cid):
+        if is_fedi_id(cid) or not self.receipts_for(cid) or self._guarded(cid):
             return
         with self.lock:
             mids = [m["mid"] for m in self.chats[cid]["messages"]
@@ -2780,6 +2820,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
     def known(self, cid):
         """Bekannt: someone in my contacts, or a chat I wrote in myself; else Unbekannt (Apple's filter)."""
         chat = self.chats[cid]
+        if is_fedi_id(cid):
+            return True             # accepted, or begun by me
         others = [u for u in chat.get("roster", {}) if u != self.username]
         return any(u in self.contacts for u in others) or any(m.get("from") == self.username and not m.get("system") for m in chat["messages"])
 
@@ -2801,6 +2843,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
 
     def delete_chat(self, cid):
         self._chat_setting(cid, "geloescht", int(time.time()), tell=False)
+        if self.is_fedi(cid):
+            self._fedi_say(cid, "geloescht")
 
     def delete_message(self, cid, mid):
         with self.lock:
@@ -2855,6 +2899,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         """(state, time) of one of my messages: wartet | unterwegs (waits for another server) | fehler | gesendet | zugestellt | gelesen. In a group „zugestellt“ /
         „gelesen“ once everyone has it; „gelesen“ only while my own read receipts are on (mutual)."""
         state = message.get("status", "gesendet")
+        if message.get("netz"):
+            return state, message.get("status_um", message["at"])
         if message.get("ton_da") and state in ("wartet", "fehler"):
             return "zugestellt", message["ton_da"]           # the other device answered by sound; the network comes later
         if state in ("wartet", "fehler", "geplant"):
@@ -3228,6 +3274,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
     @staticmethod
     def describe(message):
         """One line for the list and notifications: the text, or what the attachment is."""
+        if message.get("hinweis") and not message.get("zurueckgerufen"):
+            return message["hinweis"]              # the text stays covered (fedi.py)
         if message.get("zurueckgerufen"):
             return "Nachricht widerrufen"
         info = message.get("anhang")
@@ -3298,7 +3346,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
     def _follow_ups(self):
         """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
         one that fails stays owed for the next fetch and never costs the news."""
-        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_addresses, self._keep_elsewhere, self._keep_status):
+        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_addresses, self._keep_elsewhere, self._keep_status, self._keep_fedi):
             try:
                 step()
             except (LiChatError, ValueError, OSError):
@@ -3452,6 +3500,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
                 marks.append(hashlib.sha256(str(item["blob"]).encode()).hexdigest()[:32])
                 if marks[-1] in handled:
                     done.append(item["id"])        # kept already, only the acknowledgement got lost
+                    continue
+                if item.get("art") is not None:          # set by my server alone; such an entry is never read as LiChat, nor the other way round
+                    if item["art"] == "fediverse":
+                        news.extend(self._fedi_packet(unb64(item["blob"])))
+                    done.append(item["id"])
                     continue
                 tag = body = b""
                 try:
@@ -3619,6 +3672,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
                 return [{"chat": None, "settings": True}]
             if data.get("t") in STATUS_OWN:
                 return self._own_status(data)
+            if data.get("t") in FEDI_OWN:
+                return self._own_fedi(data)
             if data.get("t") == "gespraech" and data.get("chat") in self.chats and data.get("key") in self.SYNCED_CHAT_KEYS:
                 if data.get("value") is None:
                     self.chats[data["chat"]].pop(data["key"], None)
@@ -3970,5 +4025,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         chat = self.chats[cid]
         if chat.get("title"):
             return chat["title"]
+        if self.is_fedi(cid):
+            return chat["adresse"]
         names = [u for u in chat["roster"] if u != self.username] or [u for u in self.members(cid) if u != self.username]
         return ", ".join(sorted(self.display(u) for u in names)) or "(leer)"

@@ -102,7 +102,7 @@ class PollUI:
 
     def show_votes(self, cid, mid):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_start=16, margin_end=16, margin_top=4, margin_bottom=16)
-        dialog = Adw.Dialog(title="Stimmen", content_width=380, content_height=440)
+        dialog = Adw.Dialog(title="Ergebnis", content_width=380, content_height=440)
         page = Adw.ToolbarView(content=Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True))
         page.add_top_bar(Adw.HeaderBar())
         dialog.set_child(page)

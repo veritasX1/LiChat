@@ -37,6 +37,8 @@ object Hub {
     val changes = MutableStateFlow(0)
     val problem = MutableStateFlow<String?>(null)
     val connected = MutableStateFlow(false)
+    /** Counts up whenever something „Nicht gesendet“ went out by itself. */
+    val sentAgain = MutableStateFlow(0)
     /** The chat on screen right now – no notification for it (Messages does the same). */
     @Volatile var openChat: String? = null
     @Volatile var visible = false
@@ -148,10 +150,10 @@ object Notifications {
 
     /** One notification per conversation (Olaf 2e35e6a3): sender (or group) as the title – no „LiChat“ twice – and gone
      *  as soon as the conversation is read here or on another of my devices. */
-    fun message(context: Context, news: News, who: String = news.from, group: String? = null) {
+    fun message(context: Context, news: News, who: String = news.from, group: String? = null, net: String? = null) {          // [net]: not LiChat's own (a18c028c)
         val chat = news.chat ?: return
         val preview = Settings.preview(context) && !Settings.lock(context)     // locked app: notifications without content
-        val shown = io.github.veritasx1.lichat.core.previewText(news.text)      // no signs, a spoiler stays covered (f009)
+        val shown = if (net != null) news.text else io.github.veritasx1.lichat.core.previewText(news.text)      // no signs, a spoiler stays covered (f009)
         val text = if (preview) (if (news.mention) "hat dich erwähnt: $shown" else shown) else if (news.mention) "Neue Erwähnung" else "Neue Nachricht"
         val list = synchronized(lines) { lines.getOrPut(chat) { mutableListOf() }.also { it.add(Triple(if (preview) who else "", text, System.currentTimeMillis())); while (it.size > 6) it.removeAt(0) }.toList() }
         val builder = Notification.Builder(context, if (news.silent && !news.mention) QUIET else MESSAGES)
@@ -159,6 +161,7 @@ object Notifications {
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(open(context, chat))
+        if (net != null) builder.setSubText(net)          // on the lock screen and without the preview, too
         if (preview) {
             val style = Notification.MessagingStyle(android.app.Person.Builder().setName("Ich").build())
             if (group != null) { style.conversationTitle = group; style.isGroupConversation = true }
@@ -232,7 +235,10 @@ class LiChatService : Service() {
     /** f020: every 15 s whatever was planned and is due goes out („Später senden“) – beside the fetch, never holding it up. */
     private fun planned() {
         while (running) {
-            Hub.account?.let { account -> if (runCatching { account.sendDue() }.getOrDefault(0) > 0) Hub.changed() }
+            Hub.account?.let { account -> 
+                if (runCatching { account.sendDue() }.getOrDefault(0) > 0) Hub.changed()
+                if (Hub.connected.value && runCatching { account.resendNow() }.getOrDefault(0) > 0) { Hub.sentAgain.value++; Hub.changed() }
+            }
             try { Thread.sleep(15_000) } catch (_: InterruptedException) { return }
         }
     }
@@ -308,7 +314,9 @@ class LiChatService : Service() {
             if (Hub.visible && Hub.openChat == item.chat) continue
             if (item.chat != null && account.muted(item.chat) && !item.mention) continue   // muted – but a mention comes through (d54175ed)
             val shown = Settings.notifying(this)
-            if (shown) Notifications.message(this, item, account.display(item.from),
+            // the name was chosen over there: never without the whole address
+            if (shown && account.fedi.isFedi(item.chat)) Notifications.message(this, item, "${account.title(item.chat!!)} (${account.display(item.chat)})", net = io.github.veritasx1.lichat.ui.OPEN_LINE)
+            else if (shown) Notifications.message(this, item, account.display(item.from),
                 item.chat?.let { c -> if (account.others(c).size > 1 || account.chat(c).optString("title").isNotEmpty()) account.title(c) else null })
             if (debuggable) {
                 // Michelle Z5 a: one line per message, without content and names – only to measure the way. When Android

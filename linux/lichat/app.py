@@ -38,14 +38,15 @@ from .calc import suggestion  # noqa: E402
 from .formatting import contact_name, formatted, preview_text  # noqa: E402
 from .ink import InkBubble, seconds_shown  # noqa: E402
 from .photo_view import PhotoUI, in_size, is_photo  # noqa: E402
+from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
 from .umfrage_view import SIGN as POLL_SIGN, PollUI  # noqa: E402
 from .player import NO_SOUND, Player, get_ready  # noqa: E402
 from .recorder import Recorder  # noqa: E402
 from .verlauf import MOST, PAGE, TranscriptUI, frozen, snug  # noqa: E402
 from .status_view import StatusUI  # noqa: E402
-from .sticker_view import StickerUI, hang  # noqa: E402
+from .sticker_view import StickerUI, hang, menu_key, reachable  # noqa: E402
 
-from .account import (CALLS, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, Account, LiChatError,  # noqa: E402
+from .account import (CALLS, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, UNREACHABLE, Account, LiChatError,  # noqa: E402
                       complete_server, emoji_only, find_links, short, unb64)
 from .fern import CodeNeeded  # noqa: E402
 
@@ -205,19 +206,19 @@ class Listener:
 
     def __init__(self, account, on_news, on_error, on_resent=None, seen=lambda: True):
         self.account, self.on_news, self.on_error, self.on_resent, self.seen = account, on_news, on_error, on_resent, seen
-        self.running, self.back, self.waiting = True, threading.Event(), False
+        self.running, self.back, self.waiting, self.connected = True, threading.Event(), False, False
         account.standing = self.back.set        # someone got through while this waits: go on at once
         threading.Thread(target=self.run, daemon=True).start()
 
     def run(self):
-        pause, connected = 2, False
+        pause = 2
         while self.running:
             try:
                 # First without waiting: connected at once, and what was left lying goes out now – not after the server's
                 # 50 s without news (Michelle 27.12.).
-                news = self.account.fetch(wait=WAIT_SECONDS if connected else 0)
+                news = self.account.fetch(wait=WAIT_SECONDS if self.connected else 0)
             except Exception as error:
-                connected = False
+                self.connected = False
                 GLib.idle_add(self.on_error, plainly(error))
                 self.waiting = True
                 self.back.wait(min(pause, self.SEEN_PAUSE) if self.seen() else pause)
@@ -226,10 +227,10 @@ class Listener:
                 pause = min(pause * 2, self.HIDDEN_PAUSE)
                 continue
             pause = 2
-            if not connected:
-                connected = True
+            if not self.connected:
+                self.connected = True
                 # What failed while the server was out of reach goes now – beside the fetch, never holding it up (Android 72c8a716).
-                threading.Thread(target=self.resend, daemon=True).start()
+                threading.Thread(target=self.resend, args=(self.account.resend_failed,), daemon=True).start()
             GLib.idle_add(self.on_news, news)
 
     def soon(self):
@@ -237,9 +238,14 @@ class Listener:
         if self.waiting:
             self.back.set()
 
-    def resend(self):
+    def look_after(self):
+        """Every 15 s: what failed although the connection stands (Michelle 27.12.)."""
+        if self.connected and self.running:
+            threading.Thread(target=self.resend, args=(self.account.resend_now,), daemon=True).start()
+
+    def resend(self, how):
         try:
-            sent = self.account.resend_failed()
+            sent = how()
         except Exception as error:
             plainly(error)
             sent = 0
@@ -413,7 +419,9 @@ class LookCard(Gtk.Button):
         cr.stroke()
         for words, back, fore, right, y in (("Kommst du?", theirs, text, False, 8), ("Ja, gleich!", mine, on_mine, True, 33)):
             layout = area.create_pango_layout(words)
-            layout.set_font_description(Pango.FontDescription("Inter 8"))
+            small = Pango.FontDescription("Inter")
+            small.set_absolute_size(10.7 * Pango.SCALE)          # a picture of fixed size: „Großer Text“ leaves it as it is
+            layout.set_font_description(small)
             wide, tall = layout.get_pixel_size()
             x = w - wide - 24 if right else 8
             plate(x, y, wide + 16, 21, 10)
@@ -565,6 +573,7 @@ class Composer(Gtk.Overlay):
         self.view.insert_action_group("format", actions)
         menu.append_submenu("Format", formats)
         self.extra = menu                 # the window adds „Lautlos senden“ / „Später senden“ (f020/f021)
+        self.plain = False                # the Fediverse knows no formatting (fedi_view.py)
         self.on_tab = None                # the window: Tab takes a suggested result (f028)
         self.view.set_extra_menu(menu)
 
@@ -574,6 +583,8 @@ class Composer(Gtk.Overlay):
 
     def wrap(self, sign):
         """The selection between the signs – or the signs with the cursor between them, ready to type."""
+        if self.plain:
+            return
         bounds = self.buffer.get_selection_bounds()
         if bounds:
             start, end = bounds
@@ -700,7 +711,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -728,7 +739,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         self.in_sight = False
         self.connect("map", lambda *_: (setattr(self, "in_sight", True), self.look_again()))
         self.connect("unmap", lambda *_: setattr(self, "in_sight", False))
-        self.connect("notify::is-active", lambda *_: self.is_active() and self.look_again())
+        self.connect("notify::is-active", lambda *_: self.is_active() and (self.look_again(), self.seen_now()))
         manager = Adw.StyleManager.get_default()
         manager.connect("notify::dark", lambda *_: self.follow_appearance())
         self.follow_appearance()
@@ -1483,6 +1494,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         waiting = Gio.SimpleAction.new("anfragenliste", None)
         waiting.connect("activate", lambda *_: self.show_requests())
         self.add_action(waiting)
+        fediverse = Gio.SimpleAction.new("fediverse", None)
+        fediverse.connect("activate", lambda *_: self.show_fedi())
+        self.add_action(fediverse)
         self.requests_in_menu = False
         # Messages by sound (f0e9923d, 68425a40): offered from the start, only this device can hide it – nothing sounds or listens before a tap there.
         sound = Gio.SimpleAction.new_stateful("koppler", None, GLib.Variant.new_boolean(self.account.sound_on))
@@ -1576,6 +1590,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         self.contact_button.set_create_popup_func(self.fill_contact_menu)
         self.to_line.append(self.contact_button)
         self.pane.append(self.to_line)
+        self.fedi_setup()
         self.to_hairline = Gtk.Box(css_classes=["lichat-hairline"], visible=False)
         self.pane.append(self.to_hairline)
         self.bubbles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_start=16, margin_end=16,
@@ -1759,6 +1774,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
                 overlay.add_overlay(Gtk.Box(css_classes=["lichat-unread"], halign=Gtk.Align.START, valign=Gtk.Align.START))
             cell.append(overlay)
             cell.append(Gtk.Label(label=title, ellipsize=Pango.EllipsizeMode.END, max_width_chars=10, css_classes=["lichat-pin-name"]))
+            if self.account.is_fedi(cid):
+                cell.append(Gtk.Label(label="Fediverse", css_classes=["lichat-fedi-sign"], halign=Gtk.Align.CENTER, tooltip_text=OPEN_LINE))
             button = Gtk.Button(child=cell, css_classes=["flat", "lichat-pin"] + (["lichat-pin-on"] if cid == self.current else []),
                                 tooltip_text=title)
             button.connect("clicked", lambda _b, c=cid: self.open_chat(c))
@@ -1802,6 +1819,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         click = Gtk.GestureClick(button=3)
         click.connect("pressed", show)
         widget.add_controller(click)
+        menu_key(widget, show)
 
     def after_list_change(self, cid):
         if self.current == cid and (self.account.chats[cid].get("geloescht")):
@@ -1902,9 +1920,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
                        else f"{len(typists)} Personen schreiben …")
         return (title, account.picture(others[0]) if len(others) == 1 else account.group_picture(cid),
                 bool(account.unread(cid)) and cid != self.current, when, preview, draft, writing,
-                farben.named(self.settings["farben"], self.wants_dark())["lc_red"], self.has_css_class("lichat-dark"))
+                farben.named(self.settings["farben"], self.wants_dark())["lc_red"], self.has_css_class("lichat-dark"), account.is_fedi(cid))
 
-    def list_row(self, cid, title, picture, unread, when, preview, draft, writing, red, _dark):
+    def list_row(self, cid, title, picture, unread, when, preview, draft, writing, red, _dark, fedi):
         row = Gtk.ListBoxRow()
         row.cid = cid
         box = Gtk.Box(spacing=10, margin_start=8, margin_end=10, margin_top=8, margin_bottom=8)
@@ -1912,7 +1930,12 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         box.append(avatar(title, 40, picture))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, spacing=1)
         head = Gtk.Box()
-        head.append(Gtk.Label(label=title, css_classes=["lichat-name"], xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END))
+        head.append(Gtk.Label(label=title, css_classes=["lichat-name"], xalign=0, hexpand=not fedi, ellipsize=Pango.EllipsizeMode.END))
+        if fedi:            # beside the name: this one is not encrypted (a18c028c)
+            sign = Gtk.Label(label="Fediverse", css_classes=["lichat-fedi-sign"], valign=Gtk.Align.CENTER, tooltip_text=OPEN_LINE)
+            sign.update_property([Gtk.AccessibleProperty.LABEL], [OPEN_LINE])
+            head.append(sign)
+            head.append(Gtk.Box(hexpand=True))
         if when:
             head.append(Gtk.Label(label=when, css_classes=["lichat-time"]))
         text.append(head)
@@ -2053,6 +2076,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         self.offer_sound()
         self.show_question()
         self.switch_draft()
+        self.show_net()
         if self.composing or self.current != self.spoilers_in:
             self.cover_all()         # the conversation is left – everything uncovered in it is covered again (07ecc820)
             self.spoilers_in = None if self.composing else self.current
@@ -2068,6 +2092,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         self.input_line.set_visible(self.composing or self.current is not None)
         if self.composing:
             self.title_box.append(Gtk.Label(label="Neue Nachricht", css_classes=["lichat-title"]))
+            if self.fedi_here():
+                self.fedi_title(None)
             return
         if self.current is None:
             self.bubbles.set_valign(Gtk.Align.CENTER)
@@ -2098,10 +2124,13 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         self.start = min(self.start, max(0, len(listed) - PAGE))     # never fewer than a page
         title = self.account.title(cid)
         self.title_box.append(Gtk.Label(label=title, css_classes=["lichat-title"]))
+        fedi = self.account.is_fedi(cid)
+        if fedi:
+            self.fedi_title(cid)
         others = [u for u in chat["roster"] if u != self.account.username]
         if len(others) > 1:
             self.title_box.append(Gtk.Label(label=f"{len(others) + 1} Personen", css_classes=["lichat-subtitle"]))
-        group = len(others) > 1 or bool(chat.get("title"))     # a chat with a name is a group too (Michelle)
+        group = not fedi and (len(others) > 1 or bool(chat.get("title")))     # a chat with a name is a group too (Michelle)
         previous = None
         # „↑ Zur ersten ungelesenen“ (300129f8): worked out before this view counts as read.
         first = self.account.first_unread(cid) if self.shown_unread_for != cid else None
@@ -2147,13 +2176,11 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         elif self.shown_unread_for != cid or first is None:
             self.first_pill.set_visible(False)
         self.seen[cid] = len(chat["messages"])
-        if self.is_active() and self.get_visible() and self.get_application():
-            self.get_application().withdraw_notification(f"lichat-{cid}")     # read: its notification goes (2e35e6a3)
-        if self.is_active() and self.get_visible():
-            account = self.account
-            self.worker.do(lambda: account.mark_read(cid), lambda *_: self.update_dock())
+        self.seen_now()
         if cid == CALLS:
             self.info.set_visible(False)
+        elif fedi:
+            self.input_line.set_visible(self.account.fedi_can_write(cid))
         elif chat.get("removed"):
             self.input_line.set_visible(False)
             self.info.set_visible(False)
@@ -2173,7 +2200,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
                 face(quoted["from"]) if quoted.get("from") else None, tuple(face(u)[0] for u in m.get("reaktionen") or {}),
                 (face(contact), account.full_name(contact)) if contact else None,
                 account.once_state(m) if (m.get("anhang") or {}).get("einmal") else None,
-                account.tick(cid, m) if mine and not m.get("morse") and not m.get("system") else None)
+                account.tick(cid, m) if mine and not m.get("morse") and not m.get("system") else None,
+                (m.get("mid") in self.fedi_open, account.fedi_can_write(cid)) if m.get("netz") else None)
 
     def tail_blocks(self, cid, chat, listed, group, look):
         """Below the last message: who is typing, what there is to say about this conversation."""
@@ -2196,6 +2224,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         text = None
         if cid == CALLS:
             text = None if listed else f"{CALL_WARNING} Wähle unter „+“, wie du rufen und empfangen willst."
+        elif self.account.is_fedi(cid):
+            text = self.fedi_note(cid)
         elif chat.get("removed"):
             # Taken out of the group: the history stays readable, nothing more can be written.
             text = f"{chat['removed']} hat dich aus dem Gespräch entfernt."
@@ -2214,7 +2244,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         if m.get("zurueckgerufen"):
             # Called back (iOS „Senden widerrufen“): a grey line where the bubble was.
             who = "Du hast" if mine else f"{self.account.display(m['from'])} hat"
-            block.append(Gtk.Label(label=f"{who} eine Nachricht widerrufen.", css_classes=["lichat-unsent"],
+            block.append(Gtk.Label(label="Nachricht gelöscht" if m.get("netz") else f"{who} eine Nachricht widerrufen.", css_classes=["lichat-unsent"],
                                           halign=Gtk.Align.END if mine else Gtk.Align.START))
             return
         if named:
@@ -2237,7 +2267,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         if m.get("weitergeleitet"):
             block.append(Gtk.Label(label="↪ Weitergeleitet", css_classes=["lichat-forwarded"],
                                           halign=Gtk.Align.END if mine else Gtk.Align.START))
-        if m.get("anhang"):
+        if m.get("netz"):
+            piece = self.fedi_bubble(m, mine)
+        elif m.get("anhang"):
             # an album (5749ebd0) or one attachment – the caption under it either way (Michelle: missing under albums)
             piece = self.album_bubble(photos, mine) if photos else self.attachment_bubble(m["anhang"], mine, m)
             if (m.get("text") or "").strip():
@@ -2281,7 +2313,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         stamp = Gtk.Label(label=time.strftime("%H:%M", time.localtime(m["at"])), css_classes=["lichat-peek-time"],
                           valign=Gtk.Align.CENTER, visible=False)
         block.stamp = stamp
-        if m.get("mid") and not m.get("morse"):
+        if m.get("mid") and not m.get("morse") and not m.get("netz"):
             answer = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.HORIZONTAL)
             answer.connect("scroll", lambda c, dx, _dy, msg=m: self.answer_scrolled(c, dx, msg))
             answer.connect("scroll-end", lambda c, msg=m: self.answer_scrolled(c, None, msg))
@@ -2294,6 +2326,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
                 gesture.connect("pressed" if isinstance(gesture, Gtk.GestureClick) else "pressed",
                                 lambda g, *a, msg=m: self.message_menu(cid, msg, g.get_widget()))
                 piece.add_controller(gesture)
+            if not reachable(piece):
+                piece.set_focusable(True)            # a picture or a card without a button: Tab stops here as well, for the menu key
+            menu_key(piece, lambda keys, msg=m: self.message_menu(cid, msg, keys.get_widget()))
             double = Gtk.GestureClick(button=1)          # f038: a double click – the tapbacks, like a double tap on iOS
             double.connect("pressed", lambda g, n, *a, msg=m: n == 2 and self.message_menu(cid, msg, g.get_widget()))
             piece.add_controller(double)
@@ -2406,6 +2441,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
     @locked
     def fill_info(self, button):
         cid = self.current
+        if self.account.is_fedi(cid):
+            self.fedi_info(button)
+            return
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=14, margin_end=14, margin_top=12, margin_bottom=12)
         members = self.account.members(cid)
         group = len(members) > 2 or bool(self.account.chats[cid].get("title"))
@@ -2588,6 +2626,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
 
     def offer_requests(self):
         """The line above the conversations while somebody waits for an answer – no sound, no notification."""
+        self.offer_fedi()
         if self.account.connected and not self.requests_in_menu:
             before = next(i for i in range(self.main_menu.get_n_items())
                           if self.main_menu.get_item_attribute_value(i, "action", None).get_string() == "win.koppler")
@@ -2595,7 +2634,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
             self.main_menu.insert(before + 1, "Anfragen und gesperrte Server …", "win.anfragenliste")
             self.requests_in_menu = True
         self.lookup_action("anfragen").set_state(GLib.Variant.new_boolean(self.account.requests_wanted))
-        count = len(self.account.requests)
+        count = len(self.account.requests) + len(self.fedi_waiting())
         self.requests_button.set_label("1 Anfrage" if count == 1 else f"{count} Anfragen")
         self.requests_button.set_visible(count > 0 and self.filter == "alle")
 
@@ -2613,7 +2652,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
 
         def show(cid=None, error=None):
             dialog.set_body("Diese Personen möchten dir schreiben. Den Namen wählt jeder selbst, verlass dich auf die Adresse darunter. "
-                            "Wer abgelehnt wird, erfährt davon nichts." if account.requests else "")
+                            "Wer abgelehnt wird, erfährt davon nichts." if account.requests or self.fedi_waiting() else "")
             note.set_label(error or "")
             note.set_visible(bool(error))
             self.fill_list()
@@ -2656,7 +2695,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
                     if count > 1:
                         doing(f"Alle {count} von {address} löschen", ["flat"], lambda a=address: account.answer_server(a))
                     doing(f"Keine Anfragen mehr von {address}", ["flat", "lichat-remove"], lambda a=address: account.answer_server(a, True))
-            if not account.requests:
+            self.fedi_request_rows(rows, show)
+            if not account.requests and not self.fedi_waiting():
                 rows.append(Gtk.Label(label="Keine offenen Anfragen", css_classes=["lichat-subtitle"]))
             for address in account.request_blocks:
                 rows.append(Gtk.Label(label=f"Keine Anfragen von {address}", xalign=0, css_classes=["lichat-subtitle"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR))
@@ -2867,6 +2907,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         for gesture, signal in ((Gtk.GestureClick(button=3), "pressed"), (Gtk.GestureLongPress(), "pressed")):
             gesture.connect(signal, show)
             widget.add_controller(gesture)
+        menu_key(widget, show)
 
     def close_contact_menu(self):
         if getattr(self, "contact_button", None) is not None:
@@ -2918,9 +2959,20 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         self.notice.remove_css_class("lichat-notice-info")       # a problem is red again (show_info makes it grey)
         self.notice.set_label(text or "")
         self.notice.set_visible(bool(text))
-        self.notice_in = (self.current, self.composing)
+        self.notice_in, self.notice_at, self.notice_net = (self.current, self.composing), time.monotonic(), text in UNREACHABLE
 
     # ------------------------------------------------------------------------------------------ server work
+
+    def seen_now(self):
+        """The open conversation is before someone's eyes: read, and its notification goes (2e35e6a3) – also when it came in while
+        another window was in front (Michelle 27.12.)."""
+        cid, account = self.current, self.account
+        if cid is None or account is None or cid not in account.chats or self.composing or not (self.is_active() and self.get_visible()):
+            return
+        if self.get_application():
+            self.get_application().withdraw_notification(f"lichat-{cid}")
+        new = account.unread(cid)
+        self.worker.do(lambda: account.mark_read(cid), lambda *_: (self.update_dock(), new and self.fill_list()))
 
     def look_again(self, *_):
         """LiChat was opened or something is sent: a pause after an error ends now, not after up to a minute."""
@@ -2930,6 +2982,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
     def send(self, silent=False, later=None, effect=None):
         """[silent] (f021): without sound for the others; [later] (f020): planned, sent at that time (unix seconds)."""
         self.look_again()
+        if self.fedi_here():
+            self.fedi_send(silent, later, effect)
+            return
         if getattr(self, "sound_bar", None) is not None:
             if silent or later or effect:
                 self.sound_note.set_label("Das geht nur über das Netz. „Fertig“ beendet die Töne.")
@@ -3019,12 +3074,17 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         self.worker.do(job, done)
 
     def resent(self):
+        if self.notice_net:                # „Keine Verbindung“ is over: something went out
+            self.show_notice("")
         self.fill_list()
         self.show_conversation()
         return False
 
+    NOTICE_S = 8
+
     def no_way(self, text):
         self.show_notice(text)
+        self.notice_net = True
         self.offline = not re.search(r"\(\d{3}\)$", text)          # a server that answers is not „kein Netz“
         self.offer_sound()
 
@@ -3039,7 +3099,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         self.sound_offer.set_visible(on)
 
     def fetched(self, news):
-        self.show_notice("")
+        # „Keine Verbindung“ is over at once; anything else stays long enough to be read – a fetch can end right after it appeared
+        if self.notice.get_visible() and (self.notice_net or time.monotonic() - self.notice_at > self.NOTICE_S):
+            self.show_notice("")
         if self.offline:
             self.offline = False
             self.offer_sound()
@@ -3062,10 +3124,14 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         note = Gio.Notification.new("LiChat")
         if self.settings["vorschau"]:
             who = self.account.display(item["from"])     # the display name, not the user name (Michelle)
+            if self.account.is_fedi(item["chat"]):
+                who = f"{self.account.title(item['chat'])} ({who})"        # anybody can call themselves what they like
             shown = preview_text(item["text"])         # no signs, a spoiler stays covered (f009)
             note.set_body(f"{who} hat dich erwähnt: {shown}" if item.get("mention") else f"{who}: {shown}")
         else:
             note.set_body("Neue Erwähnung" if item.get("mention") else "Neue Nachricht")
+        if self.account.is_fedi(item["chat"]):
+            note.set_title(f"LiChat: {OPEN_LINE}")
         note.set_default_action_and_target("app.oeffnen", GLib.Variant.new_string(item["chat"]))
         if item.get("lautlos") and not item.get("mention"):
             note.set_priority(Gio.NotificationPriority.LOW)        # f021: sent „lautlos“ – no sound
@@ -3118,6 +3184,12 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=8, margin_end=8, margin_top=8, margin_bottom=8)
         row = Gtk.Box(spacing=2)
         popover = Gtk.Popover(child=box, has_arrow=True)
+        if message.get("netz"):
+            self.fedi_message_menu(cid, message, box, popover)
+            hang(popover, widget)
+            popover.popup()
+            self.open_menu = popover
+            return
         if message.get("morse"):          # nobody else has it: no answer, no reaction, nothing over the network
             for label, action in (("Kopieren", lambda: self.get_clipboard().set(message["text"])),
                                   ("Löschen", lambda: self.worker.do(lambda: self.account.delete_message(cid, message["mid"]), lambda *_: self.show_conversation()))):
@@ -3241,6 +3313,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
         account = self.account
         if account is not None:
             self.worker.do(account.send_due, lambda sent, _e: sent and (self.fill_list(), self.show_conversation()))
+            if self.listener is not None:
+                self.listener.look_after()
         return True
 
     def later_choices(self, now=None):
@@ -3582,6 +3656,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
 
     def start_reply(self, message):
         """Answering: a line above the input with the quote, ✕ takes it back. It waits with the draft (f004)."""
+        if message.get("netz"):
+            return                 # there, a message always answers the last one
         self.show_reply(message)
         if self.current is not None and not self.composing and message.get("mid"):
             self.account.set_draft_reply(self.current, message["mid"])
@@ -3616,6 +3692,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
             now.connect("clicked", lambda *_: self.worker.do(lambda: self.account.send_planned_now(cid, message["mid"]),
                                                               lambda _r, error: (self.show_notice(error), self.show_conversation())))
             return now
+        if state == "fehler" and message.get("netz"):
+            return self.fedi_failed(cid, message)
         if state == "fehler":
             retry = Gtk.Button(label="Nicht gesendet – klicken zum Wiederholen", css_classes=["flat", "lichat-failed"], halign=Gtk.Align.END)
             retry.connect("clicked", lambda *_: self.retry(cid, message["mid"]))
@@ -3907,7 +3985,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.Application
 
     def show_mic(self):
         recording = getattr(self, "recorded", None) is not None or self.recorder_running()
-        self.mic.set_visible(getattr(self, "sound_bar", None) is None and not recording and not self.input.get_text() and not getattr(self, "staged", None) and not self.composing and self.current not in (None, CALLS))
+        self.mic.set_visible(getattr(self, "sound_bar", None) is None and not recording and not self.input.get_text() and not getattr(self, "staged", None) and not self.composing and self.current not in (None, CALLS) and not self.fedi_here())
         self.input.set_visible(not recording)
         self.record_box.set_visible(recording)
 

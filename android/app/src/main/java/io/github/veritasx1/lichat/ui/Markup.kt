@@ -178,7 +178,7 @@ fun MarkupEditor(bytes: ByteArray, onCancel: () -> Unit, onDone: (ByteArray) -> 
     }
 
     Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.systemBars)) {
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(barHeight(52.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton("Abbrechen", Color.White, onClick = onCancel)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 TextButton("Rückgängig", if (undo.isNotEmpty()) Color.White else Color(0x66FFFFFF)) {

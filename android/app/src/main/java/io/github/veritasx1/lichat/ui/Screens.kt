@@ -142,6 +142,10 @@ fun AppIcon(size: Dp) {
     }
 }
 
+/** A bar at the top grows with the letters, or its text buttons are cut off (Michelle 27.12.). */
+@Composable
+fun barHeight(least: androidx.compose.ui.unit.Dp) = maxOf(least, 22.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 17.sp.toDp() } * 1.3f)
+
 @Composable
 fun TextButton(text: String, color: Color, weight: Int = 400, enabled: Boolean = true, onClick: () -> Unit) {
     BasicText(text, style = style(17f, weight, if (enabled) color else palette().tertiary),
@@ -219,7 +223,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
         account.title(cid).lowercase().contains(q) || messages(account.chat(cid)).any { io.github.veritasx1.lichat.core.describe(it).lowercase().contains(q) }
     }
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.statusBars)) {
-        Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(barHeight(44.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton("Einstellungen", colors.accent, onClick = onSettings)
             Spacer(Modifier.weight(1f))
             TextButton("Filter", colors.accent) { choosingFilter = true }
@@ -245,7 +249,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
                 if (problem != null) BasicText(problem, style = style(13f, 400, colors.red), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             if (filter == "alle" && query.isBlank() && account.status.shown) item { StatusRow(account, version, onStatus, onNewStatus, onHideStatus) }
-            val asking = if (filter == "alle" && query.isBlank()) account.requests.list.size else 0
+            val asking = if (filter == "alle" && query.isBlank()) account.requests.list.size + account.fedi.requests.size else 0
             if (asking > 0) item { RequestsRow(asking, onRequests) }
             if (pinned.isNotEmpty() && query.isBlank()) item {
                 // Pinned as big round pictures, three in a row (206118bf).
@@ -257,7 +261,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
                                 val others = account.others(cid)
                                 Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                                     .combinedClickable(onClick = { onOpen(cid) }, onLongClick = { rowMenu = cid }).padding(vertical = 8.dp)
-                                    .semantics { contentDescription = "$title, angeheftet" + if (account.unread(cid) > 0) ", ungelesen" else "" },
+                                    .semantics { contentDescription = "$title, angeheftet" + (if (account.fedi.isFedi(cid)) ", $OPEN_LINE" else "") + if (account.unread(cid) > 0) ", ungelesen" else "" },
                                     horizontalAlignment = Alignment.CenterHorizontally) {
                                     Box {
                                         Avatar(title, if (others.size == 1) account.picture(others[0]) else account.groupPicture(cid), 72.dp)
@@ -265,6 +269,7 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
                                     }
                                     BasicText(title, style = style(13f, 400, colors.label).copy(textAlign = TextAlign.Center), maxLines = 1,
                                         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp))
+                                    if (account.fedi.isFedi(cid)) FediSign(Modifier.padding(top = 2.dp))
                                 }
                             }
                             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -286,12 +291,19 @@ fun ChatList(account: Account, version: Int, seen: Map<String, Int>, problem: St
                     Box(Modifier.size(10.dp).clip(CircleShape).background(if (account.unread(cid) > 0) colors.accent else Color.Transparent))
                     Spacer(Modifier.width(6.dp))
                     Avatar(title, if (others.size == 1) account.picture(others[0]) else account.groupPicture(cid), 44.dp)
+                    // beside the name – with large letters below it, or nothing would be left of the name
+                    val sign = account.fedi.isFedi(cid)
+                    val below = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            BasicText(title, style = style(17f, 600, colors.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                BasicText(title, style = style(17f, 600, colors.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                if (sign && !below) FediSign(Modifier.padding(horizontal = 6.dp))      // beside the name: this one is not encrypted (a18c028c)
+                            }
                             (gone?.first?.takeIf { it > 1 } ?: last?.optLong("at"))?.let { BasicText(whenShort(it), style = style(15f, 400, colors.secondary)) }
                             GlyphIcon(Glyph.Chevron, colors.tertiary, 14.dp, Modifier.padding(start = 4.dp))
                         }
+                        if (sign && below) FediSign(Modifier.padding(vertical = 3.dp))
                         // Olaf zu 884f7c8a: while someone types, a small blue wave with „schreibt …“ replaces the preview
                         val typists = remember(version, cid, typingClock) { account.typingNow(cid) }
                         LaunchedEffect(typists, typingClock, version) {
@@ -398,7 +410,13 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {},
                replyAsked: String? = null, onReplyTaken: () -> Unit = {},
                onVote: (String, List<Int>) -> Unit = { _, _ -> }, onEndPoll: (String) -> Unit = {}) {         // „Antworten“ in the photo viewer (c9aeff7c)
-    val colors = palette()
+    // The Fediverse (a18c028c): its own colour, only text, and always said that it is not encrypted.
+    val fedi = account.fedi.isFedi(cid)
+    val colors = palette().let { p -> remember(p, fedi) { if (fedi) p.fediverse() else p } }
+    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides colors) {
+    var fediShown by remember(cid) { mutableStateOf(emptySet<String>()) }     // content warnings tapped open, until the conversation is left
+    var fediLink by remember(cid) { mutableStateOf<io.github.veritasx1.lichat.core.FediLink?>(null) }
+    var refused by remember(cid) { mutableStateOf<String?>(null) }
     val calls = cid == io.github.veritasx1.lichat.core.CALLS          // 9794eef5
     var forwarding by remember(cid) { mutableStateOf<JSONObject?>(null) }     // f043: which chat it goes to
     var infoFor by remember(cid) { mutableStateOf<JSONObject?>(null) }        // f057
@@ -428,10 +446,11 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val chat = remember(version, cid) { synchronized(account.lock) { JSONObject(account.chat(cid).toString()) } }
+    val removed = if (fedi) "" else chat.optString("removed")          // there it only says that no group is behind it
     val title = account.title(cid)
     val others = account.others(cid)
     // A group: more than two, or a chat with a name (Michelle: „Gruppentest“ of two had no suggestions, no sender line).
-    val isGroup = others.size > 1 || chat.optString("title").isNotEmpty()
+    val isGroup = !fedi && (others.size > 1 || chat.optString("title").isNotEmpty())
     val question = remember(version, cid) { account.lists.question(cid) }
     val list = messages(chat).filter { question == null || !it.optBoolean("frage") }          // the bar says it: not a second time as a grey line
     // Newest at the bottom and the list anchored there (reverseLayout): the keyboard, a growing input line and a long
@@ -466,6 +485,10 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                     BasicText(title, style = style(11f, 400, colors.label), maxLines = 1)
                     if (!calls) GlyphIcon(Glyph.Chevron, colors.tertiary, 9.dp, Modifier.padding(start = 2.dp))
+                }
+                if (fedi) {          // always there: the whole address, and what this net is
+                    BasicText(chat.getString("adresse"), style = style(11f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 40.dp))
+                    OpenLine()
                 }
             }
         }
@@ -517,7 +540,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 }
             },
             state = listState, reverseLayout = true) {
-            if (typing.isNotEmpty() && chat.optString("removed").isEmpty()) item(key = "tippt") {
+            if (typing.isNotEmpty() && removed.isEmpty()) item(key = "tippt") {
                 val who = typing.joinToString(", ") { account.display(it) }
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).semantics(mergeDescendants = true) { contentDescription = "$who tippt" }) {
                     TypingBubble(group = isGroup, label = typingLabel(typing.map { account.display(it) }))
@@ -525,7 +548,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             }
             if (calls && list.isEmpty()) item { BasicText("Unverschlüsselt: ${io.github.veritasx1.lichat.core.Ruf.WARNING} Wähle unter „+“, wie du rufen und empfangen willst.",
                 style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) }
-            chat.optString("removed").takeIf { it.isNotEmpty() && !calls }?.let { by ->
+            removed.takeIf { it.isNotEmpty() && !calls }?.let { by ->
                 item { BasicText("$by hat dich aus der Unterhaltung entfernt.", style = style(11f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) }
             }
@@ -548,7 +571,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 val mine = m.optString("from") == account.username
                 if (m.optBoolean("zurueckgerufen")) {
                     // Called back (iOS): a grey line where the bubble was – for everyone.
-                    BasicText(if (mine) "Du hast eine Nachricht widerrufen." else "${account.display(m.optString("from"))} hat eine Nachricht widerrufen.",
+                    BasicText(if (fedi) "Nachricht gelöscht" else if (mine) "Du hast eine Nachricht widerrufen." else "${account.display(m.optString("from"))} hat eine Nachricht widerrufen.",
                         style = style(13f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                             textAlign = if (mine) TextAlign.End else TextAlign.Start),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp))
@@ -568,10 +591,10 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                         BasicText("↩ ${if (quoted.optString("from") == account.username) "Du" else account.display(quoted.optString("from"))}" +
                             quoted.optString("gruppe").takeIf { it.isNotEmpty() }?.let { " in „$it“" }.orEmpty() +
-                            ": ${if (quoted.optBoolean("zurueckgerufen")) "Nachricht widerrufen" else quoted.optString("text")}",
+                            ": ${if (quoted.optBoolean("zurueckgerufen")) (if (fedi) "Nachricht gelöscht" else "Nachricht widerrufen") else quoted.optString("text")}",
                             style = style(13f, 400, colors.secondary), maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.fill, RoundedCornerShape(12.dp))
-                                .clickable(enabled = target >= 0) { scope.launch { listState.animateScrollToItem(list.size - 1 - target + (if (chat.optString("removed").isEmpty() || calls) 0 else 1) + (if (typing.isEmpty()) 0 else 1)) } }
+                                .clickable(enabled = target >= 0) { scope.launch { listState.animateScrollToItem(list.size - 1 - target + (if (removed.isEmpty() || calls) 0 else 1) + (if (typing.isEmpty()) 0 else 1)) } }
                                 .padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                 }
@@ -585,23 +608,23 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val started = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                                if (over > 0) { change.consume(); drag = over.coerceIn(0f, threshold * 1.4f) }
+                                if (over > 0 && !fedi) { change.consume(); drag = over.coerceIn(0f, threshold * 1.4f) }
                             } ?: return@awaitEachGesture
                             val ended = horizontalDrag(started.id) { change ->
                                 drag = (drag + change.positionChange().x).coerceIn(0f, threshold * 1.4f)
                                 change.consume()
                             }
-                            if (ended && drag > threshold && mid.isNotEmpty() && !m.optBoolean("morse")) replyTo = m
+                            if (ended && drag > threshold && mid.isNotEmpty() && !fedi && !m.optBoolean("morse")) replyTo = m
                             drag = 0f
                         }
                     }
                     .semantics {
-                        if (mid.isNotEmpty() && !m.optBoolean("morse")) customActions = listOf(
+                        if (mid.isNotEmpty() && !fedi && !m.optBoolean("morse")) customActions = listOf(
                             androidx.compose.ui.semantics.CustomAccessibilityAction("Antworten") { replyTo = m; true },
                             androidx.compose.ui.semantics.CustomAccessibilityAction("Reagieren") { menuFor = m; true })
                     }
                 val info = m.optJSONObject("anhang")
-                val versions = m.optJSONArray("bearbeitet")
+                val versions = m.optJSONArray("bearbeitet")?.takeUnless { fedi && m.optString("hinweis").isNotEmpty() && mid !in fediShown }
                 if (versions != null && versionsOf == mid) {
                     // The earlier versions, small and grey above the bubble (iOS: tap „Bearbeitet“).
                     for (k in 0 until versions.length()) {
@@ -621,7 +644,10 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     if (!mine && isGroup && info == null && !m.optBoolean("morse")) Box(Modifier.padding(end = 6.dp)) { Avatar(account.display(m.optString("from")), account.picture(m.optString("from")), 28.dp) }
                     // While its menu is open the bubble is shown lifted – the original is hidden (Michelle 20eb5cc5).
                     Reacted(m, account, gestures.alpha(if (menuFor?.optString("mid") == mid && mid.isNotEmpty()) 0f else 1f)) {
-                        androidx.compose.runtime.CompositionLocalProvider(LocalBubbleMenu provides { if (mid.isNotEmpty()) menuFor = m }) { Bubble(m, mine, Modifier.onGloballyPositioned { if (mid.isNotEmpty()) bounds[mid] = it.boundsInWindow() }
+                        androidx.compose.runtime.CompositionLocalProvider(LocalBubbleMenu provides { if (mid.isNotEmpty()) menuFor = m }) { if (fedi) FediBubble(m, mine, Modifier.onGloballyPositioned { if (mid.isNotEmpty()) bounds[mid] = it.boundsInWindow() },
+                            Modifier.combinedClickable(onClick = {}, onLongClick = { if (mid.isNotEmpty()) menuFor = m }, onDoubleClick = { if (mid.isNotEmpty()) menuFor = m }),
+                            shown = mid in fediShown, onShown = { fediShown = if (mid in fediShown) fediShown - mid else fediShown + mid }, onLink = { fediLink = it })
+                        else Bubble(m, mine, Modifier.onGloballyPositioned { if (mid.isNotEmpty()) bounds[mid] = it.boundsInWindow() }
                             .bubbleEffect(m.optString("effekt"), mid).textEffect(m.optString("effekt")),
                             // a tap on a text bubble uncovers its spoiler or invisible ink (like iOS; a screen reader's double tap too)
                             Modifier.combinedClickable(onClick = { if (album == null) info?.let { actions.open(it) } ?: run { if (mid.isNotEmpty() && inkRanges(m).isNotEmpty()) SpoilerShown.show(mid, m.optString("text").length) } },
@@ -645,19 +671,21 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                         modifier = Modifier.fillMaxWidth().clickable { versionsOf = if (versionsOf == mid) null else mid }.padding(horizontal = 12.dp, vertical = 2.dp))
                 }
                 // a voice message carries time and ticks inside its bubble like Signal (1a682a79) – only „Nicht gesendet“ stays below
-                if (mine && !m.optBoolean("morse") && (info?.optString("art") != "sprache" || account.tick(cid, m).first == "fehler"))
+                if (fedi && mine && m.optString("status") == "fehler") FediFailed(m, account.fedi.canWrite(cid)) { actions.retry(mid) }
+                else if (mine && !m.optBoolean("morse") && (info?.optString("art") != "sprache" || account.tick(cid, m).first == "fehler"))
                     TickLine(account.tick(cid, m), m.optLong("at")) { actions.retry(m.optString("mid")) }
             } }
             item { Spacer(Modifier.height(8.dp)) }
         }
-        val firstVisible = firstUnread != null && listState.layoutInfo.visibleItemsInfo.any { it.key == firstUnread }
+        // derived: read straight, every layout would compose the whole conversation anew, and that lays it out again – without end
+        val firstVisible by remember(firstUnread) { androidx.compose.runtime.derivedStateOf { firstUnread != null && listState.layoutInfo.visibleItemsInfo.any { it.key == firstUnread } } }
         if (firstUnread != null && !firstDone && !firstVisible && unreadCount > 0) {
             BasicText(if (unreadCount == 1) "↑ 1 ungelesene Nachricht" else "↑ $unreadCount ungelesene Nachrichten", style = style(15f, 600, colors.onMine),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp).clip(RoundedCornerShape(18.dp)).background(colors.mine)
                     .clickable {
                         firstDone = true
                         val i = list.indexOfFirst { it.optString("mid") == firstUnread }
-                        val row = list.size - 1 - i + (if (chat.optString("removed").isEmpty() || calls) 0 else 1) + (if (typing.isEmpty()) 0 else 1)
+                        val row = list.size - 1 - i + (if (removed.isEmpty() || calls) 0 else 1) + (if (typing.isEmpty()) 0 else 1)
                         if (i >= 0) scope.launch { listState.animateScrollToItem(row) }
                     }.padding(horizontal = 14.dp, vertical = 7.dp))
         }
@@ -705,6 +733,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, colors.secondary, 16.dp) }
             }
         }
+        refused?.let { BasicText(it, style = style(12f, 400, colors.red), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
         question?.let { Geraetefrage(account, cid, it, decide, onWrite) }
         sound?.bar?.invoke()          // f0e9923d: this conversation sounds now
         if (sound == null && offerSound != null) TonAngebot(account.title(cid), offerSound, offerRadio, group = account.members(cid).size > 2)
@@ -712,7 +741,12 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
         LaunchedEffect(replyTo, editing) { if (replyTo != null || editing != null) sound?.close?.invoke() }      // those go over the network
         // „Rundruf“ without a way chosen: „Senden“ asks for it, the text stays
         val choose = if (calls && sound == null) TonModus(bar = {}, ready = true, close = {}, glyph = Glyph.Megaphone, placeholder = "Rundruf", label = "Wählen, wie gerufen wird") { _, _ -> actions.plus?.invoke() } else null
-        if (chat.optString("removed").isEmpty() || calls) androidx.compose.runtime.key(cid) { InputBar({ text ->
+        val closed = if (fedi) remember(version, cid) { account.fedi.whyNot(cid) } else null
+        if (closed != null) BasicText(closed, style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
+            modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 24.dp, vertical = 14.dp))
+        else if (fedi) androidx.compose.runtime.key(cid) { InputBar({ text -> onSend(text, null) }, onlyText, draft = account.draft(cid), onDraft = { text -> runCatching { account.setDraft(cid, text) } },
+            fedi = true, takes = { text -> refused = fediTooLong(text); refused == null }) }
+        else if (removed.isEmpty() || calls) androidx.compose.runtime.key(cid) { InputBar({ text ->
             val edited = editing
             if (edited != null) { onEdit(edited.optString("mid"), text); editing = null }
             else { onSend(text, replyTo?.optString("mid")); replyTo = null }
@@ -726,7 +760,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     // Like iOS 27 (card f97a1bd3): the reactions and the menu grow out of the pressed bubble, the backdrop fades.
     li.material.LiErscheinen(menuFor, li.material.LiAuftrittArt.MENUE) { m ->
         val mine = m.optString("from") == account.username
-        MessageMenu(m, account, mine, bounds[m.optString("mid")], { Reacted(m, account) { Bubble(m, mine, load = actions.load, maxLines = 6, polls = PollActions(account.username, { account.display(it) }, { account.pollResult(it) })) } }, onReact = { emoji -> onReact(m.optString("mid"), emoji); menuFor = null },
+        MessageMenu(m, account, mine, bounds[m.optString("mid")], { Reacted(m, account) { if (fedi) FediBubble(m, mine, shown = m.optString("mid") in fediShown, maxLines = 6) else Bubble(m, mine, load = actions.load, maxLines = 6, polls = PollActions(account.username, { account.display(it) }, { account.pollResult(it) })) } }, onReact = { emoji -> onReact(m.optString("mid"), emoji); menuFor = null }, onlyCopy = fedi,
             onReply = { replyTo = m; menuFor = null }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.optString("text"))); menuFor = null },
             onClose = { menuFor = null },
             onEdit = if (account.canEdit(m)) ({ replyTo = null; editing = m; menuFor = null }) else null,
@@ -748,7 +782,11 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     li.material.LiErscheinen(pollFor) { mid -> list.firstOrNull { it.optString("mid") == mid }?.let { m -> PollSheet(m, polls(m), others.size + 1) { pollFor = null } } }
     li.material.LiErscheinen(endingPoll) { mid -> ChoiceSheet(listOf("Umfrage beenden"), -1, destructive = 0, title = "Danach kann niemand mehr abstimmen.",
         onChoose = { onEndPoll(mid); endingPoll = null }, onCancel = { endingPoll = null }) }
+    fediLink?.let { link -> LinkCheck(link.url, onCancel = { fediLink = null }, title = "Im Browser öffnen?", note = "${io.github.veritasx1.lichat.core.fediServer(link.url)} erfährt dabei deine Internet-Adresse.") }
+    }
 }
+
+private fun fediTooLong(text: String) = if (text.trim().let { it.codePointCount(0, it.length) } > io.github.veritasx1.lichat.core.FEDI_TEXT_MAX) io.github.veritasx1.lichat.core.fediWhy("zu_lang") else null
 
 val TAPBACKS = listOf("❤️", "👍", "👎", "😂", "‼️", "❓")
 
@@ -1122,17 +1160,18 @@ fun formattedText(raw: String, linkColor: Color, textColor: Color, revealed: Boo
 
 /** A link with a title tapped (f011): its real address first, like Telegram – a title can say anything. */
 @Composable
-fun LinkCheck(url: String, onCancel: () -> Unit) {
+fun LinkCheck(url: String, onCancel: () -> Unit, title: String = "Link öffnen?", note: String? = null) {
     val colors = palette()
     val context = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.ui.window.Dialog(onDismissRequest = onCancel) {
         Column(Modifier.width(270.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell)) {
-            BasicText("Link öffnen?", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center),
+            BasicText(title, style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center),
                 modifier = Modifier.fillMaxWidth().padding(top = 18.dp, start = 16.dp, end = 16.dp))
             BasicText(url, style = style(13f, 400, colors.label).copy(textAlign = TextAlign.Center),
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp))
+                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (note == null) 18.dp else 8.dp))
+            if (note != null) BasicText(note, style = style(13f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 18.dp))
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
-            Row(Modifier.fillMaxWidth().height(44.dp)) {
+            Row(Modifier.fillMaxWidth().height(barHeight(44.dp))) {
                 BasicText("Abbrechen", style = style(17f, 400, colors.accent).copy(textAlign = TextAlign.Center),
                     modifier = Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClick = onCancel).wrapContentHeight())
                 Box(Modifier.width(0.5.dp).fillMaxHeight().background(colors.separator))
@@ -1195,7 +1234,7 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
                 onEdit: (() -> Unit)? = null, onUnsend: (() -> Unit)? = null, onDelete: (() -> Unit)? = null,
                 onForward: (() -> Unit)? = null, onShare: (() -> Unit)? = null, onPrivate: (() -> Unit)? = null, onSelect: (() -> Unit)? = null,
                 pinned: Boolean = false, onPin: (() -> Unit)? = null, starred: Boolean = false, onStar: (() -> Unit)? = null,
-                onInfo: (() -> Unit)? = null, onEndPoll: (() -> Unit)? = null) {
+                onInfo: (() -> Unit)? = null, onEndPoll: (() -> Unit)? = null, onlyCopy: Boolean = false) {          // [onlyCopy]: the Fediverse – copying and deleting here
     val colors = palette()
     val me = account.username
     val reactions = message.optJSONObject("reaktionen") ?: JSONObject()
@@ -1215,7 +1254,7 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
             return@Box
         }
         androidx.compose.ui.layout.Layout(content = {
-            val local = message.optBoolean("morse")          // nobody else has it: no reaction, no answer
+            val local = onlyCopy || message.optBoolean("morse")          // nobody else has it: no reaction, no answer
             if (local) Box(Modifier) else Row(Modifier.liMenueFlaeche().clip(RoundedCornerShape(24.dp)).background(colors.cell).clickable(enabled = false) {}.padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 val shown = if (chosen.isNotEmpty() && chosen !in TAPBACKS) TAPBACKS + chosen else TAPBACKS
@@ -1239,7 +1278,8 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
                     Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
                     BasicText(label, style = style(17f, 400, color), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action).padding(14.dp))
                 }
-                if (!message.optBoolean("morse")) BasicText("Antworten", style = style(17f, 400, colors.label), modifier = Modifier.fillMaxWidth().clickable(onClick = onReply).padding(14.dp))
+                if (!onlyCopy && !message.optBoolean("morse")) BasicText("Antworten", style = style(17f, 400, colors.label), modifier = Modifier.fillMaxWidth().clickable(onClick = onReply).padding(14.dp))
+                onEndPoll?.let { row("Umfrage beenden", action = it) }
                 onPrivate?.let { row("Privat antworten", action = it) }
                 onForward?.let { row("Weiterleiten", action = it) }
                 if (message.optString("text").isNotEmpty()) {
@@ -1247,7 +1287,7 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
                     BasicText("Kopieren", style = style(17f, 400, colors.label), modifier = Modifier.fillMaxWidth().clickable(onClick = onCopy).padding(14.dp))
                 }
                 // A link in it (22c918ce): copy or share it, like the iPhone's long press on a link.
-                io.github.veritasx1.lichat.core.findLinks(message.optString("text")).firstOrNull()?.let { link ->
+                if (!onlyCopy) io.github.veritasx1.lichat.core.findLinks(message.optString("text")).firstOrNull()?.let { link ->
                     val context = androidx.compose.ui.platform.LocalContext.current
                     val shown = link.target.removePrefix("mailto:").removePrefix("tel:")
                     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -1261,12 +1301,11 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
                         onClose()
                     }.padding(14.dp))
                 }
-                onSelect?.let { row("Text auswählen", action = it) }
+                if (!onlyCopy) onSelect?.let { row("Text auswählen", action = it) }
                 onShare?.let { row("Teilen …", action = it) }
-                onPin?.let { row(if (pinned) "Lösen" else "Anheften", action = it) }
-                onStar?.let { row(if (starred) "Markierung entfernen" else "Markieren", action = it) }
-                onInfo?.let { row("Info", action = it) }
-                onEndPoll?.let { row("Umfrage beenden", action = it) }
+                if (!onlyCopy) onPin?.let { row(if (pinned) "Lösen" else "Anheften", action = it) }
+                if (!onlyCopy) onStar?.let { row(if (starred) "Markierung entfernen" else "Markieren", action = it) }
+                if (!onlyCopy) onInfo?.let { row("Info", action = it) }
                 onEdit?.let { edit ->
                     Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
                     BasicText("Bearbeiten", style = style(17f, 400, colors.label), modifier = Modifier.fillMaxWidth().clickable(onClick = edit).padding(14.dp))
@@ -1327,9 +1366,9 @@ fun ForwardSheet(account: Account, from: String, onPick: (String) -> Unit, onCan
                  without: String? = null) {      // a contact is not offered to the person it is
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
-    val chats = remember { account.visibleChats().filter { it != from && (without == null || account.personOf(it) != without) && !account.chat(it).has("geloescht") && account.chat(it).optString("removed").isEmpty() } }
+    val chats = remember { account.visibleChats().filter { it != from && !account.fedi.isFedi(it) && (without == null || account.personOf(it) != without) && !account.chat(it).has("geloescht") && account.chat(it).optString("removed").isEmpty() } }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText(title, style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
         }
@@ -1357,7 +1396,7 @@ fun MessageInfoSheet(account: Account, cid: String, message: JSONObject, onClose
     val format = java.text.SimpleDateFormat("dd.MM. HH:mm", Locale.GERMANY)
     fun time(at: Long?) = at?.let { format.format(Date(it * 1000)) } ?: "–"
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText("Info", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
         }
@@ -1387,7 +1426,7 @@ fun SelectTextSheet(text: String, onClose: () -> Unit) {
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText("Text auswählen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
         }
@@ -1404,7 +1443,7 @@ fun InviteSheet(invite: Pair<String, String>?, onShare: (String) -> Unit, onClos
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText("Jemanden einladen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
         }
@@ -1443,7 +1482,7 @@ fun ContactCodeSheet(sharing: Sharing, username: String, ways: SharingWays) {
     androidx.activity.compose.BackHandler(onBack = ways.close)
     Column(Modifier.fillMaxSize().background(colors.grouped).pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.systemBars),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText(if (mine) "Mein Kontakt" else "Kontakt teilen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = ways.close) }
         }
@@ -1654,7 +1693,7 @@ fun PhotoSendSheet(bytes: ByteArray?, onCancel: () -> Unit, onMarkup: (() -> Uni
     // 5c3cd71a: for a staged photo, back (gesture or key) is „Fertig“ – what was switched stays
     androidx.activity.compose.BackHandler { if (backKeeps) onSend(once, secret) else onCancel() }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(52.dp).zIndex(1f)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp)).zIndex(1f)) {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
             BasicText("Foto", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton(confirm, colors.accent, 600) { onSend(once, secret) } }
@@ -1816,7 +1855,8 @@ private val onlyText = AttachmentActions()
 @Composable
 fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentActions(), preset: String? = null,
              mentions: ((String) -> List<Pair<String, String>>)? = null, draft: String = "", onDraft: (String) -> Unit = {},
-             onSendWith: ((String, Boolean, Long?, String?) -> Unit)? = null, sendOptions: SendOptions? = null, sound: TonModus? = null) {
+             onSendWith: ((String, Boolean, Long?, String?) -> Unit)? = null, sendOptions: SendOptions? = null, sound: TonModus? = null,
+             fedi: Boolean = false, takes: (String) -> Boolean = { true }) {      // [takes]: false – not sent, and what was typed stays
     val colors = palette()
     // The text with its cursor: after „Bearbeiten“ or a suggested name the cursor stands at the end (Michelle 4ceca163).
     // It starts with the draft left here before (979f9b22) and keeps it, a moment after each change.
@@ -1841,7 +1881,7 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
     }
     // f005–f011, like „Formatieren“ on the iPhone: with text selected a row of formats above the input – a tap puts the
     // selection between the signs (*fett*, _kursiv_ …); the bubble shows it formatted (core/Format.kt).
-    if (!field.selection.collapsed) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 6.dp)
+    if (!fedi && !field.selection.collapsed) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 6.dp)
         .semantics { contentDescription = "Formatieren" }) {
         for ((label, sign, look) in TEXT_FORMATS) {
             BasicText(label, style = look(style(15f, 400, colors.label)), modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(16.dp))
@@ -1941,13 +1981,13 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
             return@Row
         }
         Box(Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(18.dp)).background(colors.background)
-            .border(0.5.dp, colors.separator, RoundedCornerShape(18.dp))) {
+            .border(if (fedi) 1.dp else 0.5.dp, if (fedi) colors.fedi else colors.separator, RoundedCornerShape(18.dp))) {
             Column {
             if (actions.staged.isNotEmpty()) StagedRow()
             BasicTextField(field, { field = it; if (it.text.isNotEmpty()) actions.typing() }, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, autoCorrectEnabled = true), textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 40.dp, top = 8.dp, bottom = 8.dp).semantics { contentDescription = "Nachricht" }
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 40.dp, top = 8.dp, bottom = 8.dp).semantics { contentDescription = if (fedi) "$FEDI_INPUT, unverschlüsselt" else "Nachricht" }
                     .let { m -> actions.keyboardSticker?.let { take -> m.stickerReceiver(take) } ?: m },
-                decorationBox = { inner -> Box { if (text.isEmpty()) BasicText(if (sound != null) sound.placeholder else if (actions.staged.isEmpty()) "LiChat" else "Text zum Foto", style = style(17f, 400, colors.placeholder)); inner() } })
+                decorationBox = { inner -> Box { if (text.isEmpty()) BasicText(if (fedi) FEDI_INPUT else if (sound != null) sound.placeholder else if (actions.staged.isEmpty()) "LiChat" else "Text zum Foto", style = style(17f, 400, colors.placeholder)); inner() } })
             }
             if (sound != null) {
                 val can = sound.ready && text.isNotBlank()
@@ -1958,7 +1998,7 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
             else if (text.isNotBlank() || actions.staged.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(28.dp).clip(CircleShape).background(colors.mine)
                 // f020/f021, like Telegram and iOS: holding ↑ offers „Lautlos senden“ and „Später senden“
                 .combinedClickable(role = Role.Button, onLongClick = { if (actions.staged.isEmpty()) optionen?.menu = true }) {
-                    if (actions.staged.isNotEmpty()) actions.sendStaged(text.trim()) else onSend(text); setText("") }
+                    if (takes(text)) { if (actions.staged.isNotEmpty()) actions.sendStaged(text.trim()) else onSend(text); setText("") } }
                 .semantics { contentDescription = "Senden"
                     if (optionen != null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Weitere Sendeoptionen") { optionen.menu = true; true }) },
                 contentAlignment = Alignment.Center) { GlyphIcon(Glyph.ArrowUp, colors.onMine, 18.dp) }
@@ -2134,31 +2174,40 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
 fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String, String>> = emptyList(), onScan: () -> Unit = {},
                onMyCode: () -> Unit = {}, onPin: (String) -> Unit = {}, onPick: (String) -> Unit = {}, onInvite: () -> Unit = {}, onHear: () -> Unit = {},
                onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, onLink: (String) -> Unit = {}, onCalls: (() -> Unit)? = null,
-               note: String? = null, onAddress: (String) -> Unit = {},
+               note: String? = null, onAddress: (String) -> Unit = {}, onFedi: ((address: String, text: String) -> Unit)? = null, fediBusy: Boolean = false,       // [onFedi]: only while mine is on
                onSend: (List<String>, String) -> Unit) {
     val colors = palette()
     var to by remember { mutableStateOf("") }
+    // The net is chosen here, an address never decides it (a18c028c).
+    var there by remember { mutableStateOf(false) }
+    val fedi = there && onFedi != null
+    var missing by remember { mutableStateOf<String?>(null) }
     var pinOpen by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
     var shareMenu by remember { mutableStateOf<Pair<String, String>?>(null) }      // long press on a person: user, name
-    val pasted = io.github.veritasx1.lichat.core.contactName(to)
+    val pasted = if (fedi) null else io.github.veritasx1.lichat.core.contactName(to)
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText("Neue Nachricht", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
         }
+        if (onFedi != null) NetChoice(fedi) { there = it; missing = null }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicText("An:", style = style(17f, 400, colors.secondary))
             BasicTextField(to, { to = it }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false), textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
                 modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { contentDescription = "An" },
-                decorationBox = { inner -> Box { if (to.isEmpty()) BasicText("Benutzernamen, durch Komma getrennt", style = style(17f, 400, colors.placeholder)); inner() } })
+                decorationBox = { inner -> Box { if (to.isEmpty()) BasicText(if (fedi) "Eine Adresse, zum Beispiel max@b.example" else "Benutzernamen, durch Komma getrennt", style = style(17f, 400, colors.placeholder)); inner() } })
         }
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
         // Nobody has to type an exact user name (Olaf 10.10., 89aae55d): people I know appear while typing (name or user
         // name, anywhere in it); a QR code or a PIN finds someone new and opens the conversation with them at once.
         val typed = to.substringAfterLast(',').trim().lowercase()
         val matches = if (typed.isEmpty()) people else people.filter { (user, name) -> typed in user || typed in name.lowercase() }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        if (fedi) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            OpenLine(15f)
+            BasicText("Dein Server und der andere Server können diese Nachrichten lesen.", style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 4.dp))
+        }
+        else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (typed.isEmpty() && to.isBlank()) {
                 @Composable
                 fun Action(label: String, glyph: Glyph, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
@@ -2204,10 +2253,16 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
                 }
             }
         }
-        if (problem != null) BasicText(problem, style = style(12f, 400, colors.red), modifier = Modifier.padding(horizontal = 16.dp))
-        else if (note != null) BasicText(note, style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        (missing ?: problem)?.let { BasicText(it, style = style(12f, 400, colors.red), modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
+        if (missing == null && problem == null && note != null) BasicText(note, style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
-        InputBar(onSend = { text -> onSend(to.split(',', ';', ' ').map { it.trim().lowercase() }.filter { it.isNotEmpty() }, text) })
+        if (fedi) FediColors { InputBar(onSend = {}, onlyText, fedi = true, takes = { text ->
+            // what is typed stays here until it is on its way
+            missing = if (to.isBlank()) "An wen? Eine Adresse eintragen, zum Beispiel max@b.example." else fediTooLong(text)
+            if (missing == null && !fediBusy) onFedi?.invoke(to.trim(), text)
+            false
+        }) }
+        else InputBar(onSend = { text -> onSend(to.split(',', ';', ' ').map { it.trim().lowercase() }.filter { it.isNotEmpty() }, text) })
     }
     shareMenu?.let { (user, name) -> ShareMenu(name, { shareMenu = null }) { onShare(user, it) } }
 }
@@ -2217,6 +2272,7 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
 @Composable
 fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onRemove: (String) -> Unit,
             group: GroupActions = GroupActions(), failed: String? = null, onFailedSeen: () -> Unit = {}) {
+    if (account.fedi.isFedi(cid)) { FediDetails(account, cid, version, onBack, group.mute, group.fediBlock, failed, onFailedSeen); return }
     val colors = palette()
     val members = remember(version, cid) { runCatching { account.members(cid) }.getOrDefault(emptyList()) }
     val code = remember(version, cid) { runCatching { account.safetyCode(cid) }.getOrDefault("") }
@@ -2243,7 +2299,7 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
         return
     }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
         }
         FailedNote(failed, onFailedSeen)
@@ -2348,7 +2404,7 @@ fun AddPeopleSheet(people: List<Pair<String, String>>, members: Set<String>, onC
     val shown = if (typed.isEmpty()) people else people.filter { (user, name) -> typed in user || typed in name.lowercase() }
     val exact = typed.takeIf { it.length >= 2 && Regex("[a-z0-9._-]+").matches(it) && people.none { p -> p.first == it } && it !in members }
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
             BasicText("Personen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) {
@@ -2410,6 +2466,8 @@ class GroupActions(
     val openAttachment: (JSONObject) -> Unit = {},
     val openLink: (String) -> Unit = {},
     val share: (String) -> Unit = {},
+    /** a18c028c: a person or a whole server over there. */
+    val fediBlock: (whom: String, on: Boolean, who: String) -> Unit = { _, _, _ -> },
 )
 
 /** Fotos, Links, Dokumente, Sprachnachrichten of this chat in the info, like the iPhone (43358d35): sent and received,
@@ -2529,7 +2587,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
                    updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, version: String = "", updateStatus: String? = null,
                    lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {},
-                   failed: String? = null, onFailedSeen: () -> Unit = {}, status: (@Composable () -> Unit)? = null) {
+                   failed: String? = null, onFailedSeen: () -> Unit = {}, status: (@Composable () -> Unit)? = null, fediverse: (@Composable () -> Unit)? = null) {
     val colors = palette()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var choosingLock by remember { mutableStateOf(false) }
@@ -2537,7 +2595,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
     val keepNames = listOf("tag" to "1 Tag", "woche" to "1 Woche", "monat" to "1 Monat", "immer" to "Immer")
     var stickerKeep by remember { mutableStateOf(runCatching { account.stickers.index().optString("behalten", "woche") }.getOrDefault("woche")) }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText("Einstellungen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
         }
@@ -2610,6 +2668,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             SwitchRow("Tipp-Anzeige senden", typing, onTyping)
         }
         status?.invoke()
+        fediverse?.invoke()
         if (requests != null) Section("ANDERE SERVER", footer = "Personen auf anderen Servern können anfragen, ob sie dir schreiben dürfen. Sie erfahren nicht, ob du das ausgeschaltet hast. " +
             "Wer deinen Kontakt-Code hat, braucht keine Anfrage.") {
             SwitchRow("Anfragen annehmen", requests, onRequests)

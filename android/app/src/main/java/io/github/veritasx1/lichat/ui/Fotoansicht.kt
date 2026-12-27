@@ -159,7 +159,7 @@ fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray
         }
         val foto = fotos.getOrNull(seiten.currentPage)
         AnimatedVisibility(leisten && runter.value == 0f, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
-            Box(Modifier.fillMaxWidth().background(colors.background.copy(alpha = 0.92f)).windowInsetsPadding(WindowInsets.statusBars).height(52.dp)) {
+            Box(Modifier.fillMaxWidth().background(colors.background.copy(alpha = 0.92f)).windowInsetsPadding(WindowInsets.statusBars).height(barHeight(52.dp))) {
                 Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(44.dp).clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Schließen" }, contentAlignment = Alignment.Center) {
                     GlyphIcon(Glyph.Back, colors.accent, 22.dp)

@@ -60,7 +60,7 @@ Funkgerät muss die Region eingestellt sein. Eine Nachricht braucht einige Sekun
 Funkgerät je Stunde senden darf. Bisher ist das nur mit einem nachgebildeten Funkgerät erprobt, nicht mit einem echten. LiChat ist
 unabhängig und gehört nicht zum Projekt Meshtastic. Meshtastic® ist eine eingetragene Marke der Meshtastic LLC.
 
-**Morsen mit Licht.** Unter „+“ steht auch „Morsen mit Licht“. Das ist nicht verschlüsselt: Jeder, der das Licht sieht, kann mitlesen, und
+**Morsen mit Licht.** Unter „+“ steht auch „Morsen mit Licht“. Das ist unverschlüsselt: Jeder, der das Licht sieht, kann mitlesen, und
 niemand kann sicher sagen, wer blinkt. Der Verlauf bleibt dabei zu sehen: Schreib einen Text wie sonst auch, und LiChat morst ihn. Umgekehrt liest die Kamera mit, was ein anderes
 LiChat morst. Fremde Morsezeichen liest sie nur, wenn sie genauso schnell sind. Gemorstes steht mit einem Hinweis im Gespräch, aber nur auf diesem Gerät:
 Es geht nicht über das Netz und bekommt keine Häkchen. Löschen kannst du es wie jede Nachricht.
@@ -71,7 +71,7 @@ Sekunden. Tonhöhe und Tempo findet LiChat selbst, deshalb liest es auch andere,
 auf dem Handy unter „Neue Nachricht“, unter Ubuntu im Menü. Dort wählst du unter „+“, wie du rufst und empfängst: per Bluetooth, mit
 Tönen oder gemorst. Andere lesen es nur, wenn sie ihren Rundruf mit demselben Weg geöffnet haben. Ein Rundruf hat höchstens 132 Zeichen,
 Umlaute und Emojis zählen mehrfach. Per Bluetooth ruft das Handy 30 Sekunden lang und zeigt, wie viele Geräte es gelesen haben. Handys hören sich so
-ab Android 12. Ein Rechner erreicht per Bluetooth nur Handys, zwei Rechner nehmen Töne. Rundrufe sind nicht verschlüsselt: Alle in der
+ab Android 12. Ein Rechner erreicht per Bluetooth nur Handys, zwei Rechner nehmen Töne. Rundrufe sind unverschlüsselt: Alle in der
 Nähe können mitlesen, und niemand kann sicher sagen, wer ruft. Schreib also nichts Vertrauliches. Sie bleiben auf diesem Gerät. Kommen mehr als zehn
 in einer Minute an, lässt LiChat die übrigen aus.
 
@@ -145,6 +145,9 @@ dazuschreiben, sie markieren (zeichnen, zuschneiden), als **Einmal-Ansicht** sch
 **Aus anderen Apps (Android).** In der Galerie, im Browser oder nach einem Bildschirmfoto auf „Teilen“ und dann auf LiChat
 tippen und das Gespräch wählen. Fotos und Text liegen dann im Eingabefeld bereit, Videos und andere Dateien gehen sofort raus.
 
+**Ohne Maus auf Ubuntu.** Mit Tab gehst du zu einer Nachricht oder einem Gespräch, die Menütaste oder Umschalt+F10 öffnet dort dasselbe Menü
+wie ein Rechtsklick. Strg+T öffnet es für die letzte empfangene Nachricht. „Großer Text“ in den Ubuntu-Einstellungen vergrößert auch LiChat.
+
 **Auf Ubuntu** ziehst du Fotos auch ins Gespräch oder fügst sie mit Strg+V ein. Ein Klick auf ein wartendes Foto öffnet „Markieren und
 zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
 
@@ -196,6 +199,21 @@ was gewählt hat: Tippe dazu unten in der Umfrage auf die Zahl der Personen. Sti
 
 Weitergeleitet beginnt eine Umfrage neu, ohne Stimmen. Wer ein älteres LiChat hat, sieht Frage und Antworten als Text. Ohne Netz, also mit Tönen, Licht,
 Morsen oder Bluetooth, gibt es keine Umfragen.
+
+## Fediverse
+
+Das Fediverse ist ein Netz aus vielen unabhängigen Servern, zum Beispiel Mastodon. Wenn dein Server damit verbunden ist, kannst du dort mit einzelnen Personen schreiben. Ab Werk ist es aus.
+
+**Wichtig:** Nachrichten ins Fediverse sind nicht Ende-zu-Ende verschlüsselt. Dein Server und der andere Server können sie lesen. Deine Gespräche in LiChat bleiben verschlüsselt und getrennt davon.
+
+- **Einschalten:** Einstellungen → Fediverse (Ubuntu: Menü oben links, „Fediverse …“). Dein Name und deine Adresse werden dabei öffentlich.
+- **Schreiben:** „Neue Nachricht“, oben „Fediverse“ wählen und die Adresse eintragen, zum Beispiel max@b.example. LiChat entscheidet nie selbst, in welches Netz eine Nachricht geht.
+- **Erkennen:** Fediverse-Gespräche haben eine eigene Farbe. Unter dem Namen steht immer „Fediverse · unverschlüsselt“.
+- **Neue Personen** erscheinen zuerst als Anfrage mit Name und Adresse, ohne Text. Den Namen wählt jeder selbst, verlass dich auf die Adresse.
+- **Nur Text:** Fotos, Dateien, Reaktionen, Umfragen und Weiterleiten gibt es dort nicht. Bilder von dort lädt LiChat nicht, du siehst einen Link. Nachrichten, die jemand an mehrere Personen zugleich schreibt, kommen nicht an.
+- **Ausschalten:** an derselben Stelle, „Fediverse ausschalten …“. Du bist dort nicht mehr zu finden, deine Gespräche bleiben lesbar. Schaltest du es wieder ein, erreichen dich deine Kontakte wie vorher.
+- **Profil endgültig löschen:** steht darunter. Andere Server werden gebeten, dein Profil zu löschen. Unter deiner Adresse kannst du dort danach meist niemanden mehr erreichen, auch nicht nach dem Wiedereinschalten. Was sie schon haben, lässt
+  sich nicht sicher zurückholen.
 
 ## Mit Nachrichten arbeiten
 

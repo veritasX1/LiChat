@@ -30,16 +30,19 @@ class CodeNeeded(val name: String) : LiChatException(needCode(name))
 /** Somebody who asks and has no answer yet. [shown]: the name they give themselves; [at]: unix seconds. */
 data class Request(val id: String, val name: String, val shown: String, val fp: String, val konto: String?, val key: String, val at: Long)
 
+/** No letter or sign one can see, and not the ordinary space. */
+internal fun oddSign(c: Int) = when (Character.getType(c).toByte()) {
+    Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> true
+    Character.SPACE_SEPARATOR -> c != ' '.code
+    else -> false
+}
+
 /** The name somebody gives themselves, for one line: no line breaks, no signs that turn the writing around, no „@“ – that would look
  *  like an address. */
 internal fun shownName(text: String): String {
     val plain = StringBuilder()
     text.codePoints().forEach { c ->
-        val bad = when (Character.getType(c).toByte()) {
-            Character.CONTROL, Character.FORMAT, Character.SPACE_SEPARATOR, Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> true
-            else -> c == '@'.code
-        }
-        if (bad) plain.append(' ') else plain.appendCodePoint(c)
+        if (oddSign(c) || c == '@'.code) plain.append(' ') else plain.appendCodePoint(c)
     }
     val words = plain.toString().trim().split(Regex("\\s+")).joinToString(" ")
     return (if (words.codePointCount(0, words.length) > SHOWN) words.substring(0, words.offsetByCodePoints(0, SHOWN)) else words).trim()

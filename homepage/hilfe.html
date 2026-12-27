@@ -31,6 +31,7 @@
     <a href="#fotos-videos-dateien-sprachnachrichten">Fotos, Videos, Dateien, Sprachnachrichten</a>
     <a href="#status-fur-24-stunden">Status für 24 Stunden</a>
     <a href="#umfragen">Umfragen</a>
+    <a href="#fediverse">Fediverse</a>
     <a href="#mit-nachrichten-arbeiten">Mit Nachrichten arbeiten</a>
     <a href="#darstellung">Darstellung</a>
     <a href="#gerate-und-sicherheit">Geräte und Sicherheit</a>
@@ -85,7 +86,7 @@ weitergeben. Habt ihr beide so ein Gerät, gehen darüber Texte bis 300 Zeichen.
 Funkgerät muss die Region eingestellt sein. Eine Nachricht braucht einige Sekunden bis zu einer Minute, und das Gesetz begrenzt, wie lange ein
 Funkgerät je Stunde senden darf. Bisher ist das nur mit einem nachgebildeten Funkgerät erprobt, nicht mit einem echten. LiChat ist
 unabhängig und gehört nicht zum Projekt Meshtastic. Meshtastic® ist eine eingetragene Marke der Meshtastic LLC.</p>
-<p><strong>Morsen mit Licht.</strong> Unter „+“ steht auch „Morsen mit Licht“. Das ist nicht verschlüsselt: Jeder, der das Licht sieht, kann mitlesen, und
+<p><strong>Morsen mit Licht.</strong> Unter „+“ steht auch „Morsen mit Licht“. Das ist unverschlüsselt: Jeder, der das Licht sieht, kann mitlesen, und
 niemand kann sicher sagen, wer blinkt. Der Verlauf bleibt dabei zu sehen: Schreib einen Text wie sonst auch, und LiChat morst ihn. Umgekehrt liest die Kamera mit, was ein anderes
 LiChat morst. Fremde Morsezeichen liest sie nur, wenn sie genauso schnell sind. Gemorstes steht mit einem Hinweis im Gespräch, aber nur auf diesem Gerät:
 Es geht nicht über das Netz und bekommt keine Häkchen. Löschen kannst du es wie jede Nachricht.
@@ -95,7 +96,7 @@ Sekunden. Tonhöhe und Tempo findet LiChat selbst, deshalb liest es auch andere,
 auf dem Handy unter „Neue Nachricht“, unter Ubuntu im Menü. Dort wählst du unter „+“, wie du rufst und empfängst: per Bluetooth, mit
 Tönen oder gemorst. Andere lesen es nur, wenn sie ihren Rundruf mit demselben Weg geöffnet haben. Ein Rundruf hat höchstens 132 Zeichen,
 Umlaute und Emojis zählen mehrfach. Per Bluetooth ruft das Handy 30 Sekunden lang und zeigt, wie viele Geräte es gelesen haben. Handys hören sich so
-ab Android 12. Ein Rechner erreicht per Bluetooth nur Handys, zwei Rechner nehmen Töne. Rundrufe sind nicht verschlüsselt: Alle in der
+ab Android 12. Ein Rechner erreicht per Bluetooth nur Handys, zwei Rechner nehmen Töne. Rundrufe sind unverschlüsselt: Alle in der
 Nähe können mitlesen, und niemand kann sicher sagen, wer ruft. Schreib also nichts Vertrauliches. Sie bleiben auf diesem Gerät. Kommen mehr als zehn
 in einer Minute an, lässt LiChat die übrigen aus.</p>
 <p><strong>Akustikkopplung: Nachrichten als Ton.</strong> Kurze Texte bis 300 Zeichen gehen auch als Töne an ein Gerät daneben, sogar ganz
@@ -150,6 +151,8 @@ dazuschreiben, sie markieren (zeichnen, zuschneiden), als <strong>Einmal-Ansicht
 <strong>verpixeln</strong> (erst ein Tipp zeigt es). Mehrere Fotos auf einmal werden ein Album.</p>
 <p><strong>Aus anderen Apps (Android).</strong> In der Galerie, im Browser oder nach einem Bildschirmfoto auf „Teilen“ und dann auf LiChat
 tippen und das Gespräch wählen. Fotos und Text liegen dann im Eingabefeld bereit, Videos und andere Dateien gehen sofort raus.</p>
+<p><strong>Ohne Maus auf Ubuntu.</strong> Mit Tab gehst du zu einer Nachricht oder einem Gespräch, die Menütaste oder Umschalt+F10 öffnet dort dasselbe Menü
+wie ein Rechtsklick. Strg+T öffnet es für die letzte empfangene Nachricht. „Großer Text“ in den Ubuntu-Einstellungen vergrößert auch LiChat.</p>
 <p><strong>Auf Ubuntu</strong> ziehst du Fotos auch ins Gespräch oder fügst sie mit Strg+V ein. Ein Klick auf ein wartendes Foto öffnet „Markieren und
 zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.</p>
 <p><strong>Fotos ansehen auf Ubuntu.</strong> Ein Klick öffnet das Foto in LiChat. Strg+Mausrad, zwei Finger oder ein Doppelklick vergrößern, die Pfeiltasten
@@ -184,6 +187,19 @@ was gewählt hat: Tippe dazu unten in der Umfrage auf die Zahl der Personen. Sti
 <p><strong>Beenden</strong> kann eine Umfrage nur, wer sie gestellt hat (lange drücken, auf Ubuntu Rechtsklick). Danach stimmt niemand mehr ab, auch du nicht.</p>
 <p>Weitergeleitet beginnt eine Umfrage neu, ohne Stimmen. Wer ein älteres LiChat hat, sieht Frage und Antworten als Text. Ohne Netz, also mit Tönen, Licht,
 Morsen oder Bluetooth, gibt es keine Umfragen.</p>
+</section><section><h2 id="fediverse">Fediverse</h2>
+<p>Das Fediverse ist ein Netz aus vielen unabhängigen Servern, zum Beispiel Mastodon. Wenn dein Server damit verbunden ist, kannst du dort mit einzelnen Personen schreiben. Ab Werk ist es aus.</p>
+<p><strong>Wichtig:</strong> Nachrichten ins Fediverse sind nicht Ende-zu-Ende verschlüsselt. Dein Server und der andere Server können sie lesen. Deine Gespräche in LiChat bleiben verschlüsselt und getrennt davon.</p>
+<ul>
+<li><strong>Einschalten:</strong> Einstellungen → Fediverse (Ubuntu: Menü oben links, „Fediverse …“). Dein Name und deine Adresse werden dabei öffentlich.</li>
+<li><strong>Schreiben:</strong> „Neue Nachricht“, oben „Fediverse“ wählen und die Adresse eintragen, zum Beispiel max@b.example. LiChat entscheidet nie selbst, in welches Netz eine Nachricht geht.</li>
+<li><strong>Erkennen:</strong> Fediverse-Gespräche haben eine eigene Farbe. Unter dem Namen steht immer „Fediverse · unverschlüsselt“.</li>
+<li><strong>Neue Personen</strong> erscheinen zuerst als Anfrage mit Name und Adresse, ohne Text. Den Namen wählt jeder selbst, verlass dich auf die Adresse.</li>
+<li><strong>Nur Text:</strong> Fotos, Dateien, Reaktionen, Umfragen und Weiterleiten gibt es dort nicht. Bilder von dort lädt LiChat nicht, du siehst einen Link. Nachrichten, die jemand an mehrere Personen zugleich schreibt, kommen nicht an.</li>
+<li><strong>Ausschalten:</strong> an derselben Stelle, „Fediverse ausschalten …“. Du bist dort nicht mehr zu finden, deine Gespräche bleiben lesbar. Schaltest du es wieder ein, erreichen dich deine Kontakte wie vorher.</li>
+<li><strong>Profil endgültig löschen:</strong> steht darunter. Andere Server werden gebeten, dein Profil zu löschen. Unter deiner Adresse kannst du dort danach meist niemanden mehr erreichen, auch nicht nach dem Wiedereinschalten. Was sie schon haben, lässt
+  sich nicht sicher zurückholen.</li>
+</ul>
 </section><section><h2 id="mit-nachrichten-arbeiten">Mit Nachrichten arbeiten</h2>
 <p><strong>Lange drücken</strong> auf eine Nachricht (oder zweimal tippen; Ubuntu: Rechtsklick oder Doppelklick):
 - <strong>Reagieren</strong> mit einem Emoji, „+“ für alle anderen.

@@ -33,6 +33,7 @@
     <a href="#sicherung">Sicherung</a>
     <a href="#aktualisieren">Aktualisieren</a>
     <a href="#mit-anderen-servern-verbinden-in-erprobung">Mit anderen Servern verbinden (in Erprobung)</a>
+    <a href="#brucke-ins-fediverse-in-erprobung">Brücke ins Fediverse (in Erprobung)</a>
     <a href="#was-der-server-von-allein-tut">Was der Server von allein tut</a>
     <a href="#wenn-etwas-hakt">Wenn etwas hakt</a>
     <a href="#bekannte-grenzen">Bekannte Grenzen</a>
@@ -116,6 +117,11 @@ liegen auf den Geräten, nicht auf dem Server.</p>
 <p>Eine Sicherung im laufenden Betrieb:</p>
 <pre><code>sudo sqlite3 /srv/lichat/daten/lichat.db &quot;.backup '/srv/lichat/sicherung-$(date +%F).db'&quot;
 </code></pre>
+<p>Hast du den Server mit anderen verbunden, gehören auch seine Schlüssel dazu, also die Dateien <code>serverschluessel</code> und <code>fediverseschluessel</code> im Datenordner.
+Fehlen sie nach einer Wiederherstellung, lehnen andere Server deinen ab. Bewahre sie getrennt von der Datenbank auf: Mit beidem zusammen
+lässt sich herausfinden, wer im Fediverse mit wem schreibt.</p>
+<pre><code>sudo sh -c 'cp -p /srv/lichat/daten/*schluessel /pfad/zu/einem/anderen/ort/'
+</code></pre>
 </section><section><h2 id="aktualisieren">Aktualisieren</h2>
 <pre><code>cd LiChat
 git pull
@@ -173,6 +179,34 @@ alle von einem Server löschen oder keine mehr von dort annehmen.</p>
 Anfragen. Die Datei gehört in die Sicherung: Mit einem neuen Schlüssel nehmen die anderen nichts mehr von ihm an. Meldet dein
 Server im Protokoll, dass ein anderer einen neuen Schlüssel hat, frag dort nach. Stimmt es, hilft
 <code>sudo docker exec lichat-server python3 -m lichat_server.admin server-vergessen example.net</code>.</p>
+</section><section><h2 id="brucke-ins-fediverse-in-erprobung">Brücke ins Fediverse (in Erprobung)</h2>
+<p>Ab Werk aus. Eingeschaltet können eure Leute mit einzelnen Personen im Fediverse schreiben, zum Beispiel auf Mastodon. Bisher ist das nur mit
+Testservern (GoToSocial) geprüft, noch nicht im Internet.</p>
+<p><strong>Das solltest du vorher wissen:</strong> Diese Nachrichten sind <strong>nicht Ende-zu-Ende verschlüsselt</strong>. Dein Server und der andere können sie lesen. Dein Server
+speichert keinen Text im Klartext: Empfangenes verschließt er sofort für die Geräte der Person, Gesendetes wartet höchstens eine Stunde im
+Arbeitsspeicher. Als Betreiber könntest du trotzdem mitlesen. Sag das den Leuten, die deinen Server nutzen.</p>
+<p>Voraussetzung ist eine <code>LICHAT_ADRESSE</code>. In <code>deploy/.env</code>:</p>
+<pre><code># „liste“: nur Server auf der Liste
+# „alle“: jeder außer den gesperrten
+LICHAT_FEDIVERSE=liste
+LICHAT_FEDIVERSE_SERVER=example.net
+LICHAT_FEDIVERSE_GESPERRT=
+</code></pre>
+<p>Danach entscheidet jede Person in der App selbst. Wer es nicht einschaltet, ist dort nicht zu finden.</p>
+<p>Die mitgelieferte nginx-Vorlage leitet <code>/fedi/</code> und <code>/.well-known/webfinger</code> schon weiter. Hast du sie vor dieser Fassung eingerichtet, übernimm die
+beiden Abschnitte aus <code>deploy/nginx-lichat.conf</code>. Läuft der Server unter einem anderen Namen als seine Adresse, fragen andere Server bei der Adresse
+nach. Dann gehört im <code>server</code>-Block von <code>example.org</code> dazu:</p>
+<pre><code>location = /.well-known/webfinger {
+    proxy_pass https://chat.example.org;
+    proxy_ssl_server_name on;
+}
+</code></pre>
+<p>Der Server erzeugt beim ersten Start damit den Schlüssel <code>fediverseschluessel</code> im Datenordner. Er gehört in die Sicherung (siehe oben).</p>
+<p><strong>Einen Server sperren.</strong> Trag ihn bei <code>LICHAT_FEDIVERSE_GESPERRT</code> ein und starte neu. Unabhängig davon kann jede Person einzelne Leute und ganze
+Server blockieren.</p>
+<p><strong>Ausschalten.</strong> Nimmst du die Einstellung heraus, antwortet dein Server dort nicht mehr. Die Profile bleiben gespeichert,
+gelöscht werden sie dabei nicht. Soll es für immer sein, bitte eure Leute, vorher in der App „Profil endgültig löschen …“ zu wählen: Dann sagt dein
+Server den anderen Bescheid und versucht es einen Tag lang.</p>
 </section><section><h2 id="was-der-server-von-allein-tut">Was der Server von allein tut</h2>
 <ul>
 <li>Abgeholte Nachrichten löscht er sofort.</li>

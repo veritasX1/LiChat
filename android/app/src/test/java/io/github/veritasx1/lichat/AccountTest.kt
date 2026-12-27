@@ -1288,6 +1288,29 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         assertEquals("schon gesendet: nichts doppelt", 0, erika.resendFailed())
     }
 
+    /** Only the sending fails, the connection stands: it is tried again by itself, more and more seldom. */
+    @Test
+    fun resendWhileConnected() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd"))
+        bernd.fetch()
+        val token = erika.server.token
+        val now = System.currentTimeMillis() / 1000
+        assertEquals(0, erika.resendNow(now))
+        fun fails(text: String) = try { erika.send(cid, text); throw AssertionError("muss scheitern") } catch (e: LiChatException) { }
+        erika.server.token = "falsch"; fails("Eins")
+        assertEquals("at once, still nothing", 0, erika.resendNow(now))
+        erika.server.token = token
+        assertEquals("not before its time", 0, erika.resendNow(now + 14))
+        erika.server.token = "falsch"; fails("Zwei"); erika.server.token = token
+        assertEquals("a new one starts it anew", 2, erika.resendNow(now + 14))
+        assertEquals(listOf("Eins", "Zwei"), bernd.fetch().filter { it.kind == News.Kind.Text }.map { it.text })
+        assertEquals("nothing left", 0, erika.resendNow(now + 15))
+        erika.server.token = "falsch"; fails("Drei")
+        val tries = (0..4000 step 15).count { at -> val before = erika.triesForTests(); erika.resendNow(now + at); erika.triesForTests() != before }
+        assertEquals("at once, 15 s, 1, 5 and 15 minutes, then a tap or a new connection", 5, tries)
+    }
+
     private fun reopen(a: Account) = Account(a.folder, KeyVault.Plain.load(a.folder)!!)
     private fun texts(account: Account) = account.fetch().filter { it.kind == News.Kind.Text }.map { it.text }
     private fun Account.last(cid: String, back: Int = 1) = chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - back) }

@@ -47,16 +47,17 @@ internal fun RequestsRow(count: Int, onOpen: () -> Unit) {
 /** Who asks from another server: name, whole address, since when – annehmen, löschen, blockieren. */
 @Composable
 fun RequestsScreen(requests: List<Request>, busy: Boolean, failed: String?, onFailedSeen: () -> Unit, onBack: () -> Unit,
-                   onAccept: (Request) -> Unit, onDecline: (Request, block: Boolean) -> Unit, onServer: (address: String, block: Boolean) -> Unit = { _, _ -> }) {
+                   onAccept: (Request) -> Unit, onDecline: (Request, block: Boolean) -> Unit, onServer: (address: String, block: Boolean) -> Unit = { _, _ -> },
+                   fedi: List<FediRequest> = emptyList(), onFedi: (FediRequest, answer: String) -> Unit = { _, _ -> }) {
     val colors = palette()
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText("Anfragen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
         }
         FailedNote(failed, onFailedSeen)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars)) {
-            BasicText(if (requests.isEmpty()) "Keine offenen Anfragen" else "Diese Personen möchten dir schreiben. Den Namen wählt jeder selbst, verlass dich auf die Adresse " +
+            BasicText(if (requests.isEmpty() && fedi.isEmpty()) "Keine offenen Anfragen" else "Diese Personen möchten dir schreiben. Den Namen wählt jeder selbst, verlass dich auf die Adresse " +
                 "darunter. Wer abgelehnt wird, erfährt davon nichts.", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp))
             requests.groupBy { it.name.substringAfter('@') }.forEach { (address, some) ->
             some.forEach { request -> androidx.compose.runtime.key(request.id) {
@@ -84,6 +85,7 @@ fun RequestsScreen(requests: List<Request>, busy: Boolean, failed: String?, onFa
                 }
             }
             }
+            FediRequestRows(fedi, busy, onFedi)
         }
     }
 }

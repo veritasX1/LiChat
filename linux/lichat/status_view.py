@@ -14,7 +14,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 from .account import LiChatError
 from .player import Player
 from .status import CLIP_S, TEXT_MAX, prepare_clip
-from .sticker_view import hang
+from .sticker_view import hang, menu_key
 
 STYLES = (("blau", "Blau"), ("gruen", "Grün"), ("orange", "Orange"), ("rosa", "Rosa"), ("lila", "Lila"), ("grau", "Grau"))
 SHOWN_S = 6.0          # a photo or a short text; a long one gets more
@@ -94,6 +94,7 @@ class StatusUI:
             right = Gtk.GestureClick(button=3)
             right.connect("pressed", lambda gesture, *_: self.status_menu(gesture.get_widget(), name))
             button.add_controller(right)
+            menu_key(button, lambda keys: self.status_menu(keys.get_widget(), name))
         return button
 
     def status_menu(self, widget, name, after=None):

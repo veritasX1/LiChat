@@ -562,9 +562,9 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(rows, 0, "zugestellt = sofort gelöscht (S3)")
 
     def test_server_does_not_store_the_sender(self):
-        """Sealed sender: the messages table has no sender column at all."""
+        """Sealed sender: the messages table has no sender column at all. „art“ only ever says „fediverse“ (fediverse.py)."""
         columns = [r[1] for r in self.app.store.db.execute("PRAGMA table_info(messages)")]
-        self.assertEqual(columns, ["id", "device", "blob", "received"])
+        self.assertEqual(columns, ["id", "device", "blob", "received", "art"])
 
     def test_waiting_fetch_wakes_up_when_a_message_arrives(self):
         """The apps' standing connection: GET ?warten=… answers as soon as something lands, not only after the time."""

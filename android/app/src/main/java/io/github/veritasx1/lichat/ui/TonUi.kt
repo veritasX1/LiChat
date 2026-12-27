@@ -8,6 +8,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -297,7 +300,7 @@ internal fun LeavingStops(stop: () -> Unit) {
 internal fun TonCard(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
-    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)).clickable(enabled = false) {}, contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)).clickable(enabled = false) {}.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)), contentAlignment = Alignment.Center) {
         Column(Modifier.liDialogFlaeche().padding(32.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText(title, style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center))

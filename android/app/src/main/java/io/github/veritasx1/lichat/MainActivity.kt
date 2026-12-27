@@ -276,7 +276,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var updateHinweis by remember { mutableStateOf<String?>(null) }
     val connected by Hub.connected.collectAsState()
     // Back online: a „no connection“ line is out of date – what failed is sent again by the service (8e7a493b, 72c8a716).
-    LaunchedEffect(connected) { if (connected && problem in UNREACHABLE) problem = null }
+    val sentAgain by Hub.sentAgain.collectAsState()
+    LaunchedEffect(connected, sentAgain) { if (connected && problem in UNREACHABLE) problem = null }
     var offline by remember { mutableStateOf(false) }          // not just while connecting, and not when the server answers with an error
     LaunchedEffect(connected, serverProblem) {
         if (connected) offline = false else { kotlinx.coroutines.delay(4_000); offline = serverProblem != null && !Regex("\\(\\d{3}\\)$").containsMatchIn(serverProblem!!) }
@@ -851,7 +852,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             val cid = chatId()
             if (acc != null && cid != null) {
                 // f020: a planned one goes now; everything else is sent again
-                val job = { if (acc.findMessage(cid, mid)?.optString("status") == "geplant") acc.sendPlannedNow(cid, mid) else acc.retry(cid, mid) }
+                val job = { if (acc.findMessage(cid, mid)?.optString("status") == "geplant") acc.sendPlannedNow(cid, mid) else if (acc.fedi.isFedi(cid)) acc.fedi.retry(cid, mid) else acc.retry(cid, mid) }
                 val done = { _: JSONObject?, error: String? -> problem = error; Hub.changed() }
                 if (acc.findMessage(cid, mid)?.has("anhang") == true) uploadWork(job, done) else work(job, done)
             }
@@ -977,7 +978,13 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 }, onShare = { user, sound -> share(acc, user, sound) },
                 failed = problem, onFailedSeen = { problem = null })
             is Page.Chat -> {
-                LaunchedEffect(p.cid) { Notifications.cancel(context, p.cid) }    // opened = read (2e35e6a3)
+                // opened = read (2e35e6a3); so is what came while LiChat was in the background, once it is back on the screen
+                val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+                DisposableEffect(p.cid, lifecycle) {
+                    val seenAgain = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) Notifications.cancel(context, p.cid) }
+                    lifecycle.addObserver(seenAgain)          // says it at once if it is on the screen already
+                    onDispose { lifecycle.removeObserver(seenAgain) }
+                }
                 LaunchedEffect(version, p.cid) {
                     seen[p.cid] = synchronized(acc.lock) { acc.chat(p.cid).getJSONArray("messages").length() }
                     // On screen = read (only reported with read receipts on, card db70d358).
@@ -1004,6 +1011,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     }) { _, error -> problem = error; Hub.changed() } },
                     onBack = { page = Page.List }, onInfo = { page = Page.Info(p.cid) },
                     onSend = { text, replyTo -> val begun = acc.draft(p.cid); work({
+                        if (acc.fedi.isFedi(p.cid)) { acc.fedi.send(p.cid, text, begun); return@work }
                         val quote = acc.draftQuote(p.cid)                // f036: a private answer to a group message
                         acc.send(p.cid, text, replyTo, quote = quote, begun = begun)
                         if (quote != null) acc.setDraftQuote(p.cid, null)
@@ -1064,7 +1072,13 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     Hub.changed()
                     if (cid != null) page = Page.Chat(cid)
                 }
-                NewMessage(problem, note = askedNote, onAddress = { typed -> problem = null; askedNote = null; openWith { acc.requests.nameOf(typed) } }, onCancel = { page = Page.List }, people = remember(version) { acc.knownPeople().map { it to acc.display(it) } },
+                NewMessage(problem, fediBusy = answering, onFedi = if (!remember(version) { acc.fedi.ready }) null else ({ address, text ->
+                    problem = null; askedNote = null; answering = true
+                    work({
+                        val cid = acc.fedi.start(acc.fedi.search(address))
+                        cid to runCatching { acc.fedi.send(cid, text) }.exceptionOrNull()?.let(::plainly)
+                    }) { made, error -> answering = false; problem = made?.second ?: error; Hub.changed(); if (made != null && page == Page.New) page = Page.Chat(made.first) }
+                }), note = askedNote, onAddress = { typed -> problem = null; askedNote = null; openWith { acc.requests.nameOf(typed) } }, onCancel = { page = Page.List }, people = remember(version) { acc.knownPeople().map { it to acc.display(it) } },
                     onScan = { problem = null; startScan("kontakt") }, onHear = { startHearing("kontakt") },
                     onMyCode = { share(acc, null, false) }, onShare = { user, sound -> share(acc, user, sound) }, onLink = { offered = it },
                     onCalls = { problem = null; work({ acc.callsOpen() }) { cid, error -> problem = error; Hub.changed(); if (cid != null) page = Page.Chat(cid) } },
@@ -1095,6 +1109,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         resetContactPicture = { person -> groupWork { acc.setContactPicture(person, null) } },
                         leave = { groupWork { acc.leave(p.cid) }; page = Page.Chat(p.cid) },
                         share = { person -> share(acc, person, false) },
+                        fediBlock = { whom, on, who -> groupWork { acc.fedi.block(whom, on, who) } },
                     ))
             }
             Page.Look -> io.github.veritasx1.lichat.ui.LookScreen(appearance, colorsId, darkWanted,
@@ -1104,16 +1119,28 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 onAccept = { request -> answering = true; work({ acc.requests.accept(request.id) }) { cid, error -> answering = false; problem = error; Hub.changed(); if (cid != null) page = Page.Chat(cid) } },
                 onDecline = { request, block -> answering = true; work({ acc.requests.decline(request.id, block) }) { _, error ->
                     answering = false; problem = error; Hub.changed()
-                    if (error == null && acc.requests.list.isEmpty() && page == Page.Requests) page = Page.List
+                    if (error == null && acc.requests.list.isEmpty() && acc.fedi.requests.isEmpty() && page == Page.Requests) page = Page.List
                 } },
                 onServer = { address, block -> answering = true; work({ acc.requests.answerServer(address, if (block) true else null) }) { _, error ->
                     answering = false; problem = error; Hub.changed()
-                    if (error == null && acc.requests.list.isEmpty() && page == Page.Requests) page = Page.List
+                    if (error == null && acc.requests.list.isEmpty() && acc.fedi.requests.isEmpty() && page == Page.Requests) page = Page.List
+                } }, fedi = remember(version) { io.github.veritasx1.lichat.ui.fediRequests(acc) },
+                onFedi = { request, answer -> answering = true; work({
+                    when (answer) { "annehmen" -> acc.fedi.accept(request.cid); "loeschen" -> acc.fedi.decline(request.cid)
+                        else -> acc.fedi.block(request.address, true, acc.chat(request.cid).getString("wer")) }
+                }) { _, error ->
+                    answering = false; problem = error; Hub.changed()
+                    if (error == null && page == Page.Requests) { if (answer == "annehmen") page = Page.Chat(request.cid) else if (acc.requests.list.isEmpty() && acc.fedi.requests.isEmpty()) page = Page.List }
                 } })
             Page.Settings -> {
                 var requestsOn by remember(version) { mutableStateOf(acc.requests.wanted) }
                 SettingsScreen(acc, preview, unrestricted, failed = problem, onFailedSeen = { problem = null }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onPreview = { preview = it; Settings.setPreview(context, it) },
                     status = if (acc.profiles.optBoolean("status_server")) { { io.github.veritasx1.lichat.ui.StatusSettings(acc, version, onAudience = { statusCard = "auswahl" }, onOff = { statusCard = "aus" }) } } else null,
+                    fediverse = if (acc.fedi.possible || acc.fedi.on) { {
+                        fun fedi(job: () -> Unit) { answering = true; work(job) { _, error -> answering = false; problem = error; Hub.changed() } }
+                        io.github.veritasx1.lichat.ui.FediSettings(acc, version, answering, onTurnOn = { problem = null; statusCard = "fedi-an" }, onTurnOff = { statusCard = "fedi-aus" }, onLeave = { statusCard = "fedi-weg" },
+                            onName = { name -> fedi { acc.fedi.turnOn(name) } }, onAllow = { whom -> fedi { acc.fedi.block(whom, false) } })
+                    } } else null,
                     lock = lockOn, lockAfter = lockAfter, lockPossible = Settings.lockPossible(context),
                     highQuality = hochQualitaet, onHighQuality = { on -> hochQualitaet = on; Settings.setHighQuality(context, on) },
                     updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() }, version = BuildConfig.VERSION_NAME,
@@ -1230,6 +1257,18 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 onDrop = { statusMedia = null; statusFailed = null }, onClose = { closeStatusMaker() }) }
             li.material.LiErscheinen(statusOf, li.material.LiAuftrittArt.ZOOM) { name -> io.github.veritasx1.lichat.ui.StatusViewer(acc, version, name) { statusOf = null } }
             li.material.LiErscheinen(statusCard, li.material.LiAuftrittArt.MENUE) { what -> when (what) {
+                "fedi-an" -> io.github.veritasx1.lichat.ui.FediOnCard(acc.fedi.name.ifEmpty { acc.display(acc.username) }, answering, problem, onClose = { statusCard = null; problem = null }) { name ->
+                    answering = true
+                    work({ acc.fedi.turnOn(name) }) { _, error -> answering = false; problem = error; Hub.changed(); if (error == null) statusCard = null }
+                }
+                "fedi-aus" -> io.github.veritasx1.lichat.ui.FediOffCard(onClose = { statusCard = null }) {
+                    statusCard = null; answering = true
+                    work({ acc.fedi.turnOff() }) { _, error -> answering = false; problem = error; Hub.changed() }
+                }
+                "fedi-weg" -> io.github.veritasx1.lichat.ui.FediLeaveCard(acc.fedi.address, onClose = { statusCard = null }) {
+                    statusCard = null; answering = true
+                    work({ acc.fedi.leave() }) { _, error -> answering = false; problem = error; Hub.changed() }
+                }
                 "auswahl" -> io.github.veritasx1.lichat.ui.AudienceCard(acc, onClose = { statusCard = null }) { statusCard = null }
                 "aus" -> {
                     fun off(keep: Boolean) { statusCard = null; work({ acc.status.setWanted(false, keep) }) { _, error -> problem = error; Hub.changed() } }

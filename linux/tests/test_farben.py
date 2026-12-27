@@ -1,4 +1,5 @@
 """Card e18e7a37: LiChat's colour combinations – all there, readable everywhere, Blau as it always was. No window."""
+import json
 import re
 import sys
 from pathlib import Path
@@ -25,12 +26,24 @@ def main():
                 pairs.append(("Rot", t["red"], [t["ground"], t["side"], t["theirs"]]))
             bad += [f"{c['name']} {name} {what} {farben.worst(color, grounds):.2f}" for what, color, grounds in pairs if farben.worst(color, grounds) < 4.48]
     assert not bad, "\n".join(bad)
-    # every name style.css uses has a value in every combination; Blau defines nothing of libadwaita's
+    # every name style.css uses has a value in every combination; Blau defines only the accent of libadwaita's
     used = set(re.findall(r"@(lc_\w+)", re.sub(r"/\*.*?\*/", "", (ROOT / "linux/lichat/style.css").read_text(), flags=re.S)))
     for key in ("blau", "petrol", "ptyxis-dracula"):
         for dark in (False, True):
             assert used <= set(farben.named(key, dark)), used - set(farben.named(key, dark))
-    assert "accent" not in farben.css("blau", False).replace("lc_accent", "")
+    for dark in (False, True):            # Blau too: buttons in LiChat's own colour, whatever Ubuntu's accent colour is
+        assert f"@define-color accent_bg_color {farben.named('blau', dark)['lc_mine']};" in farben.css("blau", dark)
+    # the Fediverse beside it: the shared cases, and never close to either bubble
+    cases = json.loads((ROOT / "shared/farben/fediverse-faelle.json").read_text())
+    assert (farben.hexa(farben.FEDIVERSE).upper(), farben.hexa(farben.FEDIVERSE_OTHER).upper(), farben.APART) == (cases["farbe"], cases["andere"], cases["abstand"])
+    other = []
+    for c in own + more:
+        for name in ("hell", "dunkel"):
+            if name in c or c["id"] == "blau":
+                n = {k: farben.rgb(v) for k, v in farben.named(c["id"], name == "dunkel").items() if k in ("lc_fedi", "lc_mine", "lc_theirs")}
+                other += [f"{c['id']} {name}"] if n["lc_fedi"] == farben.FEDIVERSE_OTHER else []
+                assert min(farben.distance(n["lc_fedi"], n["lc_mine"]), farben.distance(n["lc_fedi"], n["lc_theirs"])) >= cases["abstand"], (c["id"], name)
+    assert sorted(other) == sorted(cases["betroffen"]), set(other) ^ set(cases["betroffen"])
     assert [c["name"] for c in farben.search("dracula")][:1] == ["Dracula"]
     print("Farben: alles in Ordnung")
 

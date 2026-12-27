@@ -117,6 +117,14 @@ Eine Sicherung im laufenden Betrieb:
 sudo sqlite3 /srv/lichat/daten/lichat.db ".backup '/srv/lichat/sicherung-$(date +%F).db'"
 ```
 
+Hast du den Server mit anderen verbunden, gehören auch seine Schlüssel dazu, also die Dateien `serverschluessel` und `fediverseschluessel` im Datenordner.
+Fehlen sie nach einer Wiederherstellung, lehnen andere Server deinen ab. Bewahre sie getrennt von der Datenbank auf: Mit beidem zusammen
+lässt sich herausfinden, wer im Fediverse mit wem schreibt.
+
+```
+sudo sh -c 'cp -p /srv/lichat/daten/*schluessel /pfad/zu/einem/anderen/ort/'
+```
+
 ## Aktualisieren
 
 ```
@@ -201,6 +209,47 @@ Der Server erzeugt beim ersten Start damit einen eigenen Schlüssel (`serverschl
 Anfragen. Die Datei gehört in die Sicherung: Mit einem neuen Schlüssel nehmen die anderen nichts mehr von ihm an. Meldet dein
 Server im Protokoll, dass ein anderer einen neuen Schlüssel hat, frag dort nach. Stimmt es, hilft
 `sudo docker exec lichat-server python3 -m lichat_server.admin server-vergessen example.net`.
+
+## Brücke ins Fediverse (in Erprobung)
+
+Ab Werk aus. Eingeschaltet können eure Leute mit einzelnen Personen im Fediverse schreiben, zum Beispiel auf Mastodon. Bisher ist das nur mit
+Testservern (GoToSocial) geprüft, noch nicht im Internet.
+
+**Das solltest du vorher wissen:** Diese Nachrichten sind **nicht Ende-zu-Ende verschlüsselt**. Dein Server und der andere können sie lesen. Dein Server
+speichert keinen Text im Klartext: Empfangenes verschließt er sofort für die Geräte der Person, Gesendetes wartet höchstens eine Stunde im
+Arbeitsspeicher. Als Betreiber könntest du trotzdem mitlesen. Sag das den Leuten, die deinen Server nutzen.
+
+Voraussetzung ist eine `LICHAT_ADRESSE`. In `deploy/.env`:
+
+```
+# „liste“: nur Server auf der Liste
+# „alle“: jeder außer den gesperrten
+LICHAT_FEDIVERSE=liste
+LICHAT_FEDIVERSE_SERVER=example.net
+LICHAT_FEDIVERSE_GESPERRT=
+```
+
+Danach entscheidet jede Person in der App selbst. Wer es nicht einschaltet, ist dort nicht zu finden.
+
+Die mitgelieferte nginx-Vorlage leitet `/fedi/` und `/.well-known/webfinger` schon weiter. Hast du sie vor dieser Fassung eingerichtet, übernimm die
+beiden Abschnitte aus `deploy/nginx-lichat.conf`. Läuft der Server unter einem anderen Namen als seine Adresse, fragen andere Server bei der Adresse
+nach. Dann gehört im `server`-Block von `example.org` dazu:
+
+```
+location = /.well-known/webfinger {
+    proxy_pass https://chat.example.org;
+    proxy_ssl_server_name on;
+}
+```
+
+Der Server erzeugt beim ersten Start damit den Schlüssel `fediverseschluessel` im Datenordner. Er gehört in die Sicherung (siehe oben).
+
+**Einen Server sperren.** Trag ihn bei `LICHAT_FEDIVERSE_GESPERRT` ein und starte neu. Unabhängig davon kann jede Person einzelne Leute und ganze
+Server blockieren.
+
+**Ausschalten.** Nimmst du die Einstellung heraus, antwortet dein Server dort nicht mehr. Die Profile bleiben gespeichert,
+gelöscht werden sie dabei nicht. Soll es für immer sein, bitte eure Leute, vorher in der App „Profil endgültig löschen …“ zu wählen: Dann sagt dein
+Server den anderen Bescheid und versucht es einen Tag lang.
 
 ## Was der Server von allein tut
 

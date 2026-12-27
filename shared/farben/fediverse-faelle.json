@@ -1,0 +1,29 @@
+{
+ "hinweis": "Farbe des Fediverse (a18c028c): gewöhnlich „farbe“. Liegt die eigene oder die fremde Blase einer Farbkombination näher als „abstand“ (Oklab) daran, gilt „andere“. Genau diese Fassungen aus farben.json betrifft das.",
+ "farbe": "#B34A00",
+ "andere": "#6B2FA0",
+ "abstand": 0.15,
+ "betroffen": [
+  "beere hell",
+  "beere dunkel",
+  "terrakotta hell",
+  "terrakotta dunkel",
+  "ptyxis-belafonte hell",
+  "ptyxis-ciapre dunkel",
+  "ptyxis-freya dunkel",
+  "ptyxis-gooey dunkel",
+  "ptyxis-gruvbox hell",
+  "ptyxis-horizon hell",
+  "ptyxis-lunaria hell",
+  "ptyxis-mona-lisa dunkel",
+  "ptyxis-mono-red dunkel",
+  "ptyxis-n0tch2k dunkel",
+  "ptyxis-papercolor hell",
+  "ptyxis-red-alert dunkel",
+  "ptyxis-red-sands dunkel",
+  "ptyxis-shel dunkel",
+  "ptyxis-solarized-darcula dunkel",
+  "ptyxis-spacedust dunkel",
+  "ptyxis-tokyo-night-light hell"
+ ]
+}

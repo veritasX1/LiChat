@@ -13,6 +13,10 @@ services:
       LICHAT_VERBUND: "${LICHAT_VERBUND:-}"
       LICHAT_VERBUND_SERVER: "${LICHAT_VERBUND_SERVER:-}"
       LICHAT_VERBUND_GESPERRT: "${LICHAT_VERBUND_GESPERRT:-}"
+      # Brücke ins Fediverse (docs/SERVER.md): leer oder „aus“, „alle“ oder „liste“
+      LICHAT_FEDIVERSE: "${LICHAT_FEDIVERSE:-}"
+      LICHAT_FEDIVERSE_SERVER: "${LICHAT_FEDIVERSE_SERVER:-}"
+      LICHAT_FEDIVERSE_GESPERRT: "${LICHAT_FEDIVERSE_GESPERRT:-}"
     volumes:
       - ${LICHAT_DATEN:?LICHAT_DATEN in deploy/.env eintragen}:/daten   # on a disk, never on a Pi's SD card
     networks: [lichat]

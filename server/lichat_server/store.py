@@ -145,6 +145,9 @@ class Store:
         if "name" in [row[1] for row in self.db.execute("PRAGMA table_info(devices)")]:
             self.db.execute("ALTER TABLE devices DROP COLUMN name")
 
+        if "art" not in [row[1] for row in self.db.execute("PRAGMA table_info(messages)")]:          # a18c028c
+            self.db.execute("ALTER TABLE messages ADD COLUMN art TEXT")
+
     @property
     def db(self):
         connection = getattr(self.local, "connection", None)
@@ -445,9 +448,10 @@ class Store:
 
     # Mailboxes -----------------------------------------------------------------------------------
 
-    def deliver(self, devices, blob):
+    def deliver(self, devices, blob, kind=None):
         """Puts one encrypted message into the mailbox of each device. Unknown devices are skipped
-        and reported, so the sender can refresh its view of the recipient; a full mailbox too."""
+        and reported, so the sender can refresh its view of the recipient; a full mailbox too.
+        [kind]: „fediverse“ – only this server says that, never whoever sends a packet (fediverse.py)."""
         known, unknown, full = [], [], []
         with self.lock:
             for device in devices:
@@ -457,17 +461,17 @@ class Store:
                     if count >= MAILBOX_MESSAGES or size + len(blob) > MAILBOX_BYTES:
                         full.append(device)
                         continue
-                    self.db.execute("INSERT INTO messages (device, blob, received) VALUES (?, ?, ?)",
-                                    (device, blob, self.clock()))
+                    self.db.execute("INSERT INTO messages (device, blob, received, art) VALUES (?, ?, ?, ?)",
+                                    (device, blob, self.clock(), kind))
                     known.append(device)
                 else:
                     unknown.append(device)
         return known, unknown, full
 
     def fetch(self, device, limit=100):
-        rows = self.db.execute("SELECT id, blob, received FROM messages WHERE device = ? ORDER BY id LIMIT ?",
+        rows = self.db.execute("SELECT id, blob, received, art FROM messages WHERE device = ? ORDER BY id LIMIT ?",
                                (device, limit)).fetchall()
-        return [{"id": i, "blob": b, "received": r} for i, b, r in rows]
+        return [{"id": i, "blob": b, "received": r, "art": a} for i, b, r, a in rows]
 
     def acknowledge(self, device, ids):
         """Delivered: gone at once (only the device's own messages)."""

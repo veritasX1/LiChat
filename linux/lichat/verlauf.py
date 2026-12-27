@@ -29,12 +29,14 @@ class SnugLayout(Gtk.LayoutManager):
 
     def __init__(self, end, limited):
         super().__init__()
+        self.font = None
         self.end, self.limited, self.known, self.of, self.around, self.widest, self.as_high = end, limited, {}, None, (0, 0), 0, {}
 
     def size(self, holder, width):
         label = holder.get_first_child()
         layout = label.get_layout()
-        if layout is not self.of:            # another text or font
+        font = layout.get_context().get_serial()
+        if layout is not self.of or font != self.font:      # another text or font („Großer Text“ keeps the layout and changes its font)
             style = label.get_style_context()
             inside, line = style.get_padding(), style.get_border()
             self.around = (inside.left + inside.right + line.left + line.right, inside.top + inside.bottom + line.top + line.bottom)
@@ -44,7 +46,7 @@ class SnugLayout(Gtk.LayoutManager):
             else:
                 self.widest = 0
                 self.widest = self.lines(layout.copy(), -1)[0]
-            self.of, self.known, self.as_high = layout, {}, {}
+            self.of, self.font, self.known, self.as_high = layout, font, {}, {}
         beside, above = self.around
         room = max(1, min(width - beside, self.widest) if width >= 0 else self.widest)
         if room not in self.known:
