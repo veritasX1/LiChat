@@ -99,7 +99,7 @@ ONLY_THIS_FILE = ("-protocol_whitelist", "file", "-format_whitelist", "mov,matro
 def prepare_clip(path):
     """A video made ready: at most 30 seconds, 720 lines (1280 the long way), nothing about place, device or time → (bytes, seconds, whether it was cut)."""
     import subprocess
-    import tempfile
+    from . import klartext
 
     def seconds(file):
         told = subprocess.run(["ffprobe", "-v", "error", *ONLY_THIS_FILE, "-show_entries", "format=duration", "-of", "csv=p=0", str(file)], capture_output=True, timeout=60)
@@ -107,7 +107,11 @@ def prepare_clip(path):
             return float(told.stdout)
         except ValueError:
             raise LiChatError("Dieses Video lässt sich nicht lesen") from None
-    with tempfile.TemporaryDirectory(prefix="lichat-", dir=os.environ.get("XDG_RUNTIME_DIR") or None) as folder:
+    try:
+        place = klartext.folder(CLIP_MAX * 2)
+    except klartext.NoRoom as error:
+        raise LiChatError(str(error)) from None
+    with place as folder:
         target = os.path.join(folder, "clip.mp4")
         try:
             whole = seconds(path)

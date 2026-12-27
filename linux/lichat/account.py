@@ -38,6 +38,8 @@ none, like the iPhone). Under each own bubble: ◷ wird gesendet · ✓ gesendet
 Replies and reactions (Olaf 09.10.: swipe to answer, long press for an emoji): a text may carry
     "antwort": {"mid", "from", "text"}   – the message it answers, with a short quote (also only end-to-end)
 and {"t": "reaktion", "mid", "emoji"} sets the sender's one reaction on a message ("" removes it).
+{"t": "text", …, "umfrage": {"frage", "antworten", "mehrfach"}} is a poll, {"t": "stimme", "mid", "wahl", "at"} the sender's vote and
+{"t": "umfrage_ende", "mid", "id", "at", "stand": {name: {"at", "wahl"}}} its end with the votes that count (umfrage.py).
 
 Display names (Olaf 09.10.: „groß und Kleinschreibung … vor und Nachnamen“): {"t": "name", "vorname", "nachname"}
 travels like the picture, only inside the conversations; the user name stays the lower-case handle on the server.
@@ -70,6 +72,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 try:
@@ -100,6 +103,8 @@ TEXT_EFFECTS = {"gross", "klein", "schuetteln", "nicken", "zittern"}
 FLAGS = ("lautlos", "weitergeleitet", "schutz", "ton", "funk", "licht", "mesh")
 WAVE_MAX = 100             # bars in a voice message's wave at most (1a682a79)
 PHOTO_PX = 2048
+PHOTO_HIGH_PX = 4096       # „Fotos in hoher Qualität senden“, as on Android (8abf9eea)
+DRAFT_MAGIC = b"LICHATE1"     # photos waiting in the input, sealed like the rest
 KINDS = ("bild", "video", "sprache", "datei", "sticker")
 ONCE_DAYS = 14             # an unopened one-time picture lapses (the server deletes it too)
 TYPING_EVERY = 3     # s between two „tippt“ of mine
@@ -516,6 +521,7 @@ from .geraeteliste import LEFT_OUT, DeviceLists  # noqa: E402 – needs what sta
 from .adressen import ELSEWHERE, Addresses, OlderLiChat  # noqa: E402
 from .fern import NOT_READY, OLD_CODE, Elsewhere, far  # noqa: E402
 from .anfragen import Requests  # noqa: E402
+from . import umfrage  # noqa: E402
 from .status import OWN as STATUS_OWN, SHARED as STATUS_SHARED, STAYS_HERE as STATUS_HERE, Status  # noqa: E402
 
 
@@ -1542,14 +1548,13 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
     @staticmethod
     def prepare_picture(path):
         """Square from the middle, 512 px, JPEG – and nothing else from the file: no EXIF (place, camera, time)."""
-        from PIL import Image, ImageOps
-        with Image.open(path) as image:
-            image = ImageOps.exif_transpose(image).convert("RGB")
-            side = min(image.size)
-            left, top = (image.width - side) // 2, (image.height - side) // 2
-            image = image.crop((left, top, left + side, top + side)).resize((PICTURE_PX, PICTURE_PX), Image.LANCZOS)
-            out = io.BytesIO()
-            image.save(out, "JPEG", quality=82, optimize=True)
+        from PIL import Image
+        image = Account._read_picture(path.read() if hasattr(path, "read") else Path(path).read_bytes())
+        side = min(image.size)
+        left, top = (image.width - side) // 2, (image.height - side) // 2
+        image = image.crop((left, top, left + side, top + side)).resize((PICTURE_PX, PICTURE_PX), Image.LANCZOS)
+        out = io.BytesIO()
+        image.save(out, "JPEG", quality=82, optimize=True)
         return out.getvalue()
 
     def set_picture(self, path):
@@ -1842,7 +1847,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
     def send(self, cid, text, reply_to=None, changed=None, silent=False, later=None, effect=None, forwarded=False, quote=None,
-             begun=None):
+             begun=None, poll=None):
         """[reply_to]: the mid of the message this answers – its sender and a short quote travel along. [changed]: called
         once the bubble is there, before it goes out (it shows at once, even while the server is slow). [silent] (f021):
         the others get it without sound. [later] (f020): kept here as „geplant“, send_due sends it then (unix seconds)."""
@@ -1870,6 +1875,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
                                                        "gruppe": str(quote.get("gruppe", ""))[:80]}
         if effect in EFFECTS:
             message["effekt"] = payload["effekt"] = effect
+        if poll:
+            message["umfrage"] = payload["umfrage"] = poll
         if reply_to:
             quoted = next((m for m in self.chats[cid]["messages"] if m.get("mid") == reply_to), None)
             if quoted:
@@ -1884,6 +1891,79 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         if later is not None:
             return message
         return self._deliver(cid, message, payload)
+
+    # ------------------------------------------------------------------------------------------ polls (f076, 804a35ed)
+
+    def send_poll(self, cid, poll, changed=None, forwarded=False):
+        """A question with answers everybody here can choose from. [poll]: from umfrage.made."""
+        poll = umfrage.valid(poll)
+        if poll is None:
+            raise LiChatError("Diese Umfrage lässt sich nicht senden")
+        return self.send(cid, umfrage.readable(poll), changed=changed, forwarded=forwarded, poll=poll)
+
+    def poll_votes(self, message):
+        """{name: chosen numbers} as I see it."""
+        return umfrage.counted(message, self.blocked)
+
+    def _early_votes(self, chat, message):
+        """What came before its poll: somebody on a third server had it first (server to server, there is no common order)."""
+        mid, early = message.get("mid"), chat.get("umfrage_frueh") or []
+        for sender, data in [e for e in early if e[1].get("mid") == mid]:
+            (umfrage.take_vote if data["t"] == "stimme" else umfrage.take_end)(message, sender, data)
+        if early:
+            chat["umfrage_frueh"] = [e for e in early if e[1].get("mid") != mid]
+
+    def can_vote(self, cid, message):
+        """Not after the end, and not on one of mine that nobody has yet (the vote would arrive before it)."""
+        return (bool(message.get("umfrage")) and message.get("umfrage_ende") is None and not self.chats[cid].get("removed")
+                and not message.get("geloescht") and message.get("status") not in ("wartet", "fehler", "geplant"))
+
+    def choose(self, cid, mid, number):
+        """An answer clicked: chosen, or no longer. It counts here at once → the vote that send_vote then sends."""
+        with self.lock:
+            message = self._mine(cid, mid)
+            if not self.can_vote(cid, message):
+                raise LiChatError("Hier lässt sich nicht mehr abstimmen")
+            if not 0 <= number < len(message["umfrage"]["antworten"]):
+                raise LiChatError("Diese Antwort gibt es nicht")
+            chosen = set(umfrage.counted(message).get(self.username, []))
+            chosen = chosen ^ {number} if message["umfrage"]["mehrfach"] else {number} - chosen
+            vote = {"at": umfrage.vote_time(message, self.username, time.time()), "wahl": sorted(chosen)}
+            umfrage.take_vote(message, self.username, vote)
+            return vote
+
+    def send_vote(self, cid, mid, vote):
+        try:
+            self._group_message(cid, {"t": "stimme", "mid": mid, **vote})
+        except Exception:
+            with self.lock:             # nobody else has it: then it does not count here either
+                votes = (self.find_message(cid, mid) or {}).get("stimmen", {}).get(self.username, [])
+                if vote in votes:
+                    votes.remove(vote)
+                self.save()
+            raise
+
+    def can_end_poll(self, cid, message):
+        return message.get("from") == self.username and self.can_vote(cid, message)
+
+    def end_poll(self, cid, mid, changed=None):
+        """My poll is over, for everybody and for good."""
+        with self.lock:
+            message = self._mine(cid, mid)
+            if not self.can_end_poll(cid, message):
+                raise LiChatError("Diese Umfrage lässt sich nicht beenden")
+            end = message["umfrage_ende"] = umfrage.made_end(message, time.time())
+        if changed:
+            changed()
+        try:
+            self._group_message(cid, {"t": "umfrage_ende", "mid": mid, **end})
+        except Exception:
+            with self.lock:
+                message = self.find_message(cid, mid) or {}
+                if message.get("umfrage_ende") == end:
+                    message.pop("umfrage_ende")
+                self.save()
+            raise
 
     def send_due(self, now=None, changed=None):
         """f020: what was planned and is due now goes out, oldest first – with the time it really leaves."""
@@ -1960,7 +2040,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
     def can_edit(self, message, now=None):
         now = now or time.time()
         return (message.get("from") == self.username and bool(message.get("text")) and not message.get("zurueckgerufen") and not message.get("morse")
-                and message.get("mid") and now - message.get("at", 0) <= EDIT_WINDOW
+                and message.get("mid") and not message.get("umfrage") and now - message.get("at", 0) <= EDIT_WINDOW
                 and len(message.get("bearbeitet", [])) < EDIT_MAX)
 
     def can_unsend(self, message, now=None):
@@ -2009,6 +2089,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
                                         wave=info.get("welle"), forwarded=True,
                                         pack=info.get("paket") if kind == "sticker" else None,
                                         effect=info.get("effekt") if kind == "sticker" else None)
+        if message.get("umfrage"):
+            return self.send_poll(to_cid, message["umfrage"], changed=changed, forwarded=True)         # a new one, without votes
         return self.send(to_cid, message.get("text", ""), changed=changed, forwarded=True)
 
     def pin_message(self, cid, mid):
@@ -2088,7 +2170,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
 
     @staticmethod
     def _apply_unsend(chat, message):
-        for key in ("text", "anhang", "bearbeitet", "bearbeitet_am", "antwort", "reaktionen"):
+        for key in ("text", "anhang", "bearbeitet", "bearbeitet_am", "antwort", "reaktionen", "umfrage", "stimmen", "umfrage_ende"):
             message.pop(key, None)
         message["text"] = ""
         message["zurueckgerufen"] = True
@@ -2165,6 +2247,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         if message.get("anhang") and message.get("album"):
             payload["album"] = message["album"]
         payload.update({flag: True for flag in FLAGS if message.get(flag)})
+        if message.get("umfrage"):
+            payload["umfrage"] = message["umfrage"]
         if message.get("effekt") in EFFECTS:
             payload["effekt"] = message["effekt"]
         if message.get("antwort"):
@@ -2564,7 +2648,46 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
 
     def has_draft(self, cid):
         """f003: something begun here – text or the answer to a message – shown in the list as „Entwurf:“."""
-        return bool(self.draft(cid).strip() or self.draft_reply(cid))
+        return bool(self.draft(cid).strip() or self.draft_reply(cid) or (self._draft_folder(cid) / "liste.bin").exists())
+
+    # Photos waiting in the input stay with their conversation, also after LiChat was closed – only on this device, sealed in
+    # entwuerfe/<hash of the chat>/, never sent, gone once they are sent. The same files as on Android.
+
+    def _draft_folder(self, cid):
+        return self.folder / "entwuerfe" / hashlib.sha256(cid.encode()).hexdigest()[:32]
+
+    def _draft_seal(self, data):
+        nonce = os.urandom(12)
+        return DRAFT_MAGIC + nonce + AESGCM(self.key).encrypt(nonce, data, DRAFT_MAGIC)
+
+    def _draft_open(self, path):
+        sealed = path.read_bytes()
+        at = len(DRAFT_MAGIC)
+        return AESGCM(self.key).decrypt(sealed[at:at + 12], sealed[at + 12:], DRAFT_MAGIC)
+
+    def draft_photos(self, cid):
+        """[{data, name, mime, once, secret, marked, as_file}]"""
+        folder = self._draft_folder(cid)
+        try:
+            return [{"data": self._draft_open(folder / o["datei"]), "name": o.get("name", "Foto.jpg"), "mime": o.get("mime", "image/jpeg"),
+                     "once": bool(o.get("einmal")), "secret": bool(o.get("geheim")), "as_file": bool(o.get("datei_art")), "marked": bool(o.get("markiert"))}
+                    for o in json.loads(self._draft_open(folder / "liste.bin"))]
+        except (OSError, ValueError, KeyError, InvalidTag):
+            return []
+
+    def set_draft_photos(self, cid, photos):
+        import shutil
+        folder = self._draft_folder(cid)
+        shutil.rmtree(folder, ignore_errors=True)
+        if not photos:
+            return
+        folder.mkdir(parents=True, mode=0o700)
+        listed = []
+        for n, p in enumerate(photos):
+            write_private(folder / f"{n}.bin", self._draft_seal(p["data"]))
+            listed.append({"datei": f"{n}.bin", "name": p["name"], "mime": p["mime"], "einmal": p["once"], "geheim": p["secret"],
+                           "datei_art": p["as_file"], "markiert": p["marked"]})
+        write_private(folder / "liste.bin", self._draft_seal(json.dumps(listed).encode()))
 
     def receipts_for(self, cid):
         """Read receipts in this chat: its own setting, else the general one (Apple: per conversation)."""
@@ -2721,6 +2844,9 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
                 if old and (cid or old < limit) and mid is None:
                     chat["messages"] = []
                     chat["geloescht"] = 1          # hidden, nothing left to restore
+                    for begun in ("entwurf", "entwurf_antwort", "entwurf_zitat"):       # as on Android
+                        chat.pop(begun, None)
+                    self.set_draft_photos(c, [])
                 chat["messages"] = [m for m in chat["messages"] if not (m.get("geloescht") and (
                     (mid and m.get("mid") == mid) or (not mid and (cid or m["geloescht"] < limit))))]
             self.save()
@@ -2770,35 +2896,45 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
     # ------------------------------------------------------------------------------------------ attachments
 
     @staticmethod
-    def prepare_photo(data):
-        """A photo as it may leave: upright, at most 2048 px, JPEG – nothing else of the file (no EXIF: place, camera)."""
-        from PIL import Image, ImageOps
-        with Image.open(io.BytesIO(data)) as image:
-            image = ImageOps.exif_transpose(image).convert("RGB")
-            image.thumbnail((PHOTO_PX, PHOTO_PX), Image.LANCZOS)
-            out = io.BytesIO()
-            image.save(out, "JPEG", quality=85, optimize=True)
-            preview = image.copy()
-            preview.thumbnail((320, 320), Image.LANCZOS)
-            small = io.BytesIO()
-            preview.save(small, "JPEG", quality=70)
+    def prepare_photo(data, high=False):
+        """A photo as it may leave: upright, at most 2048 px ([high]: 4096), JPEG – nothing else of the file (no EXIF: place,
+        camera). HEIC and AVIF are read too (e3d7d0fd)."""
+        from PIL import Image
+        image = Account._read_picture(data)
+        side = PHOTO_HIGH_PX if high else PHOTO_PX
+        image.thumbnail((side, side), Image.LANCZOS)
+        out = io.BytesIO()
+        image.save(out, "JPEG", quality=92 if high else 85, optimize=True)
+        preview = image.copy()
+        preview.thumbnail((320, 320), Image.LANCZOS)
+        small = io.BytesIO()
+        preview.save(small, "JPEG", quality=70)
         return out.getvalue(), small.getvalue()
 
     @staticmethod
     def picture_without_metadata(data):
-        from PIL import Image, ImageOps
-        with Image.open(io.BytesIO(data)) as image:
-            image = ImageOps.exif_transpose(image).convert("RGB")
-            out = io.BytesIO()
-            image.save(out, "JPEG", quality=95)
+        out = io.BytesIO()
+        Account._read_picture(data).save(out, "JPEG", quality=95)
         return out.getvalue()
+
+    @staticmethod
+    def _read_picture(data):
+        from .bilder import PictureError, read_picture
+        try:
+            return read_picture(data)
+        except PictureError as error:
+            raise LiChatError(str(error)) from None
 
     @staticmethod
     def clean_media(data, suffix):
         """The tracks copied unchanged into a fresh MP4 – no place, no times, no user data (ffmpeg, no re-encoding)."""
         import subprocess
-        import tempfile
-        with tempfile.TemporaryDirectory(prefix="lichat-") as folder:
+        from . import klartext
+        try:
+            place = klartext.folder(2 * len(data))
+        except klartext.NoRoom as error:
+            raise LiChatError(str(error)) from None
+        with place as folder:
             source, target = Path(folder) / f"ein.{suffix}", Path(folder) / f"aus.{suffix}"
             source.write_bytes(data)
             try:
@@ -2813,7 +2949,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
             return target.read_bytes()
 
     def send_attachment(self, cid, data, name, mime, kind, duration=None, preview=None, once=False, secret=False, changed=None,
-                        caption="", album=None, defer=False, wave=None, forwarded=False, pack=None, effect=None):
+                        caption="", album=None, defer=False, wave=None, forwarded=False, pack=None, effect=None, high=False):
         """Encrypts [data] with its own key, uploads the encrypted bytes, then announces it end-to-end in the chat.
         [once]: a one-time picture (fe9f2029), [secret]: pixelated until tapped (f9e3f055) – both only for photos."""
         if kind not in KINDS:
@@ -2832,7 +2968,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
             name = (name.rsplit(".", 1)[0] or "Bild") + ".gif"
             preview = self.prepare_photo(data)[1]          # the first frame as the preview
         elif kind == "bild":
-            data, preview = self.prepare_photo(data)
+            data, preview = self.prepare_photo(data, high)
             mime, name = "image/jpeg", (name.rsplit(".", 1)[0] or "Foto") + ".jpg"
         elif kind == "datei" and mime.startswith("image/") and mime not in ("image/gif", "image/svg+xml"):
             # Sent as a file: full size – but never with its metadata (Michelle: place, camera, time); shown as a picture
@@ -3097,6 +3233,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
         info = message.get("anhang")
         if message.get("effekt") == "tinte" and not info:
             return "Nachricht mit unsichtbarer Tinte"       # f012: covered there too
+        if message.get("umfrage"):
+            return umfrage.short(message["umfrage"])
         if not info:
             from .formatting import preview_text
             return preview_text(message.get("text", ""))
@@ -3665,6 +3803,14 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
                 reactions.pop(sender, None)
             return [{"chat": cid, "reaction": emoji, "before": before, "from": sender,
                      "target": (self.describe(target) or target.get("text", ""))[:60]}]
+        if data.get("t") in ("stimme", "umfrage_ende"):
+            target = self.find_message(cid, str(data.get("mid", "")))
+            if target is None:
+                if re.fullmatch(r"[0-9a-f]{16}", str(data.get("mid", ""))):
+                    chat["umfrage_frueh"] = [*(chat.get("umfrage_frueh") or []), [sender, data]][-200:]
+                return []
+            take = umfrage.take_vote if data["t"] == "stimme" else umfrage.take_end
+            return [{"chat": cid, "poll": target["mid"], "from": sender}] if take(target, sender, data) and sender not in self.blocked else []
         if data.get("t") in ("bearbeiten", "zurueckrufen"):
             # Only the one who wrote it, only within the windows – measured on the sender's own clock (message „at“
             # against the edit's „at“), so a phone that was offline for a day still takes a correction made in time.
@@ -3676,7 +3822,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
             if data["t"] == "bearbeiten":
                 text = str(data.get("text") or "").strip()
                 if (not text or at - target.get("at", 0) > EDIT_WINDOW + LATE or len(target.get("bearbeitet", [])) >= EDIT_MAX
-                        or not target.get("text")):
+                        or not target.get("text") or target.get("umfrage")):
                     return []
                 self._apply_edit(target, text, at)
                 return [{"chat": cid, "edited": mid, "from": sender}]
@@ -3756,15 +3902,20 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status):
                 message["antwort"] = {"from": str(answer.get("from", ""))[:300], "text": str(answer.get("text", ""))[:120],
                                       "gruppe": str(answer["gruppe"])[:80]}
             message.update({flag: True for flag in FLAGS if data.get(flag) is True})
+            poll = umfrage.received(data.get("umfrage"), message["text"])
+            if poll:
+                message["umfrage"] = poll
             self._typing.get(cid, {}).pop(sender, None)
             self._remember_mid(cid, message, data)
+            if poll:
+                self._early_votes(chat, message)
             chat["messages"].append(message)
             if data.get("lautlos") is True:
                 message["lautlos"] = True       # f021: no sound for this one
             if data.get("effekt") in EFFECTS:
                 message["effekt"] = data["effekt"]
             news = {"chat": cid, **{k: v for k, v in message.items() if k != "mid"}}
-            if message.get("effekt") == "tinte":
+            if message.get("effekt") == "tinte" or poll:
                 news["text"] = self.describe(message)      # the notification keeps it covered
             if (len(chat.get("roster", {})) > 2 or chat.get("title")) and self.mentions_me(cid, message["text"]):
                 news["mention"] = True      # „@ich“ or „@alle“: a notification even when the chat is muted (iOS)

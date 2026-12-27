@@ -346,11 +346,15 @@ def main():
     photo = Path(tempfile.mkdtemp()) / "foto.png"
     Image.new("RGB", (640, 480), (200, 60, 60)).save(photo)
     window.send_attachment(photo)
+    until(lambda: window.staged)              # it waits in the input (607207cd)
+    window.photo_options(0)
     settle(0.3)
-    dialog, once, secret = window.photo_dialog
+    dialog, once, secret, _edit = window.photo_dialog
     secret.set_active(True)
-    dialog.emit("response", "senden")
+    dialog.emit("response", "fertig")
     dialog.force_close()
+    assert window.staged[0].secret and not window.staged[0].once
+    window.send()
     until(lambda: any((m.get("anhang") or {}).get("geheim") for m in window.account.chats[cid]["messages"]))
     bernd.send_attachment(cid, photo.read_bytes(), "einmal.png", "image/png", "bild", once=True)
     until(lambda: any((m.get("anhang") or {}).get("einmal") for m in window.account.chats[cid]["messages"]))
@@ -700,7 +704,7 @@ def main():
     while child is not None:
         labels.append(child.get_child().get_last_child().get_first_child().get_label())
         child = child.get_next_sibling()
-    assert labels == ["Fotos", "Sticker", "Audio", "Dateien", "Bluetooth", "Akustikkopplung", "Lichtkopplung", "Morsen mit Licht", "Morsen mit Ton"], labels
+    assert labels == ["Fotos", "Sticker", "Audio", "Dateien", "Umfrage", "Bluetooth", "Akustikkopplung", "Lichtkopplung", "Morsen mit Licht", "Morsen mit Ton"], labels
     shot(menu, "08c-plus-menue.png")
     menu.popdown()
     settle(0.2)

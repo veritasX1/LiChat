@@ -1,6 +1,11 @@
 package io.github.veritasx1.lichat
 
 import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.core.Umfrage
+import io.github.veritasx1.lichat.core.endPoll
+import io.github.veritasx1.lichat.core.pollResult
+import io.github.veritasx1.lichat.core.sendPoll
+import io.github.veritasx1.lichat.core.vote
 import io.github.veritasx1.lichat.core.contactName
 import io.github.veritasx1.lichat.core.b64
 import io.github.veritasx1.lichat.core.Server
@@ -1138,6 +1143,69 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         val list = bernd.chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         assertEquals(listOf("konfetti", "tinte", ""), list.takeLast(3).map { it.optString("effekt") })
         assertEquals("Nachricht mit unsichtbarer Tinte", io.github.veritasx1.lichat.core.describe(list.last { it.optString("effekt") == "tinte" }))
+    }
+
+    /** f076: asked, chosen, ended – and everybody counts the same, over the real server. */
+    @Test
+    fun polls() {
+        val erika = person("erika"); val max = person("max"); val jo = person("jo")
+        val group = erika.start(listOf("max", "jo"), "Grillabend")
+        max.fetch(); jo.fetch()
+        val mid = erika.sendPoll(group, " Wann? ", listOf("Freitag", "Samstag ", ""), false).let { erika.chat(group).getJSONArray("messages").let { a -> a.getJSONObject(a.length() - 1).getString("mid") } }
+        assertEquals(listOf("Umfrage: Wann?"), max.fetch().filter { it.kind == News.Kind.Text }.map { it.text })
+        jo.fetch()
+        max.vote(group, mid, listOf(0)); max.vote(group, mid, listOf(1)); jo.vote(group, mid, listOf(1)); erika.vote(group, mid, listOf(0))
+        val everyone = listOf(erika, max, jo)
+        everyone.forEach { it.fetch() }
+        fun counted() = everyone.map { Umfrage.result(it.findMessage(group, mid)!!) }.toSet()
+        assertEquals(setOf(mapOf("erika" to listOf(0), "max" to listOf(1), "jo" to listOf(1))), counted())
+        for (bad in listOf(listOf(0, 1), listOf(2))) try { max.vote(group, mid, bad); throw AssertionError("muss scheitern") } catch (e: LiChatException) { }
+        try { max.endPoll(group, mid); throw AssertionError("nicht seine") } catch (e: LiChatException) { }
+        max.groupMessage(group, Umfrage.end(max.findMessage(group, mid)!!, System.currentTimeMillis() / 1000), null)          // a changed LiChat
+        assertFalse(erika.canEdit(erika.findMessage(group, mid)!!))
+        erika.fetch(); jo.fetch()
+        assertFalse(Umfrage.ended(erika.findMessage(group, mid)!!))
+        // forwarded: asked anew, nobody has chosen
+        val alone = max.start(listOf("jo")); max.forward(group, mid, alone); jo.fetch()
+        val copy = jo.chat(alone).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }
+        assertTrue(copy.has("umfrage") && copy.optBoolean("weitergeleitet") && !copy.has("stimmen"))
+        assertEquals("max", copy.getString("from"))
+        // no way to the server: my vote does not stay here alone
+        val dead = jo.findMessage(group, mid)!!
+        server.destroy(); server.waitFor()
+        try { jo.vote(group, mid, listOf(0)); throw AssertionError("muss scheitern") } catch (e: LiChatException) { }
+        assertEquals(listOf(1), Umfrage.result(dead)["jo"])
+    }
+
+    @Test
+    fun aPollEndsAndIsCalledBack() {
+        val erika = person("erika"); val max = person("max")
+        val cid = erika.start(listOf("max")); max.fetch()
+        fun last(a: Account) = a.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }
+        erika.sendPoll(cid, "Pizza?", listOf("Ja", "Nein"), true); max.fetch()
+        val mid = last(erika).getString("mid")
+        max.vote(cid, mid, listOf(0, 1)); erika.fetch(); erika.endPoll(cid, mid); max.fetch()
+        assertTrue(Umfrage.ended(max.findMessage(cid, mid)!!))
+        assertEquals(mapOf("max" to listOf(0, 1)), Umfrage.result(max.findMessage(cid, mid)!!))
+        try { max.vote(cid, mid, listOf(0)); throw AssertionError("beendet") } catch (e: LiChatException) { }
+        assertEquals("over a restart", mapOf("max" to listOf(0, 1)), Umfrage.result(Account(max.folder, KeyVault.Plain.load(max.folder)!!).findMessage(cid, mid)!!))
+        erika.unsend(cid, mid); max.fetch()
+        for (a in listOf(erika, max)) for (key in listOf("umfrage", "stimmen", "umfrage_ende")) assertFalse(key, a.findMessage(cid, mid)!!.has(key))
+        // blocked: not shown to me, but the others see the vote in the end – or they would notice
+        erika.sendPoll(cid, "Noch eine?", listOf("Ja", "Nein"), false); max.fetch()
+        val second = last(erika).getString("mid")
+        erika.block("max"); max.vote(cid, second, listOf(0)); erika.fetch()
+        assertTrue(erika.pollResult(erika.findMessage(cid, second)!!).isEmpty())
+        erika.endPoll(cid, second); max.fetch()
+        assertEquals(mapOf("max" to listOf(0)), max.pollResult(max.findMessage(cid, second)!!))
+        // a vote that is here before its poll (from a third server) waits for it
+        erika.block("max", false)
+        val early = "ab".repeat(8); val now = System.currentTimeMillis() / 1000
+        max.groupMessage(cid, JSONObject().put("t", "stimme").put("mid", early).put("wahl", org.json.JSONArray("[1]")).put("at", now), null); erika.fetch()
+        assertTrue(erika.chat(cid).has("umfrage_frueh"))
+        val poll = JSONObject().put("frage", "Früh?").put("antworten", org.json.JSONArray(listOf("Ja", "Nein"))).put("mehrfach", false)
+        max.groupMessage(cid, JSONObject().put("t", "text").put("mid", early).put("text", Umfrage.text(poll)).put("umfrage", poll).put("at", now), null); erika.fetch()
+        assertEquals(mapOf("max" to listOf(1)), erika.pollResult(erika.findMessage(cid, early)!!)); assertFalse(erika.chat(cid).has("umfrage_frueh"))
     }
 
     /** Card 49bec05f: forward (attachments sent anew), protect, pin for everyone, star only here, info, private reply. */

@@ -270,9 +270,13 @@ class Elsewhere internal constructor(private val a: Account) {
             put("schluessel", told)
             a.chat(cid).put("schluessel_weiter", JSONArray(names(told).sorted()))
             put("ordnung", a.chat(cid).optString("ordnung").ifEmpty { a.addresses.home }) }
+        if (payload.optString("t") == "umfrage_ende") return copy(payload).apply { put("stand", renamed(payload.getJSONObject("stand")) { wholeName(it) }) }
         val from = payload.optJSONObject("antwort")?.optString("from").orEmpty()
         return if (from.isEmpty()) payload else copy(payload).apply { getJSONObject("antwort").put("from", wholeName(from)) }
     }
+
+    /** The votes that count at the end of a poll, by name (Umfrage.kt). */
+    private fun renamed(stand: JSONObject, name: (String) -> String) = JSONObject().apply { for (n in names(stand)) put(name(n), stand.get(n)) }
 
     /** … and what came in, under the lock. */
     internal fun inward(cid: String, data: JSONObject): JSONObject {
@@ -284,6 +288,7 @@ class Elsewhere internal constructor(private val a: Account) {
             toldKeys(cid, data)
             return copy(data).put("devices", data.optJSONObject("devices")?.let { fromWire(it) } ?: JSONObject())
         }
+        if (data.optString("t") == "umfrage_ende") return data.optJSONObject("stand")?.let { stand -> copy(data).put("stand", renamed(stand) { it.removeSuffix("@" + a.addresses.home) }) } ?: data
         val from = data.optJSONObject("antwort")?.opt("from") as? String ?: return data
         return if (from.substringAfter('@', "") != a.addresses.home) data else copy(data).apply { getJSONObject("antwort").put("from", from.substringBefore('@')) }
     }

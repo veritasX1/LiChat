@@ -19,7 +19,6 @@ import re
 import queue
 import random
 import sys
-import tempfile
 import threading
 import urllib.parse
 import time
@@ -33,17 +32,20 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango, PangoCairo  # noqa: E402
 
-from . import VERSION, farben  # noqa: E402
+from . import VERSION, farben, klartext  # noqa: E402
+from .bilder import PictureError, is_heif, jpeg, read_heif  # noqa: E402
 from .calc import suggestion  # noqa: E402
 from .formatting import contact_name, formatted, preview_text  # noqa: E402
 from .ink import InkBubble, seconds_shown  # noqa: E402
+from .photo_view import PhotoUI, in_size, is_photo  # noqa: E402
+from .umfrage_view import SIGN as POLL_SIGN, PollUI  # noqa: E402
 from .player import NO_SOUND, Player, get_ready  # noqa: E402
 from .recorder import Recorder  # noqa: E402
 from .verlauf import MOST, PAGE, TranscriptUI, frozen, snug  # noqa: E402
 from .status_view import StatusUI  # noqa: E402
 from .sticker_view import StickerUI, hang  # noqa: E402
 
-from .account import (ALBUM_MAX, CALLS, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, Account, LiChatError,  # noqa: E402
+from .account import (CALLS, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, Account, LiChatError,  # noqa: E402
                       complete_server, emoji_only, find_links, short, unb64)
 from .fern import CodeNeeded  # noqa: E402
 
@@ -55,7 +57,8 @@ AUTOSTART = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") /
 # phone (Olaf 09.10. 19:16: „einverstanden“). True opens them here too, in memory only, never as a file.
 ONCE_ON_DESKTOP = False
 
-DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False, "erscheinungsbild": "auto", "farben": "blau", "funkgeraet": ""}
+DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False, "erscheinungsbild": "auto", "farben": "blau", "funkgeraet": "",
+            "fotos_hoch": True}
 GAP = 15 * 60          # a time stamp over the bubbles after this much quiet (like Messages)
 BUBBLE_PIXELS = 720    # the longer side of a photo kept for its bubble
 IMAGES_KEPT = 40       # photos of other chats that stay ready after a switch
@@ -109,7 +112,7 @@ def picture_texture(picture):
 
 def for_bubble(data):
     """A photo no larger than its bubble needs (240 px, up to threefold on a sharp screen): a 12 megapixel photo takes 48 MB
-    once decoded. Anything Pillow cannot read stays as it is."""
+    once decoded. Anything Pillow cannot read stays as it is; None: too large to unpack, the small preview stays."""
     from PIL import Image
     try:
         with Image.open(io.BytesIO(data)) as image:
@@ -123,8 +126,17 @@ def for_bubble(data):
             else:
                 image.save(out, "PNG", icc_profile=profile)
             return out.getvalue()
-    except (OSError, ValueError, Image.DecompressionBombError):
-        return data
+    except Image.DecompressionBombError:
+        return None
+    except (OSError, ValueError):
+        if not is_heif(data):
+            return data
+    try:
+        picture = read_heif(data)               # e3d7d0fd: a HEIC that came as it was
+    except PictureError:
+        return None
+    picture.thumbnail((BUBBLE_PIXELS, BUBBLE_PIXELS))
+    return jpeg(picture, 92)
 
 
 def avatar(name, size, picture=None):
@@ -526,10 +538,17 @@ class Composer(Gtk.Overlay):
         self.scroll = Gtk.ScrolledWindow(child=self.view, hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.EXTERNAL,
                                          propagate_natural_height=True,
                                          max_content_height=int(line * self.LINES + 12), valign=Gtk.Align.CENTER)
-        self.set_child(self.scroll)
+        # photos waiting to be sent lie in the capsule above the text (607207cd, like Messages)
+        self.strip = Gtk.Box(spacing=8, margin_top=8, margin_bottom=4)
+        self.strip_scroll = Gtk.ScrolledWindow(child=self.strip, vscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, visible=False)
+        inside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        words = Gtk.Overlay(child=self.scroll)
+        inside.append(self.strip_scroll)
+        inside.append(words)
+        self.set_child(inside)
         self.placeholder = Gtk.Label(label=placeholder, xalign=0, css_classes=["lichat-placeholder"], can_target=False,
                                      valign=Gtk.Align.CENTER, halign=Gtk.Align.START)
-        self.add_overlay(self.placeholder)
+        words.add_overlay(self.placeholder)
         self.buffer = self.view.get_buffer()
         self.buffer.connect("changed", self._changed)
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
@@ -681,7 +700,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -1433,6 +1452,7 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
         menu.append("Im Hintergrund empfangen und beim Anmelden starten", "win.hintergrund")
         menu.append("Absender und Text in Mitteilungen zeigen", "win.vorschau")
         menu.append("Darstellung …", "win.darstellung")
+        menu.append("Fotos in hoher Qualität senden", "win.fotos_hoch")
         menu.append("Lesebestätigungen senden", "win.lesebestaetigungen")
         menu.append("Tipp-Anzeige senden", "win.tippanzeige")
         self.main_menu = menu
@@ -1444,7 +1464,7 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
         menu.append("Profilbild wählen …", "win.bild")
         menu.append("Über LiChat", "win.ueber")
         menu.append("LiChat beenden", "win.beenden")
-        for name in ("hintergrund", "vorschau"):
+        for name in ("hintergrund", "vorschau", "fotos_hoch"):
             action = Gio.SimpleAction.new_stateful(name, None, GLib.Variant.new_boolean(self.settings[name]))
             action.connect("change-state", self.on_setting)
             self.add_action(action)
@@ -1670,6 +1690,7 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
 
         if getattr(self, "shortcuts", None) is None:
             self.add_shortcuts()
+        self.photos_setup()               # before the first conversation shows: its waiting photos come with it
         self.fill_list()
         self.show_conversation()
         self.listener = Listener(self.account, self.fetched, self.no_way, self.resent, seen=lambda: self.in_sight)
@@ -1956,6 +1977,8 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
         """Another conversation shown: keep what was typed in the old one, bring back what waits in the new one."""
         old = getattr(self, "_draft_cid", None)
         new = None if self.composing else self.current
+        if self.account is not None:
+            self.switch_staged(new)
         if old == new or self.account is None:
             return
         if getattr(self, "_draft_timer", None):
@@ -2227,6 +2250,8 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
                 caption.connect("activate-link", lambda label, uri, msg=m: self.bubble_link(label, uri, msg))
                 bubble = self.inked(caption, m, mine)
                 piece.append(snug(bubble, limited=True) if bubble is caption else bubble)
+        elif m.get("umfrage"):
+            piece = self.poll_card(cid, m, mine)
         elif contact_name(m["text"]):
             piece = self.contact_card(m, mine)
         elif 1 <= emoji_only(m["text"]) <= 3:
@@ -2912,6 +2937,14 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
                 self.send_by_sound()
             return
         text = self.input.get_text().strip()
+        if self.staged and not self.composing and not getattr(self, "editing", None) and self.current is not None:
+            if silent or later or effect:
+                self.show_notice("Fotos gehen sofort und ohne Effekt – einfach Enter drücken.")
+                return
+            self.input.set_text("")
+            self.input.grab_focus()
+            self.send_staged(text)
+            return
         if not text:
             return
         account = self.account
@@ -3144,6 +3177,8 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
         delete.connect("clicked", lambda *_: (popover.popdown(), self.worker.do(lambda: self.account.delete_message(cid, message["mid"]),
                                                                                  lambda *_: self.show_conversation())))
         box.append(delete)
+        if self.account.can_end_poll(cid, message):
+            item("Umfrage beenden …", lambda: self.ask_end_poll(cid, message), destructive=True)
         if self.account.can_edit(message):
             change = Gtk.Button(label="Bearbeiten", css_classes=["flat"])
             change.connect("clicked", lambda *_: (popover.popdown(), self.start_edit(message)))
@@ -3791,8 +3826,7 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
                 picture = Gtk.Picture(paintable=texture, can_shrink=True, content_fit=Gtk.ContentFit.COVER)
             except (GLib.Error, ValueError):
                 picture = Gtk.Label(label="Foto")
-            picture.set_size_request(width, height)
-            button = Gtk.Button(child=picture, css_classes=["lichat-attachment", "flat"], tooltip_text=info.get("name"))
+            button = Gtk.Button(child=in_size(picture, width, height), css_classes=["lichat-attachment", "flat"], tooltip_text=info.get("name"))
             button.connect("clicked", lambda *_: self.open_attachment(info))
             return self.with_upload(self._boxed(button), m)
 
@@ -3859,11 +3893,8 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
             size /= 1024
 
     def private_folder(self):
-        """Plain copies only for showing them: in the session's private folder in memory (XDG_RUNTIME_DIR, gone at logout)."""
-        base = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "lichat"
-        base.mkdir(mode=0o700, exist_ok=True)
-        os.chmod(base, 0o700)
-        return base
+        """Plain copies only for showing them: in the session's private folder in memory, gone at logout or the next start."""
+        return klartext.private()
 
     # ------------------------------------------------------------------------------------------ voice messages (864041bf)
     # Like Messages: ▶ ⇄ ⏸, the wave fills as it plays, the time left counts down, a pause keeps the place, a click or drag
@@ -3876,7 +3907,7 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
 
     def show_mic(self):
         recording = getattr(self, "recorded", None) is not None or self.recorder_running()
-        self.mic.set_visible(getattr(self, "sound_bar", None) is None and not recording and not self.input.get_text() and not self.composing and self.current not in (None, CALLS))
+        self.mic.set_visible(getattr(self, "sound_bar", None) is None and not recording and not self.input.get_text() and not getattr(self, "staged", None) and not self.composing and self.current not in (None, CALLS))
         self.input.set_visible(not recording)
         self.record_box.set_visible(recording)
 
@@ -3933,7 +3964,7 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
                 self.show_mic()
                 return
             data, seconds, _bars = self.recorded
-            fd, name = tempfile.mkstemp(prefix="lichat-vorhoeren-", suffix=".m4a")
+            fd, name = klartext.file(".m4a", len(data))
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             self.record_preview_path = Path(name)
@@ -4096,12 +4127,13 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
         return box
 
     def open_attachment(self, info):
+        if info.get("art") == "bild" and self.view_photo(info):
+            return              # c9aeff7c: here, not in another program
         account = self.account
-        folder = self.private_folder()
 
         def job():
             data = account.open_attachment(info)
-            path = folder / f"{info['id'][:8]}-{info.get('name') or 'anhang'}"
+            path = klartext.private(len(data)) / f"{info['id'][:8]}-{info.get('name') or 'anhang'}"
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
@@ -4156,6 +4188,8 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
             entry("Sticker", "emoji-people-symbolic", "green", lambda: self.sticker_drawer(button))     # 32c97057
             entry("Audio", "audio-input-microphone-symbolic", "orange", self.record)
         entry("Dateien", "x-office-document-symbolic", "indigo", self.choose_attachment)
+        if not self.composing and getattr(self, "sound_bar", None) is None:            # the ways without a network carry only text
+            entry("Umfrage", POLL_SIGN, "orange", self.make_poll)          # f076
         two = not self.composing and self.account.sound_possible(self.current, "funk")          # the other ways only link two
         if two:
             entry("Bluetooth", "bluetooth-active-symbolic", "blue", lambda: self.talk_by_sound(True), "Schnell, verschlüsselt")          # 9dc45951
@@ -4397,80 +4431,24 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
             filters = Gio.ListStore.new(Gtk.FileFilter)
             filters.append(only)
             dialog.set_filters(filters)
-        dialog.open_multiple(self, None, self.on_attachment_chosen)       # several at once (5749ebd0)
+        dialog.open_multiple(self, None, lambda d, r: self.on_attachment_chosen(d, r, not photos))       # several at once (5749ebd0)
 
-    def on_attachment_chosen(self, dialog, result):
-        import mimetypes
+    def on_attachment_chosen(self, dialog, result, as_file=False):
         try:
             files = dialog.open_multiple_finish(result)
         except GLib.Error:
             return
         paths = [Path(files.get_item(i).get_path()) for i in range(files.get_n_items())]
-        photos = [p for p in paths if (mimetypes.guess_type(p.name)[0] or "").startswith("image/")
-                  and mimetypes.guess_type(p.name)[0] != "image/svg+xml"][:ALBUM_MAX]
+        photos = [p for p in paths if is_photo(p)]
         for path in paths:
-            if path not in photos or len(photos) < 2:
+            if path not in photos:
                 self.send_attachment(path)
-        if len(photos) >= 2:
-            self.album_options(photos)
-
-    def album_options(self, paths):
-        """Several photos: one question for all of them, text to them – they leave as an album (5749ebd0)."""
-        dialog = Adw.AlertDialog(heading=f"{len(paths)} Fotos senden")
-        options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        thumbs = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, column_spacing=4, row_spacing=4)
-        for path in paths:
-            picture = Gtk.Picture(file=Gio.File.new_for_path(str(path)), can_shrink=True, content_fit=Gtk.ContentFit.COVER)
-            picture.set_size_request(56, 56)
-            thumbs.append(picture)
-        options.append(thumbs)
-        caption = Gtk.Entry(placeholder_text="Text zu den Fotos", text=self.input.get_text())
-        options.append(caption)
-        dialog.set_extra_child(options)
-        dialog.add_response("abbrechen", "Abbrechen")
-        dialog.add_response("senden", "Senden")
-        dialog.set_response_appearance("senden", Adw.ResponseAppearance.SUGGESTED)
-        dialog.set_default_response("senden")
-
-        def answered(_d, answer):
-            if answer == "senden":
-                self.input.set_text("")
-                self.send_album(paths, caption.get_text().strip())
-        dialog.connect("response", answered)
-        dialog.present(self)
-        self.album_dialog = (dialog, caption)       # for the GUI test
-        return dialog
-
-    def send_album(self, paths, caption=""):
-        account, cid = self.account, self.current
-        if cid is None:
-            return
-
-        def job():
-            part = account.new_album(len(paths))
-            laid = [account.send_attachment(cid, p.read_bytes(), p.name, "image/jpeg", "bild", album=part(n + 1), defer=True,
-                                            caption=caption if n == len(paths) - 1 else "", changed=self.upload_moved)
-                    for n, p in enumerate(paths)]
-            failed = None
-            for message in laid:            # all bubbles are there – now up, one after the other
-                try:
-                    account.send_queued(cid, message, changed=self.upload_moved)
-                except LiChatError as error:
-                    failed = failed or error
-            if failed:
-                raise failed
-            return cid
-
-        def done(_cid, error):
-            self.show_notice(error)
-            self.fill_list()
-            self.show_conversation()
-
-        self.uploader.do(job, done)
+        if photos:
+            self.stage_paths(photos, as_file)
 
     def send_attachment(self, path, once=None, secret=False, caption=""):
-        """The kind from the file's type: photo, video, audio (as a voice message) or any other file. A photo first asks
-        how: normal, as a one-time picture (fe9f2029) or pixelated (f9e3f055)."""
+        """The kind from the file's type: photo, video, audio (as a voice message) or any other file. A photo waits in the
+        input first (photo_view.py)."""
         import mimetypes
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         kind = "bild" if mime.startswith("image/") and mime != "image/svg+xml" else "video" if mime.startswith("video/") \
@@ -4480,7 +4458,7 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
             self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
             return
         if kind == "bild" and once is None:
-            self.photo_options(path)
+            self.stage_paths([path])
             return
 
         def job():
@@ -4494,37 +4472,6 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
             self.show_conversation()
 
         self.uploader.do(job, done)
-
-    def photo_options(self, path):
-        dialog = Adw.AlertDialog(heading="Foto senden", body=path.name)
-        options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        try:                                        # the photo itself, small (2fcc3eef)
-            picture = Gtk.Picture(file=Gio.File.new_for_path(str(path)), can_shrink=True, content_fit=Gtk.ContentFit.CONTAIN)
-            picture.set_size_request(240, 180)
-            options.append(picture)
-        except GLib.Error:
-            pass
-        # 2fcc3eef: text to the photo – one message, the caption under the picture (what was typed already goes along)
-        caption = Gtk.Entry(placeholder_text="Text zum Foto", text=self.input.get_text())
-        options.append(caption)
-        once = Gtk.CheckButton(label="Einmal-Ansicht – nach dem Ansehen weg")
-        secret = Gtk.CheckButton(label="Verpixeln – erst ein Tippen zeigt es")
-        options.append(once)
-        options.append(secret)
-        dialog.set_extra_child(options)
-        dialog.add_response("abbrechen", "Abbrechen")
-        dialog.add_response("senden", "Senden")
-        dialog.set_response_appearance("senden", Adw.ResponseAppearance.SUGGESTED)
-        dialog.set_default_response("senden")
-        def answered(_d, answer):
-            if answer == "senden":
-                self.input.set_text("")
-                self.send_attachment(path, once.get_active(), secret.get_active(), caption.get_text().strip())
-        dialog.connect("response", answered)
-        dialog.present(self)
-        self.photo_dialog = (dialog, once, secret)       # for the GUI test
-        self.photo_caption = caption
-        return dialog
 
     def show_media(self, cid):
         """Fotos, Links, Dokumente, Sprachnachrichten of this chat, sent and received (43358d35) – one-time pictures never,
@@ -4695,7 +4642,8 @@ class Window(TranscriptUI, StickerUI, StatusUI, Adw.ApplicationWindow):
         """Something a restart would break off: sending, recording, tones, an open dialog, signing in."""
         talk = getattr(self, "sound_talk", None)
         return bool(self.account is None or self.worker.busy or self.uploader.busy or self.recorder_running() or getattr(self, "recorded", None)
-                    or (talk is not None and talk.core is not None) or self.get_visible_dialog() is not None or self.composing)
+                    or (talk is not None and talk.core is not None) or self.get_visible_dialog() is not None or self.composing
+                    or getattr(self, "markup", None) is not None or getattr(self, "viewer", None) is not None)
 
     def quit_all(self):
         self.stop()

@@ -34,6 +34,9 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.core.endPoll
+import io.github.veritasx1.lichat.core.sendPoll
+import io.github.veritasx1.lichat.core.vote
 import io.github.veritasx1.lichat.core.KeyVault
 import io.github.veritasx1.lichat.core.LiChatException
 import io.github.veritasx1.lichat.core.Pictures
@@ -501,6 +504,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     }
     // 32c97057: stickers – the drawer, your own from a photo, a pack before it is added, a Signal question, a tapped sticker
     var stickers by remember { mutableStateOf(false) }
+    var pollIn by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }          // f076: a poll for this conversation
     var stickerPhoto by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var stickerPack by remember { mutableStateOf<io.github.veritasx1.lichat.core.StickerPack?>(null) }
     var signalAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -1046,6 +1050,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         val begun = acc.draft(p.cid)
                         work({ acc.send(p.cid, text, replyTo, silent = silent, later = later, effect = effect, begun = begun) }) { _, error -> problem = error; Hub.changed() } },
                     actions = actions,
+                    onVote = { mid, choice -> work({ acc.vote(p.cid, mid, choice) }) { _, error -> problem = error; Hub.changed() } },
+                    onEndPoll = { mid -> work({ acc.endPoll(p.cid, mid) }) { _, error -> problem = error; Hub.changed() } },
                     onReact = { mid, emoji -> work({ acc.react(p.cid, mid, emoji) }) { _, error -> problem = error; Hub.changed() } },
                     onEdit = { mid, text -> work({ acc.edit(p.cid, mid, text) }) { _, error -> problem = error; Hub.changed() } },
                     onUnsend = { mid -> work({ acc.unsend(p.cid, mid) }) { _, error -> problem = error; Hub.changed() } },
@@ -1159,6 +1165,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             onCamera = { sheet = false; startCamera() },
             onAudio = { sheet = false; actions.micStart?.invoke() },
             onSticker = { sheet = false; stickers = true },
+            onPoll = { sheet = false; pollIn = chatId() },
             onSound = chatId()?.takeIf { cid -> calls || account?.soundPossible(cid) == true }?.let { cid -> {
                 sheet = false
                 startSound(cid)
@@ -1173,6 +1180,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             onMorseTone = chatId()?.takeIf { soundOn || calls }?.let { cid -> { sheet = false; startSound(cid, morse = true) } }, calls = calls, soundTooMany = chatId()?.let { account?.soundTooMany(it) } == true) }
         LaunchedEffect(page) { if ((page as? Page.Chat)?.cid != koppler) koppler = null; if ((page as? Page.Chat)?.cid != funk) funk = null; if ((page as? Page.Chat)?.cid != mesh) mesh = null; if ((page as? Page.Chat)?.cid != licht) licht = null; if ((page as? Page.Chat)?.cid != morsen) morsen = null; if ((page as? Page.Chat)?.cid != morseton) morseton = null }       // only in its own conversation
         account?.let { acc ->
+            li.material.LiErscheinen(pollIn) { cid -> io.github.veritasx1.lichat.ui.PollCreator(onCancel = { pollIn = null }) { question, answers, several ->
+                pollIn = null
+                work({ acc.sendPoll(cid, question, answers, several) }) { _, error -> problem = error; Hub.changed() }
+            } }
             li.material.LiErscheinen(stickers) { io.github.veritasx1.lichat.ui.StickerDrawer(acc, version, onSend = { sendSticker(it) },
                 onFromPhoto = { pickStickerPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onImportFiles = { pickStickerFiles.launch(arrayOf("*/*")) }, onImportFolder = { pickStickerFolder.launch(null) },

@@ -1,10 +1,9 @@
 """Voice messages on Ubuntu (f0-05/f0-12, like Messages on the Mac): the microphone through GStreamer into an M4A, its
 level every 100 ms for the wave – the same ~50 bars 0…31 as on Android (1a682a79). Nothing leaves the computer here;
-the recording lies in a private temporary file until it is sent or thrown away."""
+the recording lies in a private file (klartext.py) until it is sent or thrown away."""
 
 import math
 import os
-import tempfile
 import time
 from pathlib import Path
 
@@ -12,6 +11,8 @@ import gi
 
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst  # noqa: E402
+
+from . import klartext  # noqa: E402
 
 WAVE_BARS = 50
 SOURCE = os.environ.get("LICHAT_MIKROFON", "pulsesrc")      # tests: "audiotestsrc is-live=true wave=sine"
@@ -48,7 +49,10 @@ class Recorder:
     def start(self):
         if self.pipeline is not None:
             return False
-        fd, name = tempfile.mkstemp(prefix="lichat-aufnahme-", suffix=".m4a")      # 0600, only for me
+        try:
+            fd, name = klartext.file(".m4a")      # 0600, only for me
+        except klartext.NoRoom:
+            return False
         os.close(fd)
         self.file = Path(name)
         self.levels = []

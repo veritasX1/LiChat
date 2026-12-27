@@ -491,12 +491,10 @@ def main():
     window.take_files([pack_file])
     until(lambda: getattr(window, "pack_dialog", None) is not None)
     window.pack_dialog[0].force_close()
-    asked_photo = []
-    original = window.photo_options
-    window.photo_options = lambda path: asked_photo.append(path)
     window.take_files([photo])
-    assert asked_photo == [photo], "ein Foto bleibt ein Foto"
-    window.photo_options = original
+    until(lambda: window.staged)
+    assert window.staged[0].data == photo.read_bytes(), "ein Foto bleibt ein Foto"
+    window.set_staged([])
     video = webm()
     if video:
         clip = files / "gruen.webm"

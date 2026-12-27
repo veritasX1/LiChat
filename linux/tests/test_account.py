@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
@@ -22,6 +23,7 @@ sys.path.insert(0, str(ROOT / "linux"))
 sys.path.insert(0, str(ROOT / "server"))
 
 from lichat import account as account_module  # noqa: E402
+from lichat import umfrage  # noqa: E402
 from lichat.account import MLS, Account, LiChatError, b64, lichat_core  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
@@ -1029,6 +1031,146 @@ class SilentAndLater(Base):
             erika.send(cid, "Zu spät", later=now - 10)
 
 
+class Polls(Base):
+    """f076 (804a35ed) from one LiChat to the other; the counting itself is in test_umfrage.py."""
+
+    def setUp(self):
+        super().setUp()
+        self.erika, self.bernd, self.erna = (self.person(n) for n in ("erika", "bernd", "erna"))
+        self.cid = self.erika.start(["bernd", "erna"], "Grillabend")
+        self.bernd.fetch(); self.erna.fetch()
+        self.poll = {"frage": "Wann?", "antworten": ["Samstag", "Sonntag"], "mehrfach": False}
+
+    def last(self, account, cid=None):
+        return account.chats[cid or self.cid]["messages"][-1]
+
+    def vote(self, account, number, mid):
+        account.send_vote(self.cid, mid, account.choose(self.cid, mid, number))
+
+    def test_vote_and_end(self):
+        erika, bernd, erna, cid = self.erika, self.bernd, self.erna, self.cid
+        erika.send_poll(cid, self.poll)
+        news = [n for n in bernd.fetch() if n.get("text")]
+        self.assertEqual([n["text"] for n in news], ["Umfrage: Wann?"])
+        erna.fetch()
+        mid = self.last(erika)["mid"]
+        self.assertEqual(self.last(bernd)["text"], "Umfrage: Wann?\n• Samstag\n• Sonntag", "ältere LiChats zeigen das")
+        self.vote(bernd, 1, mid)
+        self.vote(bernd, 0, mid)
+        self.vote(erna, 1, mid)
+        self.vote(erika, 0, mid)
+        self.vote(erika, 0, mid)         # once more: taken back
+        for who in (erika, bernd, erna):
+            self.assertFalse(any(n.get("text") for n in who.fetch()), "eine Stimme meldet sich nicht")
+        for who in (erika, bernd, erna):
+            self.assertEqual(umfrage.counted(self.last(who)), {"bernd": [0], "erna": [1]})
+        self.assertFalse(bernd.can_end_poll(cid, self.last(bernd)))
+        with self.assertRaises(LiChatError):
+            bernd.end_poll(cid, mid)
+        bernd._group_message(cid, {"t": "umfrage_ende", "mid": mid, "id": "0" * 16, "at": int(time.time()), "stand": {}})        # a changed client
+        erika.fetch()
+        self.assertNotIn("umfrage_ende", self.last(erika))
+        erika.end_poll(cid, mid)
+        bernd.fetch(); erna.fetch()
+        with self.assertRaises(LiChatError):
+            bernd.choose(cid, mid, 1)
+        self.assertEqual([self.last(w)["umfrage_ende"] for w in (bernd, erna)], [self.last(erika)["umfrage_ende"]] * 2)
+        again = self.reopen(erika)
+        self.assertEqual(umfrage.counted(self.last(again)), {"bernd": [0], "erna": [1]}, "gespeichert")
+
+    def test_not_edited_forwarded_empty_called_back(self):
+        erika, bernd, cid = self.erika, self.bernd, self.cid
+        erika.send_poll(cid, self.poll)
+        bernd.fetch()
+        mid = self.last(erika)["mid"]
+        self.vote(erika, 0, mid)
+        self.assertFalse(erika.can_edit(self.last(erika)))
+        with self.assertRaises(LiChatError):
+            erika.edit(cid, mid, "Umfrage: Wer zahlt?")
+        erika._group_message(cid, {"t": "bearbeiten", "mid": mid, "text": "Umfrage: Wer zahlt?", "at": int(time.time())})
+        bernd.fetch()
+        self.assertTrue(self.last(bernd)["text"].startswith("Umfrage: Wann?"))
+        alone = bernd.start(["erna"])
+        bernd.forward(cid, mid, alone)
+        self.erna.fetch()
+        there = self.last(self.erna, alone)
+        self.assertEqual((there["umfrage"], there.get("stimmen"), there["weitergeleitet"]), (self.poll, None, True))
+        erika.unsend(cid, mid)
+        bernd.fetch()
+        for who in (erika, bernd):
+            self.assertFalse({"umfrage", "stimmen", "umfrage_ende"} & set(self.last(who)))
+
+    def test_text_and_poll_must_agree(self):
+        self.erika.send(self.cid, "Umfrage: Wer zahlt?", poll=self.poll)
+        self.bernd.fetch()
+        self.assertNotIn("umfrage", self.last(self.bernd))
+        self.assertEqual(self.last(self.bernd)["text"], "Umfrage: Wer zahlt?")
+
+    def test_blocked(self):
+        """Not shown to me – but they count for the others, or somebody blocked would notice."""
+        erika, bernd, erna, cid = self.erika, self.bernd, self.erna, self.cid
+        erika.send_poll(cid, self.poll)
+        bernd.fetch(); erna.fetch()
+        mid = self.last(erika)["mid"]
+        erika.block("bernd")
+        self.vote(bernd, 1, mid)
+        self.assertEqual([n for n in erika.fetch() if n.get("poll")], [])
+        self.assertEqual(erika.poll_votes(self.last(erika)), {})
+        erika.end_poll(cid, mid)
+        bernd.fetch(); erna.fetch()
+        self.assertEqual([w.poll_votes(self.last(w)) for w in (erika, bernd, erna)], [{}, {"bernd": [1]}, {"bernd": [1]}])
+        erika.block("bernd", False)
+        self.assertEqual(erika.poll_votes(self.last(erika)), {"bernd": [1]})
+
+    def test_vote_after_the_end(self):
+        """On its way when the poll ended, or under an old time: counts nowhere."""
+        erika, bernd, erna, cid = self.erika, self.bernd, self.erna, self.cid
+        erika.send_poll(cid, self.poll)
+        bernd.fetch(); erna.fetch()
+        mid = self.last(erika)["mid"]
+        vote = bernd.choose(cid, mid, 1)
+        erika.end_poll(cid, mid)
+        bernd.send_vote(cid, mid, vote)
+        erna._group_message(cid, {"t": "stimme", "mid": mid, "wahl": [0], "at": self.last(erika)["at"]})
+        for who in (erika, bernd, erna):
+            who.fetch()
+            self.assertEqual(who.poll_votes(self.last(who)), {})
+
+    def test_vote_before_its_poll(self):
+        """From server to server a vote can be faster than the poll."""
+        erika, bernd, erna, cid = self.erika, self.bernd, self.erna, self.cid
+        mid = "0123456789abcdef"
+        at = int(time.time())
+        bernd._group_message(cid, {"t": "stimme", "mid": mid, "wahl": [1], "at": at + 1})
+        erna.fetch()
+        erika._group_message(cid, {"t": "text", "text": umfrage.readable(self.poll), "umfrage": self.poll, "mid": mid, "at": at})
+        erna.fetch()
+        self.assertEqual(erna.poll_votes(self.last(erna)), {"bernd": [1]})
+        self.assertFalse(erna.chats[cid].get("umfrage_frueh"))
+
+    def test_without_network(self):
+        """A vote nobody got does not count here either; a poll that failed goes out later as a poll."""
+        erika, bernd, cid = self.erika, self.bernd, self.cid
+        erika.send_poll(cid, self.poll)
+        bernd.fetch()
+        mid = self.last(erika)["mid"]
+        with mock.patch.object(Account, "_post", side_effect=LiChatError("Kein Netz")):
+            vote = bernd.choose(cid, mid, 1)
+            self.assertEqual(umfrage.counted(self.last(bernd)), {"bernd": [1]}, "sofort zu sehen")
+            with self.assertRaises(LiChatError):
+                bernd.send_vote(cid, mid, vote)
+            with self.assertRaises(LiChatError):
+                erika.end_poll(cid, mid)
+            with self.assertRaises(LiChatError):
+                erika.send_poll(cid, {**self.poll, "frage": "Wo?"})
+        self.assertEqual(umfrage.counted(self.last(bernd)), {})
+        self.assertNotIn("umfrage_ende", erika.find_message(cid, mid))
+        self.assertFalse(erika.can_vote(cid, self.last(erika)))
+        erika.resend_failed()
+        bernd.fetch()
+        self.assertEqual(self.last(bernd)["umfrage"]["frage"], "Wo?")
+
+
 class MessageActions(Base):
     def test_forward_pin_star_protect_info_private_reply(self):
         """Card 49bec05f: weiterleiten (f043, auch Anhänge, neu verschlüsselt), schützen (f044), anheften für alle (f046),
@@ -1399,6 +1541,23 @@ class MacPoints(Base):
         # after 30 days gone for good
         erika.purge(now=time.time() + 31 * 86400)
         self.assertEqual([m["text"] for m in erika.chats[cid]["messages"]], ["Noch da?"])
+
+    def test_gone_for_good_with_what_was_begun(self):
+        """804a35ed: text, answer, quote and photos waiting in a conversation go with it – after a restore they are still there."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        erika.send(cid, "Hallo")
+        erika.set_draft(cid, "Angefangen")
+        erika.set_draft_reply(cid, erika.chats[cid]["messages"][-1]["mid"])
+        erika.set_draft_quote(cid, {"from": "bernd", "text": "Zitat"})
+        erika.set_draft_photos(cid, [{"data": b"x", "name": "a.jpg", "mime": "image/jpeg", "once": False, "secret": False, "marked": False, "as_file": False}])
+        erika.delete_chat(cid)
+        erika.restore(cid)
+        self.assertEqual((erika.draft(cid), len(erika.draft_photos(cid))), ("Angefangen", 1))
+        erika.delete_chat(cid)
+        erika.purge(cid)
+        self.assertEqual((erika.draft(cid), erika.draft_reply(cid), erika.draft_quote(cid), erika.draft_photos(cid), erika.has_draft(cid)), ("", None, None, [], False))
 
 
 class Devices(Base):

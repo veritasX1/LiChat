@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.56) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.57) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
 
@@ -49,14 +49,14 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 
 - Konto, Schlüssel, Gespräche und Profil, verschlüsselt mit AES-256-GCM. Der Schlüssel liegt auf Android im Keystore, unter Ubuntu im GNOME-Schlüsselbund.
 - Android braucht zum Senden, Weiterleiten und Öffnen von Dateien kurz unverschlüsselte Kopien. Sie liegen nur in LiChats eigenem Speicher und werden danach gelöscht, nach einem Absturz beim nächsten Start. Dateien, die du in einer anderen App geöffnet hast, bleiben dort, bis du LiChat das nächste Mal startest.
-- Ubuntu legt Sprachaufnahmen sowie Videos und Tondateien vor dem Senden kurz unverschlüsselt im temporären Ordner des Systems ab (meist /tmp, nur für dich lesbar). Das gilt auch, solange du eine Aufnahme vor dem Senden anhören kannst. Danach löscht LiChat sie. Wird LiChat dabei beendet oder stürzt es ab, können sie liegen bleiben, bis das System den Ordner aufräumt, meist beim nächsten Neustart. Zum Ansehen geöffnete Dateien liegen im Arbeitsspeicher und verschwinden spätestens beim Abmelden.
+- Ubuntu legt Fotos (HEIC), Videos, Aufnahmen und Tondateien beim Verarbeiten sowie zum Ansehen geöffnete Dateien kurz unverschlüsselt in einem Ordner ab, den nur du lesen kannst. Er liegt im Arbeitsspeicher und verschwindet spätestens beim Abmelden. Reicht der Platz dort nicht, etwa bei großen Videos, nimmt LiChat seinen eigenen Datenordner auf der Festplatte. Zwischenkopien löscht LiChat nach Gebrauch. Geöffnete Dateien und was nach einem Absturz liegen bleibt, löscht es beim nächsten Start.
 - Keine Sicherung in eine Cloud (Android-Backup ist ausgeschaltet).
 - Beim Senden entfernt LiChat aus Fotos die Ortsangabe, Kameradaten und Zeitstempel (EXIF). Auch aus Videos, Sprachnachrichten und GIFs werden Zusatzdaten entfernt.
 - Entwürfe bleiben nur auf diesem Gerät.
 
 ## Was der Server sieht und speichert
 
-**Er kann nicht lesen:** Inhalte von Nachrichten und Anhängen, Gruppennamen, Gruppenbilder, Profilbilder.
+**Er kann nicht lesen:** Inhalte von Nachrichten und Anhängen, Umfragen und Stimmen, Gruppennamen, Gruppenbilder, Profilbilder.
 
 **Er speichert nicht,** wer eine Nachricht geschickt hat. Beim Senden meldet sich dein Gerät aber mit seinem Zugangs-Token an, in diesem Moment könnte er es also wissen.
 

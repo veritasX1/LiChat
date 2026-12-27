@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.56/LiChat-1.0.56.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.56<br>
-  <sub>SHA-256 5f70f790219020a4d44da05ae64f66e5e97fbf152c9b1ebf13ede20ba83deba0</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.56"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.56<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.57/LiChat-1.0.57.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.57<br>
+  <sub>SHA-256 1d824b17cd9f99e6c2d276c0f6e6c60c515f7b87f9a5797ad6ffc2a5df4f1147</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.57"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.57<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -43,11 +43,12 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 - **Status für 24 Stunden:** Text, Foto oder kurzer Clip. Du wählst, wer ihn sieht. Danach löscht ihn auch der Server.
 - **Lange drücken:** reagieren, antworten, weiterleiten, anheften, bearbeiten (15 Minuten) und widerrufen (2 Minuten).
 - **Gruppen** mit Namen, Bild und @Erwähnungen.
+- **Umfragen:** Frage stellen, zwei bis zwölf Antworten, eine oder mehrere wählbar. Verschlüsselt wie jede Nachricht.
 - **Einladen per QR-Code:** Wer neu ist, scannt den Code und gibt nur noch seinen Namen ein.
 - **Mehrere Geräte:** Handy und Rechner koppeln, der Verlauf kommt verschlüsselt mit.
 - **App-Sperre** mit Fingerabdruck. Gesperrt zeigen Mitteilungen keinen Inhalt.
 - **Updates mit einem Tipp:** LiChat meldet neue Versionen von lisoftware.de und prüft vor der Installation Prüfsumme und Signatur. Abschaltbar.
-- **Am Rechner** unter Ubuntu mit mehrzeiliger Eingabe, Tastenkürzeln und Sprachaufnahme.
+- **Am Rechner** unter Ubuntu mit mehrzeiliger Eingabe, Tastenkürzeln, Sprachaufnahme und Fotos einfügen, hineinziehen und bearbeiten.
 
 ## Datenschutz
 

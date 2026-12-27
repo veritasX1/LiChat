@@ -215,6 +215,7 @@ fun isSingleEmoji(text: String): Boolean {
 
 fun describe(message: JSONObject): String {
     if (message.optBoolean("zurueckgerufen")) return "Nachricht widerrufen"
+    Umfrage.of(message)?.let { return "Umfrage: " + it.optString("frage") }
     if (message.optString("effekt") == "tinte" && message.optJSONObject("anhang") == null) return "Nachricht mit unsichtbarer Tinte"   // f012: covered there too
     val info = message.optJSONObject("anhang") ?: return previewText(message.optString("text"))
     if (info.optBoolean("einmal")) return "Foto · Einmal-Ansicht"
@@ -1797,7 +1798,7 @@ class Account(val folder: File, private val key: ByteArray) {
      *  [silent] (f021, like Telegram/iOS „Lautlos senden“): the others get it without sound or vibration.
      *  [later] (f020, „Später senden“): kept here as „geplant“ and sent by [sendDue] at that time (unix seconds). */
     fun send(cid: String, text: String, replyTo: String? = null, silent: Boolean = false, later: Long? = null, effect: String? = null,
-             forwarded: Boolean = false, quote: JSONObject? = null, begun: String? = null): JSONObject {
+             forwarded: Boolean = false, quote: JSONObject? = null, begun: String? = null, poll: JSONObject? = null): JSONObject {
         val clean = text.trim()
         if (clean.isEmpty()) throw LiChatException("Leere Nachricht")
         chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException(if (cid == CALLS) "Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." else "$it hat dich aus dem Gespräch entfernt") }
@@ -1807,6 +1808,7 @@ class Account(val folder: File, private val key: ByteArray) {
             .put("status", if (later != null) "geplant" else "wartet")
         if (silent) message.put("lautlos", true)
         val content = JSONObject().put("t", "text").put("text", clean).put("at", at).put("mid", message.getString("mid"))
+        poll?.let { message.put("umfrage", it); content.put("umfrage", it) }
         if (silent) content.put("lautlos", true)
         if (forwarded) { message.put("weitergeleitet", true); content.put("weitergeleitet", true) }
         if (chat(cid).optBoolean("schutz")) { message.put("schutz", true); content.put("schutz", true) }
@@ -1898,7 +1900,7 @@ class Account(val folder: File, private val key: ByteArray) {
     // ------------------------------------------------------------------------------------------ edit / unsend (4ceca163)
 
     fun canEdit(message: JSONObject, now: Long = System.currentTimeMillis() / 1000) =
-        message.optString("from") == username && message.optString("text").isNotEmpty() && !message.optBoolean("zurueckgerufen") && !message.optBoolean("morse") &&
+        message.optString("from") == username && message.optString("text").isNotEmpty() && !message.has("umfrage") && !message.optBoolean("zurueckgerufen") && !message.optBoolean("morse") &&
             message.has("mid") && now - message.optLong("at") <= EDIT_WINDOW_S && (message.optJSONArray("bearbeitet")?.length() ?: 0) < EDIT_MAX
 
     fun canUnsend(message: JSONObject, now: Long = System.currentTimeMillis() / 1000) =
@@ -1948,7 +1950,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 pack = if (kind == "sticker") info.optJSONObject("paket") else null,
                 effect = if (kind == "sticker") info.optString("effekt").takeIf { it in STICKER_EFFECTS } else null)
         }
-        return send(toCid, message.optString("text"), forwarded = true)
+        return send(toCid, message.optString("text"), forwarded = true, poll = Umfrage.of(message)?.let { JSONObject(it.toString()) })          // a poll anew, without votes
     }
 
     /** f046: one message pinned at the top for everyone in the chat; null takes it off. */
@@ -2018,7 +2020,7 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     private fun applyUnsend(chat: JSONObject, message: JSONObject) {
-        for (key in listOf("anhang", "bearbeitet", "bearbeitet_am", "antwort", "reaktionen")) message.remove(key)
+        for (key in listOf("anhang", "bearbeitet", "bearbeitet_am", "antwort", "reaktionen", "umfrage", "stimmen", "umfrage_ende")) message.remove(key)
         message.put("text", "").put("zurueckgerufen", true)
         if (message.optString("status") != "gesendet") message.remove("status")   // never „Nicht gesendet“ or „geplant“ again
         val list = chat.getJSONArray("messages")
@@ -2076,7 +2078,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 message.optString("text").takeIf { it.isNotEmpty() }?.let { c.put("text", it) }
                 message.optJSONObject("album")?.let { c.put("album", it) }
             }
-        } ?: JSONObject().put("t", "text").put("text", message.optString("text"))
+        } ?: JSONObject().put("t", "text").put("text", message.optString("text")).also { c -> Umfrage.of(message)?.let { c.put("umfrage", it) } }
         content.put("at", message.optLong("at")).put("mid", mid)
         FLAGS.forEach { if (message.optBoolean(it)) content.put(it, true) }
         message.optString("effekt").takeIf { it in EFFECTS }?.let { content.put("effekt", it) }
@@ -3328,7 +3330,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         if (target.optString("from") != sender || target.optBoolean("zurueckgerufen")) return emptyList()
                         if (data.optString("t") == "bearbeiten") {
                             val text = data.optString("text").trim()
-                            if (text.isEmpty() || target.optString("text").isEmpty() || sentAt - target.optLong("at") > EDIT_WINDOW_S + LATE_S ||
+                            if (text.isEmpty() || target.has("umfrage") || target.optString("text").isEmpty() || sentAt - target.optLong("at") > EDIT_WINDOW_S + LATE_S ||
                                 (target.optJSONArray("bearbeitet")?.length() ?: 0) >= EDIT_MAX) return emptyList()
                             applyEdit(target, text, sentAt)
                         } else {
@@ -3369,6 +3371,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         if (emoji.isEmpty()) reactions.remove(sender) else reactions.put(sender, emoji)
                         return listOf(News(cid, News.Kind.Reaction, from = sender, text = emoji, received = at))
                     }
+                    "stimme", "umfrage_ende" -> return if (heardPoll(cid, sender, data)) listOf(News(cid, News.Kind.Edited, from = sender, received = at)) else emptyList()
                     "tippt" -> {
                         val late = kotlin.math.abs(System.currentTimeMillis() / 1000 - data.optLong("at")) > TYPING_LATE_S
                         if (sender == username || !typingIndicator || late) return emptyList()
@@ -3432,6 +3435,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         val text = data.optString("text")
                         val sent = sentAt(data)
                         val message = JSONObject().put("from", sender).put("text", text).put("at", sent)
+                        Umfrage.received(data)?.let { message.put("umfrage", it) }
                         data.optJSONObject("antwort")?.takeIf { Regex("[0-9a-f]{16}").matches(it.optString("mid")) }?.let { a ->
                             message.put("antwort", JSONObject().put("mid", a.optString("mid")).put("from", a.optString("from").take(300))
                                 .put("text", a.optString("text").take(120)))
@@ -3442,12 +3446,13 @@ class Account(val folder: File, private val key: ByteArray) {
                         FLAGS.forEach { if (data.optBoolean(it)) message.put(it, true) }
                         typingSeen[cid]?.remove(sender)
                         rememberMid(cid, message, data)
+                        if (message.has("umfrage")) earlyVotes(cid, message)
                         chat.getJSONArray("messages").put(message)
                         // „@ich“ / „@alle“ in a group: a notification even when the chat is muted (iOS)
                         val group = chat.getJSONObject("roster").length() > 2 || chat.optString("title").isNotEmpty()
                         val mention = group && mentionsMe(text)
                         data.optString("effekt").takeIf { it in EFFECTS }?.let { message.put("effekt", it) }
-                        return listOf(News(cid, News.Kind.Text, from = sender, text = if (message.optString("effekt") == "tinte") describe(message) else text,
+                        return listOf(News(cid, News.Kind.Text, from = sender, text = if (message.optString("effekt") == "tinte" || message.has("umfrage")) describe(message) else text,
                             at = sent, received = at, mention = mention,
                             silent = data.optBoolean("lautlos")))
                     }

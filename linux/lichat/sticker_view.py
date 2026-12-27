@@ -12,11 +12,11 @@ import re
 import subprocess
 from pathlib import Path
 
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .player import Player
 from . import sticker as core
-from .account import ALBUM_MAX
+from .photo_view import is_photo
 
 SIZE = 160              # in the transcript (about 160 pt on the iPhone)
 THUMB = 64              # in the drawer
@@ -304,7 +304,11 @@ class StickerUI:
         self.tidy_stickers()
         if not getattr(self, "sticker_timer", 0):
             self.sticker_timer = GLib.timeout_add_seconds(3600, self.tidy_stickers)
-        drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        drop = Gtk.DropTarget(actions=Gdk.DragAction.COPY)
+        drop.set_gtypes([Gdk.FileList, Gdk.Texture])
+        drop.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)       # before the text field, which would write the file's path
+        drop.connect("enter", lambda *_: self.input.add_css_class("lichat-drop") or Gdk.DragAction.COPY)
+        drop.connect("leave", lambda *_: self.input.remove_css_class("lichat-drop"))
         drop.connect("drop", self.on_drop)
         self.pane.add_controller(drop)
         self.input.view.connect("paste-clipboard", self.on_paste)
@@ -1056,6 +1060,10 @@ class StickerUI:
     # -------------------------------------------------------------------------- dragged or pasted into the input
 
     def on_drop(self, _target, value, _x, _y):
+        self.input.remove_css_class("lichat-drop")
+        if isinstance(value, Gdk.Texture):          # a picture out of a web page (607207cd)
+            self.take_picture(value)
+            return True
         files = value.get_files() if value is not None else []
         paths = [Path(f.get_path()) for f in files if f.get_path()]
         if not paths:
@@ -1065,7 +1073,22 @@ class StickerUI:
 
     def on_paste(self, view):
         clipboard = view.get_clipboard()
-        if not clipboard.get_formats().contain_gtype(Gdk.FileList):
+        formats = clipboard.get_formats()
+        if not formats.contain_gtype(Gdk.FileList):
+            # A picture itself – a screenshot, „Bild kopieren“ in the browser. With text beside it the text is meant.
+            if formats.contain_gtype(Gdk.Texture) and not formats.contain_gtype(GObject.TYPE_STRING):
+                view.stop_emission_by_name("paste-clipboard")
+
+                def picture(c, result):
+                    try:
+                        texture = c.read_texture_finish(result)
+                    except GLib.Error:
+                        texture = None
+                    if texture is None:
+                        self.show_notice("Dieses Bild lässt sich nicht einfügen")
+                    else:
+                        self.take_picture(texture)
+                clipboard.read_texture_async(None, picture)
             return              # text: as always
         view.stop_emission_by_name("paste-clipboard")
 
@@ -1098,14 +1121,12 @@ class StickerUI:
             else:
                 plain.append(path)
         if plain:
-            import mimetypes
-            photos = [p for p in plain if (mimetypes.guess_type(p.name)[0] or "").startswith("image/")
-                      and mimetypes.guess_type(p.name)[0] != "image/svg+xml"]
+            photos = [p for p in plain if is_photo(p)]
             for path in plain:
-                if path not in photos or len(photos) < 2:
+                if path not in photos:
                     self.send_attachment(path)
-            if len(photos) >= 2:
-                self.album_options(photos[:ALBUM_MAX])
+            if photos:
+                self.stage_paths(photos)
 
     def ask_as_sticker(self, path, data):
         dialog = Adw.AlertDialog(heading="Als Sticker senden?",

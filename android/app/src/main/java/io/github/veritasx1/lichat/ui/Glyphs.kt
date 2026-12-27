@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
 /** LiChat's symbols – the same drawings as LiMail (Li-Gestaltung), drawn in the manner of SF Symbols (regular weight, round ends) – no Apple artwork. */
-enum class Glyph { Handset, Bluetooth, Torch, Morse, Mesh, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save }
+enum class Glyph { Handset, Bluetooth, Torch, Morse, Mesh, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save, Poll }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -263,6 +263,10 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
         Glyph.Document -> {  // a page with a folded corner
             line(14f to 3f, 6.5f to 3f, 5f to 4.5f, 5f to 19.5f, 6.5f to 21f, 17.5f to 21f, 19f to 19.5f, 19f to 8f, 14f to 3f)
             line(14f to 3f, 14f to 8f, 19f to 8f)
+        }
+        Glyph.Poll -> {  // three bars of different length (f076)
+            val bar = Stroke(3.4f * s, cap = StrokeCap.Round)
+            listOf(6f to 13f, 12f to 20f, 18f to 9f).forEach { (y, to) -> drawLine(color, Offset(4.5f * s, y * s), Offset(to * s, y * s), bar.width, StrokeCap.Round) }
         }
         Glyph.Sticker -> {  // a sticker with a peeled corner and a smile (32c97057)
             line(15f to 21f, 6.5f to 21f, 3f to 17.5f, 3f to 6.5f, 6.5f to 3f, 17.5f to 3f, 21f to 6.5f, 21f to 15f, 15f to 21f)

@@ -145,6 +145,13 @@ dazuschreiben, sie markieren (zeichnen, zuschneiden), als **Einmal-Ansicht** sch
 **Aus anderen Apps (Android).** In der Galerie, im Browser oder nach einem Bildschirmfoto auf „Teilen“ und dann auf LiChat
 tippen und das Gespräch wählen. Fotos und Text liegen dann im Eingabefeld bereit, Videos und andere Dateien gehen sofort raus.
 
+**Auf Ubuntu** ziehst du Fotos auch ins Gespräch oder fügst sie mit Strg+V ein. Ein Klick auf ein wartendes Foto öffnet „Markieren und
+zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
+
+**Fotos ansehen auf Ubuntu.** Ein Klick öffnet das Foto in LiChat. Strg+Mausrad, zwei Finger oder ein Doppelklick vergrößern, die Pfeiltasten
+blättern, Esc schließt. Oben stehen Antworten, Weiterleiten, Kopieren und Sichern. Verpixelte Fotos schließen sich nach 10 Sekunden
+wieder, Einmal-Bilder gehen nur auf dem Handy auf.
+
 **Ort und Kameradaten** (EXIF, GPS) entfernt LiChat vor dem Senden aus Fotos und Videos.
 
 **Hochladen.** Ein Ring an der Blase zeigt, wie weit es ist. Ein Tipp darauf bricht ab. Klappt es nicht, steht
@@ -177,6 +184,18 @@ davon nichts. Ganz ausschalten: auf dem Handy unter Einstellungen › Status, au
 und keine Töne.
 
 **Bildschirmfotos** kann LiChat nicht verhindern. Teile nur, was die ausgewählten Personen auch behalten dürften.
+
+## Umfragen
+
+**Eine Umfrage stellen:** unter „+“ auf „Umfrage“. Schreib die Frage und zwei bis zwölf Antworten. Auf Wunsch darf man mehrere Antworten wählen.
+
+**Abstimmen:** Tippe auf eine Antwort. Noch ein Tipp nimmt sie zurück, und bis zum Ende kannst du dich umentscheiden. Alle im Gespräch sehen, wer
+was gewählt hat: Tippe dazu unten in der Umfrage auf die Zahl der Personen. Stimmen lösen keine Mitteilung aus.
+
+**Beenden** kann eine Umfrage nur, wer sie gestellt hat (lange drücken, auf Ubuntu Rechtsklick). Danach stimmt niemand mehr ab, auch du nicht.
+
+Weitergeleitet beginnt eine Umfrage neu, ohne Stimmen. Wer ein älteres LiChat hat, sieht Frage und Antworten als Text. Ohne Netz, also mit Tönen, Licht,
+Morsen oder Bluetooth, gibt es keine Umfragen.
 
 ## Mit Nachrichten arbeiten
 

@@ -101,6 +101,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.core.canEndPoll
+import io.github.veritasx1.lichat.core.canVote
+import io.github.veritasx1.lichat.core.pollResult
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -393,11 +396,16 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
                sound: TonModus? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
                decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {},
-               replyAsked: String? = null, onReplyTaken: () -> Unit = {}) {         // „Antworten“ in the photo viewer (c9aeff7c)
+               replyAsked: String? = null, onReplyTaken: () -> Unit = {},
+               onVote: (String, List<Int>) -> Unit = { _, _ -> }, onEndPoll: (String) -> Unit = {}) {         // „Antworten“ in the photo viewer (c9aeff7c)
     val colors = palette()
     val calls = cid == io.github.veritasx1.lichat.core.CALLS          // 9794eef5
     var forwarding by remember(cid) { mutableStateOf<JSONObject?>(null) }     // f043: which chat it goes to
     var infoFor by remember(cid) { mutableStateOf<JSONObject?>(null) }        // f057
+    var pollFor by remember(cid) { mutableStateOf<String?>(null) }            // f076: who chose what
+    var endingPoll by remember(cid) { mutableStateOf<String?>(null) }
+    fun polls(m: JSONObject) = PollActions(account.username, { account.display(it) }, { account.pollResult(it) }, onVote = if (account.canVote(cid, m))
+        ({ choice -> onVote(m.optString("mid"), choice) }) else null, onOpen = { pollFor = m.optString("mid") })
     var selecting by remember(cid) { mutableStateOf<String?>(null) }          // f045: part of the text
     // Olaf 09.10.: swipe a bubble to the right to answer it, press it long for a reaction (card a7d9d987).
     // f004: an answer begun here waits with the draft and is there again when the conversation opens
@@ -620,7 +628,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                                 onLongClick = { if (mid.isNotEmpty()) menuFor = m },
                                 onDoubleClick = { if (mid.isNotEmpty()) menuFor = m }),        // f038: double tap – the tapbacks, like iOS
                             playing = info != null && actions.playing == info.optString("id"), open = actions.open, load = actions.load, actions = actions,
-                            album = album) }
+                            album = album, polls = polls(m)) }
                     }
                 }
                 }
@@ -718,7 +726,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     // Like iOS 27 (card f97a1bd3): the reactions and the menu grow out of the pressed bubble, the backdrop fades.
     li.material.LiErscheinen(menuFor, li.material.LiAuftrittArt.MENUE) { m ->
         val mine = m.optString("from") == account.username
-        MessageMenu(m, account, mine, bounds[m.optString("mid")], { Reacted(m, account) { Bubble(m, mine, load = actions.load, maxLines = 6) } }, onReact = { emoji -> onReact(m.optString("mid"), emoji); menuFor = null },
+        MessageMenu(m, account, mine, bounds[m.optString("mid")], { Reacted(m, account) { Bubble(m, mine, load = actions.load, maxLines = 6, polls = PollActions(account.username, { account.display(it) }, { account.pollResult(it) })) } }, onReact = { emoji -> onReact(m.optString("mid"), emoji); menuFor = null },
             onReply = { replyTo = m; menuFor = null }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.optString("text"))); menuFor = null },
             onClose = { menuFor = null },
             onEdit = if (account.canEdit(m)) ({ replyTo = null; editing = m; menuFor = null }) else null,
@@ -731,11 +739,15 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             pinned = account.pinnedMessage(cid)?.optString("mid") == m.optString("mid"),
             onPin = if (m.optBoolean("morse")) null else ({ more.pin(if (account.pinnedMessage(cid)?.optString("mid") == m.optString("mid")) null else m.optString("mid")); menuFor = null }),
             starred = m.optBoolean("markiert"), onStar = if (m.optBoolean("morse")) null else ({ more.star(m.optString("mid"), !m.optBoolean("markiert")); menuFor = null }),
-            onInfo = if (mine && !m.optBoolean("morse")) ({ infoFor = m; menuFor = null }) else null)
+            onInfo = if (mine && !m.optBoolean("morse")) ({ infoFor = m; menuFor = null }) else null,
+            onEndPoll = if (account.canEndPoll(cid, m)) ({ endingPoll = m.optString("mid"); menuFor = null }) else null)
     }
     forwarding?.let { m -> ForwardSheet(account, cid, onPick = { to -> more.forward(m.optString("mid"), to); forwarding = null }, onCancel = { forwarding = null }) }
     infoFor?.let { m -> MessageInfoSheet(account, cid, m) { infoFor = null } }
     selecting?.let { text -> SelectTextSheet(text) { selecting = null } }
+    li.material.LiErscheinen(pollFor) { mid -> list.firstOrNull { it.optString("mid") == mid }?.let { m -> PollSheet(m, polls(m), others.size + 1) { pollFor = null } } }
+    li.material.LiErscheinen(endingPoll) { mid -> ChoiceSheet(listOf("Umfrage beenden"), -1, destructive = 0, title = "Danach kann niemand mehr abstimmen.",
+        onChoose = { onEndPoll(mid); endingPoll = null }, onCancel = { endingPoll = null }) }
 }
 
 val TAPBACKS = listOf("❤️", "👍", "👎", "😂", "‼️", "❓")
@@ -965,9 +977,10 @@ fun UploadRing(share: Float, color: Color, modifier: Modifier, onCancel: (() -> 
 @Composable
 fun Bubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modifier, interact: Modifier = Modifier, playing: Boolean = false,
            open: (JSONObject) -> Unit = {}, load: ((JSONObject) -> ByteArray)? = null, maxLines: Int = Int.MAX_VALUE,
-           actions: AttachmentActions? = null, album: List<JSONObject>? = null) {
+           actions: AttachmentActions? = null, album: List<JSONObject>? = null, polls: PollActions? = null) {
     val colors = palette()
     val info = m.optJSONObject("anhang")
+    io.github.veritasx1.lichat.core.Umfrage.of(m)?.let { poll -> PollBubble(m, poll, mine, polls ?: PollActions(), modifier.then(interact)); return }
     if (info != null) Column(modifier.then(interact), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         if (info.optBoolean("einmal")) OnceBubble(m, mine) { actions?.openOnce?.invoke(m.optString("mid")) }
         else if (album != null && album.size >= 2) AlbumBubble(album, load, open,
@@ -1182,7 +1195,7 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
                 onEdit: (() -> Unit)? = null, onUnsend: (() -> Unit)? = null, onDelete: (() -> Unit)? = null,
                 onForward: (() -> Unit)? = null, onShare: (() -> Unit)? = null, onPrivate: (() -> Unit)? = null, onSelect: (() -> Unit)? = null,
                 pinned: Boolean = false, onPin: (() -> Unit)? = null, starred: Boolean = false, onStar: (() -> Unit)? = null,
-                onInfo: (() -> Unit)? = null) {
+                onInfo: (() -> Unit)? = null, onEndPoll: (() -> Unit)? = null) {
     val colors = palette()
     val me = account.username
     val reactions = message.optJSONObject("reaktionen") ?: JSONObject()
@@ -1253,6 +1266,7 @@ fun MessageMenu(message: JSONObject, account: Account, mine: Boolean, at: androi
                 onPin?.let { row(if (pinned) "Lösen" else "Anheften", action = it) }
                 onStar?.let { row(if (starred) "Markierung entfernen" else "Markieren", action = it) }
                 onInfo?.let { row("Info", action = it) }
+                onEndPoll?.let { row("Umfrage beenden", action = it) }
                 onEdit?.let { edit ->
                     Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
                     BasicText("Bearbeiten", style = style(17f, 400, colors.label), modifier = Modifier.fillMaxWidth().clickable(onClick = edit).padding(14.dp))
@@ -2064,6 +2078,7 @@ fun sizeText(size: Long): String = when {
 fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Unit, onCamera: (() -> Unit)? = null,
                     onAudio: (() -> Unit)? = null, onSticker: (() -> Unit)? = null, onSound: (() -> Unit)? = null, onRadio: (() -> Unit)? = null,
                     onMesh: (() -> Unit)? = null, onLight: (() -> Unit)? = null, onMorse: (() -> Unit)? = null, onMorseTone: (() -> Unit)? = null,
+                    onPoll: (() -> Unit)? = null,
                     /** „Rundruf“: only the ways to everybody. */
                     calls: Boolean = false,
                     /** The group is too big for sounds: the entry stays and says so. */
@@ -2100,6 +2115,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
             onSticker?.let { entry("Sticker", Glyph.Sticker, Color(0xFFFF2D55), onClick = it) }
             onAudio?.let { entry("Audio", Glyph.Mic, Color(0xFFFF9500), onClick = it) }
             entry("Dateien", Glyph.Document, Color(0xFF5856D6), onClick = onFile)
+            onPoll?.let { entry("Umfrage", Glyph.Poll, Color(0xFF34C759), onClick = it) }
             onRadio?.let { entry("Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), "Schnell, verschlüsselt", onClick = it) }
             onSound?.let { entry("Akustikkopplung", Glyph.Handset, Color(0xFF30B0C7), "Mit Tönen, verschlüsselt", onClick = it) }
             if (soundTooMany) entry("Akustikkopplung", Glyph.Handset, Color(0xFF30B0C7), "Geht bis ${io.github.veritasx1.lichat.core.SOUND_PEOPLE} Personen", on = false) {}

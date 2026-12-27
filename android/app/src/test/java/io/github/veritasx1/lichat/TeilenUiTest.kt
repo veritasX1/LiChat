@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import io.github.veritasx1.lichat.core.Account
 import io.github.veritasx1.lichat.core.KeyVault
 import org.junit.After
@@ -88,7 +89,14 @@ httpd.serve_forever()
     @After
     fun stop() {
         runCatching { activity?.pause()?.stop()?.destroy() }
+        // What still runs in the background ends here: a state written after the test would wait for a dead looper, and
+        // every later test with it (Compose asks for „something changed“ only once).
+        val done = java.util.concurrent.CountDownLatch(1); work({ }) { _, _ -> done.countDown() }
+        val end = System.currentTimeMillis() + 10_000
+        while (done.count > 0 && System.currentTimeMillis() < end) { Thread.sleep(10); Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
         Hub.account = null; Hub.visible = false; Hub.openChat = null
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        repeat(5) { compose.mainClock.advanceTimeByFrame(); Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
         server.destroy(); root.deleteRecursively()
     }
 
@@ -142,5 +150,36 @@ httpd.serve_forever()
         until("der Hinweis") { texts("Höchstens 10 Fotos auf einmal. Die übrigen bitte danach teilen.") == 1 }
         until("zehn im Entwurf") { max.draftPhotos(cid).size == 10 }
         assertEquals(10, max.draftPhotos(cid).size)
+    }
+
+    /** f076, the whole way: ⊕, „Umfrage“, given up, once more, sent and chosen. */
+    @Test
+    fun aPollFromThePlusMenu() {
+        open(Intent(app, MainActivity::class.java))
+        until("die Liste") { texts("erika") > 0 }
+        compose.onAllNodesWithText("erika")[0].performClick()
+        fun creator() {
+            until("das Plus") { compose.onAllNodesWithContentDescription("Anhang").fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodesWithContentDescription("Anhang")[0].performClick()
+            until("das Menü") { texts("Umfrage") == 1 }
+            compose.onAllNodesWithText("Umfrage")[0].performClick()
+            until("das Fenster") { texts("Mehrere Antworten möglich") == 1 }
+        }
+        creator()
+        compose.onAllNodesWithText("Abbrechen")[0].performClick()
+        until("wieder zu") { texts("Mehrere Antworten möglich") == 0 }
+        creator()
+        for ((field, text) in listOf("Frage" to "Pizza?", "Antwort 1" to "Ja", "Antwort 2" to "Nein")) {
+            compose.onAllNodesWithContentDescription(field)[0].performTextInput(text); until(text) { texts(text) >= 1 }
+        }
+        compose.onAllNodesWithText("Senden")[0].performClick()
+        until("die Umfrage im Gespräch") { compose.onAllNodesWithContentDescription("Ja, 0 Stimmen").fetchSemanticsNodes().size == 1 }
+        until("gesendet") { max.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.optString("status") == "gesendet" }
+        Hub.changed()
+        until("meine Stimme") {
+            compose.onAllNodesWithContentDescription("Ja, 0 Stimmen").let { if (it.fetchSemanticsNodes().isNotEmpty()) it[0].performClick() }
+            compose.onAllNodesWithContentDescription("Ja, 1 Stimme").fetchSemanticsNodes().size == 1
+        }
+        until("beim Server") { io.github.veritasx1.lichat.core.Umfrage.result(max.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }) == mapOf("max" to listOf(0)) }
     }
 }

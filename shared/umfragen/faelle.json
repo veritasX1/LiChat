@@ -1,0 +1,3156 @@
+{
+ "hinweis": "Umfragen (f076, 804a35ed): beide Seiten lesen diese Datei. umfragen: g\u00fcltig oder als gew\u00f6hnlicher Text zu zeigen. auswertungen: Umfrage von erika, at 1000, Antworten Samstag/Sonntag/Gar nicht; das Ergebnis ist in jeder Reihenfolge der Ereignisse gleich.",
+ "auswertung_umfrage": {
+  "von": "erika",
+  "at": 1000,
+  "frage": "Wann treffen wir uns?",
+  "antworten": [
+   "Samstag",
+   "Sonntag",
+   "Gar nicht"
+  ]
+ },
+ "umfragen": [
+  {
+   "name": "einfach",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": true
+  },
+  {
+   "name": "mehrfach",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": true
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": true
+  },
+  {
+   "name": "zwei Antworten",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Ja",
+     "Nein"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Ja\n\u2022 Nein",
+   "gueltig": true
+  },
+  {
+   "name": "zw\u00f6lf Antworten",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "11",
+     "12"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 1\n\u2022 2\n\u2022 3\n\u2022 4\n\u2022 5\n\u2022 6\n\u2022 7\n\u2022 8\n\u2022 9\n\u2022 10\n\u2022 11\n\u2022 12",
+   "gueltig": true
+  },
+  {
+   "name": "Frage 200 Zeichen",
+   "umfrage": {
+    "frage": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": true
+  },
+  {
+   "name": "Frage 200 Emojis z\u00e4hlen einzeln",
+   "umfrage": {
+    "frage": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: \ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": true
+  },
+  {
+   "name": "Antwort 100 Emojis",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+     "Nein"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 \ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\n\u2022 Nein",
+   "gueltig": true
+  },
+  {
+   "name": "Gro\u00df und klein ist verschieden",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "ja",
+     "Ja"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 ja\n\u2022 Ja",
+   "gueltig": true
+  },
+  {
+   "name": "Text weicht ab",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wer bezahlt?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "Text fehlt",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "",
+   "gueltig": false
+  },
+  {
+   "name": "Frage 201 Zeichen",
+   "umfrage": {
+    "frage": "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "Antwort 101 Zeichen",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Nein"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\u2022 Nein",
+   "gueltig": false
+  },
+  {
+   "name": "Frage leer",
+   "umfrage": {
+    "frage": "",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: \n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "Antwort leer",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Ja",
+     ""
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Ja\n\u2022 ",
+   "gueltig": false
+  },
+  {
+   "name": "eine Antwort",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Ja"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Ja",
+   "gueltig": false
+  },
+  {
+   "name": "dreizehn Antworten",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "0",
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "11",
+     "12"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 0\n\u2022 1\n\u2022 2\n\u2022 3\n\u2022 4\n\u2022 5\n\u2022 6\n\u2022 7\n\u2022 8\n\u2022 9\n\u2022 10\n\u2022 11\n\u2022 12",
+   "gueltig": false
+  },
+  {
+   "name": "doppelte Antwort",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Ja",
+     "Nein",
+     "Ja"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Ja\n\u2022 Nein\n\u2022 Ja",
+   "gueltig": false
+  },
+  {
+   "name": "Leerzeichen am Rand der Frage",
+   "umfrage": {
+    "frage": " Wann?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage:  Wann?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "gesch\u00fctztes Leerzeichen am Rand",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Ja\u00a0",
+     "Nein"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Ja\u00a0\n\u2022 Nein",
+   "gueltig": false
+  },
+  {
+   "name": "Zeilenumbruch",
+   "umfrage": {
+    "frage": "Wann\noder wo?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann\noder wo?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "Tabulator",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Ja\tNein",
+     "Nein"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Ja\tNein\n\u2022 Nein",
+   "gueltig": false
+  },
+  {
+   "name": "Steuerzeichen U+0085",
+   "umfrage": {
+    "frage": "Wann\u0085wo?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann\u0085wo?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "Zeilentrenner U+2028",
+   "umfrage": {
+    "frage": "Wann\u2028wo?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann\u2028wo?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "mehrfach als Zahl",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": 1
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "mehrfach als Text",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": "true"
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "mehrfach fehlt",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ]
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "Antwort als Zahl",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "1",
+     2
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 1\n\u2022 2",
+   "gueltig": false
+  },
+  {
+   "name": "Antworten kein Feld",
+   "umfrage": {
+    "frage": "Wann?",
+    "antworten": "JaNein",
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann?\n\u2022 J\n\u2022 a\n\u2022 N\n\u2022 e\n\u2022 i\n\u2022 n",
+   "gueltig": false
+  },
+  {
+   "name": "keine Umfrage",
+   "umfrage": "Umfrage",
+   "text": "Umfrage",
+   "gueltig": false
+  },
+  {
+   "name": "Frage als Zahl",
+   "umfrage": {
+    "frage": 5,
+    "antworten": [
+     "Samstag",
+     "Sonntag",
+     "Gar nicht"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: 5\n\u2022 Samstag\n\u2022 Sonntag\n\u2022 Gar nicht",
+   "gueltig": false
+  },
+  {
+   "name": "gleich in zwei Schreibweisen (NFC/NFD)",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "f\u00fcr",
+     "fu\u0308r"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 f\u00fcr\n\u2022 fu\u0308r",
+   "gueltig": false
+  },
+  {
+   "name": "NFD allein ist g\u00fcltig",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "fu\u0308r",
+     "gegen"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 fu\u0308r\n\u2022 gegen",
+   "gueltig": true
+  },
+  {
+   "name": "gleich bis auf ein unsichtbares Zeichen",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "Ja",
+     "J\u200ba"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 Ja\n\u2022 J\u200ba",
+   "gueltig": false
+  },
+  {
+   "name": "gleich bis auf die Emoji-Darstellung",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "\u2764",
+     "\u2764\ufe0f"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 \u2764\n\u2022 \u2764\ufe0f",
+   "gueltig": false
+  },
+  {
+   "name": "Antwort unsichtbar",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "\u200b",
+     "Ja"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 \u200b\n\u2022 Ja",
+   "gueltig": false
+  },
+  {
+   "name": "Frage unsichtbar",
+   "umfrage": {
+    "frage": "\u2060\u200b",
+    "antworten": [
+     "Ja",
+     "Nein"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: \u2060\u200b\n\u2022 Ja\n\u2022 Nein",
+   "gueltig": false
+  },
+  {
+   "name": "Antwort nur Hangul-F\u00fcllzeichen",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "\u3164",
+     "Ja"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 \u3164\n\u2022 Ja",
+   "gueltig": false
+  },
+  {
+   "name": "Richtung umgedreht U+202E",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "\u202eJa",
+     "Nein"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 \u202eJa\n\u2022 Nein",
+   "gueltig": false
+  },
+  {
+   "name": "Richtungsklammer U+2066 in der Frage",
+   "umfrage": {
+    "frage": "Wann\u2066 wo?",
+    "antworten": [
+     "Ja",
+     "Nein"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann\u2066 wo?\n\u2022 Ja\n\u2022 Nein",
+   "gueltig": false
+  },
+  {
+   "name": "Familien mit U+200D sind verschieden",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "\ud83d\udc69\u200d\ud83d\udc67",
+     "\ud83d\udc69\u200d\ud83d\udc66"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 \ud83d\udc69\u200d\ud83d\udc67\n\u2022 \ud83d\udc69\u200d\ud83d\udc66",
+   "gueltig": true
+  },
+  {
+   "name": "Familie und einzelne Personen sind verschieden",
+   "umfrage": {
+    "frage": "Wann treffen wir uns?",
+    "antworten": [
+     "\ud83d\udc69\u200d\ud83d\udc67",
+     "\ud83d\udc69\ud83d\udc67"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: Wann treffen wir uns?\n\u2022 \ud83d\udc69\u200d\ud83d\udc67\n\u2022 \ud83d\udc69\ud83d\udc67",
+   "gueltig": true
+  },
+  {
+   "name": "Hebr\u00e4isch",
+   "umfrage": {
+    "frage": "\u05de\u05ea\u05d9?",
+    "antworten": [
+     "\u05db\u05df",
+     "\u05dc\u05d0"
+    ],
+    "mehrfach": false
+   },
+   "text": "Umfrage: \u05de\u05ea\u05d9?\n\u2022 \u05db\u05df\n\u2022 \u05dc\u05d0",
+   "gueltig": true
+  }
+ ],
+ "auswertungen": [
+  {
+   "name": "eine Stimme je Person",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1002,
+      "wahl": [
+       2
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "erika": [
+     0
+    ],
+    "max": [
+     2
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "sp\u00e4tere Wahl ersetzt",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "zur\u00fcckgenommen",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": []
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": null
+  },
+  {
+   "name": "gleiche Zeit, gr\u00f6\u00dfere Wahl gilt",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       1
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     2
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "gleiche Zeit, l\u00e4ngere Liste ist gr\u00f6\u00dfer",
+   "mehrfach": true,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       0,
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       0
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     0,
+     1
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "gleiche Zeit, leer ist kleiner",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": []
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       0
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     0
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "mehrere, aufsteigend",
+   "mehrfach": true,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       2,
+       0
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     0,
+     2
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "mehrere ohne mehrfach",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       0,
+       1
+      ]
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": null
+  },
+  {
+   "name": "Stimme vor der Umfrage (Uhr geht nach)",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 990,
+      "wahl": [
+       1
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "ung\u00fcltige Nummern",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       3
+      ]
+     }
+    },
+    {
+     "von": "moritz",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       -1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       0
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "erika": [
+     0
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "eine falsche Nummer verwirft alles",
+   "mehrfach": true,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       0,
+       3
+      ]
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": null
+  },
+  {
+   "name": "doppelte Nummer",
+   "mehrfach": true,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       1,
+       1
+      ]
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": null
+  },
+  {
+   "name": "Nummer als Wahrheitswert, Text, Kommazahl, leer",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       true
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1002,
+      "wahl": [
+       "1"
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1003,
+      "wahl": [
+       1.0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1004,
+      "wahl": [
+       null
+      ]
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": null
+  },
+  {
+   "name": "Wahl kein Feld",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": 1
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1002
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1003,
+      "wahl": "1"
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": null
+  },
+  {
+   "name": "Zeit ung\u00fcltig",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": "1001",
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001.0,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": true,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": -1,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 8589934592,
+      "wahl": [
+       1
+      ]
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": null
+  },
+  {
+   "name": "60 Stimmen einer Person, die letzte gilt",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1001,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1002,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1003,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1004,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1006,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1007,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1008,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1009,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1010,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1011,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1012,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1013,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1014,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1015,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1016,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1017,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1018,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1019,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1020,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1021,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1022,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1023,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1024,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1025,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1026,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1027,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1028,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1029,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1030,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1031,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1032,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1033,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1034,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1035,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1036,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1037,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1038,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1039,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1040,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1041,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1042,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1043,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1044,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1045,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1046,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1047,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1048,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1049,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1050,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1051,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1052,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1053,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1054,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1055,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1056,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1057,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1058,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1059,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1060,
+      "wahl": [
+       0
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     0
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "Ende z\u00e4hlt seinen Stand",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "moritz",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1006,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000001",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         1
+        ]
+       },
+       "moritz": {
+        "at": 1006,
+        "wahl": [
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ],
+    "moritz": [
+     0
+    ]
+   },
+   "ende": 1010
+  },
+  {
+   "name": "Stimme fehlt im Stand",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000002",
+      "at": 1010,
+      "stand": {}
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": 1010
+  },
+  {
+   "name": "sp\u00e4tere Stimme z\u00e4hlt nicht mehr",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1020,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000003",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     0
+    ]
+   },
+   "ende": 1010
+  },
+  {
+   "name": "nach dem Ende zur\u00fcckgenommen",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1020,
+      "wahl": []
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000004",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     0
+    ]
+   },
+   "ende": 1010
+  },
+  {
+   "name": "Uhr geht einen Tag vor",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 87400,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "moritz",
+     "inhalt": {
+      "t": "stimme",
+      "at": 4600,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000005",
+      "at": 1060,
+      "stand": {
+       "max": {
+        "at": 87400,
+        "wahl": [
+         1
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": 1060
+  },
+  {
+   "name": "gr\u00f6\u00dfte m\u00f6gliche Zeit verschiebt nichts",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 8589934591,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "moritz",
+     "inhalt": {
+      "t": "stimme",
+      "at": 5000,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000006",
+      "at": 1060,
+      "stand": {
+       "max": {
+        "at": 8589934591,
+        "wahl": [
+         1
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": 1060
+  },
+  {
+   "name": "zur\u00fcckgestellte Uhr nach dem Ende",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "moritz",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1004,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000007",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     0
+    ]
+   },
+   "ende": 1010
+  },
+  {
+   "name": "nach dem Ende dieselbe Zeit mit anderer Wahl",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000008",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     0
+    ]
+   },
+   "ende": 1010
+  },
+  {
+   "name": "erfundene Stimme im Stand z\u00e4hlt nicht",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000009",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         1
+        ]
+       },
+       "moritz": {
+        "at": 1005,
+        "wahl": [
+         1
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": 1010
+  },
+  {
+   "name": "Stand mit mehreren Antworten",
+   "mehrfach": true,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       2,
+       0
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "000000000000000a",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         0,
+         2
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     0,
+     2
+    ]
+   },
+   "ende": 1010
+  },
+  {
+   "name": "fremdes Ende gilt nicht",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1020,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "000000000000000b",
+      "at": 1010,
+      "stand": {}
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "Ende vor der Umfrage gilt nicht",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1020,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "000000000000000c",
+      "at": 999,
+      "stand": {}
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "fr\u00fchestes Ende gilt",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "000000000000000d",
+      "at": 1030,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         1
+        ]
+       }
+      }
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "000000000000000e",
+      "at": 1010,
+      "stand": {}
+     }
+    }
+   ],
+   "ergebnis": {},
+   "ende": 1010
+  },
+  {
+   "name": "Ende ohne Stand oder mit falschem gilt nicht",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "000000000000000f",
+      "at": 1010
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000010",
+      "at": 1010,
+      "stand": []
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000011",
+      "at": 1010,
+      "stand": {
+       "max": [
+        1
+       ]
+      }
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000012",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         3
+        ]
+       }
+      }
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000013",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": []
+       }
+      }
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000014",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": "1005",
+        "wahl": [
+         1
+        ]
+       }
+      }
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000015",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "Ende mit ung\u00fcltiger Zeit",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000016",
+      "at": "1010",
+      "stand": {}
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000017",
+      "at": true,
+      "stand": {}
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0000000000000018",
+      "at": 8589934592,
+      "stand": {}
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": null
+  },
+  {
+   "name": "60 weitere Stimmen nach dem Ende verdr\u00e4ngen die gez\u00e4hlte nicht",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "00000000000000aa",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         1
+        ]
+       }
+      }
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1011,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1012,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1013,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1014,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1015,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1016,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1017,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1018,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1019,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1020,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1021,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1022,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1023,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1024,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1025,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1026,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1027,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1028,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1029,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1030,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1031,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1032,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1033,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1034,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1035,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1036,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1037,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1038,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1039,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1040,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1041,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1042,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1043,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1044,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1045,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1046,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1047,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1048,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1049,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1050,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1051,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1052,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1053,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1054,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1055,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1056,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1057,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1058,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1059,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1060,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1061,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1062,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1063,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1064,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1065,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1066,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1067,
+      "wahl": [
+       0
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1068,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1069,
+      "wahl": [
+       2
+      ]
+     }
+    },
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1070,
+      "wahl": [
+       0
+      ]
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": 1010
+  },
+  {
+   "name": "zwei Enden zur selben Zeit: die kleinere id gilt",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "moritz",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0f00000000000000",
+      "at": 1010,
+      "stand": {
+       "max": {
+        "at": 1005,
+        "wahl": [
+         1
+        ]
+       }
+      }
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "a000000000000000",
+      "at": 1010,
+      "stand": {
+       "moritz": {
+        "at": 1005,
+        "wahl": [
+         1
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": 1010
+  },
+  {
+   "name": "Ende mit ung\u00fcltiger id gilt nicht",
+   "mehrfach": false,
+   "ereignisse": [
+    {
+     "von": "max",
+     "inhalt": {
+      "t": "stimme",
+      "at": 1005,
+      "wahl": [
+       1
+      ]
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "0",
+      "at": 1010,
+      "stand": {}
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": "00000000000000AA",
+      "at": 1010,
+      "stand": {}
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "id": 5,
+      "at": 1010,
+      "stand": {}
+     }
+    },
+    {
+     "von": "erika",
+     "inhalt": {
+      "t": "umfrage_ende",
+      "at": 1010,
+      "stand": {}
+     }
+    }
+   ],
+   "ergebnis": {
+    "max": [
+     1
+    ]
+   },
+   "ende": null
+  }
+ ]
+}

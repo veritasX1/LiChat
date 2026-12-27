@@ -283,6 +283,8 @@ class Elsewhere:
             self.chats[cid]["schluessel_weiter"] = sorted(self._keys_of(payload["devices"]))
             return {**payload, "devices": self._on_wire(cid, payload["devices"]), "ordnung": order,
                     "schluessel": self._keys_of(payload["devices"])}
+        if payload.get("t") == "umfrage_ende":
+            return {**payload, "stand": {self._whole_name(name): vote for name, vote in payload["stand"].items()}}
         quote = payload.get("antwort")
         if isinstance(quote, dict) and quote.get("from"):
             return {**payload, "antwort": {**quote, "from": self._whole_name(quote["from"])}}
@@ -299,6 +301,9 @@ class Elsewhere:
             devices = data.get("devices")
             self._told_keys(cid, data)
             return {**data, "devices": self._from_wire(cid, devices) if isinstance(devices, dict) else {}}
+        if data.get("t") == "umfrage_ende" and isinstance(data.get("stand"), dict):
+            home = "@" + (self.device.home or "")
+            return {**data, "stand": {name.removesuffix(home): vote for name, vote in data["stand"].items()}}
         quote = data.get("antwort")
         if isinstance(quote, dict) and isinstance(quote.get("from"), str):
             name, _, address = quote["from"].partition("@")

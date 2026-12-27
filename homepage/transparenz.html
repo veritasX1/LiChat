@@ -35,7 +35,7 @@
   </nav>
   <article>
 <h1 id="transparenzbericht-lichat-10">Transparenzbericht LiChat 1.0</h1>
-<p>Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.56) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
+<p>Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.57) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
 <p>Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.</p>
 <section><h2 id="kurz-gesagt">Kurz gesagt</h2>
 <ul>
@@ -152,13 +152,13 @@
 <ul>
 <li>Konto, Schlüssel, Gespräche und Profil, verschlüsselt mit AES-256-GCM. Der Schlüssel liegt auf Android im Keystore, unter Ubuntu im GNOME-Schlüsselbund.</li>
 <li>Android braucht zum Senden, Weiterleiten und Öffnen von Dateien kurz unverschlüsselte Kopien. Sie liegen nur in LiChats eigenem Speicher und werden danach gelöscht, nach einem Absturz beim nächsten Start. Dateien, die du in einer anderen App geöffnet hast, bleiben dort, bis du LiChat das nächste Mal startest.</li>
-<li>Ubuntu legt Sprachaufnahmen sowie Videos und Tondateien vor dem Senden kurz unverschlüsselt im temporären Ordner des Systems ab (meist /tmp, nur für dich lesbar). Das gilt auch, solange du eine Aufnahme vor dem Senden anhören kannst. Danach löscht LiChat sie. Wird LiChat dabei beendet oder stürzt es ab, können sie liegen bleiben, bis das System den Ordner aufräumt, meist beim nächsten Neustart. Zum Ansehen geöffnete Dateien liegen im Arbeitsspeicher und verschwinden spätestens beim Abmelden.</li>
+<li>Ubuntu legt Fotos (HEIC), Videos, Aufnahmen und Tondateien beim Verarbeiten sowie zum Ansehen geöffnete Dateien kurz unverschlüsselt in einem Ordner ab, den nur du lesen kannst. Er liegt im Arbeitsspeicher und verschwindet spätestens beim Abmelden. Reicht der Platz dort nicht, etwa bei großen Videos, nimmt LiChat seinen eigenen Datenordner auf der Festplatte. Zwischenkopien löscht LiChat nach Gebrauch. Geöffnete Dateien und was nach einem Absturz liegen bleibt, löscht es beim nächsten Start.</li>
 <li>Keine Sicherung in eine Cloud (Android-Backup ist ausgeschaltet).</li>
 <li>Beim Senden entfernt LiChat aus Fotos die Ortsangabe, Kameradaten und Zeitstempel (EXIF). Auch aus Videos, Sprachnachrichten und GIFs werden Zusatzdaten entfernt.</li>
 <li>Entwürfe bleiben nur auf diesem Gerät.</li>
 </ul>
 </section><section><h2 id="was-der-server-sieht-und-speichert">Was der Server sieht und speichert</h2>
-<p><strong>Er kann nicht lesen:</strong> Inhalte von Nachrichten und Anhängen, Gruppennamen, Gruppenbilder, Profilbilder.</p>
+<p><strong>Er kann nicht lesen:</strong> Inhalte von Nachrichten und Anhängen, Umfragen und Stimmen, Gruppennamen, Gruppenbilder, Profilbilder.</p>
 <p><strong>Er speichert nicht,</strong> wer eine Nachricht geschickt hat. Beim Senden meldet sich dein Gerät aber mit seinem Zugangs-Token an, in diesem Moment könnte er es also wissen.</p>
 <p><strong>Er sieht:</strong> an welche Geräte ein Paket geht, wie groß es ist und wann es kommt, die Benutzernamen und die Anzahl der Geräte je Konto. IP-Adressen nutzt er nur kurz im Speicher, um Missbrauch zu bremsen. Ein Zugriffsprotokoll führt der Server nicht (seit 1.0.20; davor schrieb er Pfade mit Benutzernamen und Codes in ein kleines, sich selbst überschreibendes Protokoll, ohne IP-Adressen und Inhalte). Bei einem Fehler notiert er nur die Art der Anfrage und die Stelle im Programm.</p>
 <p><strong>Akustikkopplung</strong> (Mikrofon und Töne erst nach deinem Tippen darauf): Die Nachrichten sind auch als Ton Ende-zu-Ende-verschlüsselt. Alle in Hörweite können die Töne aufnehmen, aber nicht lesen. Eine abgespielte Aufnahme erkennt LiChat und verwirft sie. Der Schlüssel wechselt mit jeder Änderung des Gesprächs, nicht mit jeder Nachricht: Wer später dein entsperrtes Gerät in die Hand bekommt, könnte Aufnahmen aus dieser Zeit entschlüsseln. Ändert sich ein Gespräch, zum Beispiel durch ein neues Gerät, hebt LiChat den vorigen Schlüssel bis zu einer Woche auf dem Gerät auf, höchstens drei davon. Sonst könnten sich zwei Geräte ohne Netz nicht verstehen, wenn nur eines von der Änderung weiß. Wird ein Gerät entfernt, löscht LiChat die alten Schlüssel, sobald es davon erfährt. Danach geht die Nachricht auch über den Server, wie jede andere. In Gruppen bis 8 Personen unterschreibt das Gerät jede Nachricht zusätzlich, verschlüsselt mitgesendet. So erkennt LiChat, von welchem Gerät sie kommt. Die Bestätigungen sind nicht unterschrieben: Ein Mitglied könnte eine für ein anderes vortäuschen. Darum steht dort nur „Bestätigung gehört“, und Häkchen gibt es dafür nicht.</p>

@@ -112,6 +112,23 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-plus-indigo { background-color: #5856d6; }
 .lichat-plus-teal { background-color: #30b0c7; }
 
+/* ---------- polls (f076) ---------- */
+.lichat-poll { padding: 10px 8px 6px; }
+.lichat-poll-question { font-size: 15px; font-weight: 600; margin: 0 6px; }
+.lichat-poll-small { font-size: 12px; opacity: 0.75; margin: 0 6px; }
+.lichat-poll button { color: inherit; font-weight: 400; min-height: 28px; padding: 6px; border-radius: 10px; }
+.lichat-poll button:disabled { opacity: 1; filter: none; }
+.lichat-poll button:hover { background-color: alpha(currentColor, 0.1); }
+.lichat-poll-mark { min-width: 18px; min-height: 18px; border-radius: 11px; border: 1.5px solid currentColor; font-size: 12px; font-weight: 700; }
+.lichat-poll-square { border-radius: 6px; }
+.lichat-poll-chosen { background-color: alpha(currentColor, 0.2); }
+.lichat-poll-count { font-feature-settings: "tnum"; }
+.lichat-poll-bar { margin-left: 29px; }
+.lichat-poll-bar trough { min-height: 4px; border-radius: 2px; background-color: alpha(currentColor, 0.2); }
+.lichat-poll-bar progress { min-height: 4px; border-radius: 2px; background-color: currentColor; }
+.lichat-poll-seen { font-size: 12px; }
+.lichat-poll-maker { --accent-bg-color: @lc_mine; --accent-fg-color: @lc_on_mine; --accent-color: @lc_accent; }
+
 /* ---------- one to three emoji alone, big without a bubble (f015) ---------- */
 .lichat-big-emoji { font-size: 44px; padding: 0 4px; }
 .lichat-big-emoji-2 { font-size: 38px; }
@@ -219,3 +236,20 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-status-dot { border-radius: 999px; min-width: 28px; min-height: 28px; padding: 0; border: 3px solid transparent; background-clip: padding-box; box-shadow: none; }
 .lichat-status-dot:checked { border-color: @lc_text; }
 .lichat-status-card { border-radius: 12px; }
+
+/* ---------- photos: waiting in the input, the viewer, marking up (607207cd, c9aeff7c, 4fb76dfd) ---------- */
+.lichat-input.lichat-drop { border-color: @lc_accent; box-shadow: 0 0 0 2px @lc_accent; }
+.lichat-staged { padding: 0; border-radius: 12px; min-width: 72px; min-height: 72px; background-color: rgba(120, 120, 128, 0.2); }
+.lichat-staged-away { min-width: 22px; min-height: 22px; padding: 0; margin: 3px; -gtk-icon-size: 12px; color: #ffffff; background-image: none; background-color: rgba(0, 0, 0, 0.6); box-shadow: none; }
+.lichat-staged-once { margin: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; font-weight: 700; color: #ffffff; background-color: rgba(0, 0, 0, 0.6); }
+.lichat-viewer { background-color: #000000; color: #ffffff; }
+.lichat-viewer-bar { background-color: #1c1c1e; color: #ffffff; box-shadow: none; }
+.lichat-viewer-bar button:not(.lichat-blue) { color: #ffffff; }
+.lichat-viewer button.lichat-viewer-step { min-width: 40px; min-height: 40px; color: #ffffff; background-image: none; background-color: rgba(60, 60, 67, 0.7); box-shadow: none; }
+.lichat-viewer button.lichat-viewer-step:hover { background-color: rgba(90, 90, 98, 0.9); }
+.lichat-viewer-note { padding: 6px 12px; border-radius: 14px; color: #ffffff; background-color: rgba(0, 0, 0, 0.6); }
+button.lichat-markup-tool { border-radius: 16px; padding: 4px 12px; color: #ffffff; background-image: none; background-color: rgba(255, 255, 255, 0.2); box-shadow: none; font-weight: 600; }
+button.lichat-markup-tool:hover { background-color: rgba(255, 255, 255, 0.3); }
+button.lichat-markup-tool:checked { color: #000000; background-color: #ffffff; }
+button.lichat-markup-colour { padding: 3px; min-width: 26px; min-height: 26px; border: 2px solid transparent; }
+button.lichat-markup-colour:checked { background-color: transparent; border-color: #ffffff; }

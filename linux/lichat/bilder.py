@@ -1,0 +1,425 @@
+"""Pictures before they leave: reading them (HEIC and AVIF too, e3d7d0fd) and marking them up (4fb76dfd).
+
+HEIC is what iPhones photograph in. Neither Pillow nor every system can read it, but ffmpeg – which LiChat needs anyway – can:
+it gives the picture's tiles, they are put together here. Everything happens on this computer.
+
+The marks are the same as on Android (ui/Markup.kt): kept in the picture's own pixels, so the screen and the sent picture match.
+"""
+
+import io
+import json
+import math
+import struct
+import subprocess
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from . import klartext
+
+MARKUP_PX = 4096
+TOO_LARGE = "Dieses Foto ist zu groß"
+CROP_SHAPES = (("Frei", None), ("Quadrat", 1.0), ("4:3", 4 / 3), ("16:9", 16 / 9))
+COLOURS = ((0, 0, 0), (255, 255, 255), (255, 59, 48), (255, 204, 0), (52, 199, 89), (0, 122, 255))
+COLOUR_NAMES = ("Schwarz", "Weiß", "Rot", "Gelb", "Grün", "Blau")
+
+
+class PictureError(Exception):
+    """Not a picture LiChat can read."""
+
+
+# ------------------------------------------------------------------------------------------ HEIC and AVIF
+
+def is_heif(data):
+    """An ISO file whose brand says still picture: HEIC (iPhone) or AVIF."""
+    if len(data) < 16 or data[4:8] != b"ftyp":
+        return False
+    size = min(struct.unpack(">I", data[:4])[0], 256)
+    brands = {data[8:12]} | {data[i:i + 4] for i in range(16, size, 4)}
+    return bool(brands & {b"heic", b"heix", b"heim", b"heis", b"mif1", b"avif"})
+
+
+def _boxes(data, start, end):
+    while start + 8 <= end:
+        size, kind = struct.unpack(">I4s", data[start:start + 8])
+        head = 8
+        if size == 1 and start + 16 <= end:
+            size, head = struct.unpack(">Q", data[start + 8:start + 16])[0], 16
+        elif size == 0:
+            size = end - start
+        if size < head or start + size > end:
+            return
+        yield kind, start + head, start + size
+        start += size
+
+
+def heif_turns(data):
+    """How the picture is to be shown: [("irot", quarter turns to the left) | ("imir", axis)] of the main picture, in order."""
+    try:
+        meta = next(((a, b) for kind, a, b in _boxes(data, 0, len(data)) if kind == b"meta"), None)
+        if meta is None:
+            return []
+        inside = {kind: (a, b) for kind, a, b in _boxes(data, meta[0] + 4, meta[1])}
+        a = inside[b"pitm"][0]
+        main = struct.unpack(">H", data[a + 4:a + 6])[0] if data[a] == 0 else struct.unpack(">I", data[a + 4:a + 8])[0]
+        properties, wanted = [], []
+        for kind, a, b in _boxes(data, *inside[b"iprp"]):
+            if kind == b"ipco":
+                properties = list(_boxes(data, a, b))
+            elif kind == b"ipma":
+                version, wide = data[a], data[a + 3] & 1
+                count, at = struct.unpack(">I", data[a + 4:a + 8])[0], a + 8
+                for _ in range(count):
+                    item = struct.unpack(">H", data[at:at + 2])[0] if version < 1 else struct.unpack(">I", data[at:at + 4])[0]
+                    at += 2 if version < 1 else 4
+                    number, at = data[at], at + 1
+                    for _ in range(number):
+                        index = struct.unpack(">H", data[at:at + 2])[0] & 0x7FFF if wide else data[at] & 0x7F
+                        at += 2 if wide else 1
+                        if item == main:
+                            wanted.append(index)
+        found = []
+        for index in wanted:
+            kind, a, _b = properties[index - 1]
+            if kind in (b"irot", b"imir"):
+                found.append((kind.decode(), data[a] & (3 if kind == b"irot" else 1)))
+        return found
+    except (KeyError, IndexError, struct.error, StopIteration):
+        return []
+
+
+def _run(command):
+    try:
+        done = subprocess.run(command, capture_output=True, timeout=60)
+    except FileNotFoundError:
+        raise PictureError("Für HEIC-Fotos fehlt ffmpeg") from None
+    except subprocess.TimeoutExpired:
+        raise PictureError("Dieses Foto lässt sich nicht lesen") from None
+    if done.returncode != 0:
+        raise PictureError("Dieses HEIC-Foto lässt sich hier nicht lesen")
+    return done.stdout
+
+
+def read_heif(data):
+    """The picture as a Pillow image, upright."""
+    try:
+        place = klartext.folder(len(data) + 256 * 1024 * 1024)          # with the unpacked picture
+    except klartext.NoRoom as error:
+        raise PictureError(str(error)) from None
+    with place as folder:
+        return _unpack(data, folder)
+
+
+def _unpack(data, folder):
+    from PIL import Image
+    source, target = Path(folder) / "ein.heic", Path(folder) / "aus.png"
+    source.write_bytes(data)
+    safe = ["-v", "error", "-protocol_whitelist", "file"]
+    this = ["-f", "mov", "-i", str(source)]         # HEIC and AVIF are always this container – no other reader gets the file
+    about = json.loads(_run(["ffprobe", *safe, "-show_streams", "-show_stream_groups", "-of", "json", *this]) or b"{}")
+    streams = {s["index"]: s for s in about.get("streams", []) if s.get("codec_type") == "video"}
+    grids = [g["components"][0] for g in about.get("stream_groups", []) if g.get("type") == "Tile Grid" and g.get("components")]
+    grid = max(grids, key=lambda g: g["width"] * g["height"], default=None)
+    largest = max(streams.values(), key=lambda s: s.get("width", 0) * s.get("height", 0), default=None)
+    if largest is None:
+        raise PictureError("Dieses HEIC-Foto lässt sich hier nicht lesen")
+    if grid is not None and grid["width"] * grid["height"] < largest["width"] * largest["height"]:
+        grid = None             # the grid is only a small preview
+    # before anything is unpacked: the picture itself, and all that is unpacked for it
+    unpacked = [streams[t["stream_index"]] for t in grid["subcomponents"]] if grid else [largest]
+    pixels = sum(s.get("width", 0) * s.get("height", 0) for s in unpacked)
+    if max(pixels, grid["width"] * grid["height"] if grid else 0) > Image.MAX_IMAGE_PIXELS * 2:
+        raise PictureError(TOO_LARGE)
+    if grid is None:
+        chain, crop = [str(largest["index"])], ""
+        graph = f"[0:{chain[0]}]null[aus]"
+    else:
+        tiles = grid["subcomponents"]
+        crop = f"crop={grid['width']}:{grid['height']}:{grid['horizontal_offset']}:{grid['vertical_offset']}"
+        inputs = "".join(f"[0:{t['stream_index']}]" for t in tiles)
+        places = "|".join(f"{t['tile_horizontal_offset']}_{t['tile_vertical_offset']}" for t in tiles)
+        graph = (f"{inputs}xstack=inputs={len(tiles)}:layout={places},{crop}[aus]" if len(tiles) > 1 else f"{inputs}{crop}[aus]")
+    _run(["ffmpeg", *safe, "-y", "-noautorotate", *this, "-filter_complex", graph, "-map", "[aus]", "-frames:v", "1", "-update", "1", str(target)])
+    try:
+        with Image.open(target) as image:
+            picture = image.convert("RGB")
+    except Image.DecompressionBombError:
+        raise PictureError(TOO_LARGE) from None
+    except OSError:
+        raise PictureError("Dieses HEIC-Foto lässt sich hier nicht lesen") from None
+    for kind, value in heif_turns(data):
+        if kind == "irot" and value:
+            picture = picture.transpose((Image.ROTATE_90, Image.ROTATE_180, Image.ROTATE_270)[value - 1])
+        elif kind == "imir":
+            picture = picture.transpose(Image.FLIP_LEFT_RIGHT if value else Image.FLIP_TOP_BOTTOM)
+    return picture
+
+
+def read_picture(data):
+    """Any photo as an upright RGB picture in memory – whatever Pillow reads, and HEIC/AVIF."""
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image = ImageOps.exif_transpose(image)
+            if image.has_transparency_data:             # a cut-out or an icon: on white, not on black
+                image = image.convert("RGBA")
+                ground = Image.new("RGBA", image.size, "white")
+                ground.alpha_composite(image)
+                image = ground
+            return image.convert("RGB")
+    except Image.DecompressionBombError:
+        raise PictureError(TOO_LARGE) from None
+    except (OSError, ValueError, SyntaxError):
+        if is_heif(data):
+            return read_heif(data)
+        raise PictureError("Dieses Foto lässt sich nicht lesen") from None
+
+
+def jpeg(picture, quality=95):
+    """A new file, so nothing of the original's metadata is left."""
+    out = io.BytesIO()
+    picture.save(out, "JPEG", quality=quality)
+    return out.getvalue()
+
+
+# ------------------------------------------------------------------------------------------ marking up
+
+@dataclass
+class Stroke:
+    points: list
+    colour: tuple
+    width: float
+    marker: bool = False
+
+
+@dataclass
+class Shape:
+    kind: str               # "rechteck", "kreis", "pfeil"
+    a: tuple
+    b: tuple
+    colour: tuple
+    width: float
+
+
+@dataclass
+class Text:
+    text: str
+    at: tuple
+    colour: tuple
+    size: float
+
+
+@dataclass
+class Emoji:
+    emoji: str
+    at: tuple
+    size: float
+
+
+def _layout(cr, text, size, font):
+    import gi
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import Pango, PangoCairo
+    layout = PangoCairo.create_layout(cr)
+    layout.set_alignment(Pango.Alignment.CENTER)
+    description = Pango.FontDescription(font)
+    description.set_absolute_size(size * Pango.SCALE)
+    layout.set_font_description(description)
+    layout.set_text(text, -1)
+    return layout, PangoCairo
+
+
+def paint_marks(cr, marks):
+    """In the picture's pixels – the caller has moved and scaled [cr]."""
+    import cairo
+    for mark in marks:
+        cr.save()
+        cr.new_path()
+        if isinstance(mark, (Stroke, Shape)):
+            red, green, blue = (c / 255 for c in mark.colour)
+            marker = isinstance(mark, Stroke) and mark.marker
+            cr.set_source_rgba(red, green, blue, 0.35 if marker else 1)
+            cr.set_line_width(mark.width)
+            cr.set_line_cap(cairo.LINE_CAP_SQUARE if marker else cairo.LINE_CAP_ROUND)
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        if isinstance(mark, Stroke):
+            cr.move_to(*mark.points[0])
+            for point in mark.points[1:]:
+                cr.line_to(*point)
+            if len(mark.points) == 1:
+                cr.line_to(mark.points[0][0] + 0.1, mark.points[0][1])
+            cr.stroke()
+        elif isinstance(mark, Shape):
+            (ax, ay), (bx, by) = mark.a, mark.b
+            left, top, width, height = min(ax, bx), min(ay, by), abs(ax - bx), abs(ay - by)
+            if mark.kind == "rechteck":
+                cr.rectangle(left, top, width, height)
+            elif mark.kind == "kreis":
+                if width > 0 and height > 0:
+                    cr.save()
+                    cr.translate(left + width / 2, top + height / 2)
+                    cr.scale(width / 2, height / 2)
+                    cr.arc(0, 0, 1, 0, 2 * math.pi)
+                    cr.restore()
+            else:
+                angle, head = math.atan2(by - ay, bx - ax), mark.width * 4
+                cr.move_to(ax, ay)
+                cr.line_to(bx, by)
+                for side in (-0.5, 0.5):
+                    cr.move_to(bx, by)
+                    cr.line_to(bx - head * math.cos(angle + side), by - head * math.sin(angle + side))
+            cr.stroke()
+        else:
+            size = mark.size
+            layout, pango = _layout(cr, mark.text if isinstance(mark, Text) else mark.emoji, size, "Sans Bold" if isinstance(mark, Text) else "Sans")
+            width, height = layout.get_pixel_size()
+            cr.translate(mark.at[0] - width / 2, mark.at[1] - height / 2)
+            if isinstance(mark, Text):
+                # a thin edge, so it reads on any picture
+                pango.layout_path(cr, layout)
+                cr.set_source_rgba(*((0, 0, 0, 0.55) if mark.colour == (255, 255, 255) else (1, 1, 1, 0.45)))
+                cr.set_line_width(size / 14)
+                cr.set_line_join(cairo.LINE_JOIN_ROUND)
+                cr.stroke()
+                cr.set_source_rgb(*(c / 255 for c in mark.colour))
+                cr.move_to(0, 0)
+            pango.show_layout(cr, layout)
+        cr.restore()
+
+
+def surface_of(picture):
+    import cairo
+    data = bytearray(picture.convert("RGBA").tobytes("raw", "BGRA"))
+    return cairo.ImageSurface.create_for_data(data, cairo.FORMAT_RGB24, picture.width, picture.height, picture.width * 4)
+
+
+@dataclass
+class Drawing:
+    """The picture being marked up, with a way back for every step."""
+    picture: object
+    marks: list = field(default_factory=list)
+    crop: tuple = None          # left, top, right, bottom while cropping
+    before: list = field(default_factory=list)
+    after: list = field(default_factory=list)       # what „Rückgängig“ took back
+    shape: float = None         # width : height while cropping, None: free
+    KEPT = 8                    # pictures kept for „Rückgängig“ (turned, cropped)
+
+    @classmethod
+    def of(cls, data):
+        picture = read_picture(data)
+        picture.thumbnail((MARKUP_PX, MARKUP_PX))
+        return cls(picture)
+
+    @property
+    def unit(self):
+        """A line's width: the same look on any picture size."""
+        return min(self.picture.size) / 160
+
+    def _remember(self):
+        self.after = []
+        self.before.append((self.picture, list(self.marks)))
+        pictures = []
+        for picture, _marks in self.before:
+            if not any(picture is known for known in pictures):
+                pictures.append(picture)
+        while len(pictures) > self.KEPT:
+            gone = pictures.pop(0)
+            self.before = [step for step in self.before if step[0] is not gone]
+
+    def add(self, mark):
+        self._remember()
+        self.marks = self.marks + [mark]
+
+    def undo(self):
+        if not self.before:
+            return False
+        self.after.append((self.picture, list(self.marks)))
+        self.picture, self.marks = self.before.pop()
+        self.crop = None
+        return True
+
+    def redo(self):
+        if not self.after:
+            return False
+        self.before.append((self.picture, list(self.marks)))
+        self.picture, self.marks = self.after.pop()
+        self.crop = None
+        return True
+
+    def movable(self, x, y):
+        """The text or emoji under this place (the topmost)."""
+        for index in range(len(self.marks) - 1, -1, -1):
+            mark = self.marks[index]
+            if isinstance(mark, (Text, Emoji)) and math.hypot(mark.at[0] - x, mark.at[1] - y) < mark.size * (1.5 if isinstance(mark, Text) else 1):
+                return index
+        return None
+
+    def begin_move(self):
+        self._remember()
+
+    def move(self, index, dx, dy):
+        mark = self.marks[index]
+        self.marks = self.marks[:index] + [replace(mark, at=(mark.at[0] + dx, mark.at[1] + dy))] + self.marks[index + 1:]
+
+    def begin_crop(self, shape=None):
+        """The whole picture – or the largest frame of this shape in its middle; a tall picture gets the shape upright."""
+        width, height = self.picture.size
+        if shape and height > width:
+            shape = 1 / shape
+        self.shape = shape
+        wide, high = (min(width, height * shape), min(height, width / shape)) if shape else (width, height)
+        self.crop = ((width - wide) / 2, (height - high) / 2, (width + wide) / 2, (height + high) / 2)
+
+    def drag_crop(self, corner, x, y):
+        """[corner]: 0 top left, 1 top right, 2 bottom left, 3 bottom right – the frame never leaves the picture."""
+        left, top, right, bottom = self.crop
+        small = min(self.picture.size) / 10
+        if corner in (0, 2):
+            left = min(max(0, x), right - small)
+        else:
+            right = max(min(self.picture.width, x), left + small)
+        if corner in (0, 1):
+            top = min(max(0, y), bottom - small)
+        else:
+            bottom = max(min(self.picture.height, y), top + small)
+        if self.shape:              # the opposite corner stays, the frame keeps its shape and within what was dragged
+            wide = min(right - left, (bottom - top) * self.shape)
+            high = wide / self.shape
+            left, right = (right - wide, right) if corner in (0, 2) else (left, left + wide)
+            top, bottom = (bottom - high, bottom) if corner in (0, 1) else (top, top + high)
+        self.crop = (left, top, right, bottom)
+
+    def crop_corner(self, x, y):
+        left, top, right, bottom = self.crop
+        corners = ((left, top), (right, top), (left, bottom), (right, bottom))
+        return min(range(4), key=lambda c: math.hypot(corners[c][0] - x, corners[c][1] - y))
+
+    def apply_crop(self):
+        if self.crop is None:
+            return
+        area = tuple(round(v) for v in self.crop)
+        self.crop = None
+        if area == (0, 0, self.picture.width, self.picture.height):
+            return
+        self._remember()
+        self.picture, self.marks = self.flat().crop(area), []
+
+    def turn(self):
+        from PIL import Image
+        self.apply_crop()
+        self._remember()
+        self.picture, self.marks = self.flat().transpose(Image.ROTATE_270), []      # a quarter to the right
+
+    def flat(self):
+        """The picture with its marks in it."""
+        if not self.marks:
+            return self.picture
+        import cairo
+        from PIL import Image
+        surface = surface_of(self.picture)
+        paint_marks(cairo.Context(surface), self.marks)
+        surface.flush()
+        return Image.frombuffer("RGB", self.picture.size, bytes(surface.get_data()), "raw", "BGRX", surface.get_stride(), 1)
+
+    def finish(self):
+        self.apply_crop()
+        return jpeg(self.flat())
