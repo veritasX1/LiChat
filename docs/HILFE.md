@@ -1,6 +1,6 @@
 # LiChat – Hilfe
 
-Hier steht, wie LiChat bedient wird. Bilder dazu findest du im [Überblick](https://lisoftware.de/lichat/rundgang.html).
+Hier steht, wie LiChat bedient wird. Bilder dazu findest du unter [LiChat im Detail](https://lisoftware.de/lichat/rundgang.html).
 Alles, was du schreibst und schickst, wird auf deinem Gerät verschlüsselt und erst beim Empfänger wieder lesbar
 (Ende-zu-Ende, MLS). Der Server dazwischen gehört dir oder jemandem, dem du vertraust. Nur Nachrichten ins Fediverse sind unverschlüsselt.
 
@@ -97,7 +97,8 @@ lässt sich per QR-Code oder PIN hinzufügen: Der andere zeigt unter „Meinen K
 bist sofort im Gespräch mit ihm.
 
 **Jemanden einladen, der LiChat noch nicht hat.** „Jemanden einladen“ zeigt einen QR-Code mit allem, was der andere
-braucht. Er scannt ihn mit der Handykamera oder in LiChat und muss nur noch seinen Namen eintippen.
+braucht. Er scannt ihn mit der Handykamera oder in LiChat und muss nur noch seinen Namen eintippen. Auf manchen Servern lädt
+nur der Betreiber ein. Dann steht dort, wer das ist.
 
 **Gruppen.** Mehrere Leute ins Neue Gespräch eintragen. Über das Bild oben öffnest du die Infos: Name und Bild der
 Gruppe, Leute hinzufügen oder entfernen, Gruppe verlassen, Mitteilungen stummschalten. Mit `@Name` erwähnst du jemanden,

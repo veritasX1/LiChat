@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.60) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.61) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
@@ -122,7 +122,8 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 | Anhänge (verschlüsselt), dazu die Kennung des Geräts, das sie hochgeladen hat, Größe und Zeit | 30 Tage |
 | Status (verschlüsselt), dazu dieselben Angaben und die Ablaufzeit | 24 Stunden oder bis du ihn löschst; danach höchstens eine weitere Stunde bis zum Aufräumen, solange der Server benutzt wird |
 | Einmal-Bilder | bis alle sie geöffnet haben, sonst 14 Tage |
-| Einladungen | 7 Tage (vom Nutzer), 14 Tage (vom Betreiber), 10 Minuten (per Ton) |
+| Einladungen | 7 Tage (aus der App), 14 Tage (am Server erzeugt), 1 Tag (für den Betreiber), 10 Minuten (per Ton). Nicht genutzte bleiben danach noch 30 Tage gespeichert, damit der Server „abgelaufen“ sagen kann |
+| Welche Konten Betreiber sind. Alle Konten auf diesem Server können das abfragen, damit sie wissen, wer einladen darf | bis es am Server geändert oder das Konto gelöscht wird |
 | Wer sich mit einer Einladung per Ton angemeldet hat | 1 Stunde, nur für den Einladenden abrufbar |
 | Reihenfolge der Änderungen je Gruppe: eine Kennung ohne Namen, eine laufende Nummer, die verschlüsselte Änderung | 30 Tage, die letzte Nummer ohne Inhalt bis zu 1 Jahr |
 | Geräteliste mit allen früheren Einträgen | solange das Konto besteht |

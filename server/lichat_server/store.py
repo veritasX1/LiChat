@@ -136,6 +136,12 @@ class Store:
             -- One-time pictures (fe9f2029): gone once every other person has opened it – the server only counts names.
             CREATE TABLE IF NOT EXISTS once (
                 id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, people INTEGER NOT NULL, seen TEXT NOT NULL DEFAULT '');
+            -- Who runs this server, and what they decide here. Tables of their own: an older version still runs on this database.
+            CREATE TABLE IF NOT EXISTS betreiber (username TEXT PRIMARY KEY REFERENCES accounts(username) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS betreiber_einladung (code TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS einstellungen (name TEXT PRIMARY KEY, wert TEXT NOT NULL);
+            -- Decided once: a server that already has people stays as it was, a new one starts closed.
+            INSERT OR IGNORE INTO einstellungen SELECT 'einladen', CASE WHEN EXISTS (SELECT 1 FROM accounts) THEN 'alle' ELSE 'betreiber' END;
         """)
         # Databases from before 09.10. still have the ntfy column „push“ – gone with ntfy (Michelle).
         if "push" in [row[1] for row in self.db.execute("PRAGMA table_info(devices)")]:
@@ -171,6 +177,57 @@ class Store:
                 self.db.execute("DELETE FROM invite_used WHERE expires < ?", (self.clock(),))
                 self.db.execute("INSERT INTO invite_used VALUES (?, ?, NULL, ?)", (code, note, self.clock() + 3600))
         return code
+
+    def create_operator_invite(self):
+        """Whoever signs up with it runs this server. A day, once."""
+        code = self.create_invite("Betreiber", days=1)
+        with self.lock:
+            self.db.execute("INSERT INTO betreiber_einladung VALUES (?)", (code,))
+        return code
+
+    def who_invites(self):
+        return self.db.execute("SELECT wert FROM einstellungen WHERE name = 'einladen'").fetchone()[0]
+
+    def may_invite(self, username):
+        return self.who_invites() == "alle" or username in self.operators()
+
+    def set_who_invites(self, who):
+        """„alle“ or „betreiber“. The latter: what others have handed out no longer counts. Returns how many that were."""
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            self.db.execute("UPDATE einstellungen SET wert = ? WHERE name = 'einladen'", (who,))
+            if who == "alle":
+                return 0
+            open_ = self.invites_of_others()
+            self.db.execute(f"DELETE FROM invites WHERE {self.OF_OTHERS}")
+            return open_
+
+    OF_OTHERS = "note LIKE 'von:%' AND substr(note, 5) NOT IN (SELECT username FROM betreiber)"
+
+    def invites_of_others(self):
+        return self.db.execute(f"SELECT COUNT(*) FROM invites WHERE {self.OF_OTHERS} AND expires > ?", (self.clock(),)).fetchone()[0]
+
+    def operators(self):
+        return [row[0] for row in self.db.execute("SELECT username FROM betreiber ORDER BY username")]
+
+    def set_operator(self, username, on=True):
+        """False: there is no such account (or it was none)."""
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if on:
+                if not self.db.execute("SELECT 1 FROM accounts WHERE username = ?", (username,)).fetchone():
+                    return False
+                self.db.execute("INSERT OR IGNORE INTO betreiber VALUES (?)", (username,))
+                return True
+            gone = self.db.execute("DELETE FROM betreiber WHERE username = ?", (username,)).rowcount > 0
+            if gone and self.who_invites() == "betreiber":
+                self.db.execute("DELETE FROM invites WHERE note = ?", (f"von:{username}",))
+            return gone
+
+    def expired_invite(self, invite):
+        """Was a real one, only too late (kept for a month to say so)."""
+        return any(self.db.execute("SELECT 1 FROM invites WHERE code = ? AND expires <= ?", (code, self.clock())).fetchone()
+                   for code in (str(invite).strip(), invite_key(str(invite))))
 
     def invite_used_by(self, code, note):
         """Who signed up with a spoken invitation (327fac86) – only for its maker, only for an hour. None: not such a one."""
@@ -211,6 +268,8 @@ class Store:
             self.db.execute("DELETE FROM invites WHERE code = ?", (code,))
             self.db.execute("UPDATE invite_used SET username = ? WHERE code = ?", (username, code))
             self.db.execute("INSERT INTO accounts VALUES (?, ?)", (username, self.clock()))
+            if self.db.execute("DELETE FROM betreiber_einladung WHERE code = ?", (code,)).rowcount:
+                self.db.execute("INSERT INTO betreiber VALUES (?)", (username,))
             return self._add_device(username, identity)
 
     def free_names(self, candidates, wanted=3):
@@ -403,6 +462,10 @@ class Store:
             path.write_text(wanted + "\n")
         return kept or wanted or None
 
+    def supply(self, device):
+        return {name: self.db.execute(f"SELECT COUNT(*) FROM {table} WHERE device = ?", (device,)).fetchone()[0]
+                for name, table in (("da", "key_packages"), ("ganz", "ganze_pakete"))}
+
     def add_key_packages(self, device, blobs, instead=False, whole=False):
         """[instead]: in place of the supply still there (its packages say something that no longer holds). [whole]: those with the
         whole address."""
@@ -483,7 +546,8 @@ class Store:
         with self.lock:
             now = self.clock()
             gone = self.db.execute("DELETE FROM messages WHERE received < ?", (now - KEEP_UNFETCHED,)).rowcount
-            self.db.execute("DELETE FROM invites WHERE expires < ?", (now,))
+            self.db.execute("DELETE FROM invites WHERE expires < ?", (now - KEEP_UNFETCHED,))       # until then: „abgelaufen“, not „ungültig“
+            self.db.execute("DELETE FROM betreiber_einladung WHERE code NOT IN (SELECT code FROM invites)")
             self.db.execute("DELETE FROM invite_used WHERE expires < ?", (now,))
             self.db.execute("DELETE FROM pins WHERE expires < ?", (now,))
             self.db.execute("DELETE FROM zustellschluessel WHERE gueltig_bis < ?", (now,))

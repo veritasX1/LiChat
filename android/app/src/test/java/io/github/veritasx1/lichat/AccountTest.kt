@@ -61,7 +61,8 @@ class Q(WSGIRequestHandler):
     def log_message(self, *a): pass
 app = create_app("${File(root, "server").absolutePath}", public="https://chat.example.org")
 httpd = make_server("127.0.0.1", 0, app, server_class=T, handler_class=Q)
-print(httpd.server_port, *[app.store.create_invite() for _ in range(10)], flush=True)
+app.store.set_who_invites("alle")
+print(httpd.server_port, *[app.store.create_invite() for _ in range(9)], app.store.create_operator_invite(), flush=True)
 httpd.serve_forever()
 """
         server = ProcessBuilder("python3", "-c", script).redirectErrorStream(true).start()
@@ -868,6 +869,42 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         val mine = all.first { it.optString("from") == "erika" }; val theirs = all.first { it.optString("from") == "bernd" }
         erika.markListened(cid, mine.getJSONObject("anhang").getString("id"), 11.0)
         assertFalse(theirs.optBoolean("angehoert"))
+    }
+
+    /** 28.12.: a server set back to an older copy has no key packages – the app notices within a day. */
+    @Test
+    fun theSupplyFillsUpAgain() {
+        val erika = person("erika"); erika.fetch()
+        fun left() = erika.server.call("GET", "/v1/key-packages").getInt("da")
+        val full = left()
+        ProcessBuilder("python3", "-c", "import sqlite3, sys; c = sqlite3.connect(sys.argv[1], timeout=20); c.execute('DELETE FROM key_packages'); c.commit()",
+            File(root, "server/lichat.db").absolutePath).start().waitFor()
+        erika.fetch(); assertEquals("nicht bei jedem Abholen", 0, left())
+        erika.supplyAsked = 0; erika.fetch()
+        assertEquals(full, left())
+        val bernd = person("bernd")
+        bernd.send(bernd.start(listOf("erika")), "Hallo")
+        assertTrue(erika.fetch().any { it.text == "Hallo" })
+    }
+
+    /** 3f187e40: only whoever runs the server invites – the others are told who, and an expired invitation says so. */
+    @Test
+    fun onlyTheOperatorInvites() {
+        val operator = invites.last(); val erika = person("erika")
+        val max = File(root, "max").let { Account.register(it, url, operator, "max", KeyVault.Plain.create(it)) }
+        assertTrue(erika.inviting.may)                      // nothing asked yet
+        assertTrue(erika.askInviting().let { it.may && !it.mine && !it.onlyOperators })
+        val code = erika.newInvite().first
+        assertEquals("nur für den Betreiber", 0, erika.askInviting().open)
+        assertTrue(max.askInviting().let { it.mine && it.open == 1 })
+        assertThrows(LiChatException::class.java) { erika.setInviting(true) }
+        assertTrue(max.setInviting(true).let { it.onlyOperators && it.may && it.open == 0 })
+        assertEquals(listOf("max"), erika.askInviting().operators)
+        assertFalse(Account(erika.folder, KeyVault.Plain.load(erika.folder)!!).inviting.may)
+        assertEquals("Auf diesem Server lädt nur der Betreiber ein.", assertThrows(LiChatException::class.java) { erika.newInvite() }.message)
+        assertThrows(LiChatException::class.java) { File(root, "x").let { Account.register(it, url, code, "xaver", KeyVault.Plain.create(it)) } }
+        max.newInvite()
+        assertTrue(max.setInviting(false).may); erika.newInvite()
     }
 
     /** 28.12.: whatever recorded it, what arrives says nothing about the phone or the time – for every kind that is an MP4. */

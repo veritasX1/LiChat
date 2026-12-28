@@ -1059,6 +1059,29 @@ httpd.serve_forever()
         compose.onNodeWithText(erika.title(group)).assertExists()
     }
 
+    /** 3f187e40: „Jemanden einladen“ is gone for the others, with a word about who can; the switch, and the question before invitations end. */
+    @Test
+    fun onlyTheOperatorInvites() {
+        val said = io.github.veritasx1.lichat.ui.whoInvites(listOf("Erika Mustermann"))
+        var inviting by androidx.compose.runtime.mutableStateOf(io.github.veritasx1.lichat.core.Inviting(org.json.JSONObject("""{"wer": "alle", "darf": true, "ich": true, "betreiber": ["erika"], "offen": 2}""")))
+        var step by androidx.compose.runtime.mutableIntStateOf(0); var asked: Boolean? = null; var yes = 0
+        shot("5b-einladen-betreiber") { when (step) {
+            0 -> NewMessage(null, {}, people = listOf("bernd" to "Bernd Brandt"), whoInvites = said) { _, _ -> }
+            1 -> SettingsScreen(erika, false, true, {}, {}, {}, {}, own = { io.github.veritasx1.lichat.ui.ServerSettings(inviting) { asked = it } })
+            else -> io.github.veritasx1.lichat.ui.OnlyOperatorsCard(2, {}) { yes++ }
+        } }
+        compose.onNodeWithText(said).assertExists()
+        compose.onAllNodesWithText("Jemanden einladen").assertCountEquals(0)
+        step = 1
+        compose.onNodeWithText("Nur der Betreiber lädt ein").performScrollTo().performClick()
+        org.junit.Assert.assertEquals(true, asked)
+        compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/6f-dein-server.png")
+        step = 2
+        compose.onNodeWithText("Umstellen").performClick()
+        org.junit.Assert.assertEquals(1, yes)
+        compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/6f-dein-server-frage.png")
+    }
+
     @Test
     fun newMessage() {
         // 89aae55d: QR code, my code, PIN, and the people I know – nobody types an exact user name

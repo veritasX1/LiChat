@@ -151,7 +151,7 @@ def refused(error):
 
 def said_no(path, text, status, names=None):
     """What the server answered, for the person. About another server it is a whole sentence already – no „Server:“, no number (3fb44499)."""
-    whole = path.startswith("/v1/fern/") and text[:1].isupper() and " " in text
+    whole = (path.startswith("/v1/fern/") or text.endswith(".")) and text[:1].isupper() and " " in text
     return LiChatError(f"{text.rstrip('.')}." if whole else f"Server: {text} ({status})", names, status=status)
 
 
@@ -576,6 +576,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
         self._address_asked = 0     # when my server was last asked for its address (adressen.py)
         self._addresses_taken = 0
         self._key_checked = 0       # when the server last heard which delivery key is mine (fern.py)
+        self._supply_asked = 0
         self._owe_whole = 0         # of _owe_packages: those with the whole address
         self._address_later = {}    # chat → when changing over to the address did not work there
         self._own_tried = 0         # when a device of mine was last taken into the conversations it is missing in
@@ -1721,6 +1722,28 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
     def redeem_pin(self, pin):
         username = self.server.call("POST", "/v1/pins/einloesen", {"pin": pin})["username"]
         return username, self.add_contact(username)
+
+    def inviting(self):
+        """Who may invite on my server (3f187e40): {wer, darf, betreiber, ich, offen?} – as it said last. An older one says nothing: everybody."""
+        return {"wer": "alle", "darf": True, "betreiber": [], "ich": False, **(self.profiles.get("einladen") or {})}
+
+    def ask_inviting(self):
+        try:
+            said = self.server.call("GET", "/v1/einladungen")
+        except LiChatError as error:
+            if error.status not in (404, 405):
+                raise
+            said = {}
+        with self.lock:
+            if said != self.profiles.get("einladen"):
+                self.profiles["einladen"] = said
+                self.save()
+        return self.inviting()
+
+    def set_inviting(self, only):
+        """Only for whoever runs the server: [only] they invite, or everybody. Ends the open invitations of the others."""
+        self.server.call("PUT", "/v1/einladungen", {"wer": "betreiber" if only else "alle"})
+        return self.ask_inviting()
 
     def new_invite(self):
         """An invitation for someone new (7 days, at most 5 open): (code, link). Its QR code brings server and code along –
@@ -3352,7 +3375,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
     def _follow_ups(self):
         """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
         one that fails stays owed for the next fetch and never costs the news."""
-        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_addresses, self._keep_elsewhere, self._keep_status, self._keep_fedi):
+        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._check_supply, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_addresses, self._keep_elsewhere, self._keep_status, self._keep_fedi):
             try:
                 step()
             except (LiChatError, ValueError, OSError):
@@ -3375,6 +3398,26 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                 self.save()
             self.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
             self._owe_packages -= count
+
+    def _check_supply(self):
+        """Once a day: is there still a supply? A server set back to an older copy starts without one, and what is used up is replaced only
+        one for one."""
+        if time.time() - self._supply_asked < 86400:
+            return
+        try:
+            there = self.server.call("GET", "/v1/key-packages")
+        except LiChatError as error:
+            if not refused(error):
+                raise
+            there = {}                                    # an older server
+        for name, make, use in (("da", self.device.key_packages, True),
+                                ("ganz", self.device.key_packages_for_others, self.connected and self.profiles.get("vorrat_ganz") == self.device.home)):
+            if use and type(there.get(name)) is int and 0 <= there[name] < SUPPLY // 2:
+                with self.lock:
+                    packages = make(SUPPLY - there[name])
+                    self.save()
+                self.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages], "ganz": name == "ganz"})
+        self._supply_asked = time.time()
 
     def _still_leaving(self, cid):
         """Who said goodbye and is still in the MLS group (under the lock)."""

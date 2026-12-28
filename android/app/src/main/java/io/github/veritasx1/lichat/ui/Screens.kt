@@ -184,6 +184,9 @@ private fun messages(chat: JSONObject) = chat.getJSONArray("messages").let { a -
 
 // ---------------------------------------------------------------------------------------------- list
 
+/** What lies over a page: a tap beside its rows ends here and never reaches what is behind (64577c8b). */
+internal fun Modifier.nothingBehind() = pointerInput(Unit) { detectTapGestures { } }
+
 /** What just did not work: here, at once, whole and however far the page is scrolled (3fb44499). A tap puts it away. */
 @Composable
 internal fun FailedNote(text: String?, onSeen: () -> Unit) {
@@ -1367,7 +1370,7 @@ fun ForwardSheet(account: Account, from: String, onPick: (String) -> Unit, onCan
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
     val chats = remember { account.visibleChats().filter { it != from && !account.fedi.isFedi(it) && (without == null || account.personOf(it) != without) && !account.chat(it).has("geloescht") && account.chat(it).optString("removed").isEmpty() } }
-    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
+    Column(Modifier.fillMaxSize().nothingBehind().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
         Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText(title, style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
@@ -1395,7 +1398,7 @@ fun MessageInfoSheet(account: Account, cid: String, message: JSONObject, onClose
     val people = remember(message) { runCatching { account.messageInfo(cid, message.optString("mid")) }.getOrDefault(emptyList()) }
     val format = java.text.SimpleDateFormat("dd.MM. HH:mm", Locale.GERMANY)
     fun time(at: Long?) = at?.let { format.format(Date(it * 1000)) } ?: "–"
-    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
+    Column(Modifier.fillMaxSize().nothingBehind().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
         Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText("Info", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
@@ -1442,7 +1445,7 @@ fun SelectTextSheet(text: String, onClose: () -> Unit) {
 fun InviteSheet(invite: Pair<String, String>?, onShare: (String) -> Unit, onClose: () -> Unit, came: String? = null, onTon: (() -> String)? = null) {
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().nothingBehind().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText("Jemanden einladen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
@@ -2172,7 +2175,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String, String>> = emptyList(), onScan: () -> Unit = {},
-               onMyCode: () -> Unit = {}, onPin: (String) -> Unit = {}, onPick: (String) -> Unit = {}, onInvite: () -> Unit = {}, onHear: () -> Unit = {},
+               onMyCode: () -> Unit = {}, onPin: (String) -> Unit = {}, onPick: (String) -> Unit = {}, onInvite: () -> Unit = {}, onHear: () -> Unit = {}, whoInvites: String? = null,      // [whoInvites]: not I, but …
                onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, onLink: (String) -> Unit = {}, onCalls: (() -> Unit)? = null,
                note: String? = null, onAddress: (String) -> Unit = {}, onFedi: ((address: String, text: String) -> Unit)? = null, fediBusy: Boolean = false,       // [onFedi]: only while mine is on
                onSend: (List<String>, String) -> Unit) {
@@ -2222,7 +2225,8 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
                 Action("Meinen Kontakt teilen", Glyph.QrCode, onMyCode)
                 onCalls?.let { Action("Rundruf an alle in der Nähe", Glyph.Megaphone, it) }
                 Action("PIN eingeben", Glyph.Keypad) { pinOpen = !pinOpen }
-                Action("Jemanden einladen", Glyph.Envelope, onInvite)
+                if (whoInvites == null) Action("Jemanden einladen", Glyph.Envelope, onInvite)
+                else BasicText(whoInvites, style = style(15f, 400, colors.secondary), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
                 if (pinOpen) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(pin, { pin = it.filter(Char::isLetterOrDigit).take(12) }, singleLine = true, textStyle = style(17f, 400, colors.label),
                         cursorBrush = SolidColor(colors.accent), modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(colors.fill)
@@ -2589,7 +2593,8 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
                    updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, version: String = "", updateStatus: String? = null,
                    lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {},
-                   failed: String? = null, onFailedSeen: () -> Unit = {}, status: (@Composable () -> Unit)? = null, fediverse: (@Composable () -> Unit)? = null) {
+                   failed: String? = null, onFailedSeen: () -> Unit = {}, status: (@Composable () -> Unit)? = null, fediverse: (@Composable () -> Unit)? = null,
+                   own: (@Composable () -> Unit)? = null) {        // [own]: only for whoever runs the server
     val colors = palette()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var choosingLock by remember { mutableStateOf(false) }
@@ -2671,6 +2676,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
         }
         status?.invoke()
         fediverse?.invoke()
+        own?.invoke()
         if (requests != null) Section("ANDERE SERVER", footer = "Personen auf anderen Servern können anfragen, ob sie dir schreiben dürfen. Sie erfahren nicht, ob du das ausgeschaltet hast. " +
             "Wer deinen Kontakt-Code hat, braucht keine Anfrage.") {
             SwitchRow("Anfragen annehmen", requests, onRequests)

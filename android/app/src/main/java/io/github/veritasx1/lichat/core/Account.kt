@@ -39,8 +39,17 @@ open class LiChatException(message: String, val suggestions: List<String> = empt
 /** What the server answered, for the person. About another server it is a whole sentence already – no „Server:“, no number (3fb44499). */
 internal fun saidNo(path: String, text: String?, status: Int, names: List<String> = emptyList()): LiChatException {
     val said = text?.ifBlank { null } ?: "Fehler"
-    val whole = path.startsWith("/v1/fern/") && said[0].isUpperCase() && ' ' in said
+    val whole = (path.startsWith("/v1/fern/") || said.endsWith('.')) && said[0].isUpperCase() && ' ' in said
     return LiChatException(if (whole) said.trimEnd('.') + "." else "Server: $said ($status)", names, status = status)
+}
+
+/** What my server says about inviting: [open] are the invitations of others that still count. */
+class Inviting(said: JSONObject) {
+    val onlyOperators = said.optString("wer") == "betreiber"
+    val may = said.optBoolean("darf", true)
+    val mine = said.optBoolean("ich")
+    val open = said.optInt("offen")
+    val operators = said.optJSONArray("betreiber")?.let { a -> (0 until a.length()).mapNotNull { (a.opt(it) as? String)?.takeIf(Regex("[a-z0-9._-]{2,32}")::matches) } } ?: emptyList()
 }
 
 /** A mailbox seen this long ago is up to date: one waiting fetch (50 s) and some air. */
@@ -1641,6 +1650,22 @@ class Account(val folder: File, private val key: ByteArray) {
     /** Who invited this account – set right after register, for opening the conversation with them (not stored). */
     @Volatile var invitedBy: String? = null
 
+    /** Who may invite on my server (3f187e40). An older server says nothing about it: everybody. */
+    val inviting: Inviting get() = synchronized(lock) { Inviting(profiles.optJSONObject("einladen") ?: JSONObject()) }
+
+    /** Asks my server again. */
+    fun askInviting(): Inviting {
+        val said = try { server.call("GET", "/v1/einladungen") } catch (e: LiChatException) { if (e.status == 404 || e.status == 405) JSONObject() else throw e }
+        synchronized(lock) { if (said.toString() != profiles.optJSONObject("einladen")?.toString()) { profiles.put("einladen", said); save() } }
+        return inviting
+    }
+
+    /** Only for whoever runs the server: [only] they invite, or everybody. Ends the open invitations of the others. */
+    fun setInviting(only: Boolean): Inviting {
+        server.call("PUT", "/v1/einladungen", JSONObject().put("wer", if (only) "betreiber" else "alle"))
+        return askInviting()
+    }
+
     /** An invitation for someone new (7 days, at most 5 open): (code, link). The link's page has its own QR code and opens
      *  LiChat; scanned in LiChat it fills in server and code – the new person only types their name. */
     fun newInvite(): Pair<String, String> = server.call("POST", "/v1/einladungen", JSONObject()).let { it.getString("code") to it.getString("link") }
@@ -2921,7 +2946,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() {
-        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, addresses::keep, fern::keep, status::keep, fedi::keep))
+        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, addresses::keep, fern::keep, status::keep, fedi::keep))
             try { step() } catch (_: Exception) { }
     }
 
@@ -2940,6 +2965,24 @@ class Account(val folder: File, private val key: ByteArray) {
         val packages = synchronized(lock) { device.keyPackages(count.toUInt()).also { save() } }
         server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })))
         owePackages -= count
+    }
+
+    internal var supplyAsked = 0L
+
+    /** Once a day: is there still a supply? A server set back to an older copy starts without one, and what is used up is replaced only
+     *  one for one. */
+    private fun checkSupply() {
+        if (System.currentTimeMillis() - supplyAsked < 24 * 3600_000L) return
+        val there = try { server.call("GET", "/v1/key-packages") } catch (e: LiChatException) { if (refused(e)) JSONObject() else throw e }
+        for (whole in listOf(false, true)) {
+            if (whole && !(fern.connected && profiles.optString("vorrat_ganz") == addresses.home)) continue
+            val left = there.opt(if (whole) "ganz" else "da") as? Int ?: continue
+            if (left < 0 || left >= SUPPLY / 2) continue
+            val count = (SUPPLY - left).toUInt()
+            val packages = synchronized(lock) { (if (whole) device.keyPackagesForOthers(count) else device.keyPackages(count)).also { save() } }
+            server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })).put("ganz", whole))
+        }
+        supplyAsked = System.currentTimeMillis()
     }
 
     /** Who said goodbye and is still in the MLS group (under the lock). */

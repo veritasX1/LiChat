@@ -316,7 +316,8 @@ class Fediverse internal constructor(private val a: Account) {
         return post(cid, mid)
     }
 
-    private fun outAt(m: JSONObject) = maxOf(m.optLong("at"), m.optLong("raus_um"))
+    /** Theirs count from when they came in (da_um): their clock is not mine. */
+    private fun outAt(m: JSONObject) = m.optLong("da_um").takeIf { it > 0 } ?: maxOf(m.optLong("at"), m.optLong("raus_um"))
 
     /** Over there everything without this is a conversation of its own: always the last message that is there, whoever wrote it.
      *  Settled when it leaves: what waited for a connection counts from then on (raus_um), or the thread forks over there. */
@@ -552,7 +553,7 @@ class Fediverse internal constructor(private val a: Account) {
         val (address, who) = person(data)
         val there = there(data)
         if (isBlocked(address, who)) return emptyList()
-        val message = content(data, JSONObject().put("mid", fediMid(who, there)).put("from", "fedi:$address").put("at", time(data)).put("fedi_id", there).put("netz", FEDI_NET))
+        val message = content(data, JSONObject().put("mid", fediMid(who, there)).put("from", "fedi:$address").put("at", time(data)).put("da_um", nowS()).put("fedi_id", there).put("netz", FEDI_NET))
         val known = find(address, who)
         if (known != null && (a.chat(known).optBoolean("weg") || a.findMessage(known, message.getString("mid")) != null)) return emptyList()
         val asks = known == null || a.chat(known).has("geloescht") || a.chat(known).optBoolean("anfrage")

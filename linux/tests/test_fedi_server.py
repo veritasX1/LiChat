@@ -118,7 +118,10 @@ class RealServer(unittest.TestCase):
         self.comes(self.note(self.actor, "drei"))
         me.fetch()
         theirs = me.chats[cid]["messages"][-1]
-        me.chats[cid]["messages"][-1]["at"] = me.find_message(cid, two)["at"]            # whatever their clock says
+        # Whatever their clock says, and however long mine took to go out: what came in last counts.
+        mine = me.find_message(cid, two)
+        theirs["at"] = mine["at"] - 60
+        mine["raus_um"] = theirs.get("da_um", mine["at"] + 1)
         me.fedi_send(cid, "vier")
         self.until(lambda: len(self.other.got) == 3)
         said = [json.loads(got[3])["object"].get("inReplyTo") for got in self.other.got]

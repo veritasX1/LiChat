@@ -147,6 +147,18 @@ httpd.serve_forever()
         until("beide Fotos") { photos() == 2 }
     }
 
+    /** 64577c8b: a tap beside the rows of the sheet opened the conversation lying behind it. */
+    @Test
+    fun aTapBesideTheRowsReachesNothingBehind() {
+        open(Intent(app, MainActivity::class.java))
+        until("die Liste") { texts("erika") > 0 }
+        activity!!.newIntent(share(1)); until("Senden an") { texts("Senden an") == 1 }
+        val all = listOf("erika", "paul").flatMap { name -> compose.onAllNodesWithText(name).let { n -> n.fetchSemanticsNodes().mapIndexed { i, node -> node.boundsInRoot.top to n[i] } } }
+        all.maxByOrNull { it.first }!!.second.performClick()                   // the lowest one: in the list, under the empty part of the sheet
+        repeat(40) { Thread.sleep(10); Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); compose.mainClock.advanceTimeByFrame() }
+        assertEquals(null, Hub.openChat); assertEquals(1, texts("Senden an"))
+    }
+
     @Test
     fun twelvePhotos() {
         open(share(12)); choose()
@@ -193,6 +205,21 @@ httpd.serve_forever()
         until("das Menü") { texts("Dateien") == 1 }
         show(other)
         until("das Menü zu") { texts("Dateien") == 0 }
+    }
+
+    /** 28.12.: the editor stays open over another conversation, and what was drawn is not lost. */
+    @Test
+    fun markedUpStaysWithItsPhoto() {
+        open(share(1)); choose()
+        until("im Entwurf") { max.draftPhotos(cid).size == 1 }
+        compose.onAllNodesWithContentDescription("Foto 1 – Optionen")[0].performClick()
+        until("die Optionen") { texts("Markieren") == 1 }
+        compose.onAllNodesWithText("Markieren")[0].performClick()
+        until("der Editor") { texts("Markieren") == 0 && texts("Fertig") == 1 }
+        activity!!.newIntent(Intent(app, MainActivity::class.java).putExtra("gespraech", other)); until("Paul") { Hub.openChat == other }
+        compose.onAllNodesWithText("Fertig")[0].performClick()
+        until("markiert bei Erika") { max.draftPhotos(cid).singleOrNull()?.markedUp == true }
+        assertEquals(0, photos()); assertEquals(0, max.draftPhotos(other).size)
     }
 
     /** f076, the whole way: ⊕, „Umfrage“, given up, once more, sent and chosen. */

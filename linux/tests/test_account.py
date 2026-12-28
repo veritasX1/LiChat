@@ -331,6 +331,7 @@ class Groups(Base):
     def test_links_as_sound(self):
         """327fac86: every link comes back out of its sound, through the core – what is no link of ours makes none."""
         from lichat import lichat_core
+        self.app.store.set_who_invites("alle")
         erika = self.person("erika")
         code, invitation = erika.sound_invite()
         self.assertIsNone(erika.invite_used_by(code))
@@ -353,8 +354,47 @@ class Groups(Base):
         self.assertEqual(erika.chat_with("bernd"), cid)
         self.assertEqual(erika.known_people(), ["bernd"])
 
+    def test_the_supply_fills_up_again(self):
+        """28.12.: a server set back to an older copy has no key packages – the app notices within a day."""
+        erika = self.person("erika")
+        erika.fetch()
+        left = lambda: self.app.store.supply(erika.device_id)["da"]
+        full = left()
+        self.app.store.db.execute("DELETE FROM key_packages")
+        erika.fetch()
+        self.assertEqual(left(), 0)                       # not asked with every fetch
+        erika._supply_asked = 0
+        erika.fetch()
+        self.assertEqual(left(), full)
+        bernd = self.person("bernd")
+        cid = bernd.start(["erika"])
+        bernd.send(cid, "Hallo")
+        self.assertIn("Hallo", [n.get("text") for n in erika.fetch()])
+
+    def test_only_the_operator_invites(self):
+        """3f187e40: the others are told who can; what they had handed out ends."""
+        store = self.app.store
+        store.set_who_invites("alle")
+        erika, max_ = self.person("erika"), self.person("max")
+        store.set_operator("max")
+        self.assertTrue(erika.inviting()["darf"])
+        code = erika.new_invite()[0]
+        self.assertNotIn("offen", erika.ask_inviting())
+        self.assertEqual((max_.ask_inviting()["ich"], max_.inviting()["offen"]), (True, 1))
+        with self.assertRaises(LiChatError):
+            erika.set_inviting(True)
+        self.assertEqual(max_.set_inviting(True), {"wer": "betreiber", "darf": True, "betreiber": ["max"], "ich": True, "offen": 0})
+        self.assertFalse(erika.ask_inviting()["darf"])
+        with self.assertRaises(LiChatError) as no:
+            erika.new_invite()
+        self.assertEqual(str(no.exception), "Auf diesem Server lädt nur der Betreiber ein.")
+        with self.assertRaises(LiChatError):
+            Account.register(self.root / "geraete" / "x", self.url, code, "xaver")
+        max_.new_invite()
+
     def test_invite_by_qr_code(self):
         """Olaf 10.10.: someone already here invites; the link carries server and code; the new person learns who invited."""
+        self.app.store.set_who_invites("alle")
         erika = self.person("erika")
         code, link = erika.new_invite()
         parsed = Account.parse_link(link)

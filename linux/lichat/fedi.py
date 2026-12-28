@@ -368,12 +368,12 @@ class Fediverse:
     def _fedi_before(self, chat):
         """What a new message refers to: the last one in time, theirs or mine – without it each is a conversation of its own over
         there. Not what is called back, and of mine only what went out. Settled when it leaves: what waited for a connection counts
-        from then on (raus_um), or the thread forks over there."""
+        from then on (raus_um), theirs from when it came in (da_um): their clock is not mine, or the thread forks over there."""
         def counts(m):
             if m.get("system") or m.get("zurueckgerufen"):
                 return False
             return m.get("status") in ("gesendet", "zugestellt") if m.get("from") == self.username else bool(m.get("fedi_id"))
-        last = max(((max(m["at"], m.get("raus_um", 0)), n) for n, m in enumerate(chat["messages"]) if counts(m)), default=None)
+        last = max(((m.get("da_um") or max(m["at"], m.get("raus_um", 0)), n) for n, m in enumerate(chat["messages"]) if counts(m)), default=None)
         if last is None:
             return {}
         last = chat["messages"][last[1]]
@@ -601,7 +601,7 @@ class Fediverse:
         there = data["id"]
         if not isinstance(there, str) or not 0 < len(there) <= ID_MAX or self._fedi_is_blocked(address, who):
             return []
-        message = {"mid": mid_of(who, there), "from": "fedi:" + address, "at": _time(data["at"]), "fedi_id": there, "netz": NET, **_content(data)}
+        message = {"mid": mid_of(who, there), "from": "fedi:" + address, "at": _time(data["at"]), "da_um": int(time.time()), "fedi_id": there, "netz": NET, **_content(data)}
         known = self.fedi_find(address, who)
         if known and (self.chats[known].get("weg") or self.find_message(known, message["mid"])):
             return []

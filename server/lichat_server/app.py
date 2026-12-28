@@ -38,6 +38,10 @@ them once fetched. Endpoints (all JSON, blobs base64):
     GET    /v1/devices              my own devices with the time they signed in (no names on the server)
     DELETE /v1/devices/<id>         sign out another of my own devices (signed in)
     POST   /v1/pins                 a contact PIN for me (10 min, once)        -> {pin, gueltig}   (card 89aae55d)
+    GET    /v1/key-packages         how many of mine are still there -> {da, ganz}: a server set back to an older copy has none
+    GET    /v1/einladungen          who may invite here -> {wer: "alle" | "betreiber", darf, betreiber: [names], ich: do I run it, offen?: open ones
+                                    of others (only for whoever runs it)}
+    PUT    /v1/einladungen          {wer}  only whoever runs this server; „betreiber“ ends the open invitations of the others -> {beendet}
     POST   /v1/einladungen          an invitation by me for someone new (7 days, at most 5 open) -> {code, link, gueltig}
                                     (Olaf 10.10.: invite by QR code; /v1/register then answers {…, von: me})
                                     {"ton": true}: to play as sound (327fac86) – 10 minutes
@@ -249,6 +253,7 @@ class App:
             ("POST", r"/v1/kopplung/(?P<code>[A-Za-z0-9-]{4,20})/ablehnen", self.link_reject, True),
             ("POST", r"/v1/kopplung/(?P<code>[A-Za-z0-9-]{4,20})/geraet", self.link_finish, False),
             ("POST", r"/v1/key-packages", self.upload_key_packages, True),
+            ("GET", r"/v1/key-packages", lambda env, body, me: self.store.supply(me[0]), True),
             ("POST", r"/v1/key-packages/(?P<name>[^/]+)", self.claim_key_packages, True),
             ("PUT", r"/v1/key-packages/last-resort", self.upload_last_resort, True),
             ("POST", r"/v1/messages", self.send, True),
@@ -279,6 +284,8 @@ class App:
             ("POST", r"/v1/fediverse/sperren", self.my_bridge(lambda b, me, body: b.block(me, body)), True),
             ("PUT", r"/v1/anhaenge", self.put_attachment, True),
             ("POST", r"/v1/pins", self.new_pin, True),
+            ("GET", r"/v1/einladungen", self.inviting, True),
+            ("PUT", r"/v1/einladungen", self.set_inviting, True),
             ("POST", r"/v1/einladungen", self.new_invite, True),
             ("GET", r"/v1/einladungen/(?P<code>[A-Za-z0-9-]{4,40})", self.invite_state, True),
             ("POST", r"/v1/pins/einloesen", self.redeem_pin, True),
@@ -416,7 +423,9 @@ class App:
         try:
             device, token = self.store.register(str(body.get("invite", "")), username, identity)
         except KeyError:
-            raise HttpError(403, "Einladung ungültig")
+            if self.store.expired_invite(body.get("invite", "")):
+                raise HttpError(403, "Diese Einladung ist abgelaufen. Bitte um eine neue.", {"grund": "abgelaufen"})
+            raise HttpError(403, "Diese Einladung gilt nicht. Vielleicht ist sie schon benutzt, beendet oder nicht ganz richtig abgetippt. Bitte um eine neue.")
         except ValueError:
             # ebc3d629: free alternatives – only reached with a valid invitation and under the register limit (10/h)
             raise HttpError(409, "Benutzername vergeben", {"vorschlaege": self.store.free_names(
@@ -965,11 +974,27 @@ class App:
     def reachable(self):
         """An invitation says where this server is. Without that setting there is none – never a guess that leads to somebody else's."""
         if not self.public:
-            raise HttpError(503, "Dieser Server kennt seine eigene Adresse nicht. Der Betreiber muss sie bei LICHAT_OEFFENTLICH eintragen, dann gehen Einladungen")
+            raise HttpError(503, "Dieser Server kennt seine eigene Adresse nicht. Der Betreiber muss sie bei LICHAT_OEFFENTLICH eintragen, dann gehen Einladungen.")
+
+    def inviting(self, environ, body, me):
+        who, run_by = self.store.who_invites(), self.store.operators()
+        answer = {"wer": who, "darf": who == "alle" or me[1] in run_by, "betreiber": run_by, "ich": me[1] in run_by}
+        if answer["ich"]:
+            answer["offen"] = self.store.invites_of_others()
+        return answer
+
+    def set_inviting(self, environ, body, me):
+        if me[1] not in self.store.operators():
+            raise HttpError(403, "Das kann nur der Betreiber dieses Servers ändern.", {"grund": "betreiber"})
+        if body.get("wer") not in ("alle", "betreiber"):
+            raise HttpError(400, "wer: alle oder betreiber")
+        return {"beendet": self.store.set_who_invites(body["wer"])}
 
     def new_invite(self, environ, body, me):
         """Someone already here invites someone new (Olaf 10.10.): the QR code carries server and code, the new person
         only types their name. At most 5 open per person, valid for 7 days – the register limit stays as it is."""
+        if not self.store.may_invite(me[1]):
+            raise HttpError(403, "Auf diesem Server lädt nur der Betreiber ein.", {"grund": "betreiber"})
         self.reachable()
         note = f"von:{me[1]}"
         if self.store.open_invites(note) >= 5:

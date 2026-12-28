@@ -398,6 +398,7 @@ class ApiTest(unittest.TestCase):
     def test_people_invite_by_qr_code(self):
         """Olaf 10.10.: someone already here makes an invitation (QR code: server + code); the new person only chooses a
         name and learns who invited them. At most 5 open per person, valid 7 days; strangers cannot make any."""
+        self.app.store.set_who_invites("alle")
         erika = self.account("erika")[1]
         self.assertEqual(self.call("POST", "/v1/einladungen", {})[0], 401)
         status, made = self.call("POST", "/v1/einladungen", {}, token=erika)
@@ -415,6 +416,7 @@ class ApiTest(unittest.TestCase):
 
     def test_without_its_own_address_no_invitation(self):
         """Michelle 28.12.: without LICHAT_OEFFENTLICH the links led to somebody else's server."""
+        self.app.store.set_who_invites("alle")
         from lichat_server import admin
         code, erika = self.app.store.create_invite(), self.account("erika")[1]
         self.app = create_app(self.tmp.name, clock=self.clock, public="")
@@ -431,8 +433,76 @@ class ApiTest(unittest.TestCase):
         for path in ("server/lichat_server/app.py", "server/lichat_server/admin.py"):
             self.assertNotIn("lisoftware", (pathlib.Path(__file__).resolve().parents[2] / path).read_text())
 
+    def admin(self, *argv):
+        from lichat_server import admin
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = admin.main(list(argv), {"LICHAT_DATA": self.tmp.name, "LICHAT_OEFFENTLICH": "https://chat.example.org"})
+        return code, out.getvalue().strip(), err.getvalue().strip()
+
+    def test_only_the_operator_invites(self):
+        """3f187e40: new servers start closed; the operator is chosen at the server, not simply the first; past the app it is the same."""
+        code, invite, link = self.admin("betreiber-einladung")
+        self.assertEqual((code, link), (0, f"https://chat.example.org/e/{invite}"))
+        invite = self.app.store.create_operator_invite()      # by the clock of this test
+        erika = self.account("erika")[1]                       # first, and still not the operator
+        status, max_ = self.call("POST", "/v1/register", {"invite": invite, "username": "max", "identity": b64(b"x" * 32)})
+        self.assertEqual((status, self.app.store.operators()), (200, ["max"]))
+        max_ = max_["token"]
+        for body in ({}, {"ton": True}):
+            status, said = self.call("POST", "/v1/einladungen", body, token=erika)
+            self.assertEqual((status, said["grund"]), (403, "betreiber"))
+        self.assertEqual(self.call("GET", "/v1/einladungen", token=erika)[1], {"wer": "betreiber", "darf": False, "betreiber": ["max"], "ich": False})
+        self.assertEqual(self.call("GET", "/v1/einladungen")[0], 401)
+        self.assertEqual(self.call("PUT", "/v1/einladungen", {"wer": "alle"}, token=erika)[0], 403)
+        self.assertEqual(self.call("PUT", "/v1/einladungen", {"wer": "alle"}, token=max_)[1], {"beendet": 0})
+        theirs = self.call("POST", "/v1/einladungen", {}, token=erika)[1]["code"]
+        mine, admins = self.call("POST", "/v1/einladungen", {}, token=max_)[1]["code"], self.app.store.create_invite("für Erika")
+        self.assertEqual(self.call("GET", "/v1/einladungen", token=max_)[1]["offen"], 1)
+        self.assertEqual(self.call("PUT", "/v1/einladungen", {"wer": "nur ich"}, token=max_)[0], 400)
+        self.assertEqual(self.call("PUT", "/v1/einladungen", {"wer": "betreiber"}, token=max_)[1], {"beendet": 1})
+        for number, (code, status) in enumerate(((theirs, 403), (mine, 200), (admins, 200))):
+            self.assertEqual(self.call("POST", "/v1/register", {"invite": code, "username": f"neu{number}", "identity": b64(b"x" * 32)})[0], status)
+        self.assertEqual(self.app.store.operators(), ["max"])
+        self.assertEqual(self.admin("betreiber", "niemand")[0], 1)
+        self.assertEqual(self.admin("betreiber", "Erika")[0], 0)
+        self.assertEqual(self.admin("betreiber")[1], "erika\nmax")
+        self.assertEqual(self.admin("betreiber-entfernen", "max")[0], 0)
+        self.assertEqual(self.call("POST", "/v1/einladungen", {}, token=max_)[0], 403)
+        self.assertEqual(self.admin("einladen", "alle")[0], 0)
+        self.assertEqual(self.admin("einladen")[1], "alle")
+
+    def test_a_server_with_people_stays_as_it_was(self):
+        self.account("erika")
+        self.app.store.db.execute("DROP TABLE einstellungen")          # from before
+        for _ in range(2):
+            self.app = create_app(self.tmp.name, clock=self.clock, public="https://chat.example.org")
+            self.assertEqual(self.app.store.who_invites(), "alle")
+
+    def test_expired_is_said(self):
+        late = self.app.store.create_operator_invite()
+        self.clock.now += 86400 + 1
+        self.app.store.purge()
+        ask = lambda code: self.call("POST", "/v1/register", {"invite": code, "username": "max", "identity": b64(b"x" * 32)})
+        self.assertEqual((ask(late)[0], ask(late.lower())[1]["grund"]), (403, "abgelaufen"))
+        wrong = ask("ABCD-EFGH-JKMN-PQRS")[1]
+        self.assertNotIn("grund", wrong)
+        self.assertTrue(wrong["error"].startswith("Diese Einladung gilt nicht.") and wrong["error"].endswith("."), wrong)       # a whole sentence: the apps show it as it is
+        self.clock.now += KEEP_UNFETCHED
+        self.app.store.purge()
+        self.assertNotIn("grund", ask(late)[1])
+        self.assertEqual(self.app.store.db.execute("SELECT COUNT(*) FROM betreiber_einladung").fetchone()[0], 0)
+
+    def test_the_real_version_only_for_the_operator(self):
+        from lichat_server import RELEASE
+        apps = (pathlib.Path(__file__).resolve().parents[2] / "linux/lichat/__init__.py").read_text()
+        self.assertIn(f'VERSION = "{RELEASE}"', apps)
+        self.assertEqual(self.admin("fassung")[1], RELEASE)
+        self.assertEqual(self.call("GET", "/v1/health")[1]["version"], "1.0.0")
+
     def test_played_invitation(self):
         """327fac86: everybody in the room hears it – ten minutes, once, and only its maker sees who signed up."""
+        self.app.store.set_who_invites("alle")
         erika, bernd = self.account("erika")[1], self.account("bernd")[1]
         made = self.call("POST", "/v1/einladungen", {"ton": True}, token=erika)[1]
         self.assertEqual(made["gueltig"], 600)

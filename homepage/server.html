@@ -13,7 +13,7 @@
     <a class="brand" href="./"><img src="lichat.svg" alt="">LiChat</a>
     <nav class="links">
       <a href="./">Start</a>
-      <a href="rundgang.html">Überblick</a>
+      <a href="rundgang.html">Im Detail</a>
       <a href="hilfe.html">Hilfe</a>
       <a href="server.html" aria-current="page">Eigener Server</a>
       <a href="transparenz.html">Transparenz</a>
@@ -103,14 +103,22 @@ von außen:</p>
 auch keins. Geht etwas schief, notiert er nur, welche Art von Anfrage es war und an welcher Stelle im Programm es
 passierte, ohne Benutzernamen, Codes oder IP-Adressen.</p>
 </section><section><h2 id="5-einladen">5 · Einladen</h2>
-<p>Registrieren kann sich nur, wer eine Einladung hat. Für jede Person eine erzeugen:</p>
+<p>Registrieren kann sich nur, wer eine Einladung hat. Die erste ist für dich selbst:</p>
+<pre><code>sudo docker exec lichat-server python3 -m lichat_server.admin betreiber-einladung
+</code></pre>
+<p>Wer sich damit anmeldet, ist Betreiber dieses Servers. Sie gilt einmal und einen Tag. Hast du schon ein Konto, geht es
+auch nachträglich: <code>… admin betreiber dein.name</code></p>
+<p><strong>Wer darf einladen?</strong> Auf einem neuen Server nur der Betreiber, in der App unter „Neue Nachricht“ &gt; „Jemanden einladen“. In seinen
+Einstellungen steht unter „Dein Server“ der Schalter „Nur der Betreiber lädt ein“. Ist er aus, können alle einladen, die den
+Server nutzen. Hatte dein Server schon Konten, als diese Funktion dazukam, bleibt es dort dabei, dass alle einladen können, bis du umstellst. Beim Umstellen
+gelten Einladungen nicht mehr, die andere verschickt haben und die noch offen sind.</p>
+<p>Du kannst Einladungen auch am Server erzeugen:</p>
 <pre><code>sudo docker exec lichat-server python3 -m lichat_server.admin invite &quot;für Bernd&quot;
 </code></pre>
 <p>Ausgegeben werden der Code und ein Link wie <code>https://chat.example.org/e/…</code>. Die Seite hinter dem Link zeigt einen
 QR-Code. Wer LiChat installiert hat, scannt ihn beim Einrichten, gibt nur noch einen Namen ein und ist drin. Ohne Kamera
 gehen auch Serveradresse und Code von Hand.</p>
-<p>Wer schon dabei ist, kann in der App weitere Leute einladen („Jemanden einladen“). Pro Person sind höchstens fünf
-offene Einladungen möglich, jede gilt sieben Tage. Per Ton gesendete gelten nur zehn Minuten.</p>
+<p>In der App sind pro Person höchstens fünf offene Einladungen möglich, jede gilt sieben Tage. Per Ton gesendete gelten nur zehn Minuten.</p>
 </section><section><h2 id="sicherung">Sicherung</h2>
 <p>Alles Wichtige liegt in dem Ordner aus <code>LICHAT_DATEN</code>: die Datenbank und die verschlüsselten Anhänge. Darin stehen nur
 Benutzernamen, Geräte-IDs, öffentliche Schlüssel und noch nicht abgeholte, verschlüsselte Pakete. Die Gespräche selbst

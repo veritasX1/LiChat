@@ -2112,6 +2112,47 @@
    "bezug": {
     "antwort_mid": "abababababababab"
    }
+  },
+  {
+   "name": "ihre Uhr geht nach, aber sie kam zuletzt an (da_um): ihre",
+   "nachrichten": [
+    {
+     "von": "ich",
+     "mid": "abababababababab",
+     "at": 100,
+     "raus_um": 120,
+     "status": "gesendet"
+    },
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 60,
+     "da_um": 120
+    }
+   ],
+   "bezug": {
+    "antwort_auf": "https://b.example/notes/1"
+   }
+  },
+  {
+   "name": "ihre Uhr geht vor, danach ging meine hinaus (da_um): meine",
+   "nachrichten": [
+    {
+     "von": "sie",
+     "fedi_id": "https://b.example/notes/1",
+     "at": 900,
+     "da_um": 100
+    },
+    {
+     "von": "ich",
+     "mid": "abababababababab",
+     "at": 110,
+     "status": "gesendet"
+    }
+   ],
+   "bezug": {
+    "antwort_mid": "abababababababab"
+   }
   }
  ]
 }

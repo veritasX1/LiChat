@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.60/LiChat-1.0.60.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.60<br>
-  <sub>SHA-256 bd45476619e2148ce42592e958eb4c6564c38de6c2b1b2857556aedef721e620</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.60"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.60<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.61/LiChat-1.0.61.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.61<br>
+  <sub>SHA-256 6095635eb9d2bddebb55a555e3afddcda633d4a5f1adc1bf99e8183434c14599</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.61"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.61<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -45,7 +45,7 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 - **Gruppen** mit Namen, Bild und @Erwähnungen.
 - **Umfragen:** Frage stellen, zwei bis zwölf Antworten, eine oder mehrere wählbar. Verschlüsselt wie jede Nachricht.
 - **Fediverse (in Erprobung, ab Werk aus):** Wenn dein Server es erlaubt und du es einschaltest, schreibst du auch mit Leuten außerhalb von LiChat. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Geprüft mit Mastodon und GoToSocial.
-- **Einladen per QR-Code:** Wer neu ist, scannt den Code und gibt nur noch seinen Namen ein.
+- **Einladen per QR-Code:** Wer neu ist, scannt den Code und gibt nur noch seinen Namen ein. Als Betreiber entscheidest du, ob nur du einlädst oder alle.
 - **Mehrere Geräte:** Handy und Rechner koppeln, der Verlauf kommt verschlüsselt mit.
 - **App-Sperre** mit Fingerabdruck. Gesperrt zeigen Mitteilungen keinen Inhalt.
 - **Updates mit einem Tipp:** LiChat meldet neue Versionen von lisoftware.de und prüft vor der Installation Prüfsumme und Signatur. Abschaltbar.

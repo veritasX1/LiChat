@@ -38,6 +38,7 @@ from .calc import suggestion  # noqa: E402
 from .formatting import contact_name, formatted, preview_text  # noqa: E402
 from .ink import InkBubble, seconds_shown  # noqa: E402
 from .photo_view import PhotoUI, in_size, is_photo  # noqa: E402
+from .einladen_view import InviteUI  # noqa: E402
 from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
 from .umfrage_view import SIGN as POLL_SIGN, PollUI  # noqa: E402
 from .player import NO_SOUND, Player, get_ready  # noqa: E402
@@ -711,7 +712,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -1529,6 +1530,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
         self.menu_button = Gtk.MenuButton(icon_name="view-more-symbolic", menu_model=menu, css_classes=["lichat-tool"],
                                           tooltip_text="Einstellungen")
         bar.pack_start(self.menu_button)
+        self.invite_setup()
         # Filter like the Mac's „Darstellung › Filter“ (1f800b4f, a0ceee6e).
         self.filter = "alle"
         filters = Gio.Menu()
@@ -2546,9 +2548,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
         mine = Gtk.Button(label="Meinen Kontakt teilen", css_classes=["flat"])
         mine.connect("clicked", lambda *_: (button.popdown(), self.show_my_code()))
         box.append(mine)
-        invite = Gtk.Button(label="Jemanden einladen", css_classes=["flat"])
-        invite.connect("clicked", lambda *_: (button.popdown(), self.show_invite()))
-        box.append(invite)
+        box.append(self.invite_entry(lambda: (button.popdown(), self.show_invite())))
         hear = Gtk.Button(label="Kontakt akustisch empfangen", css_classes=["flat"])
         hear.connect("clicked", lambda *_: (button.popdown(), self.listen("kontakt", self, lambda link: self.open_chat_with(
             lambda: self.account.add_contact_link(link, seen=False)[0]))))
@@ -2794,7 +2794,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
 
         def made(result, error):
             if error:
-                code_label.set_label(error)
+                dialog.set_body(error)
+                box.set_visible(False)
                 return
             code, link = result
             qr = QrCode.encode_text(link, QrCode.Ecc.MEDIUM)

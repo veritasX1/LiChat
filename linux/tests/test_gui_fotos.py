@@ -83,13 +83,13 @@ def main():
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_port}"
-    erika, erika = (Account.register(Path(SCRATCH) / n, url, server.store.create_invite(), n) for n in ("erika", "erika.mustermann"))
-    cid = erika.start(["erika.mustermann"])
-    erika.fetch()
+    erika, max_ = (Account.register(Path(SCRATCH) / n, url, server.store.create_invite(), n) for n in ("erika", "max.mustermann"))
+    cid = erika.start(["max.mustermann"])
+    max_.fetch()
     for n, colour in enumerate((RED, (60, 160, 90), BLUE)):
-        erika.send_attachment(cid, picture(colour), f"foto{n}.jpg", "image/jpeg", "bild")
-    erika.send_attachment(cid, picture((90, 90, 90)), "einmal.jpg", "image/jpeg", "bild", once=True)
-    erika.send_attachment(cid, picture((200, 120, 0)), "geheim.jpg", "image/jpeg", "bild", secret=True)
+        max_.send_attachment(cid, picture(colour), f"foto{n}.jpg", "image/jpeg", "bild")
+    max_.send_attachment(cid, picture((90, 90, 90)), "einmal.jpg", "image/jpeg", "bild", once=True)
+    max_.send_attachment(cid, picture((200, 120, 0)), "geheim.jpg", "image/jpeg", "bild", secret=True)
     erika.fetch()
     Adw.init()
     app_module.load_css()
@@ -277,10 +277,10 @@ def main():
     until(lambda: sum(1 for m in erika.chats[cid]["messages"] if m["from"] == "erika" and m.get("status") == "gesendet") == 4, 30)
     window.staged_keeper.jobs.join()
     assert not erika.draft_photos(cid)
-    erika.fetch()
-    got = [m for m in erika.chats[cid]["messages"] if m["from"] == "erika" and m.get("anhang")]
+    max_.fetch()
+    got = [m for m in max_.chats[cid]["messages"] if m["from"] == "erika" and m.get("anhang")]
     assert [m.get("text", "") for m in got] == ["", "", "", "Vom Ausflug"] and got[0]["anhang"]["geheim"], got
-    came = [erika.open_attachment(m["anhang"]) for m in got]
+    came = [max_.open_attachment(m["anhang"]) for m in got]
     assert all(b"Testkamera" not in c for c in came)
     for c in came:
         with Image.open(io.BytesIO(c)) as image:

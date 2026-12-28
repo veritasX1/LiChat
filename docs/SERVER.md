@@ -92,7 +92,21 @@ passierte, ohne Benutzernamen, Codes oder IP-Adressen.
 
 ## 5 · Einladen
 
-Registrieren kann sich nur, wer eine Einladung hat. Für jede Person eine erzeugen:
+Registrieren kann sich nur, wer eine Einladung hat. Die erste ist für dich selbst:
+
+```
+sudo docker exec lichat-server python3 -m lichat_server.admin betreiber-einladung
+```
+
+Wer sich damit anmeldet, ist Betreiber dieses Servers. Sie gilt einmal und einen Tag. Hast du schon ein Konto, geht es
+auch nachträglich: `… admin betreiber dein.name`
+
+**Wer darf einladen?** Auf einem neuen Server nur der Betreiber, in der App unter „Neue Nachricht“ > „Jemanden einladen“. In seinen
+Einstellungen steht unter „Dein Server“ der Schalter „Nur der Betreiber lädt ein“. Ist er aus, können alle einladen, die den
+Server nutzen. Hatte dein Server schon Konten, als diese Funktion dazukam, bleibt es dort dabei, dass alle einladen können, bis du umstellst. Beim Umstellen
+gelten Einladungen nicht mehr, die andere verschickt haben und die noch offen sind.
+
+Du kannst Einladungen auch am Server erzeugen:
 
 ```
 sudo docker exec lichat-server python3 -m lichat_server.admin invite "für Bernd"
@@ -102,8 +116,7 @@ Ausgegeben werden der Code und ein Link wie `https://chat.example.org/e/…`. Di
 QR-Code. Wer LiChat installiert hat, scannt ihn beim Einrichten, gibt nur noch einen Namen ein und ist drin. Ohne Kamera
 gehen auch Serveradresse und Code von Hand.
 
-Wer schon dabei ist, kann in der App weitere Leute einladen („Jemanden einladen“). Pro Person sind höchstens fünf
-offene Einladungen möglich, jede gilt sieben Tage. Per Ton gesendete gelten nur zehn Minuten.
+In der App sind pro Person höchstens fünf offene Einladungen möglich, jede gilt sieben Tage. Per Ton gesendete gelten nur zehn Minuten.
 
 ## Sicherung
 

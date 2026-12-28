@@ -4,6 +4,8 @@ RUN pip install --no-cache-dir gunicorn==23.0.0 cryptography==46.0.5 && useradd 
 WORKDIR /app
 COPY server/lichat_server /app/lichat_server
 COPY server/wsgi.py server/gunicorn.conf.py /app/
+# Unpacked with strict rights (umask 077) the files would be unreadable for the user below (Michelle 28.12.).
+RUN chmod -R a+rX /app
 USER lichat
 ENV LICHAT_DATA=/daten
 # No access log: paths hold user names and codes (server/gunicorn.conf.py).

@@ -118,7 +118,7 @@ internal fun FediFailed(m: JSONObject, can: Boolean, onRetry: () -> Unit) {
 
 /** Buttons side by side, with large letters below each other instead of cut off. */
 @Composable
-private fun Choices(modifier: Modifier, content: @Composable () -> Unit) = androidx.compose.ui.layout.Layout(content, modifier.fillMaxWidth()) { parts, limits ->
+internal fun Choices(modifier: Modifier, content: @Composable () -> Unit) = androidx.compose.ui.layout.Layout(content, modifier.fillMaxWidth()) { parts, limits ->
     val all = parts.map { it.measure(androidx.compose.ui.unit.Constraints(maxWidth = limits.maxWidth)) }
     val free = limits.maxWidth - all.sumOf { it.width }
     if (free >= 0) {
