@@ -66,7 +66,7 @@ class VoiceUI:
         return box
 
     def record(self):
-        if self.current is None or self.recorder_running():
+        if self.current is None or self.recorder_running() or self.phone_holds_mic():
             return
         if getattr(self, "recorder", None) is None:
             self.recorder = Recorder()

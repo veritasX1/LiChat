@@ -175,7 +175,7 @@ keinen Löschauftrag. Clips verkleinert das Gerät selbst: Android mit Media3, U
 ## Schutz vor Missbrauch
 - Key-Packages: höchstens ein Abruf-Kontingent je Abrufer und Stunde (danach 429), dazu ein MLS-Last-Resort-Package,
   damit niemand den Vorrat eines Geräts leeren kann.
-- Raten-Bremsen für Anmeldung, Einladungen, PINs und Anhänge; Anhänge höchstens 100 MB.
+- Raten-Bremsen für Anmeldung, Einladungen, PINs und Anhänge; Anhänge ab Werk höchstens 2 GB (einstellbar), je Gerät 10 GB.
 
 ## Bekannte Grenzen (1.0)
 - **Anmeldung:** Geräte melden sich mit einem Bearer-Token an (über TLS; in der Datenbank nur als SHA-256, auf dem Gerät

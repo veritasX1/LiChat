@@ -264,6 +264,42 @@ Server blockieren.
 gelöscht werden sie dabei nicht. Soll es für immer sein, bitte eure Leute, vorher in der App „Profil endgültig löschen …“ zu wählen: Dann sagt dein
 Server den anderen Bescheid und versucht es einen Tag lang.
 
+## Anrufe zwischen verschiedenen Netzen
+
+Ab Werk aus. Im selben WLAN sprechen zwei Geräte direkt miteinander, dafür braucht ihr nichts. Unterwegs lassen viele Netze keine direkte
+Verbindung zu. Dann hilft eine Weiterleitung: ein eigener kleiner Dienst (coturn) neben dem LiChat-Server, über den Ton und Bild laufen.
+
+**Das solltest du vorher wissen:** Ton und Bild sind Ende-zu-Ende verschlüsselt, die Weiterleitung kann nichts mithören. Sie sieht aber, von
+welchen Internetadressen gesprochen wird, wann und wie lange. Aufgezeichnet wird davon nichts. Ein Sprachanruf belastet
+den Anschluss deines Servers mit rund 0,1 MBit/s in jede Richtung.
+
+In `deploy/.env` (das Geheimnis erzeugt `openssl rand -hex 32`):
+
+```
+LICHAT_WEITERLEITUNG=chat.example.org:3478
+LICHAT_WEITERLEITUNG_GEHEIMNIS=…
+```
+
+```
+sudo docker compose -f deploy/docker-compose.yml --profile weiterleitung up -d --build
+```
+
+Im Router und in der Firewall gibst du dafür **nur den Port 3478** frei, UDP und TCP. Weitere Ports sind nicht nötig, weil sich beide Seiten
+innerhalb der Weiterleitung treffen.
+
+**Wer sie nutzen darf:** Nur wer auf deinem Server angemeldet ist, bekommt Zugangsdaten. Sie gelten zwölf Stunden, die App schickt sie der
+angerufenen Person verschlüsselt mit. Weitergeleitet wird nur zwischen den beiden Seiten eines Anrufs, nicht in dein Heimnetz, nicht auf den
+Server und nicht ins übrige Internet. Zusammen nimmt sich die Weiterleitung höchstens 20 MBit/s, das reicht für etwa fünf Anrufe zugleich. Ist dein
+Anschluss langsamer, setz in `.env` den Wert `LICHAT_WEITERLEITUNG_MBIT` herunter, mindestens auf 4.
+
+**Prüfen, bevor du den Port öffnest.** Das Geheimnis fragt das Programm ab, es steht nirgends im Klartext auf dem Bildschirm:
+
+```
+python3 tools/weiterleitung/sperren.py --gegen 127.0.0.1 --eigene "$(sudo docker exec lichat-weiterleitung hostname -i)"
+```
+
+Hast du `LICHAT_WEITERLEITUNG_MBIT` unter 20 gesetzt, häng `--mbit` mit deinem Wert an.
+
 ## Was der Server von allein tut
 
 - Abgeholte Nachrichten löscht er sofort.
@@ -275,7 +311,17 @@ Server den anderen Bescheid und versucht es einen Tag lang.
   haben, ungeöffnet nach 14 Tagen. Abgelaufene Einladungen und PINs fallen ebenfalls weg. Der Aufräumlauf startet höchstens einmal
   pro Stunde von selbst.
 - Gegen Missbrauch begrenzt er Registrierungen, Anmeldeversuche, Einladungen, PINs, das Abholen von Schlüsseln und die
-  Größe der Anhänge (höchstens 100 MB).
+  Größe der Anhänge.
+- Ein Anhang darf ab Werk bis 2 GB groß sein. Alle Anhänge eines Geräts zusammen dürfen 10 GB belegen, und 10 % der Platte bleiben für große
+  Anhänge gesperrt. Ändern lässt sich das in `deploy/.env`, danach neu starten:
+
+  ```
+  LICHAT_ANHANG_GROESSE=500M      # ein einzelner Anhang
+  LICHAT_ANHANG_JE_GERAET=5G      # alle Anhänge eines Geräts zusammen
+  LICHAT_PLATTE_FREI=20           # Prozent der Platte, die frei bleiben
+  ```
+
+  Große Anhänge kommen in Stücken von 8 MB. Bricht die Verbindung ab, geht es dort weiter. Was zwei Tage liegen bleibt, löscht der Server.
 
 ## Wenn etwas hakt
 

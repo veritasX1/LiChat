@@ -62,13 +62,13 @@ def main():
     w.update_dock()
     uri = "application://io.github.veritasx1.LiChat.desktop"
     assert w.programm.bus.sent == [(uri, {"count": 2, "count-visible": True})], w.programm.bus.sent
-    assert w.programm.withdrawn == ["lichat-b"]           # after a start: every read chat's notification goes once
+    assert w.programm.withdrawn == ["lichat-b", "lichat-anruf-b"]           # after a start: every read chat's notification goes once
     assert w.notified == {"a", "intern"}
     w.update_dock()
     assert len(w.programm.bus.sent) == 1                  # unchanged: nothing sent
     w.account.chats["a"] = 0                              # read on the phone
     w.update_dock()
-    assert w.programm.withdrawn == ["lichat-b", "lichat-a"]
+    assert w.programm.withdrawn == ["lichat-b", "lichat-anruf-b", "lichat-a", "lichat-anruf-a"]
     assert w.programm.bus.sent[-1] == (uri, {"count": 0, "count-visible": False})
     w.programm.get_application_id = lambda: app_module.APP_ID + ".Test"
     w.account.chats["a"] = 5

@@ -59,6 +59,7 @@ import hashlib
 import io
 import re
 import secrets
+import shutil
 import socket
 import ssl
 import fcntl
@@ -71,14 +72,16 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import namedtuple
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 try:
-    from . import lichat_core
+    from . import datei, lichat_core
 except ImportError:  # run from inside the folder
+    import datei
     import lichat_core
 
 WELCOME, MLS = b"W", b"M"
@@ -90,6 +93,9 @@ PICTURE_PX = 512
 PICTURE_MAX = 150 * 1024   # a received picture larger than this is not kept
 ATTACHMENT_MAGIC = b"LICHATA1"
 ATTACHMENT_MAX = 100 * 1024 * 1024 - 64
+TOO_LARGE = "Anhang zu groß (höchstens 100 MB)"
+DISK_SPARE = 200 * 1024 * 1024          # stays free on this computer's disk
+ALTERED = "Anhang beschädigt oder verändert"
 OUTBOX = "ausgang-"        # an attachment's local id until it is up (cf647f61)
 RESEND_S = 24 * 3600       # „Nicht gesendet“ goes out by itself when the connection is back – for a day (like Android 72c8a716)
 ALBUM_MAX = 10             # photos picked together at most (5749ebd0, like Messages)
@@ -118,6 +124,15 @@ TYPING_PACE = 3.5    # characters per second with thumbs on a phone (Olaf 09.10.
 TYPING_LONGEST = 180 # s – nobody types longer than this, however long the text
 SUPPLY = 20          # key packages uploaded at the start
 TIMEOUT = 20
+
+
+Part = namedtuple("Part", "path start length")          # so many bytes of a file
+
+
+def part_said(header):
+    """„bytes 100-199/200“ → (from, size of the whole), else None"""
+    match = re.fullmatch(r"bytes ([0-9]{1,15})-[0-9]{1,15}/([0-9]{1,15})", header or "")
+    return (int(match[1]), int(match[2])) if match else None
 
 
 class UploadCancelled(Exception):
@@ -167,6 +182,12 @@ def cleaned(value):
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError("Zahl außerhalb")
     return value
+
+
+def announced(info):
+    """The plain bytes the message says it has. Whatever is fetched stops there: who announces 1 KB cannot send 2 GB. Every LiChat has written it;
+    without it, what older servers took at most."""
+    return max(0, info["groesse"]) if type(info.get("groesse")) is int else ATTACHMENT_MAX
 
 
 def tidy_attachment(info):
@@ -368,6 +389,15 @@ def seal_file(path, key, magic, data):
     write_private(path, magic + nonce + AESGCM(key).encrypt(nonce, json.dumps(data, ensure_ascii=False).encode(), magic))
 
 
+def plain_folder(size):
+    """A folder for unencrypted copies, gone after the „with“ (klartext.py)."""
+    from . import klartext
+    try:
+        return klartext.folder(size)
+    except klartext.NoRoom as error:
+        raise LiChatError(str(error)) from None
+
+
 def write_private(path, data):
     """Written whole or not at all, readable only by the owner."""
     tmp = path.with_name(path.name + ".tmp")
@@ -398,28 +428,92 @@ class Server:
     def __init__(self, url, token=None):
         self.url, self.token = check_server(url), token
 
-    def raw(self, method, path, data=None, timeout=120, progress=None, cancelled=None):
+    def raw(self, method, path, data=None, timeout=120, progress=None, cancelled=None, most=None):
         """Bytes in, bytes out – the attachments (no JSON around 100 MB). Going up in 64 KB pieces: [progress](sent, total)
-        after each, [cancelled]() asked before each (cf647f61)."""
-        body = data
-        if data is not None and (progress or cancelled):
-            def pieces():
-                for start in range(0, len(data), 64 * 1024):
+        after each, [cancelled]() asked before each (cf647f61). [data] may be a file or a Part of one: it is read as it goes.
+        [most]: more than was announced is not read into memory."""
+        with self._raw(method, path, data, timeout, progress, cancelled) as response:
+            answer = self._read(path, (lambda: response.read(most + 1)) if most else response.read)
+        if most and len(answer) > most:
+            raise LiChatError(ALTERED)
+        return answer
+
+    def fetch(self, path, target, timeout=120, progress=None, cancelled=None, most=None):
+        """The answer into the file [target] (0600), piece by piece. What is there already is not fetched again (a7f06566), and what came
+        before a break stays: call it once more. [most]: as many bytes as were announced – with more nothing is kept."""
+        with os.fdopen(os.open(target, os.O_RDWR | os.O_CREAT, 0o600), "r+b") as out:
+            there = out.seek(0, os.SEEK_END)
+            if most and there > most:
+                out.truncate(0)
+                there = 0
+            try:
+                response = self._raw("GET", path, None, timeout, start=there)
+            except LiChatError as error:
+                if error.status != 416 or not there:
+                    raise
+                out.truncate(0)                  # longer than what the server has: from the start
+                there, response = 0, self._raw("GET", path, None, timeout, start=0)
+            with response:
+                said = part_said(response.headers.get("Content-Range")) if response.status == 206 else None
+                if said is None or said[0] != there:            # an older server sends all of it
+                    there = 0
+                    out.truncate(0)
+                out.seek(there)
+                total = said[1] if said and said[0] == there else int(response.headers.get("Content-Length") or 0)
+                if most and total > most:
+                    out.truncate(0)
+                    raise LiChatError(ALTERED)
+                if shutil.disk_usage(Path(target).parent).free < total - there + DISK_SPARE:
+                    raise LiChatError("Auf diesem Rechner ist dafür nicht genug Platz frei")
+                while piece := self._read(path, lambda: response.read(256 * 1024)):
                     if cancelled and cancelled():
                         raise UploadCancelled()
-                    yield data[start:start + 64 * 1024]
-                    if progress:
-                        progress(min(start + 64 * 1024, len(data)), len(data))
+                    there += len(piece)
+                    if most and there > most:
+                        out.truncate(0)
+                        raise LiChatError(ALTERED)
+                    out.write(piece)
+                    if progress and total:
+                        progress(there, total)
+                if there < total:                # http.client says nothing when a read(n) ends early
+                    raise unreachable(EOFError("abgebrochen"))
+                out.flush()
+                os.fsync(out.fileno())
+
+    @staticmethod
+    def _read(_path, read):
+        try:
+            return read()
+        except (OSError, http.client.HTTPException) as error:     # broken off in the middle
+            raise unreachable(error) from None
+
+    def _raw(self, method, path, data, timeout, progress=None, cancelled=None, start=None):
+        if isinstance(data, Path):
+            data = Part(data, 0, data.stat().st_size)
+        body, size = data, data.length if isinstance(data, Part) else len(data or b"")
+        if data is not None and (progress or cancelled or isinstance(data, Part)):
+            def pieces():
+                with open(data.path, "rb") if isinstance(data, Part) else io.BytesIO(data) as given:
+                    given.seek(data.start if isinstance(data, Part) else 0)
+                    sent = 0
+                    while piece := given.read(min(64 * 1024, size - sent)):
+                        if cancelled and cancelled():
+                            raise UploadCancelled()
+                        yield piece
+                        sent += len(piece)
+                        if progress:
+                            progress(sent, size)
             body = pieces()
         request = urllib.request.Request(self.url + path, data=body, method=method)
         request.add_header("Content-Type", "application/octet-stream")
         if body is not data:
-            request.add_header("Content-Length", str(len(data)))
+            request.add_header("Content-Length", str(size))
+        if start is not None:
+            request.add_header("Range", f"bytes={start}-")
         if self.token:
             request.add_header("Authorization", "Bearer " + self.token)
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return response.read()
+            return urllib.request.urlopen(request, timeout=timeout)
         except urllib.error.HTTPError as error:
             try:
                 message = json.loads(error.read()).get("error", "")
@@ -533,10 +627,12 @@ from . import sprache, umfrage  # noqa: E402
 from .fedi import HERE as FEDI_HERE, OWN as FEDI_OWN, Fediverse, is_fedi_id, only_lichat  # noqa: E402
 from .status import OWN as STATUS_OWN, SHARED as STATUS_SHARED, STAYS_HERE as STATUS_HERE, Status  # noqa: E402
 from .hinweis import Hints  # noqa: E402
+from .anrufe import Phone, missed  # noqa: E402
+from .stuecke import LargeMixin  # noqa: E402
 
 
 @only_lichat
-class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hints):
+class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hints, Phone, LargeMixin):
     """An account in [folder]. Use Account.register(…) once, then Account(folder) to open it. [key]: the sealing key
     from the keyring (the app); without it the key file in the folder (lichat-cli)."""
 
@@ -579,9 +675,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self._owe_picture = set()   # chats that learn my picture once their roster is known
         self.uploads = {}           # mid → share sent (0…1) while an attachment goes up (cf647f61)
         self._cancelling = set()
+        self._large_setup()
         self.invited_by = None      # who invited this account – set right after register (Olaf 10.10.)
         self._typing = {}           # chat → {sender: when their „tippt“ came} – only in memory, never saved (884f7c8a)
         self._hints_begin()
+        self._phone_begin()
         self._typed = {}            # chat → when I last said „tippt“ there
         self._owe_delivered = {}    # chat → mids that arrived and still get their „zugestellt“
         self._asked = None          # the mark of the requests waiting at my server (anfragen.py), as it last said
@@ -1046,7 +1144,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                                  for c, chat in self.visible_chats().items() if c != CALLS and not is_fedi_id(c)},
                        "fediverse": self._fedi_history(),
                        "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt", "verfrueht", "koppler", "koppler_an",
-                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "adressen", "adresse_vorrat", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu", "anfrage_warten", "ohne_schluessel", "fern_personen", "stand_gefragt", "stand_schuldig", *STATUS_HERE, *FEDI_HERE)}}
+                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "adressen", "adresse_vorrat", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu", "anfrage_warten", "ohne_schluessel", "fern_personen", "stand_gefragt", "stand_schuldig", "anhang_grenze", *STATUS_HERE, *FEDI_HERE)}}
         data = zlib.compress(json.dumps(archive, ensure_ascii=False).encode(), 9)
         key, nonce = os.urandom(32), os.urandom(12)
         sealed = nonce + AESGCM(key).encrypt(nonce, data, self.HISTORY_MAGIC)
@@ -1396,7 +1494,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             commit, welcome = self._invite(bytes.fromhex(cid), people)
             return {"commit": commit, "welcome": welcome, "rest": rest, "neu": sorted(d for n in names for d in claimed[n][0][n]),
                     "roster": roster, "gruss": "alles",
-                    "zeilen": [f"Du hast {n} hinzugefügt." for n in names] + [self._left_out(n) for n in names if claimed[n][2]]}
+                    "zeilen": [f"Du hast {self.display(n)} hinzugefügt." for n in names] + [self._left_out(n) for n in names if claimed[n][2]]}
         self._change(cid, plan)
 
     # Changing a group in order (5f2fec5e). Two devices that changed it at the same moment each went on with their own
@@ -1665,6 +1763,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self.chats[cid]["bild"] = picture or None
         self._group_message(cid, {"t": "gruppenbild", "bild": picture},
                             "Du hast das Gruppenbild geändert." if picture else "Du hast das Gruppenbild entfernt.")
+
+    def out_of(self, by):
+        """Why nothing can be written here any more; [by] is „removed“ of the conversation."""
+        return "Du hast die Unterhaltung verlassen." if by == self.username else f"{self.display(by)} hat dich aus der Unterhaltung entfernt."
 
     def leave(self, cid):
         """Leaving: the others are told and the first of them takes this device out of the MLS group; here the
@@ -2071,7 +2173,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             raise LiChatError("Leere Nachricht")
         if self.chats[cid].get("removed"):
             raise LiChatError("Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." if cid == CALLS
-                              else f"{self.chats[cid]['removed']} hat dich aus dem Gespräch entfernt")
+                              else self.out_of(self.chats[cid]["removed"]))
         at = int(time.time())
         if later is not None and later <= at:
             raise LiChatError("Der Zeitpunkt ist schon vorbei")
@@ -2281,7 +2383,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     # ------------------------------------------------------------------------------------------ message actions (49bec05f)
 
     def find_message(self, cid, mid):
-        return next((m for m in self.chats[cid]["messages"] if m.get("mid") == mid), None)
+        return next((m for m in self.chats[cid]["messages"] if m.get("mid") == mid and not m.get("anruf")), None)
 
     def can_forward(self, message):
         """f044: what the sender protected, a one-time picture or a called-back message is not passed on."""
@@ -2296,18 +2398,24 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             raise LiChatError("Diese Nachricht lässt sich nicht weiterleiten")
         info = message.get("anhang")
         if info:
-            data = self.open_attachment(info)
             kind = info.get("art") if info.get("art") in KINDS else "datei"
-            return self.send_attachment(to_cid, data, info.get("name") or "Datei", info.get("mime") or "application/octet-stream",
-                                        kind, duration=info.get("dauer"), caption=message.get("text", ""), changed=changed,
-                                        secret=kind == "bild" and bool(info.get("geheim")),         # pixelated there too
-                                        wave=info.get("welle"), forwarded=True, round_=bool(info.get("rund")),
-                                        preview=unb64(info["vorschau"]) if info.get("rund") and info.get("vorschau") else None,
-                                        pack=info.get("paket") if kind == "sticker" else None,
-                                        effect=info.get("effekt") if kind == "sticker" else None)
+            if kind in ("video", "datei") and not str(info.get("mime")).startswith("image/"):
+                size = info["groesse"] if type(info.get("groesse")) is int else 0
+                with plain_folder(size) as folder:
+                    return self._forward(to_cid, message, info, kind, self.open_into(info, Path(folder) / "ein"), changed)
+            return self._forward(to_cid, message, info, kind, self.open_attachment(info), changed)
         if message.get("umfrage"):
             return self.send_poll(to_cid, message["umfrage"], changed=changed, forwarded=True)         # a new one, without votes
         return self.send(to_cid, message.get("text", ""), changed=changed, forwarded=True)
+
+    def _forward(self, to_cid, message, info, kind, data, changed):
+        return self.send_attachment(to_cid, data, info.get("name") or "Datei", info.get("mime") or "application/octet-stream",
+                                    kind, duration=info.get("dauer"), caption=message.get("text", ""), changed=changed,
+                                    secret=kind == "bild" and bool(info.get("geheim")),         # pixelated there too
+                                    wave=info.get("welle"), forwarded=True, round_=bool(info.get("rund")),
+                                    preview=unb64(info["vorschau"]) if info.get("rund") and info.get("vorschau") else None,
+                                    pack=info.get("paket") if kind == "sticker" else None,
+                                    effect=info.get("effekt") if kind == "sticker" else None)
 
     def pin_message(self, cid, mid):
         """f046: one message pinned at the top for everyone in the chat; None takes it off."""
@@ -2470,7 +2578,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         with self.lock:
             return sorted(((cid, m) for cid, chat in self.chats.items() if not chat.get("removed") for m in chat["messages"]
                            if m.get("from") == self.username and m.get("status") == "fehler" and self._may_leave(cid, m) and now - m.get("at", 0) <= RESEND_S),
-                          key=lambda pair: pair[1].get("at", 0))
+                          key=lambda pair: ((pair[1].get("anhang") or {}).get("id", "").startswith(OUTBOX) and (pair[1]["anhang"].get("groesse") or 0) > 8 << 20,
+                                            pair[1].get("at", 0)))          # a large file holds up nothing that was written after it
 
     def resend_failed(self, now=None, changed=None):
         """The connection is back: what failed (my own messages from the last day) goes out again, oldest first."""
@@ -2823,7 +2932,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             return
         with self.lock:
             mids = [m["mid"] for m in self.chats[cid]["messages"]
-                    if m.get("mid") and m["from"] not in ("", self.username) and not m.get("gelesen_gemeldet")]
+                    if m.get("mid") and m["from"] not in ("", self.username) and not m.get("system") and not m.get("gelesen_gemeldet")]
             for m in self.chats[cid]["messages"]:
                 if m.get("mid") in mids:
                     m["gelesen_gemeldet"] = True
@@ -2975,7 +3084,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         chat = self.chats[cid]
         index = self._read_index(chat)
         after = [] if index is None else [m for m in chat["messages"][index + 1:] if not m.get("geloescht")]
-        count = sum(1 for m in after if m.get("from") not in ("", self.username) and not m.get("system"))
+        count = sum(1 for m in after if m.get("from") not in ("", self.username) and (not m.get("system") or missed(m, self.username)))
         return max(count, 1 if chat.get("ungelesen") else 0)
 
     def first_unread(self, cid):
@@ -3119,7 +3228,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 return None
             roster = {u: d for u, d in self.chats[cid]["roster"].items() if u not in here}
             return {"commit": self.device.remove_members(bytes.fromhex(cid), here), "rest": self.targets(cid), "roster": roster,
-                    "zeilen": [f"Du hast {n} aus der Unterhaltung entfernt." for n in here]}
+                    "zeilen": [f"Du hast {self.display(n)} aus der Unterhaltung entfernt." for n in here]}
         self._change(cid, plan)
         self._brought_by(cid, names)
 
@@ -3165,42 +3274,52 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     @staticmethod
     def clean_media(data, suffix):
         """The tracks copied unchanged into a fresh MP4 – no place, no times, no user data (ffmpeg, no re-encoding)."""
-        import subprocess
-        from . import klartext
-        try:
-            place = klartext.folder(2 * len(data))
-        except klartext.NoRoom as error:
-            raise LiChatError(str(error)) from None
-        with place as folder:
+        with plain_folder(2 * len(data)) as folder:
             source, target = Path(folder) / f"ein.{suffix}", Path(folder) / f"aus.{suffix}"
             source.write_bytes(data)
-            try:
-                result = subprocess.run(["ffmpeg", "-v", "error", "-y", "-protocol_whitelist", "file", "-i", str(source), "-map", "0:v?", "-map", "0:a?",
-                                         "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy",
-                                         "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
-                                         "-movflags", "+faststart", str(target)], capture_output=True, timeout=300)
-            except (OSError, subprocess.TimeoutExpired):
-                raise LiChatError("Zum Bereinigen von Videos und Aufnahmen fehlt ffmpeg") from None
-            if result.returncode != 0 or not target.exists():
-                raise LiChatError("Video/Aufnahme lässt sich nicht ohne Metadaten verschicken")
+            Account.clean_media_file(source, target)
             return target.read_bytes()
+
+    @staticmethod
+    def clean_media_file(source, target):
+        import subprocess
+        try:
+            result = subprocess.run(["ffmpeg", "-v", "error", "-y", "-protocol_whitelist", "file", "-i", "file:" + str(source), "-map", "0:v?", "-map", "0:a?",
+                                     "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy",
+                                     "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
+                                     "-movflags", "+faststart", str(target)], capture_output=True, timeout=300 + source.stat().st_size // 5_000_000)
+        except subprocess.TimeoutExpired:
+            raise LiChatError("Das Bereinigen dieses Videos dauert zu lange") from None
+        except OSError:
+            raise LiChatError("Zum Bereinigen von Videos und Aufnahmen fehlt ffmpeg") from None
+        if result.returncode != 0 or not target.exists():
+            raise LiChatError("Video/Aufnahme lässt sich nicht ohne Metadaten verschicken")
 
     def send_attachment(self, cid, data, name, mime, kind, duration=None, preview=None, once=False, secret=False, changed=None,
                         caption="", album=None, defer=False, wave=None, forwarded=False, pack=None, effect=None, high=False, round_=False):
         """Encrypts [data] with its own key, uploads the encrypted bytes, then announces it end-to-end in the chat.
         [once]: a one-time picture (fe9f2029) or voice message (f095), [secret]: a photo pixelated until tapped (f9e3f055), [round_]: a round
-        video message (f097)."""
+        video message (f097). [data] may be a file: a video, a recording or any file is then never whole in memory (a7f06566)."""
+        if isinstance(data, Path):
+            with open(data, "rb") as given:
+                small = kind in ("bild", "sticker") or mime.startswith("image/") or given.read(6) in (b"GIF87a", b"GIF89a")
+            if small:
+                if data.stat().st_size > ATTACHMENT_MAX:
+                    raise LiChatError(TOO_LARGE)
+                data = data.read_bytes()
+            else:
+                self.check_size(data.stat().st_size)
         if kind not in KINDS:
             raise LiChatError("unbekannte Art von Anhang")
         if self.chats[cid].get("removed"):
             raise LiChatError("Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." if cid == CALLS
-                              else f"{self.chats[cid]['removed']} hat dich aus dem Gespräch entfernt")
+                              else self.out_of(self.chats[cid]["removed"]))
         if kind == "sticker":
             # 32c97057: transparency and animation stay – only metadata goes; no preview, it is small anyway
             from .sticker import clean, file_name, sticker_id
             data, mime = clean(data)
             name, preview = file_name(mime, sticker_id(data)), None
-        elif kind in ("bild", "datei") and (mime == "image/gif" or data[:6] in (b"GIF87a", b"GIF89a")):
+        elif kind in ("bild", "datei") and not isinstance(data, Path) and (mime == "image/gif" or data[:6] in (b"GIF87a", b"GIF89a")):
             # A GIF stays a GIF – animated, looping (Michelle 999f37be): only comments, XMP and other extra blocks go.
             data, mime, kind = gif_without_metadata(data), "image/gif", "bild"
             name = (name.rsplit(".", 1)[0] or "Bild") + ".gif"
@@ -3213,16 +3332,23 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             # like on the iPhone (with its preview).
             data, mime, name = self.picture_without_metadata(data), "image/jpeg", name.rsplit(".", 1)[0] + ".jpg"
             preview, kind = self.prepare_photo(data)[1], "bild"
-        elif kind == "datei" and (mime.startswith("video/") or mime.startswith("audio/")):
-            video = mime.startswith("video/")
-            data = self.clean_media(data, "mp4" if video else "m4a")
-            mime, name = ("video/mp4", name.rsplit(".", 1)[0] + ".mp4") if video else ("audio/mp4", name.rsplit(".", 1)[0] + ".m4a")
-        elif kind in ("video", "sprache"):
+        elif kind in ("video", "sprache") or kind == "datei" and mime.startswith(("video/", "audio/")):
             # Without the container's metadata: an MP4 carries the place (©xyz) and the time of recording (Michelle).
-            data = self.clean_media(data, "mp4" if kind == "video" else "m4a")
-            mime, name = ("video/mp4", name.rsplit(".", 1)[0] + ".mp4") if kind == "video" else ("audio/mp4", name.rsplit(".", 1)[0] + ".m4a")
-        if len(data) > ATTACHMENT_MAX:
-            raise LiChatError("Anhang zu groß (höchstens 100 MB)")
+            video = kind == "video" or kind == "datei" and mime.startswith("video/")
+            suffix, mime = ("mp4", "video/mp4") if video else ("m4a", "audio/mp4")
+            name = name.rsplit(".", 1)[0] + "." + suffix
+            if isinstance(data, Path):
+                with plain_folder(data.stat().st_size) as folder:
+                    clean_one = Path(folder) / f"aus.{suffix}"
+                    self.clean_media_file(data, clean_one)
+                    return self._send_sealed(cid, clean_one, name, mime, kind, duration, preview, once, secret, changed, caption, album, defer, wave,
+                                             forwarded, pack, effect, round_)
+            data = self.clean_media(data, suffix)
+        return self._send_sealed(cid, data, name, mime, kind, duration, preview, once, secret, changed, caption, album, defer, wave, forwarded, pack, effect, round_)
+
+    def _send_sealed(self, cid, data, name, mime, kind, duration, preview, once, secret, changed, caption, album, defer, wave, forwarded, pack, effect, round_):
+        """What is left without metadata: sealed, shown, sent."""
+        size = data.stat().st_size if isinstance(data, Path) else len(data)
         if once and kind not in ("bild", "sprache") or secret and kind != "bild":
             raise LiChatError("Das geht mit dieser Art Anhang nicht")
         if once and kind == "sprache":
@@ -3230,12 +3356,21 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         if once:
             preview = None          # nothing of the picture stays in the chat
         key, nonce = os.urandom(32), os.urandom(12)
-        sealed = nonce + AESGCM(key).encrypt(nonce, data, ATTACHMENT_MAGIC)
         # The bubble is there at once (cf647f61): the sealed bytes wait in the outbox until they are up.
         mid = secrets.token_hex(8)
-        self._keep_sealed(OUTBOX + mid, sealed)
-        info = {"id": OUTBOX + mid, "schluessel": b64(key), "sha256": hashlib.sha256(sealed).hexdigest(),
-                "name": str(name)[:200], "mime": str(mime)[:100], "groesse": len(data), "art": kind}
+        if isinstance(data, Path):
+            folder = self.folder / "anhaenge"
+            folder.mkdir(exist_ok=True, mode=0o700)
+            if shutil.disk_usage(folder).free < size + DISK_SPARE:
+                raise LiChatError("Auf diesem Rechner ist dafür nicht genug Platz frei")
+            digest, size = datei.seal(data, folder / (OUTBOX + mid), key, nonce, ATTACHMENT_MAGIC)
+        else:
+            sealed = nonce + AESGCM(key).encrypt(nonce, data, ATTACHMENT_MAGIC)
+            self._keep_sealed(OUTBOX + mid, sealed)
+            digest = hashlib.sha256(sealed).hexdigest()
+            del sealed
+        info = {"id": OUTBOX + mid, "schluessel": b64(key), "sha256": digest,
+                "name": str(name)[:200], "mime": str(mime)[:100], "groesse": size, "art": kind}
         if duration is not None:
             info["dauer"] = round(float(duration), 1)
         if round_ and kind == "video":
@@ -3322,7 +3457,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def _upload(self, cid, message, changed=None):
         """Up with it (if it still waits in the outbox), then delivered. Fails → „Nicht gesendet“, the bytes stay for a
         retry; cancelled → the bubble and the bytes go."""
-        info, mid = message["anhang"], message["mid"]
+        info, mid, changed = message["anhang"], message["mid"], changed or self.moved
         if info["id"].startswith(OUTBOX):
             path = self.folder / "anhaenge" / info["id"]
             if not path.exists():
@@ -3334,17 +3469,16 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
             def step(sent, total):
                 share = sent / total
-                if share - self.uploads.get(mid, 0) >= 0.04 or sent == total:
+                if abs(share - self.uploads.get(mid, 0)) >= (0.01 if total > 50 << 20 else 0.04) or sent == total:
                     self.uploads[mid] = share
                     if changed:
                         changed()
             try:
                 people = len([m for m in self.members(cid) if m != self.username])
                 once = info.get("einmal")
-                answer = self.server.raw("PUT", f"/v1/anhaenge?einmal={max(1, people)}" if once else "/v1/anhaenge",
-                                         path.read_bytes(), progress=step, cancelled=lambda: mid in self._cancelling)
-                attachment = json.loads(answer)["id"]
+                attachment = self._send_up(message, path, max(1, people) if once else 0, step, lambda: mid in self._cancelling)
                 with self.lock:
+                    message.pop("hoch", None)
                     mine = self.find_message(cid, mid)
                     if not self._may_leave(cid, mine):
                         # Deleted or called back while it went up: nobody gets its key.
@@ -3360,6 +3494,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                     self.save()
                     message = mine
             except UploadCancelled:
+                self._drop_begun(message)
                 with self.lock:
                     self.chats[cid]["messages"] = [m for m in self.chats[cid]["messages"] if m.get("mid") != mid]
                     self.save()
@@ -3386,14 +3521,28 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def open_attachment(self, info):
         """The plain bytes: from the local (still encrypted) copy or fetched again – checked against the SHA-256 the sender
-        announced, then decrypted. Nothing plain is stored here; the app writes a temporary file only to show it."""
-        path = self.folder / "anhaenge" / info["id"]
-        sealed = path.read_bytes() if path.exists() else self.server.raw("GET", self._kept_at(info))
+        announced, then decrypted. Nothing plain is stored here; the app writes a temporary file only to show it.
+        For what must be in memory anyway, a picture; everything else: open_into."""
+        sealed = self._sealed_here(info).read_bytes()
         if hashlib.sha256(sealed).hexdigest() != info["sha256"]:
             raise LiChatError("Anhang beschädigt oder verändert")
-        if not path.exists():
-            self._keep_sealed(info["id"], sealed)
         return AESGCM(unb64(info["schluessel"])).decrypt(sealed[:12], sealed[12:], ATTACHMENT_MAGIC)
+
+    def open_into(self, info, target, progress=None, cancelled=None):
+        """The same into the file [target] (0600), never whole in memory."""
+        try:
+            datei.unseal(self._sealed_here(info, progress, cancelled), target, unb64(info["schluessel"]), info["sha256"], ATTACHMENT_MAGIC, announced(info) if type(info.get("groesse")) is int else None)
+        except datei.Altered:
+            raise LiChatError("Anhang beschädigt oder verändert") from None
+        return target
+
+    def _sealed_here(self, info, progress=None, cancelled=None):
+        """The sealed file, fetched if it is not here yet. Only what matches the sender's SHA-256 is kept."""
+        path = self.folder / "anhaenge" / info["id"]
+        if not path.exists():
+            path.parent.mkdir(exist_ok=True, mode=0o700)
+            self._fetch_sealed(info, path, progress, cancelled)
+        return path
 
     def _forget_sealed(self, attachment):
         (self.folder / "anhaenge" / attachment).unlink(missing_ok=True)
@@ -3425,7 +3574,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             raise LiChatError("Das lässt sich nicht mehr öffnen")
         info = message["anhang"]
         try:
-            sealed = self.server.raw("GET", self._kept_at(info))
+            sealed = self.server.raw("GET", self._kept_at(info), most=announced(info) + 28)
         except LiChatError as error:
             if error.status not in (404, 410):
                 raise               # offline: try again later
@@ -3559,7 +3708,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def _follow_ups(self):
         """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
         one that fails stays owed for the next fetch and never costs the news."""
-        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._check_supply, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_own_state, self._keep_addresses, self._keep_elsewhere, self._keep_status, self._keep_fedi):
+        for step in (self._phone_answer, self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._check_supply, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_own_state, self._keep_addresses, self._keep_elsewhere, self._keep_status, self._keep_fedi):
             try:
                 step()
             except (LiChatError, ValueError, OSError):
@@ -3952,7 +4101,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 self.profiles["me"] = data.get("bild") or None
                 return [{"chat": None, "settings": True}]
             return []
-        if sender in self.blocked and data.get("t") in ("text", "anhang", "reaktion", "tippt", "kopplung", "bearbeiten", "zurueckrufen", "profile", "name"):
+        if sender in self.blocked and data.get("t") in ("text", "anhang", "reaktion", "tippt", "kopplung", "anruf", "bearbeiten", "zurueckrufen", "profile", "name"):
             return []          # blocked (1f800b4f): nothing from them, no receipt, no notification
         if data.get("t") in STATUS_SHARED:
             return self._heard_status(cid, sender, data)
@@ -4024,6 +4173,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             chat["bild"] = picture or None
             line = self._system(chat, f"{self.display(sender)} hat das Gruppenbild geändert." if picture else f"{self.display(sender)} hat das Gruppenbild entfernt.")
             return [{"chat": cid, "system": line["text"]}]
+        if data.get("t") == "verlassen" and sender == self.username:
+            # On another device of mine: the commit of whoever takes me out only confirms it (ccc6a90d).
+            line = self._system(chat, self.out_of(self.username))
+            chat["removed"] = self.username
+            return [{"chat": cid, "system": line["text"]}]
         if data.get("t") == "verlassen":
             # No more packets for the one who left; the first remaining member takes the device out of the group (_owed_removals).
             self._remember_all(chat)
@@ -4089,7 +4243,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             return [{"chat": cid, "system": line["text"]}]
         if data.get("t") == "reaktion":
             mid, emoji = str(data.get("mid", "")), str(data.get("emoji") or "").strip()
-            target = next((m for m in chat["messages"] if m.get("mid") == mid), None)
+            target = next((m for m in chat["messages"] if m.get("mid") == mid and not m.get("anruf")), None)
             if target is None or (emoji and not single_emoji(emoji)):
                 return []           # no text dressed up as a reaction („Gelesen“, „OK“)
             reactions = target.setdefault("reaktionen", {})
@@ -4112,7 +4266,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             # Only the one who wrote it, only within the windows – measured on the sender's own clock (message „at“
             # against the edit's „at“), so a phone that was offline for a day still takes a correction made in time.
             mid = str(data.get("mid", ""))
-            target = next((m for m in chat["messages"] if m.get("mid") == mid), None)
+            target = next((m for m in chat["messages"] if m.get("mid") == mid and not m.get("anruf")), None)
             at = self._when(data)
             if target is None or target.get("from") != sender or target.get("zurueckgerufen"):
                 return []
@@ -4135,6 +4289,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             return [{"chat": cid, "typing": sender}]
         if data.get("t") == "kopplung":
             return self._heard_hint(cid, sender, data, self.status_now() - self._arrived if self._arrived else 0)
+        if data.get("t") == "anruf":
+            return self._heard_phone(cid, sender, data, self.status_now() - self._arrived if self._arrived else 0)
         if data.get("t") == "quittung":
             kind = data.get("art")
             mids = {str(m) for m in (data.get("mids") or []) if isinstance(m, str)}

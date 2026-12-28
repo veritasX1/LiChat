@@ -42,6 +42,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from main import choose  # noqa: E402 – the newest version beside this one (04a000e4)
+
+sys.path.insert(0, str(choose()))
 
 from lichat.account import TYPING_EVERY, Account, LiChatError, default_folder, short  # noqa: E402
 from lichat.fedi import ONLY_LICHAT, REASONS, is_fedi_id  # noqa: E402

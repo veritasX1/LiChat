@@ -513,6 +513,15 @@ impl Rundruf {
         Some(packet)
     }
 
+    /// The numbers read so far, and those a Rundruf before this one has read.
+    pub fn gelesen(&self) -> Vec<u32> {
+        self.gate.lock().unwrap_or_else(|e| e.into_inner()).numbers()
+    }
+
+    pub fn kennt(&self, nummern: Vec<u32>) {
+        self.gate.lock().unwrap_or_else(|e| e.into_inner()).knows(&nummern)
+    }
+
     pub fn nehmen(&self, paket: Vec<u8>) -> Option<Gerufen> {
         Some(match self.gate.lock().unwrap_or_else(|e| e.into_inner()).take(&paket, self.since.elapsed().as_millis() as u64)? {
             crate::rundruf::Taken::Call(text) => Gerufen::Ruf { text },

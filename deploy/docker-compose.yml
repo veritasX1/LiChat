@@ -9,6 +9,9 @@ services:
       LICHAT_TRUSTED_PROXIES: "172.30.0.1"   # nginx through the bridge: X-Real-IP is believed only from there
       LICHAT_OEFFENTLICH: "https://${LICHAT_DOMAIN:?LICHAT_DOMAIN in deploy/.env eintragen}"   # for invitation links
       LICHAT_ADRESSE: "${LICHAT_ADRESSE:-}"   # behind the names („erika@example.org“); fixed from the first start with it, empty: none
+      LICHAT_ANHANG_GROESSE: "${LICHAT_ANHANG_GROESSE:-}"       # attachments (docs/SERVER.md), empty: 2G, 10G, 10
+      LICHAT_ANHANG_JE_GERAET: "${LICHAT_ANHANG_JE_GERAET:-}"
+      LICHAT_PLATTE_FREI: "${LICHAT_PLATTE_FREI:-}"
       # Verbindung zu anderen LiChat-Servern (docs/SERVER.md): leer oder „aus“, „alle“ oder „liste“
       LICHAT_VERBUND: "${LICHAT_VERBUND:-}"
       LICHAT_VERBUND_SERVER: "${LICHAT_VERBUND_SERVER:-}"
@@ -17,6 +20,9 @@ services:
       LICHAT_FEDIVERSE: "${LICHAT_FEDIVERSE:-}"
       LICHAT_FEDIVERSE_SERVER: "${LICHAT_FEDIVERSE_SERVER:-}"
       LICHAT_FEDIVERSE_GESPERRT: "${LICHAT_FEDIVERSE_GESPERRT:-}"
+      # Weiterleitung für Anrufe (docs/SERVER.md): leer oder „name:3478“, dazu den Dienst unten mit starten
+      LICHAT_WEITERLEITUNG: "${LICHAT_WEITERLEITUNG:-}"
+      LICHAT_WEITERLEITUNG_GEHEIMNIS: "${LICHAT_WEITERLEITUNG_GEHEIMNIS:-}"
     volumes:
       - ${LICHAT_DATEN:?LICHAT_DATEN in deploy/.env eintragen}:/daten   # on a disk, never on a Pi's SD card
     networks: [lichat]
@@ -27,6 +33,25 @@ services:
       driver: json-file
       options: { max-size: "1m", max-file: "2" }
     cap_drop: [ALL]
+  # Nur mit: docker compose --profile weiterleitung …   Ein Netz für sich: Von hier führt kein Weg zum LiChat-Server.
+  weiterleitung:
+    profiles: [weiterleitung]
+    build: { context: weiterleitung }
+    container_name: lichat-weiterleitung
+    restart: unless-stopped
+    ports: ["3478:3478/udp", "3478:3478/tcp"]
+    environment:
+      LICHAT_WEITERLEITUNG_GEHEIMNIS: "${LICHAT_WEITERLEITUNG_GEHEIMNIS:-}"
+      LICHAT_WEITERLEITUNG_MBIT: "${LICHAT_WEITERLEITUNG_MBIT:-20}"
+    networks: [weiterleitung]
+    read_only: true
+    tmpfs: ["/tmp:size=1m,mode=1777"]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: json-file, options: { max-size: "1m", max-file: "2" } }
+    cap_drop: [ALL]
+    mem_limit: 256m
+    pids_limit: 64
 networks:
+  weiterleitung: {}
   lichat:
     ipam: { config: [{ subnet: 172.30.0.0/24, gateway: 172.30.0.1 }] }

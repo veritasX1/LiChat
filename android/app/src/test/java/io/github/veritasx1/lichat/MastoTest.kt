@@ -165,7 +165,7 @@ class MastoTest {
     @Test
     fun aPictureThatTrickles() {
         val before = MastoBilder.loadMs; MastoBilder.loadMs = 700
-        try { for (first in listOf("HTTP/1.1 200 OK\r\nContent-Length: 90000\r\n\r\n", "HTTP/1.1 200 OK\r\nX-Lang: ")) java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+        try { for (first in List(3) { listOf("HTTP/1.1 200 OK\r\nContent-Length: 90000\r\n\r\n", "HTTP/1.1 200 OK\r\nX-Lang: ") }.flatten()) java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
             Thread { try { while (true) server.accept().let { s -> Thread { try { s.getOutputStream().apply { write(first.toByteArray()); flush(); repeat(200) { Thread.sleep(150); write('a'.code); flush() } } } catch (_: java.io.IOException) { } }.start() } } catch (_: java.io.IOException) { } }.start()
             MastoWire.stand = mapOf("files.m.example" to "http://127.0.0.1:${server.localPort}"); val began = System.currentTimeMillis()
             raises("gerade nicht") { MastoBilder.download("https://files.m.example/a.png") }; assertTrue(first, System.currentTimeMillis() - began < 10_000)          // it would take 30 s; a busy computer may take its time

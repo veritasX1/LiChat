@@ -427,7 +427,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onReact: (String, String) -> Unit = { _, _ -> }, onEdit: (String, String) -> Unit = { _, _ -> },
                onUnsend: (String) -> Unit = {}, onDelete: (String) -> Unit = {},
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
-               sound: TonModus? = null, onListen: ((String) -> Unit)? = null, onCall: (() -> Unit)? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
+               sound: TonModus? = null, onListen: ((String) -> Unit)? = null, onCall: (() -> Unit)? = null, onPhone: (() -> Unit)? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
                decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {},
                replyAsked: String? = null, onReplyTaken: () -> Unit = {},
                onVote: (String, List<Int>) -> Unit = { _, _ -> }, onEndPoll: (String) -> Unit = {}) {         // „Antworten“ in the photo viewer (c9aeff7c)
@@ -500,11 +500,11 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 .semantics { contentDescription = "Zurück" }.padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphIcon(Glyph.Back, colors.accent, 24.dp)
             }
-            Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).clickable(enabled = !calls, onClick = onInfo).padding(vertical = 6.dp, horizontal = 12.dp),
+            Column(Modifier.align(Alignment.Center).padding(horizontal = if (fedi) 0.dp else 50.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !calls, onClick = onInfo).padding(vertical = 6.dp, horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Avatar(title, if (others.size == 1) account.picture(others[0]) else account.groupPicture(cid), 36.dp)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    BasicText(title, style = style(11f, 400, colors.label), maxLines = 1)
+                    BasicText(title, style = style(11f, 400, colors.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (!calls) GlyphIcon(Glyph.Chevron, colors.tertiary, 9.dp, Modifier.padding(start = 2.dp))
                 }
                 if (fedi) {          // always there: the whole address, and what this net is
@@ -512,6 +512,8 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     OpenLine()
                 }
             }
+            if (onPhone != null && !calls && !fedi && !isGroup && removed.isEmpty()) Box(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(44.dp).clip(CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onPhone).semantics { contentDescription = "Anrufen" }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Phone, colors.accent, 23.dp) }
         }
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
         // f046: the pinned message under the title for everyone – a tap jumps to it, ✕ takes it off
@@ -569,8 +571,8 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             }
             if (calls && list.isEmpty()) item { BasicText("Unverschlüsselt: ${io.github.veritasx1.lichat.core.Ruf.WARNING} Tippe auf „Zuhören“. Dann hört LiChat auf Töne, Morsezeichen und Bluetooth zugleich, und du kannst selbst rufen.",
                 style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) }
-            removed.takeIf { it.isNotEmpty() && !calls }?.let { by ->
-                item { BasicText("$by hat dich aus der Unterhaltung entfernt.", style = style(11f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
+            removed.takeIf { it.isNotEmpty() && !calls && it != account.username }?.let { by ->          // when I left myself the line of the conversation says so
+                item { BasicText(account.outOf(by), style = style(11f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) }
             }
             // One Column per item: with reverseLayout the parts of an item would otherwise stack upside down too.
@@ -583,6 +585,17 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 val previous = list.getOrNull((album?.first()?.let { first -> list.indexOf(first) } ?: i) - 1)
                 if (previous == null || m.optLong("at") - previous.optLong("at") > 15 * 60) {
                     BasicText(whenShort(m.optLong("at")).let { if (':' in it) "Heute $it" else it }, style = style(11f, 600, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp))
+                }
+                if (m.has("anruf")) {          // 1ce3a760: who called when, and one tap to call back
+                    // the line says „Verpasst“ from the first moment, so that it is true even if the phone goes off – not while it rings
+                    val rings = io.github.veritasx1.lichat.Telefon.now?.let { it.phase == "klingelt" && it.id == m.getJSONObject("anruf").optString("id") } == true
+                    val lost = !rings && io.github.veritasx1.lichat.core.missedCall(m, account.username)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        GlyphIcon(Glyph.Phone, if (lost) colors.red else colors.secondary, 13.dp)
+                        BasicText(if (rings) "Sprachanruf" else m.optString("text"), style = style(13f, 400, if (lost) colors.red else colors.secondary), modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false))
+                        if (lost && onPhone != null && m.getJSONObject("anruf").optString("stand") != "fremd") Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onPhone).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { BasicText("Zurückrufen", style = style(13f, 600, colors.accent)) }
+                    }
+                    return@items
                 }
                 if (m.optBoolean("system")) {
                     BasicText(m.optString("text"), style = style(11f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
@@ -719,6 +732,8 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     .clickable { unseen = 0; scope.launch { listState.animateScrollToItem(0) } }.padding(horizontal = 14.dp, vertical = 7.dp))
         }
         }
+        // A large file is copied and cleaned before its bubble is there (a7f06566)
+        remember(version, cid) { account.large.preparing[cid] }?.let { BasicText("Wird vorbereitet, ${(it * 100).toInt()} %", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) }
         if (problem != null && problem != question?.text) BasicText(problem, style = style(12f, 400, colors.red), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
         // f036: privately from a group – the group message waits above the input until it is sent or ✕
         if (replyTo == null) remember(version, cid) { account.draftQuote(cid) }?.let { quote ->
@@ -1020,9 +1035,9 @@ fun AlbumBubble(photos: List<JSONObject>, load: ((JSONObject) -> ByteArray)?, op
 
 /** Like Messages while a photo goes up: a ring that fills, an × in the middle – a tap stops it (cf647f61). */
 @Composable
-fun UploadRing(share: Float, color: Color, modifier: Modifier, onCancel: (() -> Unit)?) {
+fun UploadRing(share: Float, color: Color, modifier: Modifier, onCancel: (() -> Unit)?, what: String = "Wird gesendet") {
     androidx.compose.foundation.Canvas((if (onCancel != null) modifier.clickable(onClick = onCancel) else modifier)
-        .semantics { contentDescription = if (onCancel != null) "Wird gesendet, ${(share * 100).toInt()} Prozent – tippen zum Abbrechen" else "Wird geladen, ${(share * 100).toInt()} Prozent" }) {
+        .semantics { contentDescription = if (onCancel != null) "$what, ${(share * 100).toInt()} Prozent – tippen zum Abbrechen" else "Wird geladen, ${(share * 100).toInt()} Prozent" }) {
         val ring = size.minDimension * 0.36f
         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = size.minDimension * 0.07f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         val corner = androidx.compose.ui.geometry.Offset(center.x - ring, center.y - ring)
@@ -1052,7 +1067,7 @@ fun Bubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modifier, interact
         else if (info.optBoolean("rund")) RoundBubble(info, playing, actions?.paused ?: false, actions?.progress ?: { null }, actions?.videoShape ?: { 1f }, actions?.show ?: {},
             uploading = if (mine) actions?.uploading?.invoke(m.optString("mid")) else null, opening = actions?.opening?.invoke(info.optString("id")), onCancel = { actions?.cancelUpload?.invoke(m.optString("mid")) }) { open(info) }
         else AttachmentBubble(info, mine, playing, load, actions?.paused ?: false, actions?.progress ?: { null }, actions?.seek ?: {},
-            uploading = if (mine) actions?.uploading?.invoke(m.optString("mid")) else null, opening = actions?.opening?.invoke(info.optString("id")),
+            uploading = if (mine) actions?.uploading?.invoke(m.optString("mid")) else null, opening = actions?.opening?.invoke(info.optString("id")), onStop = { actions?.stopOpening?.invoke(info.optString("id")) },
             onCancel = { actions?.cancelUpload?.invoke(m.optString("mid")) }, speed = actions?.speed ?: 1f, onSpeed = { actions?.cycleSpeed?.invoke() },
             unheard = !mine && !m.optBoolean("angehoert") && m.has("from"),
             stamp = m.optLong("at").takeIf { it > 0 }?.let { at -> ((if (mine) actions?.tick?.invoke(m) else null) ?: ("" to at)) to at }) { open(info) }
@@ -1632,6 +1647,7 @@ class AttachmentActions(
     val opening: (String) -> Float? = { null },
     /** The ring tapped: stop sending that attachment (its mid). */
     val cancelUpload: (String) -> Unit = {},
+    val stopOpening: (String) -> Unit = {},
     /** A sticker or picture the keyboard hands over (32c97057). */
     val keyboardSticker: ((android.net.Uri) -> Unit)? = null,
     /** „Hinzufügen“ on a contact card (47363330): its link. */
@@ -2158,7 +2174,7 @@ private val DROP_AWAY = 80.dp
 fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((JSONObject) -> ByteArray)? = null,
                      paused: Boolean = false, progress: () -> Pair<Int, Int>? = { null }, seek: (Float) -> Unit = {},
                      uploading: Float? = null, onCancel: () -> Unit = {}, speed: Float = 1f, onSpeed: () -> Unit = {},
-                     unheard: Boolean = false, stamp: Pair<Pair<String, Long>, Long>? = null, opening: Float? = null, onOpen: () -> Unit) {
+                     unheard: Boolean = false, stamp: Pair<Pair<String, Long>, Long>? = null, opening: Float? = null, onStop: () -> Unit = {}, onOpen: () -> Unit) {
     val colors = palette()
     val kind = info.optString("art")
     val id = info.optString("id")
@@ -2205,7 +2221,7 @@ fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((
             else if (bytes != null && android.os.Build.VERSION.SDK_INT >= 28) GifView(bytes, Modifier.fillMaxSize())
             else Image(preview, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (uploading != null) UploadRing(uploading, Color.White, Modifier.size(44.dp).clip(CircleShape).background(Color(0x99000000)), onCancel)
-            else if (opening != null) UploadRing(opening, Color.White, Modifier.size(48.dp).clip(CircleShape).background(Color(0x99000000)), null)
+            else if (opening != null) UploadRing(opening, Color.White, Modifier.size(48.dp).clip(CircleShape).background(Color(0x99000000)), onStop.takeIf { opening < 0.95f }, "Wird geladen")
             else if (kind == "video") Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
                 GlyphIcon(Glyph.Play, Color.White, 24.dp)
             }
@@ -2222,7 +2238,7 @@ fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((
         verticalAlignment = Alignment.CenterVertically) {
         if (uploading != null) UploadRing(uploading, foreground, Modifier.padding(end = 8.dp).size(28.dp), onCancel)
         run {
-            if (opening != null) UploadRing(opening, foreground, Modifier.size(26.dp), null) else GlyphIcon(Glyph.Document, foreground, 26.dp)
+            if (opening != null) UploadRing(opening, foreground, Modifier.size(28.dp), onStop.takeIf { opening < 0.95f }, "Wird geladen") else GlyphIcon(Glyph.Document, foreground, 26.dp)
             Column(Modifier.padding(start = 8.dp)) {
                 BasicText(info.optString("name", "Datei"), style = style(15f, 600, foreground), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText(if (opening == null) sizeText(info.optLong("groesse")) else if (opening >= 0.95f) "Wird geöffnet …" else "Wird geladen, ${(opening * 100).toInt()} %",
@@ -2235,7 +2251,8 @@ fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((
 fun sizeText(size: Long): String = when {
     size < 1024 -> "$size Byte"
     size < 1024 * 1024 -> "%.1f KB".format(Locale.GERMANY, size / 1024.0)
-    else -> "%.1f MB".format(Locale.GERMANY, size / 1048576.0)
+    size < 1L shl 30 -> "%.1f MB".format(Locale.GERMANY, size / 1048576.0)
+    else -> "%.1f GB".format(Locale.GERMANY, size / 1073741824.0)
 }
 
 /** The ⊕ choices, as an action sheet from the bottom with „Abbrechen“ (iOS 18). */
@@ -2297,7 +2314,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String, String>> = emptyList(), onScan: () -> Unit = {},
                onMyCode: () -> Unit = {}, onPin: (String) -> Unit = {}, onPick: (String) -> Unit = {}, onInvite: () -> Unit = {}, onHear: () -> Unit = {}, whoInvites: String? = null,      // [whoInvites]: not I, but …
-               onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, onLink: (String) -> Unit = {}, onCalls: (() -> Unit)? = null,
+               onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, onLink: (String) -> Unit = {}, onCalls: (() -> Unit)? = null, onGroup: (() -> Unit)? = null,
                note: String? = null, onAddress: (String) -> Unit = {}, onFedi: ((address: String, text: String) -> Unit)? = null, fediBusy: Boolean = false, onMasto: (() -> Unit)? = null,       // [onFedi]: only while mine is on
                onSend: (List<String>, String) -> Unit) {
     val colors = palette()
@@ -2341,6 +2358,7 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
                     GlyphIcon(glyph, colors.accent, 22.dp)
                     BasicText(label, style = style(17f, 400, colors.accent), modifier = Modifier.padding(start = 12.dp))
                 }
+                onGroup?.let { Action("Neue Gruppe", Glyph.People, it) }          // without typing one user name (34cf8ab6)
                 Action("QR-Code scannen", Glyph.Camera, onScan)
                 Action("Kontakt akustisch empfangen", Glyph.Mic, onHear)
                 Action("Meinen Kontakt teilen", Glyph.QrCode, onMyCode)
@@ -2417,6 +2435,9 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
             onCancel = { picking = false }) { chosen -> picking = false; if (chosen.isNotEmpty()) group.add(chosen) }
         return
     }
+    // ccc6a90d: neither is undone alone, so both ask first
+    var removing by remember(cid) { mutableStateOf<String?>(null) }
+    var leaving by remember(cid) { mutableStateOf(false) }
     val person = others.singleOrNull()?.takeIf { !isGroup }
     val picture = if (person != null) account.picture(person) else account.groupPicture(cid)
     // Olaf zu 8534fe11: a tap on the picture shows it big and whole
@@ -2475,7 +2496,7 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
                         account.addresses.full(member).takeIf { account.addresses.home != null && it != shown }?.let { BasicText(it, style = style(13f, 400, colors.secondary)) }
                     }
                     // In a group someone can be taken out (test plan S2).
-                    if (members.size > 2 && member != account.username && active) TextButton("Entfernen", colors.red) { onRemove(member) }
+                    if (members.size > 2 && member != account.username && active) TextButton("Entfernen", colors.red) { removing = member }
                 }
                 Box(Modifier.padding(start = 60.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             }
@@ -2507,7 +2528,7 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
             if (isGroup) {
                 Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
                 BasicText("Unterhaltung verlassen", style = style(17f, 400, colors.red),
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = group.leave).padding(16.dp))
+                    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { leaving = true }.padding(16.dp))
             }
         }
         MediaSections(account, cid, version, group)
@@ -2517,9 +2538,12 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
         Spacer(Modifier.height(24.dp))
     }
       }
+    li.material.LiErscheinen(removing, li.material.LiAuftrittArt.DIALOG) { who ->
+        SureCard("${account.display(who)} entfernen?", "Neue Nachrichten kommen dort nicht mehr an, frühere bleiben lesbar.", "Entfernen", { removing = null }) { removing = null; onRemove(who) } }
+    li.material.LiErscheinen(leaving, li.material.LiAuftrittArt.DIALOG) {
+        SureCard("Unterhaltung verlassen?", "Zurück kommst du nur, wenn dich jemand wieder hinzufügt. Der Verlauf bleibt hier lesbar.", "Verlassen", { leaving = false }) { leaving = false; group.leave() } }
 }
 
-/** What the details of a group can do (card d45b319a) – the activity does the work. */
 /** Add people to a group like Messages (4da136eb): search, my contacts with check marks, who is already in greyed out,
  *  an exact user name typed that is not in the list as its own row; „Hinzufügen“ takes all at once. */
 @Composable
@@ -2528,9 +2552,6 @@ fun AddPeopleSheet(people: List<Pair<String, String>>, members: Set<String>, onC
     var query by remember { mutableStateOf("") }
     val chosen = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     androidx.activity.compose.BackHandler(onBack = onCancel)
-    val typed = query.trim().lowercase()
-    val shown = if (typed.isEmpty()) people else people.filter { (user, name) -> typed in user || typed in name.lowercase() }
-    val exact = typed.takeIf { it.length >= 2 && Regex("[a-z0-9._-]+").matches(it) && people.none { p -> p.first == it } && it !in members }
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
         Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
@@ -2541,46 +2562,89 @@ fun AddPeopleSheet(people: List<Pair<String, String>>, members: Set<String>, onC
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText("An:", style = style(17f, 400, colors.secondary))
-            BasicTextField(query, { query = it }, singleLine = true, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false),
-                modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { contentDescription = "Name suchen" },
-                decorationBox = { inner -> Box { if (query.isEmpty()) BasicText("Name oder Benutzername", style = style(17f, 400, colors.placeholder)); inner() } })
-        }
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            @Composable
-            fun Person(user: String, name: String) {
-                val inside = user in members
-                val ticked = user in chosen
-                Row(Modifier.fillMaxWidth().clickable(enabled = !inside, role = Role.Checkbox) { if (ticked) chosen.remove(user) else chosen.add(user) }
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "$name" + (if (inside) ", schon in der Gruppe" else if (ticked) ", ausgewählt" else "") },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(24.dp).clip(CircleShape).background(if (ticked) colors.mine else Color.Transparent)
-                        .border(1.5.dp, if (ticked) colors.mine else colors.tertiary, CircleShape), contentAlignment = Alignment.Center) {
-                        if (ticked) GlyphIcon(Glyph.Check, colors.onMine, 14.dp)
-                    }
-                    Box(Modifier.padding(start = 12.dp).alpha(if (inside) 0.4f else 1f)) { Avatar(name, null, 36.dp) }
-                    Column(Modifier.padding(start = 12.dp).weight(1f).alpha(if (inside) 0.4f else 1f)) {
-                        BasicText(name, style = style(17f, 400, colors.label))
-                        if (inside) BasicText("Schon in der Gruppe", style = style(13f, 400, colors.secondary))
-                        else if (name != user) BasicText(user, style = style(13f, 400, colors.secondary))
-                    }
-                }
-            }
-            exact?.let { Person(it, it) }
-            if (shown.isNotEmpty()) BasicText("KONTAKTE", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
-            shown.forEach { (user, name) -> Person(user, name) }
-            if (people.isEmpty() && exact == null) BasicText("Noch keine Kontakte – tippe einen Benutzernamen ein oder füge Leute über „Neue Nachricht“ per QR-Code hinzu.",
-                style = style(15f, 400, colors.secondary), modifier = Modifier.padding(16.dp))
-        }
+        PeoplePicker(people, members, chosen, query) { query = it }
         BasicText("Neue Mitglieder sehen die Nachrichten ab jetzt – frühere bleiben für sie verborgen (Ende-zu-Ende-verschlüsselt).",
             style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(16.dp))
     }
 }
 
+/** The search and the contacts with their check marks – for adding people and for a new group. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.PeoplePicker(people: List<Pair<String, String>>, members: Set<String>, chosen: MutableList<String>,
+                                                                        query: String, onQuery: (String) -> Unit) {
+    val colors = palette()
+    val typed = query.trim().lowercase()
+    val shown = people.filter { (user, name) -> typed.isEmpty() || typed in user || typed in name.lowercase() } +
+        chosen.filter { c -> people.none { it.first == c } && typed in c && c != typed }.map { it to it }          // typed by hand and ticked: stays to be seen
+    val exact = typed.takeIf { it.length >= 2 && Regex("[a-z0-9._-]+").matches(it) && people.none { p -> p.first == it } && it !in members }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicText("An:", style = style(17f, 400, colors.secondary))
+        BasicTextField(query, onQuery, singleLine = true, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false),
+            modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { contentDescription = "Name suchen" },
+            decorationBox = { inner -> Box { if (query.isEmpty()) BasicText("Name oder Benutzername", style = style(17f, 400, colors.placeholder)); inner() } })
+    }
+    Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        @Composable
+        fun Person(user: String, name: String) {
+            val inside = user in members
+            val ticked = user in chosen
+            Row(Modifier.fillMaxWidth().clickable(enabled = !inside, role = Role.Checkbox) { if (ticked) chosen.remove(user) else chosen.add(user) }
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics(mergeDescendants = true) { contentDescription = "$name" + (if (inside) ", schon in der Gruppe" else if (ticked) ", ausgewählt" else "") },
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(if (ticked) colors.mine else Color.Transparent)
+                    .border(1.5.dp, if (ticked) colors.mine else colors.tertiary, CircleShape), contentAlignment = Alignment.Center) {
+                    if (ticked) GlyphIcon(Glyph.Check, colors.onMine, 14.dp)
+                }
+                Box(Modifier.padding(start = 12.dp).alpha(if (inside) 0.4f else 1f)) { Avatar(name, null, 36.dp) }
+                Column(Modifier.padding(start = 12.dp).weight(1f).alpha(if (inside) 0.4f else 1f)) {
+                    BasicText(name, style = style(17f, 400, colors.label))
+                    if (inside) BasicText("Schon in der Gruppe", style = style(13f, 400, colors.secondary))
+                    else if (name != user) BasicText(user, style = style(13f, 400, colors.secondary))
+                }
+            }
+        }
+        exact?.let { Person(it, it) }
+        if (shown.isNotEmpty()) BasicText("KONTAKTE", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
+        shown.forEach { (user, name) -> Person(user, name) }
+        if (people.isEmpty() && exact == null) BasicText("Noch keine Kontakte – tippe einen Benutzernamen ein oder füge Leute über „Neue Nachricht“ per QR-Code hinzu.",
+            style = style(15f, 400, colors.secondary), modifier = Modifier.padding(16.dp))
+    }
+}
+
+/** A group without typing one user name (34cf8ab6), the same words as on Ubuntu: tick who is in it; a name and a picture if one likes. */
+@Composable
+fun NewGroup(people: List<Pair<String, String>>, problem: String?, picture: Boolean, busy: Boolean, onPicture: () -> Unit, onCancel: () -> Unit, onMake: (List<String>, String) -> Unit) {
+    val colors = palette()
+    // picking a picture leaves the app for a moment: nothing of it may be lost
+    var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val chosen = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<String>, String>(
+        { it.toList() }, { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(it) } })) { androidx.compose.runtime.mutableStateListOf<String>() }
+    androidx.activity.compose.BackHandler(onBack = onCancel)
+    Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
+        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+            BasicText("Neue Gruppe", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
+        }
+        BasicText("Wähle mindestens zwei Personen aus.", style = style(15f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp))
+        BasicTextField(name, { name = it.take(80) }, singleLine = true, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp).clip(RoundedCornerShape(10.dp)).background(colors.fill)
+                .padding(horizontal = 12.dp, vertical = 9.dp).semantics { contentDescription = "Gruppenname" },
+            decorationBox = { inner -> Box { if (name.isEmpty()) BasicText("Gruppenname (freiwillig)", style = style(17f, 400, colors.placeholder)); inner() } })
+        Box(Modifier.padding(start = 8.dp)) { TextButton(if (picture) "Gruppenbild ausgewählt" else "Gruppenbild wählen …", colors.accent, onClick = onPicture) }
+        if (chosen.isNotEmpty()) BasicText("Ausgewählt: " + chosen.map { c -> people.firstOrNull { it.first == c }?.second ?: c }.sorted().joinToString(", "),
+            style = style(13f, 400, colors.secondary), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+        PeoplePicker(people, emptySet(), chosen, query) { query = it }
+        problem?.let { BasicText(it, style = style(13f, 400, colors.red), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
+        BigButton(if (busy) "Wird angelegt …" else "Gruppe anlegen", enabled = chosen.size >= 2 && !busy) { onMake(chosen.toList(), name.trim()) }
+    }
+}
+
+/** What the details of a group can do (card d45b319a) – the activity does the work. */
 class GroupActions(
     val rename: (String) -> Unit = {},
     val picture: () -> Unit = {},
@@ -2828,7 +2892,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                 GlyphIcon(Glyph.Chevron, colors.tertiary, 14.dp, Modifier.padding(start = 6.dp))
             }
         }
-        Section("MITTEILUNGEN", footer = if (notifying) "Aus: Die Mitteilung sagt nur „Neue Nachricht“. An: Absender und Text stehen auch auf dem Sperrbildschirm."
+        Section("MITTEILUNGEN", footer = if (notifying) "Aus: Die Mitteilung sagt nur „Neue Nachricht“. An: Absender und Text stehen auch auf dem Sperrbildschirm, und du kannst direkt in der Mitteilung antworten."
             else "Android zeigt für LiChat keine Mitteilungen – neue Nachrichten siehst du nur, wenn du LiChat öffnest.") {
             Row(Modifier.fillMaxWidth().clickable(enabled = !notifying, onClick = onNotifications).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -3359,4 +3423,15 @@ private fun LineField(value: String, set: (String) -> Unit, singleLine: Boolean,
             if (!it.isFocused) field = field.copy(selection = androidx.compose.ui.text.TextRange(field.text.length))
             focused = it.isFocused
         })
+}
+
+/** For what cannot be undone alone. */
+@Composable
+internal fun SureCard(title: String, text: String, yes: String, onClose: () -> Unit, onYes: () -> Unit) = TonCard(title, onClose) {
+    val colors = palette()
+    BasicText(text, style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+    Choices(Modifier.padding(top = 8.dp)) {
+        TextButton("Abbrechen", colors.accent, onClick = onClose)
+        TextButton(yes, colors.red, 600, onClick = onYes)
+    }
 }

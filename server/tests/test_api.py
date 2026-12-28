@@ -82,6 +82,27 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(status, 200, data)
         return data["device"], data["token"]
 
+    def test_relay_access(self):
+        """The way into the relay for calls (1ce3a760): only signed in, it runs out by itself and does not say who."""
+        import hashlib
+        import hmac
+        _, token = self.account("erika.mustermann")
+        self.assertEqual(self.call("POST", "/v1/anrufe/weiterleitung", {}, token=token)[0], 404)          # none there
+        self.app.relay, self.app.relay_secret = "chat.example.org:3478", "g" * 32
+        self.assertEqual(self.call("POST", "/v1/anrufe/weiterleitung", {})[0], 401)
+        status, answer = self.call("POST", "/v1/anrufe/weiterleitung", {}, token=token)
+        self.assertEqual((status, set(answer), answer["server"]), (200, {"server", "name", "wort"}, "chat.example.org:3478"))
+        until, rest = answer["name"].split(":")
+        self.assertEqual(int(until), int(self.clock.now) + 12 * 3600)
+        self.assertRegex(rest, "^[0-9a-f]{16}$")
+        self.assertEqual(answer["wort"], b64(hmac.new(b"g" * 32, answer["name"].encode(), hashlib.sha1).digest()))
+        for _ in range(29):
+            self.call("POST", "/v1/anrufe/weiterleitung", {}, token=token)
+        self.assertEqual(self.call("POST", "/v1/anrufe/weiterleitung", {}, token=token)[0], 429)
+        for bad in (("chat.example.org", "g" * 32), ("chat.example.org:3478", "kurz")):
+            with self.assertRaises(SystemExit):
+                create_app(self.tmp.name, relay=bad)
+
     # The signed list of devices ------------------------------------------------------------------
 
     @staticmethod
@@ -801,18 +822,13 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.raw("PUT", "/v1/anhaenge", b"", token=erika)[0], 400)
 
     def test_attachment_limits(self):
-        from lichat_server import store as store_module
         _, erika = self.account("erika")
         self.assertEqual(self.raw("PUT", "/v1/anhaenge", b"", token=erika, length=101 * 1024 * 1024)[0], 413)
         self.assertEqual(self.raw("PUT", "/v1/anhaenge", b"abc", token=erika, length=10)[0], 400, "abgebrochen")
         self.assertEqual(list((self.app.store.dir / "anhaenge").glob("*.teil")), [], "Rest weg")
-        before = store_module.ATTACHMENTS_PER_DEVICE
-        store_module.ATTACHMENTS_PER_DEVICE = 1000
-        try:
-            self.assertEqual(self.raw("PUT", "/v1/anhaenge", b"x" * 800, token=erika)[0], 200)
-            self.assertEqual(self.raw("PUT", "/v1/anhaenge", b"x" * 300, token=erika)[0], 413)
-        finally:
-            store_module.ATTACHMENTS_PER_DEVICE = before
+        self.app.store.pieces.limits.device = 1000
+        self.assertEqual(self.raw("PUT", "/v1/anhaenge", b"x" * 800, token=erika)[0], 200)
+        self.assertEqual(self.raw("PUT", "/v1/anhaenge", b"x" * 300, token=erika)[0], 413)
 
     def test_once_gone_when_every_other_person_opened_it(self):
         """fe9f2029: a one-time picture for two people – each may fetch it until they opened it, then it is deleted."""

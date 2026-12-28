@@ -26,8 +26,7 @@ class ServiceTest {
     @After
     fun stop() { Hub.account = null; Hub.connected.value = false; server?.destroy(); root.deleteRecursively() }
 
-    @Test
-    fun whatWasLeftLyingGoesAtOnce() {
+    private fun two(): Triple<Account, Account, String> {
         val repo = File(System.getProperty("lichat.server")).parentFile
         server = ProcessBuilder("python3", "-c", """
 import sys
@@ -49,6 +48,12 @@ httpd.serve_forever()
         val erika = person("erika", first[1]); val max = person("max", first[2])
         val cid = erika.start(listOf("max"))
         max.fetch(); erika.fetch(); max.fetch(); erika.fetch()
+        return Triple(erika, max, cid)
+    }
+
+    @Test
+    fun whatWasLeftLyingGoesAtOnce() {
+        val (erika, max, cid) = two()
         val token = erika.server.token
         erika.server.token = "falsch"
         try { erika.send(cid, "Liegengeblieben") } catch (_: LiChatException) { }
@@ -65,5 +70,35 @@ httpd.serve_forever()
             assertTrue("verbunden und gesendet nach $took ms", Hub.connected.value && took < 3_000)
             assertEquals(listOf("Liegengeblieben"), max.fetch().filter { it.kind == News.Kind.Text }.map { it.text })
         } finally { service.destroy() }
+    }
+
+    /** „Antworten“ and „Gelesen“ in the notification (f133, f134). */
+    @Test
+    fun answeredInTheNotification() {
+        val (erika, max, cid) = two(); Hub.account = erika; val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        Notifications.channels(context); Settings.setPreview(context, true); val manager = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
+        fun comes(text: String) { max.send(cid, text); erika.fetch().filter { it.kind == News.Kind.Text }.forEach { Notifications.message(context, it, "Max Mustermann") } }
+        fun note() = manager.allNotifications.lastOrNull { it.category == android.app.Notification.CATEGORY_MESSAGE }
+        fun labels() = note()?.actions.orEmpty().map { it.title.toString() }
+        max.send(cid, "Hallo"); erika.fetch(); erika.markRead(cid)
+        comes("Kommst du?"); assertEquals(listOf("Antworten", "Gelesen"), labels()); assertTrue(note()!!.actions.all { it.isAuthenticationRequired && !it.allowGeneratedReplies })
+        assertTrue(note()!!.actions[1].actionIntent.isImmutable); assertEquals(1, erika.unread(cid))
+        MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.REPLY, cid, "  "); assertTrue(note() != null)          // nothing written: it stays
+        MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.REPLY, cid, " Bin gleich da "); Notifications.cancel(context, cid); assertTrue(note() != null)          // the service, right after
+        fun later() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        later()
+        assertEquals(null, note()); assertEquals(0, erika.unread(cid)); assertEquals(listOf("Bin gleich da"), max.fetch().filter { it.kind == News.Kind.Text }.map { it.text })
+        comes("Gut"); MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.READ, cid, null); assertEquals(null, note()); assertEquals(0, erika.unread(cid))
+        // without the preview it does not say who: no answer; with the app lock neither
+        Settings.setPreview(context, false); comes("Eins"); assertEquals(listOf("Gelesen"), labels()); Settings.setLock(context, true); comes("Zwei"); assertEquals(emptyList<String>(), labels())
+        Settings.setLock(context, false); Settings.setPreview(context, true); comes("Drei")
+        // no connection: it stands in the conversation and says so
+        val token = erika.server.token; erika.server.token = "falsch"; MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.REPLY, cid, "Unterwegs"); erika.server.token = token; later()
+        val failed = manager.allNotifications.single { it.extras.getCharSequence("android.title").toString() == "Antwort nicht gesendet" }; assertTrue("versucht es wieder" in failed.extras.getCharSequence("android.text").toString())
+        assertEquals("", erika.draft(cid)); Notifications.cancel(context, cid); assertTrue(manager.allNotifications.isEmpty())
+        // something new meanwhile: that one stays
+        comes("Fünf"); MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.REPLY, cid, "Ja"); comes("Sechs"); later(); assertEquals("Sechs", note()?.extras?.getCharSequence("android.text").toString()); Notifications.cancel(context, cid)
+        // not possible at all: the words are kept
+        comes("Vier"); erika.leave(cid); MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.REPLY, cid, "Zu spät"); assertEquals("Zu spät", erika.draft(cid)); Settings.setPreview(context, false)
     }
 }

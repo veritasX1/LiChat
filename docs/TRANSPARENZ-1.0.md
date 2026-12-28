@@ -1,13 +1,13 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.66) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.67) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
 ## Kurz gesagt
 
 - Deine App spricht nur mit **einem** Server: dem, den du selbst einträgst. Ab Werk ist keiner eingetragen. Zu Personen auf anderen Servern reicht er deine Nachrichten weiter, wenn sein Betreiber das eingeschaltet hat.
-- Drei weitere Verbindungen gibt es, alle in deiner Hand: Meldest du dich mit einem Mastodon-Konto an, spricht die App auch mit deinem Mastodon-Server. Die Android-App fragt lisoftware.de nach Updates (abschaltbar), und ein Signal-Sticker-Paket lädt LiChat nur, wenn du es verlangst.
+- Drei weitere Verbindungen gibt es, alle in deiner Hand: Meldest du dich mit einem Mastodon-Konto an, spricht die App auch mit deinem Mastodon-Server. LiChat fragt lisoftware.de nach Updates (abschaltbar), und ein Signal-Sticker-Paket lädt LiChat nur, wenn du es verlangst.
 - Nachrichten, Fotos, Sprachnachrichten und Dateien sind **Ende-zu-Ende-verschlüsselt** (MLS nach RFC 9420). Der Server leitet nur Pakete weiter, die er nicht lesen kann. Ausgenommen sind Nachrichten ins Fediverse: Die sind unverschlüsselt, und beide Server können sie lesen. Ab Werk ist das aus.
 - Werbung und Tracker gibt es in LiChat nicht. Es schickt auch keine Nutzungsdaten und kommt ohne Google-Dienste aus.
 - Zum Anmelden reichen eine Einladung und ein Name, den du dir aussuchst. Nach Telefonnummer oder Adressbuch fragt LiChat nicht.
@@ -18,14 +18,14 @@ Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbi
 | Wohin | Wann | Wozu |
 |---|---|---|
 | Dein LiChat-Server | solange die App läuft, als wartende Abfrage | Nachrichten senden und abholen, Schlüssel austauschen |
-| lisoftware.de (nur Android, APK von lisoftware.de oder GitHub) | beim Start der App und danach alle 6 Stunden, abschaltbar unter Einstellungen → Updates, und wenn du selbst suchst | fragen, ob es eine neue Version gibt, und sie laden: im WLAN schon vorab, sonst wenn du auf die Mitteilung tippst |
+| lisoftware.de (Android: APK von lisoftware.de oder GitHub; Ubuntu: Paket von lisoftware.de) | beim Start der App und danach alle 6 Stunden, abschaltbar (Android: Einstellungen → Updates, Ubuntu: Menü → Softwareupdate), und wenn du selbst suchst | fragen, ob es eine neue Version gibt, und sie laden: im WLAN und am Kabel schon vorab, sonst wenn du auf die Mitteilung tippst |
 | cdn.signal.org | nur wenn du einen Signal-Sticker-Link einfügst und das Laden bestätigst | dieses eine Sticker-Paket holen, danach liegt es auf deinem Gerät |
 | dein Mastodon-Server und der Rechner, auf dem er Bilder ablegt | nur wenn du dich mit einem Mastodon-Konto anmeldest | private Nachrichten senden und abholen, Bilder daraus laden |
 | sonst nirgendwohin | | |
 
 - Mitteilungen laufen über eine eigene, dauerhafte Verbindung zu deinem Server, nicht über Google-Push.
 - Links in Nachrichten werden erkannt, aber erst geöffnet, wenn du sie antippst, im Browser deiner Wahl. LiChat lädt **keine Link-Vorschauen** aus dem Netz.
-- Die Update-Suche überträgt keine Kennung und keine Gerätedaten. Wie bei jedem Abruf sieht der Server die IP-Adresse. Installiert wird nur, wenn du es antippst. Vor der Installation prüft LiChat Prüfsumme, Signatur und Paketname. Unter Ubuntu gibt es keine Update-Suche.
+- Die Update-Suche überträgt keine Kennung und keine Gerätedaten. Wie bei jedem Abruf sieht der Server die IP-Adresse. Installiert wird nur, wenn du es antippst. Vor der Installation prüft LiChat Prüfsumme und Signatur, unter Android auch den Paketnamen. Unter Ubuntu startet es die neue Version erst zur Probe in einem leeren Ordner, und die bisherige läuft weiter, wenn die neue nicht startet. LiChat aus dem Quelltext (Git-Ordner) sucht nicht nach Updates. Eine Grenze gibt es: Hält jemand die Verbindung zu lisoftware.de auf oder liefert dir einen alten Stand aus, erfährt LiChat nichts von neueren Versionen. Eine fremde oder ältere Version einschleusen kann so niemand.
 - Keine Karten, keine GIF-Suche, keine Schriftarten aus dem Netz.
 - Die App erlaubt nur verschlüsselte Verbindungen (HTTPS). Unverschlüsseltes HTTP ist gesperrt.
 
@@ -35,12 +35,13 @@ Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbi
 |---|---|---|
 | Internet, Netzwerkstatus | Verbindung zum Server, Neuverbindung bei Netzwechsel | nie gefragt (Systemrecht) |
 | Mitteilungen | neue Nachrichten anzeigen | beim ersten Start |
-| Vordergrunddienst, Start nach Neustart | die Verbindung halten, auch nach einem Neustart | nie gefragt (Systemrecht) |
+| Vordergrunddienst, Start nach Neustart | die Verbindung halten, auch nach einem Neustart; während eines Anrufs das Mikrofon offen halten, auch wenn du etwas anderes ansiehst | nie gefragt (Systemrecht) |
 | Akku-Optimierung ausnehmen | damit Nachrichten im Ruhezustand ankommen | einmal, du kannst ablehnen |
-| Mikrofon | Sprachnachrichten, Videonachrichten (nur während der Aufnahme), „Akustisch empfangen“ (höchstens 60 Sekunden, ohne Aufnahme), Akustikkopplung, Rundruf mit Tönen und Morsen mit Ton (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme) | erst beim Tippen darauf |
+| Mikrofon | Sprachanrufe (nur während des Anrufs), Sprachnachrichten, Videonachrichten (nur während der Aufnahme), „Akustisch empfangen“ (höchstens 60 Sekunden, ohne Aufnahme), Akustikkopplung, Rundruf mit Tönen und Morsen mit Ton (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme) | erst beim Tippen darauf |
 | Kamera | QR-Code scannen, Foto aufnehmen, Videonachricht (nur solange die Aufnahmeansicht offen ist), Lichtkopplung und Morsen mit Licht (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme) | erst bei Benutzung, Kamera ist optional |
 | Geräte in der Nähe (Android 12+), Bluetooth (bis Android 11) | kurze Nachrichten und Rundrufe per Bluetooth und die Verbindung zu einem Meshtastic-Funkgerät, nur solange es im Gespräch eingeschaltet ist; nie zur Ortsbestimmung | erst beim Tippen darauf |
-| Bildschirm steuern (WAKE_LOCK) | den Bildschirm dunkel schalten, solange du eine Sprachnachricht am Ohr anhörst | nie gefragt (Systemrecht) |
+| Bildschirm steuern (WAKE_LOCK) | den Bildschirm dunkel schalten, solange du eine Sprachnachricht am Ohr anhörst oder telefonierst | nie gefragt (Systemrecht) |
+| Vollbild-Mitteilung, Toneinstellungen ändern | einen Anruf auf dem Sperrbildschirm zeigen, zwischen Hörer, Lautsprecher und Kopfhörer wechseln | nie gefragt (Systemrecht) |
 | Bildschirmfoto erkennen (Android 14+) | Hinweis, wenn jemand ein Einmal-Bild abfotografiert | nie gefragt (Systemrecht) |
 | Pakete installieren, Updates ohne Rückfrage | eine neue LiChat-Version einspielen, sonst nichts | beim ersten Update fragt Android nach |
 | Biometrie | App-Sperre mit Fingerabdruck oder Bildschirmsperre | nur wenn du die App-Sperre einschaltest |
@@ -55,6 +56,7 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 - Keine Sicherung in eine Cloud (Android-Backup ist ausgeschaltet).
 - Beim Senden entfernt LiChat aus Fotos die Ortsangabe, Kameradaten und Zeitstempel (EXIF). Auch aus Videos, Sprachnachrichten, GIFs und Stickern werden Zusatzdaten entfernt. Bis 1.0.59 galt das für in LiChat aufgenommene Sprachnachrichten von Android nicht: Darin standen Hersteller, Modell, Android-Version und Aufnahmezeit. Lesen konnten das nur die Empfänger. Bis 1.0.62 blieben Textkommentare aus der Datei erhalten, bei Fotos und Profilbildern von Ubuntu. In animierten Stickern (GIF, WebM, TGS) von beiden Systemen konnten außerdem Titel, Datum und Namen stehen bleiben. Auch das konnten nur die Empfänger lesen.
 - Bis 1.0.62 galt auf Android eine neue Nachricht schon als gelesen, wenn das Gespräch noch offen war, LiChat aber im Hintergrund lag. War die Lesebestätigung an, ging sie zu früh hinaus.
+- Bricht das Laden einer großen Datei ab, bleibt der angefangene Teil verschlüsselt liegen, damit es dort weitergeht. Fragst du nicht mehr danach, löscht ihn LiChat nach sieben Tagen beim nächsten Start.
 - Entwürfe bleiben nur auf diesem Gerät.
 
 ## Was der Server sieht und speichert
@@ -76,6 +78,8 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 **Meshtastic** (Versuch, erst nach Auswahl eines Funkgeräts und deinem Tippen darauf): Die Nachrichten sind verschlüsselt wie bei der Akustikkopplung, mit denselben Schlüsseln. Fremde Funkgeräte leiten sie weiter, auch über Kilometer, und manche geben sie ins Internet weiter. Lesen kann sie nur dieses Gespräch. Sichtbar sind die feste Nummer deines Funkgeräts, die Länge und der Zeitpunkt, und wer dein Funkgerät kennt, weiß damit, dass du funkst. LiChat speichert nur, welches Funkgerät du gewählt hast. Dein Funkgerät kann unabhängig von LiChat noch mehr aussenden, zum Beispiel seinen Namen und seinen Standort. Das stellst du in der Meshtastic-App ein.
 
 **Rundruf** (erst nach deinem Tippen darauf): Ein Rundruf ist unverschlüsselt und für alle in der Nähe gedacht. Er enthält nur den Text, eine Zufallszahl gegen doppelte Anzeige und eine Prüfsumme, aber keinen Benutzernamen, kein Konto und keinen Schlüssel. Deshalb kann niemand prüfen, wer ruft, und auch dein Name im Text wäre kein Beweis. Er geht nicht über den Server und nicht an deine anderen Geräte. Mit „Zuhören“ hört LiChat auf alle erlaubten Wege zugleich: Mikrofon für Töne und Morsetöne, dazu Bluetooth und ein eingerichtetes Meshtastic-Funkgerät. Aufgenommen wird nichts. LiChat empfängt nur, solange die Leiste im Rundruf zu sehen ist, nie im Hintergrund, und hört nach zehn ruhigen Minuten auf. Über Meshtastic können fremde Funkgeräte einen Rundruf weitergeben, auch weit über die Nähe hinaus. Per Bluetooth sendet dein Handy dabei eine feste Kennung aus, an der jeder in Reichweite erkennt, dass hier jemand mit LiChat auf Empfang ist. Wer sich damit verbindet, kann den Bluetooth-Namen deines Handys auslesen. Ein Rechner kündigt sich nicht an, zeigt beim Verbinden aber seine feste Bluetooth-Adresse. Gespeichert werden Rundrufe verschlüsselt wie andere Nachrichten.
+
+**Sprachanrufe:** Der Ton geht direkt von Gerät zu Gerät und ist Ende-zu-Ende-verschlüsselt (DTLS-SRTP). Der Fingerabdruck des Schlüssels kommt in der verschlüsselten Nachricht, mit der der Anruf beginnt. Der Server kann ihn deshalb nicht austauschen. Er sieht nur verschlüsselte Pakete, kann aber an Zahl und Zeitpunkt erkennen, dass wahrscheinlich telefoniert wird. Die andere Person erfährt die Netzadressen deines Geräts, aber erst, wenn der Anruf angenommen ist. Wer im selben Netz mitliest, sieht, welche beiden Geräte verbunden sind und wie lange, aber nicht, was gesagt wird. Erreichen sich die Geräte nicht direkt, läuft der Ton über die Weiterleitung des Servers, bei dem die anrufende Person angemeldet ist, falls es dort eine gibt. Sie kann nichts mithören, sieht aber die Internetadressen beider Seiten, wann und wie lange. Beide Geräte melden sich bei jedem angenommenen Anruf dort an, auch wenn der direkte Weg am Ende genügt. LiChat fragt dafür keine fremden Server und nimmt nichts auf. Im Verlauf steht auf beiden Geräten, wann angerufen wurde und wie lange es dauerte.
 
 **Kontakte teilen:** Wer deinen Kontakt hat, kann ihn an andere weitergeben: Benutzername, Server und den Fingerabdruck deiner Schlüssel, nie deinen Namen oder dein Bild. Du erfährst davon nichts. Beim Empfänger gilt er immer als ungeprüft.
 
@@ -125,6 +129,7 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 |---|---|
 | Nachrichten | bis dein Gerät sie abgeholt hat, sonst höchstens 30 Tage |
 | Anhänge (verschlüsselt), dazu die Kennung des Geräts, das sie hochgeladen hat, Größe und Zeit | 30 Tage |
+| Angefangene große Anhänge (seit 1.0.67, verschlüsselt), dieselben Angaben | bis sie fertig sind, sonst 2 Tage, nachdem das letzte Stück kam |
 | Status (verschlüsselt), dazu dieselben Angaben und die Ablaufzeit | 24 Stunden oder bis du ihn löschst; danach höchstens eine weitere Stunde bis zum Aufräumen, solange der Server benutzt wird |
 | Einmal-Bilder | bis alle sie geöffnet haben, sonst 14 Tage |
 | Einladungen | 7 Tage (aus der App), 14 Tage (am Server erzeugt), 1 Tag (für den Betreiber), 10 Minuten (per Ton). Nicht genutzte bleiben danach noch 30 Tage gespeichert, damit der Server „abgelaufen“ sagen kann |
@@ -158,7 +163,7 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 - **Android:** AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX, ab 1.0.55 Media3 zum Verkleinern der Clips für den Status), Lottie (bewegte Sticker), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.
 - **Verschlüsselung (Rust-Kern):** OpenMLS mit RustCrypto, AES-GCM (ab 1.0.56 für große Dateien stückweise mit den RustCrypto-Bausteinen aes, ctr und ghash).
 - **Koppeln und Nachrichten per Ton (Rust-Kern):** ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).
-- **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton), libsecret (Schlüsselbund), Python cryptography.
+- **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton, Sprachanrufe), libsecret (Schlüsselbund), Python cryptography.
 - **Server:** die Python-Standardbibliothek, im Docker-Abbild zusätzlich gunicorn und für die Verbindung zu anderen Servern Python cryptography.
 - Keine Werbe-, Analyse- oder Absturz-Bibliotheken.
 

@@ -94,6 +94,73 @@ def main():
     settings.set_property("gtk-xft-dpi", 96 * 1024)
     settle(1)
     assert {mid: (p.get_width(), p.get_height()) for mid, p in win.bubble_of.items()} == before
+
+    # LiChat's own text size (9b3b15d0), on top of the system's, and back to it
+    keys = {}
+    for i in range(win.shortcuts.get_n_items()):
+        shortcut = win.shortcuts.get_item(i)
+        keys[shortcut.get_trigger().to_string()] = shortcut
+
+    def hit(name):
+        trigger = next(t for t in keys if name in t)
+        keys[trigger].get_action().activate(Gtk.ShortcutActionFlags(0), win, None)
+        settle(0.6)
+    sizes = lambda: {mid: (p.get_width(), p.get_height()) for mid, p in win.bubble_of.items()}
+    hit("<Control>plus")
+    hit("<Control>plus")
+    assert win.settings["schrift"] == 125 and settings.get_property("gtk-xft-dpi") == int(96 * 1024 * 1.25)
+    assert all(h > before[mid][1] for mid, (_w, h) in sizes().items()), (before, sizes())
+    assert win.notice.get_label() == "Schrift 125 %"
+    picture(win, "text-strg-plus.png")
+    win.text_system.set_double("text-scaling-factor", 1.5)
+    settle(0.6)
+    assert settings.get_property("gtk-xft-dpi") == int(96 * 1024 * 1.5 * 1.25), "„Großer Text“ zählt weiter mit"
+    win.text_system.reset("text-scaling-factor")
+    for _ in range(9):
+        win.text_smaller()
+    assert win.settings["schrift"] == 80
+    hit("<Control>0")
+    assert win.settings["schrift"] == 100
+    settle(0.6)
+    now = sizes()
+    assert all(abs(h - before[mid][1]) <= 1 for mid, (_w, h) in now.items()), (before, now)
+
+    # Strg+Alt+M, and Entf asks first
+    hit("<Control><Alt>m")
+    assert max_.chats[cid].get("stumm") and win.notice.get_label() == "Hinweise ausgeblendet"
+    hit("<Control><Alt>m")
+    assert not max_.chats[cid].get("stumm")
+    mid, piece = list(win.bubble_of.items())[-1]
+    stop = next(w for w in walk(piece) if w.get_focusable())
+    for answer, gone in (("nein", False), ("ja", True)):
+        assert press(stop, Gdk.KEY_Delete, none) and win.get_visible_dialog() is win.delete_dialog
+        picture(win, "tastatur-loeschen.png")
+        win.delete_dialog.emit("response", answer)
+        win.delete_dialog.force_close()
+        settle(1)
+        assert bool(next(m for m in max_.chats[cid]["messages"] if m.get("mid") == mid).get("geloescht")) == gone
+
+    # Strg+?: every shortcut of the window is in the list, and the list shows only what there is
+    from lichat.kurzbefehle_view import KEYS
+    hit("<Control>question")
+    assert win.get_visible_dialog() is win.keys_dialog is not None
+    settle(0.6)
+    picture(win, "tastatur-uebersicht.png")
+    caps = lambda: {w.get_label() for w in walk(win.keys_dialog) if isinstance(w, Gtk.Label) and isinstance(w.get_parent().get_parent(), Adw.ShortcutLabel) or
+                    isinstance(w, Gtk.Label) and isinstance(w.get_parent(), Adw.ShortcutLabel)}
+    assert {"Strg", "Umschalt", "Entf"} <= caps() and not {"Ctrl", "Shift", "Delete", "Return", "Menu"} & caps(), caps()
+    field = next(w for w in walk(win.keys_dialog) if isinstance(w, Gtk.Editable) and not isinstance(w, Gtk.Text))
+    field.set_text("löschen")
+    settle(0.8)
+    picture(win, "tastatur-suche.png")
+    assert not {"Ctrl", "Shift", "Delete", "Return", "Menu"} & caps(), caps()
+    listed = " ".join(k for _t, entries in KEYS for _l, k in entries)
+    for trigger in keys:
+        first = trigger.split("|")[0].replace("<Shift><Control>", "<Control><Shift>").replace("<Control><Shift>ISO_Left_Tab", "<Control><Shift>Tab").replace("<Control>ISO_Left_Tab", "<Control>Tab")
+        assert first in listed or first[:-1] == "<Control>" and first[-1].isdigit(), (trigger, listed)
+    win.keys_dialog.force_close()
+    settle(0.6)
+    assert win.keys_dialog is None
     print("ALLES OK", flush=True)
     os._exit(0)
 

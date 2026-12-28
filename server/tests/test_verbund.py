@@ -394,7 +394,7 @@ class Asking(Two):
         about = self.b.call("GET", "/v1/server")[1]
         self.assertEqual((about["adresse"], about["verbund"]), ("b.example", 1))
         self.b.app = create_app(self.b.dir.name, clock=self.clock, address="b.example", federation={})
-        self.assertEqual(self.b.call("GET", "/v1/server")[1], {"adresse": "b.example", "status": 1})
+        self.assertEqual(self.b.call("GET", "/v1/server")[1], {"adresse": "b.example", "status": 1, "anhang": {"groesse": 2 << 30, "stueck": 8 << 20}})
         self.assertEqual(self.b.call("POST", "/v1/verbund/zustellen", {"pakete": []})[0], 404)
         self.assertEqual(self.write(self.max, self.erika)[1]["abgelehnt"], [f"{self.erika['device']}@a.example"])
         self.b.open(self.places, LICHAT_VERBUND_GESPERRT="a.example")
@@ -600,6 +600,23 @@ class Attachments(Two):
         asked = {json.loads(raw)["wer"] for path, raw, _ in self.b.seen if path.endswith(("anhang", "gesehen"))}
         self.assertEqual(len(asked), 2)
         self.assertNotEqual(self.a.app.others.who("b.example/1", "erika"), self.a.app.others.who("b.example/2", "erika"), "no two pictures tell that it is the same one")
+
+    def test_in_parts(self):
+        """a7f06566: what broke off goes on where it stopped; more than 100 MB only like that."""
+        data = secrets.token_bytes(300_000)
+        there = self.keep(self.max, data)
+
+        def part(asked):
+            request = urllib.request.Request(f"http://127.0.0.1:{self.erika['host'].port}/v1/fern/anhaenge/{there}?adresse=b.example",
+                                             headers={"Authorization": "Bearer " + self.erika["token"], "Range": asked})
+            with urllib.request.urlopen(request, timeout=30) as answer:
+                return answer.status, answer.headers["Content-Range"], answer.read()
+        self.assertEqual(part("bytes=200000-"), (206, "bytes 200000-299999/300000", data[200_000:]))
+        with mock.patch.object(app_module, "ATTACHMENT_BYTES", 1000):
+            self.assertEqual(self.fetch(self.erika, there)[0], 502)
+            self.assertEqual(part("bytes=0-")[2], data)
+        with mock.patch.object(app_module, "part_of", lambda asked, size: None):           # an older server on the other side
+            self.assertEqual(part("bytes=200000-"), (200, None, data))
 
     def test_off_and_broken_off(self):
         there = self.keep(self.max, b"x" * 200000)

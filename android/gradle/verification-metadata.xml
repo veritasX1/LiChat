@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Only libwebrtc (1ce3a760) is pinned: it reads what strangers send. A new version needs its new checksums here. -->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="^(?!io\.github\.webrtc-sdk$).*$" regex="true"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="io.github.webrtc-sdk" name="android" version="150.7871.10">
+         <artifact name="android-150.7871.10.aar"><sha256 value="a7fce0bd117e52e7dcf5f89a8a706ff4b7c03fb54f496fb404a03f87b215e343" origin="Maven Central"/></artifact>
+         <artifact name="android-150.7871.10.pom"><sha256 value="46417019479c9fec0e0fd9729a892c481bcc137bdbe12b1c64c3821d261b9a16" origin="Maven Central"/></artifact>
+      </component>
+   </components>
+</verification-metadata>

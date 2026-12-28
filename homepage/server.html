@@ -35,6 +35,7 @@
     <a href="#aktualisieren">Aktualisieren</a>
     <a href="#mit-anderen-servern-verbinden-in-erprobung">Mit anderen Servern verbinden (in Erprobung)</a>
     <a href="#brucke-ins-fediverse-in-erprobung">Brücke ins Fediverse (in Erprobung)</a>
+    <a href="#anrufe-zwischen-verschiedenen-netzen">Anrufe zwischen verschiedenen Netzen</a>
     <a href="#was-der-server-von-allein-tut">Was der Server von allein tut</a>
     <a href="#wenn-etwas-hakt">Wenn etwas hakt</a>
     <a href="#bekannte-grenzen">Bekannte Grenzen</a>
@@ -216,6 +217,28 @@ Server blockieren.</p>
 <p><strong>Ausschalten.</strong> Nimmst du die Einstellung heraus, antwortet dein Server dort nicht mehr. Die Profile bleiben gespeichert,
 gelöscht werden sie dabei nicht. Soll es für immer sein, bitte eure Leute, vorher in der App „Profil endgültig löschen …“ zu wählen: Dann sagt dein
 Server den anderen Bescheid und versucht es einen Tag lang.</p>
+</section><section><h2 id="anrufe-zwischen-verschiedenen-netzen">Anrufe zwischen verschiedenen Netzen</h2>
+<p>Ab Werk aus. Im selben WLAN sprechen zwei Geräte direkt miteinander, dafür braucht ihr nichts. Unterwegs lassen viele Netze keine direkte
+Verbindung zu. Dann hilft eine Weiterleitung: ein eigener kleiner Dienst (coturn) neben dem LiChat-Server, über den Ton und Bild laufen.</p>
+<p><strong>Das solltest du vorher wissen:</strong> Ton und Bild sind Ende-zu-Ende verschlüsselt, die Weiterleitung kann nichts mithören. Sie sieht aber, von
+welchen Internetadressen gesprochen wird, wann und wie lange. Aufgezeichnet wird davon nichts. Ein Sprachanruf belastet
+den Anschluss deines Servers mit rund 0,1 MBit/s in jede Richtung.</p>
+<p>In <code>deploy/.env</code> (das Geheimnis erzeugt <code>openssl rand -hex 32</code>):</p>
+<pre><code>LICHAT_WEITERLEITUNG=chat.example.org:3478
+LICHAT_WEITERLEITUNG_GEHEIMNIS=…
+</code></pre>
+<pre><code>sudo docker compose -f deploy/docker-compose.yml --profile weiterleitung up -d --build
+</code></pre>
+<p>Im Router und in der Firewall gibst du dafür <strong>nur den Port 3478</strong> frei, UDP und TCP. Weitere Ports sind nicht nötig, weil sich beide Seiten
+innerhalb der Weiterleitung treffen.</p>
+<p><strong>Wer sie nutzen darf:</strong> Nur wer auf deinem Server angemeldet ist, bekommt Zugangsdaten. Sie gelten zwölf Stunden, die App schickt sie der
+angerufenen Person verschlüsselt mit. Weitergeleitet wird nur zwischen den beiden Seiten eines Anrufs, nicht in dein Heimnetz, nicht auf den
+Server und nicht ins übrige Internet. Zusammen nimmt sich die Weiterleitung höchstens 20 MBit/s, das reicht für etwa fünf Anrufe zugleich. Ist dein
+Anschluss langsamer, setz in <code>.env</code> den Wert <code>LICHAT_WEITERLEITUNG_MBIT</code> herunter, mindestens auf 4.</p>
+<p><strong>Prüfen, bevor du den Port öffnest.</strong> Das Geheimnis fragt das Programm ab, es steht nirgends im Klartext auf dem Bildschirm:</p>
+<pre><code>python3 tools/weiterleitung/sperren.py --gegen 127.0.0.1 --eigene &quot;$(sudo docker exec lichat-weiterleitung hostname -i)&quot;
+</code></pre>
+<p>Hast du <code>LICHAT_WEITERLEITUNG_MBIT</code> unter 20 gesetzt, häng <code>--mbit</code> mit deinem Wert an.</p>
 </section><section><h2 id="was-der-server-von-allein-tut">Was der Server von allein tut</h2>
 <ul>
 <li>Abgeholte Nachrichten löscht er sofort.</li>
@@ -227,8 +250,14 @@ Server den anderen Bescheid und versucht es einen Tag lang.</p>
   haben, ungeöffnet nach 14 Tagen. Abgelaufene Einladungen und PINs fallen ebenfalls weg. Der Aufräumlauf startet höchstens einmal
   pro Stunde von selbst.</li>
 <li>Gegen Missbrauch begrenzt er Registrierungen, Anmeldeversuche, Einladungen, PINs, das Abholen von Schlüsseln und die
-  Größe der Anhänge (höchstens 100 MB).</li>
+  Größe der Anhänge.</li>
+<li>Ein Anhang darf ab Werk bis 2 GB groß sein. Alle Anhänge eines Geräts zusammen dürfen 10 GB belegen, und 10 % der Platte bleiben für große
+  Anhänge gesperrt. Ändern lässt sich das in <code>deploy/.env</code>, danach neu starten:</li>
 </ul>
+<p><code>LICHAT_ANHANG_GROESSE=500M      # ein einzelner Anhang
+  LICHAT_ANHANG_JE_GERAET=5G      # alle Anhänge eines Geräts zusammen
+  LICHAT_PLATTE_FREI=20           # Prozent der Platte, die frei bleiben</code></p>
+<p>Große Anhänge kommen in Stücken von 8 MB. Bricht die Verbindung ab, geht es dort weiter. Was zwei Tage liegen bleibt, löscht der Server.</p>
 </section><section><h2 id="wenn-etwas-hakt">Wenn etwas hakt</h2>
 <p><strong><code>sudo docker logs lichat-server</code> meldet „dieser Server heißt schon …“.</strong>
 In <code>deploy/.env</code> steht eine andere <code>LICHAT_ADRESSE</code> als beim ersten Start. Die alte wieder eintragen und neu starten.</p>

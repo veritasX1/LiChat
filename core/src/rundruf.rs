@@ -74,6 +74,15 @@ impl Gate {
         }
     }
 
+    /// Read already, oldest first – for the next one, when the bar is closed and opened again: a call goes on for half a minute.
+    pub fn numbers(&self) -> Vec<u32> {
+        self.known.iter().copied().collect()
+    }
+
+    pub fn knows(&mut self, numbers: &[u32]) {
+        numbers.iter().for_each(|n| self.remember(*n));
+    }
+
     fn remember(&mut self, number: u32) {
         self.known.push_back(number);
         while self.known.len() > REMEMBERED {
@@ -103,6 +112,16 @@ impl Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opened_again() {
+        let (mut first, mut second) = (Gate::default(), Gate::default());
+        let packet = pack("Hallo", 7).unwrap();
+        assert!(first.take(&packet, 0).is_some());
+        second.knows(&first.numbers());
+        assert_eq!(second.take(&packet, 0), None);
+        assert!(second.take(&pack("Hallo", 8).unwrap(), 0).is_some());
+    }
 
     #[test]
     fn there_and_back() {

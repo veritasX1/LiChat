@@ -437,6 +437,56 @@ for line in sys.stdin:
         assertEquals("nothing here is replaced", picture, laptop.profiles.optString("me"))
     }
 
+    /** Voice calls (1ce3a760): the rules in shared/anrufe/faelle.json, the same for Ubuntu. */
+    @Test
+    fun call_cases() {
+        val (me, max) = friends("max"); val cid = me.visibleChats().single(); var now = 1000.0
+        val file = JSONObject(File(repo, "shared/anrufe/faelle.json").readText()); val sdp = file.getString("sdp"); val cases = file.getJSONArray("faelle"); assertTrue(cases.length() >= 25)
+        val way = listOf(io.github.veritasx1.lichat.core.CallWay("0", 0, "candidate:1 1 udp 2 192.0.2.1 5000 typ host"))
+        val history = me.chat(cid).getJSONArray("messages").toString()
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i); val name = case.getString("name"); val steps = case.getJSONArray("schritte"); val sent = mutableListOf<String>(); var who = ""
+            val phone = io.github.veritasx1.lichat.core.Phone(me); phone.clock = { now }; phone.newId = { case.getString("eigen") }; phone.knows = { !case.optBoolean("unbekannt") }
+            phone.send = { _, what -> sent += what.getString("was"); if (what.getString("was") == "an") who = what.getString("wer"); true }
+            me.chat(cid).put("messages", JSONArray(history)).put("stumm", case.optBoolean("stumm")).remove("ungefragt")
+            for (k in 0 until steps.length()) {
+                val step = steps.getJSONObject(k); val where = "$name, Schritt $k"; sent.clear(); now += step.optDouble("nach", 0.0); val id = phone.now()?.id ?: ""
+                val packet = step.optJSONObject("paket")
+                if (packet != null) {
+                    if (packet.opt("sdp") == "SDP") packet.put("sdp", sdp)
+                    if (who.isNotEmpty() && packet.opt("wer") == "1".repeat(16)) packet.put("wer", who)
+                    val from = step.getString("von").let { if (it == "ich") me.username else it }
+                    val news = if (case.optBoolean("blockiert")) emptyList() else synchronized(me.lock) { phone.heard(cid, from, packet, step.optDouble("alter", 0.0)) }; phone.answer()
+                    assertEquals(where, listOfNotNull(step.opt("neu") as? String), news.map { it.text.ifEmpty { "einstellung" } })
+                    if (step.has("melden")) assertEquals(where, step.getBoolean("melden"), !news[0].silent)
+                } else assertEquals(where, step.optBoolean("klappt", true), when (step.getString("tun")) {
+                    "anrufen" -> phone.call(cid, sdp).isNotEmpty(); "annehmen" -> phone.accept(id, sdp); "ablehnen" -> phone.decline(id); "auflegen" -> phone.end(id)
+                    "gescheitert" -> phone.end(id, failed = true); "wege" -> phone.ways(id, way); "verbunden" -> { phone.connected(id); true }; "fremdes gerät" -> { me.chat(cid).put("ungefragt", JSONArray()); true }; else -> true })
+                assertEquals(where, step.opt("stand") as? String, phone.now()?.state)
+                step.optJSONArray("geht")?.let { want -> assertEquals(where, (0 until want.length()).map(want::getString), sent) }
+                if (step.has("zeile")) assertEquals(where, step.getString("zeile"), me.liveMessages(cid).lastOrNull { it.has("anruf") }?.optString("text").orEmpty())
+            }
+        }
+    }
+
+    /** Two apps and a server: it rings, is taken, addresses go only then, and both have one line. */
+    @Test
+    fun call_between_two() {
+        val (erika, max) = friends("max"); val cid = erika.visibleChats().single(); fun calls(news: List<io.github.veritasx1.lichat.core.News>) = news.filter { it.kind == io.github.veritasx1.lichat.core.News.Kind.Call }
+        val sdp = JSONObject(File(repo, "shared/anrufe/faelle.json").readText()).getString("sdp"); val way = listOf(io.github.veritasx1.lichat.core.CallWay("0", 0, "candidate:1 1 udp 2 192.0.2.1 5000 typ host"))
+        for (one in listOf(erika, max)) one.phone.knows = { true }
+        erika.send(cid, "Hallo"); max.fetch(); max.markRead(cid); erika.fetch()
+        val over = JSONObject(File(repo, "shared/anrufe/faelle.json").readText()).getJSONObject("ueber"); val relay = io.github.veritasx1.lichat.core.goodRelay(over.getJSONObject("gut"))!!
+        over.getJSONArray("schlecht").let { bad -> for (i in 0 until bad.length()) assertNull(bad.opt(i)?.toString(), io.github.veritasx1.lichat.core.goodRelay(bad.opt(i))) }; assertNull(erika.phone.relay())
+        val id = erika.phone.call(cid, sdp + "c=IN IP4 192.0.2.7\r\na=candidate:1 1 udp 2 192.0.2.7 5000 typ host\r\n", relay = relay)
+        assertEquals(listOf("klingelt"), calls(max.fetch()).map { it.text }); assertFalse("192.168" in max.phone.offer(id)!!); assertEquals(relay, max.phone.offerRelay(id)); assertEquals(1, max.unread(cid)); assertNull(max.findMessage(cid, id))
+        assertTrue(max.phone.accept(id, sdp)); assertEquals(0, max.unread(cid)); assertEquals(listOf("an"), calls(erika.fetch()).map { it.text })
+        assertTrue(erika.phone.ways(id, way)); assertEquals(way, io.github.veritasx1.lichat.core.goodWays(calls(max.fetch()).single().attachment!!.getJSONArray("wege")))
+        erika.phone.connected(id); assertTrue(max.phone.end(id)); assertEquals(listOf("ende"), calls(erika.fetch()).map { it.text }); assertNull(erika.phone.now())
+        for (one in listOf(erika, max)) assertEquals(1, one.liveMessages(cid).count { it.has("anruf") && it.optString("text").startsWith("Sprachanruf") })
+        max.block("erika"); erika.phone.call(cid, sdp); max.fetch(); assertTrue(calls(erika.fetch()).isEmpty()); assertEquals("ruft", erika.phone.now()?.state)
+    }
+
     /** „… sendet mit Tönen“ (d013c546): the rules in shared/kopplung/faelle.json, the same for Ubuntu. */
     @Test
     fun coupling_hint_cases() {

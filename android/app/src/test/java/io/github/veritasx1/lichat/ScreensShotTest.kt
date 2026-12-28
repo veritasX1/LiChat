@@ -1204,6 +1204,29 @@ httpd.serve_forever()
         compose.onNodeWithText("Bernd Brandt").assertExists()
     }
 
+    /** 34cf8ab6: a group from my contacts – nothing typed, at least two people. */
+    @Test
+    fun newGroup() {
+        var made: Pair<List<String>, String>? = null; var opened = 0
+        val step = androidx.compose.runtime.mutableStateOf(0)
+        shot("5f-neue-nachricht-gruppe") {
+            if (step.value == 0) NewMessage(null, {}, people = emptyList(), onGroup = { opened++ }) { _, _ -> }
+            else io.github.veritasx1.lichat.ui.NewGroup(listOf("erika.berg" to "Erika Berg", "bernd" to "Bernd Brandt", "erna" to "erna", "ted" to "Ted Mosby"), null, step.value == 2, false, { step.value = 2 }, {}) { who, name -> made = who to name }
+        }
+        compose.onNodeWithText("Neue Gruppe").performClick(); org.junit.Assert.assertEquals(1, opened); step.value = 1; compose.waitForIdle()
+        fun tick(who: String) = compose.onNode(androidx.compose.ui.test.hasContentDescription(who)).performClick()
+        tick("Erika Berg"); compose.onNodeWithText("Gruppe anlegen").performClick(); org.junit.Assert.assertNull(made)          // one is no group
+        tick("Ted Mosby"); compose.onNodeWithText("Ausgewählt: Erika Berg, Ted Mosby").assertExists()
+        compose.onNodeWithText("Gruppenbild wählen …").performClick(); compose.onNodeWithText("Gruppenbild ausgewählt").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Gruppenname")).performTextInput("Kegeln")
+        compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/5g-neue-gruppe.png")
+        // who is typed by hand and ticked stays to be seen
+        val search = compose.onNode(androidx.compose.ui.test.hasContentDescription("Name suchen"))
+        search.performTextInput("max.m"); tick("max.m"); search.performTextReplacement("")
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("max.m, ausgewählt")).assertExists(); tick("max.m, ausgewählt")
+        compose.onNodeWithText("Gruppe anlegen").performClick(); org.junit.Assert.assertEquals(listOf("erika.berg", "ted") to "Kegeln", made)
+    }
+
     /** 4da136eb (Olaf 10.10.): add people to a group from my contacts – check marks, who is in already greyed out. */
     @Test
     fun addPeopleToGroup() {

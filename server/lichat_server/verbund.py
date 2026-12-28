@@ -156,6 +156,8 @@ class Passing:
 
     def __init__(self, answer, size, over, ends):
         self.answer, self.size, self.over, self.ends = answer, size, over, ends
+        said = answer.headers.get("Content-Range") if answer.status == 206 else None
+        self.range = said if said and re.fullmatch(r"bytes [0-9]{1,15}-[0-9]{1,15}/[0-9]{1,15}", said) else None
 
     def __iter__(self):
         left = self.size
@@ -273,7 +275,7 @@ class Caller:
                 raise Unreachable("zu langsam")
             connection.request(method, path, body=body, headers={"Accept": "application/json", "User-Agent": "LiChat", **(headers or {})})
             answer = connection.getresponse()
-            if slowest and answer.status == 200:
+            if slowest and answer.status in (200, 206):
                 end.cancel()
                 end = timer(TOTAL_S + (answer.length or 0) / slowest)
             return answer, over, [connection.close, answer.close, end.cancel]
@@ -445,7 +447,7 @@ class Federation(Caller):
             path, data, headers = self._signed(address, "anhang", body)
             answer, over, more = self._open(base, "POST", path, data, headers, until, SLOWEST)
             ends += more
-            self._no(answer.status)
+            self._no(200 if answer.status == 206 and "teil" in body else answer.status)
             if answer.length is None or not 0 < answer.length <= most:
                 raise Odd("Größe passt nicht")
             return Passing(answer, answer.length, over, ends)
@@ -456,7 +458,7 @@ class Federation(Caller):
 
     @staticmethod
     def _no(status):
-        if status in (429, 500, 502, 503, 504) or 300 <= status < 400:
+        if status in (429, 500, 502, 503, 504, 507) or 300 <= status < 400:
             raise Unreachable(str(status))
         if status != 200:
             raise Refused(status)

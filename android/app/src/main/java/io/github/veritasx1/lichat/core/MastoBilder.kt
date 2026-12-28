@@ -91,8 +91,18 @@ internal object MastoBilder {
         override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int): Socket = no()
     }
 
-    /** The bytes at [url]: without a key, without following anywhere, at most 16 MB in a minute. */
+    private val loader = java.util.concurrent.Executors.newCachedThreadPool { Thread(it, "LiChat-Mastobild").apply { isDaemon = true } }
+
+    /** The bytes at [url]: without a key, without following anywhere, at most 16 MB in a minute. Whatever the connection does, nobody waits
+     *  longer: disconnect() alone can be in vain. */
     fun download(url: String): ByteArray {
+        val task = loader.submit(java.util.concurrent.Callable { load(url) })
+        return try { task.get(loadMs + 1_000, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            catch (e: java.util.concurrent.ExecutionException) { throw (e.cause as? LiChatException) ?: LiChatException("Das Bild lässt sich gerade nicht laden.") }
+            catch (_: java.util.concurrent.TimeoutException) { throw LiChatException("Das Bild lässt sich gerade nicht laden.") }
+    }
+
+    private fun load(url: String): ByteArray {
         val at = URI(url); val stand = MastoWire.stand[at.host]
         try {
             val target = if (stand != null) URI(stand + at.rawPath).toURL() else at.toURL()
@@ -108,7 +118,8 @@ internal object MastoBilder {
             }
             // All of it within a minute, however slowly the bytes drip in, the head of the answer too.
             val until = System.nanoTime() + loadMs * 1_000_000
-            val end = watch.schedule({ connection.disconnect() }, loadMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            // again and again: one disconnect() can be in vain, while the connection is only being made or is made a second time
+            val end = watch.scheduleWithFixedDelay({ runCatching { connection.disconnect() } }, loadMs, 500, java.util.concurrent.TimeUnit.MILLISECONDS)
             try {
                 if (connection.responseCode != 200) throw java.io.IOException("${connection.responseCode}")
                 val out = ByteArrayOutputStream(); val piece = ByteArray(64 * 1024)
@@ -118,7 +129,7 @@ internal object MastoBilder {
                     if (System.nanoTime() > until) throw java.io.IOException("zu langsam")
                     if (out.size() > BYTES_MAX) throw LiChatException("Das Bild ist zu groß.")
                 } }
-                if (end.isDone) throw java.io.IOException("zu langsam")
+                if (System.nanoTime() > until) throw java.io.IOException("zu langsam")
                 return out.toByteArray()
             } finally { end.cancel(false); connection.disconnect() }
         } catch (e: LiChatException) { throw e } catch (_: Exception) { throw LiChatException("Das Bild lässt sich gerade nicht laden.") }

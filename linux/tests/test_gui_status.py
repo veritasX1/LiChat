@@ -67,7 +67,7 @@ def main():
         o.fetch(), me.fetch(), o.fetch()
     max_, lena, _ = others
     film = Path(SCRATCH) / "film.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=30:duration=33", "-f", "lavfi", "-i", "sine=frequency=440:duration=33", "-shortest", "-pix_fmt", "yuv420p", "-metadata", "title=Geheim", str(film)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=10:duration=33", "-f", "lavfi", "-i", "sine=frequency=440:duration=33", "-shortest", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "2", "-metadata", "title=Geheim", str(film)], check=True)
     max_.publish_status("Guten Morgen! Heute geht es ans Meer.", "blau")
     max_.publish_status("Angekommen", data=drawn(), kind="bild")
     lena.publish_status("Der Kuchen ist fertig", "rosa")

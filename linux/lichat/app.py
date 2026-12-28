@@ -23,6 +23,7 @@ import threading
 import urllib.parse
 import time
 import traceback
+import types
 from functools import lru_cache
 from pathlib import Path
 
@@ -32,7 +33,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango, PangoCairo  # noqa: E402
 
-from . import VERSION, farben, klartext  # noqa: E402
+from . import VERSION, farben, klartext, update  # noqa: E402
 from .bilder import PictureError, is_heif, jpeg, read_heif  # noqa: E402
 from .calc import suggestion  # noqa: E402
 from .formatting import contact_name, formatted, preview_text  # noqa: E402
@@ -52,11 +53,15 @@ from .kamera_view import CameraUI  # noqa: E402
 from .rund_view import RoundUI  # noqa: E402
 from .sprache_view import VoiceUI  # noqa: E402
 from .status_view import StatusUI  # noqa: E402
+from .update_view import UpdateUI  # noqa: E402
+from .anruf_view import PhoneUI  # noqa: E402
+from .kurzbefehle_view import KeysUI  # noqa: E402
 from .sticker_view import StickerUI, hang, menu_key, reachable  # noqa: E402
 
 from .account import (CALLS, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, UNREACHABLE, Account, LiChatError,  # noqa: E402
                       complete_server, emoji_only, find_links, short, unb64)
 from .fern import CodeNeeded  # noqa: E402
+from .stuecke import size_text  # noqa: E402 – after account.py, they need each other
 
 APP_ID = "io.github.veritasx1.LiChat"
 HERE = Path(__file__).resolve().parent
@@ -67,7 +72,7 @@ AUTOSTART = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") /
 ONCE_ON_DESKTOP = False
 
 DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False, "erscheinungsbild": "auto", "farben": "blau", "funkgeraet": "", "rundrufweg": "ton",
-            "fotos_hoch": True}
+            "fotos_hoch": True, "updates": True, "schrift": 100}
 GAP = 15 * 60          # a time stamp over the bubbles after this much quiet (like Messages)
 BUBBLE_PIXELS = 720    # the longer side of a photo kept for its bubble
 IMAGES_KEPT = 40       # photos of other chats that stay ready after a switch
@@ -265,7 +270,7 @@ def autostart(on):
     """The entry in ~/.config/autostart: LiChat starts after login without its window (Michelle Z7: can be switched off)."""
     if on:
         AUTOSTART.parent.mkdir(parents=True, exist_ok=True)
-        main = Path(__file__).resolve().parent.parent / "main.py"
+        main = update.base() / "main.py"             # not the version of today: main.py there takes the newest
         AUTOSTART.write_text("[Desktop Entry]\nType=Application\nName=LiChat\nComment=Nachrichten im Hintergrund empfangen\n"
                              f"Exec={sys.executable} {main} --hintergrund\nIcon={APP_ID}\nX-GNOME-Autostart-enabled=true\n")
     elif AUTOSTART.exists():
@@ -718,7 +723,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, HintUI, rundruf_view.CallUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, HintUI, rundruf_view.CallUI, UpdateUI, PhoneUI, KeysUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -782,6 +787,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         return False
 
     def stop(self):
+        if self.phone_busy:
+            self.telefon.hang_up()
         if self.listener:
             self.listener.running = False
         if self.masto_listener:
@@ -1185,6 +1192,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         """„Akustisch empfangen“ (327fac86): the microphone until a link was heard, at most a minute. What was heard is only
         shown – accept(link) comes after a click, whoever played it."""
         from .ton import LISTEN_S, Listener
+        if self.phone_holds_mic():
+            return
         ear = Listener()
         dialog = Adw.AlertDialog(heading="Kontakt akustisch empfangen" if kind == "kontakt" else "Akustisch empfangen", body="Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf "
                                  f"„{'Akustisch teilen' if kind == 'kontakt' else 'Akustisch senden'}“. Das Mikrofon ist höchstens {LISTEN_S} Sekunden an, nichts wird aufgenommen.")
@@ -1260,7 +1269,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         ("<Control>n", "start_composing"), ("<Control>f", "focus_search"), ("<Control>e", "edit_last"),
         ("<Control>r", "reply_last"), ("<Control>t", "tapback_last"), ("<Control><Shift>u", "toggle_unread"),
         ("<Control><Alt>i", "open_info"), ("<Control>Tab", "next_chat"), ("<Control><Shift>Tab", "previous_chat"),
-        ("<Control>ISO_Left_Tab", "previous_chat"),
+        ("<Control>ISO_Left_Tab", "previous_chat"), ("<Control><Alt>m", "mute_here"),
+        ("<Control>plus|<Control><Shift>plus|<Control>KP_Add", "text_bigger"), ("<Control>minus|<Control>KP_Subtract", "text_smaller"), ("<Control>0|<Control>KP_0", "text_normal"),
+        ("<Control>question|<Control><Shift>question|<Control>F1", "show_shortcuts"),
     ) + tuple((f"<Control>{n}", f"pinned_{n}") for n in range(1, 10))
 
     def add_shortcuts(self):
@@ -1353,6 +1364,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         menu.append("Name ändern …", "win.name")
         menu.append("Meine Geräte …", "win.geraete")
         menu.append("Profilbild wählen …", "win.bild")
+        menu.append("Tastaturkurzbefehle", "win.kurzbefehle")
         menu.append("Über LiChat", "win.ueber")
         menu.append("LiChat beenden", "win.beenden")
         for name in ("hintergrund", "vorschau", "fotos_hoch"):
@@ -1406,6 +1418,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         picture_action = Gio.SimpleAction.new("bild", None)
         picture_action.connect("activate", lambda *_: self.choose_picture())
         self.add_action(picture_action)
+        keys_action = Gio.SimpleAction.new("kurzbefehle", None)
+        keys_action.connect("activate", lambda *_: self.show_shortcuts())
+        self.add_action(keys_action)
         about = Gio.SimpleAction.new("ueber", None)
         about.connect("activate", lambda *_: self.show_about())
         self.add_action(about)
@@ -1450,12 +1465,13 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         # The conversation: name on top, the bubbles, the input line.
         self.pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["lichat-pane"], hexpand=True)
         top = Adw.HeaderBar(css_classes=["lichat-bar"], show_start_title_buttons=False)
-        self.title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         top.set_title_widget(self.title_box)
         self.info = Gtk.MenuButton(icon_name="dialog-information-symbolic", css_classes=["lichat-tool"], tooltip_text="Informationen",
                                    visible=False)
         self.info.set_create_popup_func(self.fill_info)
         top.pack_end(self.info)
+        top.pack_end(self.phone_receiver())
         self.pane.append(Gtk.WindowHandle(child=top))
         self.pane.append(Gtk.Box(css_classes=["lichat-hairline"]))
         # f046: the pinned message under the title, for everyone – a click jumps to it, ✕ takes it off
@@ -1477,6 +1493,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.contact_button = Gtk.MenuButton(label="Kontakt", css_classes=["flat"], tooltip_text="QR-Code, PIN oder bekannte Personen")
         self.contact_button.set_create_popup_func(self.fill_contact_menu)
         self.to_line.append(self.contact_button)
+        group = self.group_button = Gtk.Button(label="Neue Gruppe", css_classes=["flat"], tooltip_text="Personen auswählen, ohne etwas einzutippen")
+        group.connect("clicked", lambda *_: self.new_group())
+        self.contact_button.bind_property("visible", group, "visible", GObject.BindingFlags.SYNC_CREATE)
+        self.to_line.append(group)
         self.pane.append(self.to_line)
         self.fedi_setup()
         self.to_hairline = Gtk.Box(css_classes=["lichat-hairline"], visible=False)
@@ -1599,13 +1619,16 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         split.append(sidebar)
         split.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL, css_classes=["lichat-hairline"]))
         split.append(self.pane)
-        self.set_content(split)
+        self.set_content(self.update_over(self.phone_over(split)))
+        self.text_setup()
+        self.updates_setup()
 
         if getattr(self, "shortcuts", None) is None:
             self.add_shortcuts()
         self.photos_setup()               # before the first conversation shows: its waiting photos come with it
         self.fill_list()
         self.show_conversation()
+        getattr(self.account, "lichat", self.account).moved = self.upload_moved      # an attachment that goes on by itself shows it too
         self.listener = None if self.alone else Listener(getattr(self.account, "lichat", self.account), self.fetched, self.no_way, self.resent, seen=lambda: self.in_sight)
         # f020/f021: right click in the input – „Lautlos senden“, „Später senden …“
         sending = Gio.SimpleActionGroup()
@@ -1745,6 +1768,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 if n == 0:
                     if cid in self.notified:
                         app.withdraw_notification(f"lichat-{cid}")
+                        app.withdraw_notification(f"lichat-anruf-{cid}")
                         self.notified.discard(cid)
                 elif cid in self.account.filtered("alle"):
                     total += n
@@ -1812,7 +1836,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             at, preview = account.deleted_words(cid)
             when = when_short(at) if at > 1 else when
         elif last:
-            preview = last["text"] if last.get("system") else ("Du: " if last["from"] == account.username else "") + Account.describe(last)
+            preview = "Sprachanruf" if last.get("anruf") and self.phone_rings(last) else last["text"] if last.get("system") else ("Du: " if last["from"] == account.username else "") + Account.describe(last)
         # f003: something begun there – „Entwurf:“ in red and what it says, like WhatsApp and Telegram (not while open)
         if cid != self.current and self.filter != "geloescht" and account.has_draft(cid):
             draft = " ".join(account.draft(cid).split())          # one line, breaks as spaces (Michelle)
@@ -1999,6 +2023,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.to_line.set_visible(self.composing)
         self.to_hairline.set_visible(self.composing)
         self.info.set_visible(self.current is not None and not self.composing)
+        self.phone_visible()
         self.input_line.set_visible(self.composing or self.current is not None)
         if self.composing:
             self.title_box.append(Gtk.Label(label="Neue Nachricht", css_classes=["lichat-title"]))
@@ -2060,7 +2085,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             if m.get("mid") in hidden:
                 continue        # drawn inside its album's last photo (5749ebd0)
             system = bool(m.get("system"))
-            stamp = None if system or previous is not None and m["at"] - previous["at"] <= GAP else when_long(m["at"])
+            stamp = None if system and not m.get("anruf") or previous is not None and m["at"] - previous["at"] <= GAP else when_long(m["at"])
             named = group and not system and not m.get("morse") and m["from"] != self.account.username \
                 and (previous is None or previous["from"] != m["from"])     # after a system line it names its sender again
             photos = leaders.get(m.get("mid"))
@@ -2104,9 +2129,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         for part in photos or [m]:
             info = part.get("anhang") or {}
             key = info.get("id")
-            files.append((key in self.revealed, key in self.full_images, account.uploads.get(part.get("mid"))) if info else None)
+            files.append((key in self.revealed, key in self.full_images, account.uploads.get(part.get("mid")), account.downloads.get(key)) if info else None)
         contact = contact_name(text) if not m.get("anhang") else None
-        return (id(m), [frozen(p) for p in photos] if photos else frozen(m), files, face(m["from"]) if not m.get("system") else None,
+        return (id(m), bool(m.get("anruf")) and self.phone_rings(m), [frozen(p) for p in photos] if photos else frozen(m), files, face(m["from"]) if not m.get("system") else None,
                 face(quoted["from"]) if quoted.get("from") else None, tuple(face(u)[0] for u in m.get("reaktionen") or {}),
                 (face(contact), account.full_name(contact)) if contact else None,
                 account.once_state(m) if (m.get("anhang") or {}).get("einmal") else None,
@@ -2138,13 +2163,19 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             text = self.fedi_note(cid)
         elif chat.get("removed"):
             # Taken out of the group: the history stays readable, nothing more can be written.
-            text = f"{chat['removed']} hat dich aus dem Gespräch entfernt."
+            by = chat["removed"]
+            text = self.account.out_of(by)
+            if by == self.account.username and any(m.get("system") and m.get("text") == text for m in chat["messages"]):
+                text = None                          # ccc6a90d: the line itself is in the history, unless that was cleared
         if text:
             found.append((("hinweis",), text, lambda block: block.append(
                 Gtk.Label(label=text, wrap=True, max_width_chars=44, justify=Gtk.Justification.CENTER, css_classes=["lichat-stamp"]))))
         return found
 
     def build_message(self, block, cid, m, group, stamp, named, photos):
+        if m.get("anruf"):
+            block.append(self.phone_line(cid, m, stamp))
+            return
         if m.get("system"):
             block.append(Gtk.Label(label=m["text"], css_classes=["lichat-stamp"], wrap=True))
             return
@@ -2238,7 +2269,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 piece.add_controller(gesture)
             if not reachable(piece):
                 piece.set_focusable(True)            # a picture or a card without a button: Tab stops here as well, for the menu key
-            menu_key(piece, lambda keys, msg=m: self.message_menu(cid, msg, keys.get_widget()))
+            menu_key(piece, lambda keys, msg=m: self.message_menu(cid, msg, keys.get_widget()),
+                     None if m.get("netz") else lambda msg=m: self.ask_delete_message(cid, msg))
             double = Gtk.GestureClick(button=1)          # f038: a double click – the tapbacks, like a double tap on iOS
             double.connect("pressed", lambda g, n, *a, msg=m: n == 2 and self.message_menu(cid, msg, g.get_widget()))
             piece.add_controller(double)
@@ -2408,7 +2440,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             # In a group, someone can be taken out (test plan S2); a conversation of two is simply left alone.
             if len(members) > 2 and name != self.account.username:
                 out = Gtk.Button(label="Entfernen", css_classes=["flat", "lichat-remove"])
-                out.connect("clicked", lambda _b, who=name: (button.popdown(), self.remove_member(cid, who)))
+                out.connect("clicked", lambda _b, who=name: (button.popdown(), self.ask_remove(cid, who)))
                 row.append(out)
             box.append(row)
         if not self.account.chats[cid].get("removed"):
@@ -2441,7 +2473,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                     box.append(block)
             if group:
                 leave = Gtk.Button(label="Unterhaltung verlassen", css_classes=["flat", "lichat-remove"], halign=Gtk.Align.START)
-                leave.connect("clicked", lambda *_: (button.popdown(), self.group_job(lambda a: a.leave(cid))))
+                leave.connect("clicked", lambda *_: (button.popdown(), self.ask_leave(cid)))
                 box.append(leave)
         box.append(media)
         box.append(Gtk.Label(label="Sicherheitscode", css_classes=["lichat-subtitle"], xalign=0, margin_top=8))
@@ -2618,44 +2650,101 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         dialog.present(self)
 
     def add_people(self, cid, members):
-        """Add people to a group (4da136eb): search, my contacts with check boxes, who is in already greyed out, an exact
-        user name typed as its own entry; new members see the messages from now on."""
+        """Add people to a group (4da136eb); new members see the messages from now on."""
+        dialog, chosen = self.pick_people("Personen hinzufügen", "Neue Mitglieder sehen die Nachrichten ab jetzt – frühere bleiben für sie verborgen.", "Hinzufügen", members)
+        dialog.connect("response", lambda _d, answer: answer == "ja" and chosen and self.group_job(lambda a: a.add(cid, sorted(chosen))))
+        dialog.present(self)
+
+    def new_group(self):
+        """A group without typing one user name (34cf8ab6): tick who is in it; a name and a picture if one likes."""
+        top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        name = Gtk.Entry(placeholder_text="Gruppenname (freiwillig)", max_length=80, input_hints=Gtk.InputHints.UPPERCASE_WORDS)
+        top.append(name)
+        picture, path = Gtk.Button(label="Gruppenbild wählen …", css_classes=["flat"], halign=Gtk.Align.START), []
+        picture.connect("clicked", lambda *_: self.choose_picture(then=lambda file: (path.__setitem__(slice(None), [file]), picture.set_label("Gruppenbild ausgewählt"))))
+        top.append(picture)
+        dialog, chosen = self.pick_people("Neue Gruppe", "Wähle mindestens zwei Personen aus.", "Gruppe anlegen", (), top, least=2)
+        dialog.connect("response", lambda _d, answer: answer == "ja" and len(chosen) > 1 and self.make_group(sorted(chosen), name.get_text().strip(), path[0] if path else None))
+        dialog.present(self)
+        self.group_name = name                 # for the GUI test
+
+    def make_group(self, people, title, picture=None):
+        account = self.account
+
+        def job():
+            try:
+                cid = account.start(people, title)
+            except CodeNeeded as error:
+                GLib.idle_add(self.offer_to_ask, error.name)
+                raise
+            problem = None
+            if picture:
+                try:
+                    account.set_group_picture(cid, picture)
+                except (LiChatError, ValueError, OSError) as error:
+                    problem = plainly(error)              # the group is there all the same
+            return cid, problem
+
+        def done(made, error):
+            if error:
+                self.show_notice(error)
+                return
+            self.composing = False
+            self.fill_list()
+            self.open_chat(made[0])
+            self.show_notice(made[1])
+            self.input.grab_focus()
+        self.worker.do(job, done)
+
+    def pick_people(self, heading, body, yes, members, top=None, least=1):
+        """Search, my contacts with check boxes, who is in already greyed out, an exact user name typed as its own entry. → (dialog, who is chosen);
+        its answer is „ja“ with at least [least] of them. [top]: what stands above."""
         account = self.account
         people = [(u, account.display(u)) for u in account.known_people()]
-        dialog = Adw.AlertDialog(heading="Personen hinzufügen",
-                                 body="Neue Mitglieder sehen die Nachrichten ab jetzt – frühere bleiben für sie verborgen.")
+        dialog = Adw.AlertDialog(heading=heading, body=body)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        if top is not None:
+            box.append(top)
         search = Gtk.SearchEntry(placeholder_text="Name oder Benutzername")
         box.append(search)
+        count = Gtk.Label(css_classes=["lichat-subtitle"], xalign=0, wrap=True, max_width_chars=36, visible=False)
+        box.append(count)
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        box.append(Gtk.ScrolledWindow(child=rows, min_content_height=220, max_content_height=360, propagate_natural_height=True,
+        box.append(Gtk.ScrolledWindow(child=rows, min_content_height=220 if top is None else 150, max_content_height=360, propagate_natural_height=True,
                                       hscrollbar_policy=Gtk.PolicyType.NEVER))
         chosen = set()
+
+        def choose(user, on):
+            chosen.add(user) if on else chosen.discard(user)
+            dialog.set_response_enabled("ja", len(chosen) >= least)
+            count.set_label("Ausgewählt: " + ", ".join(sorted(map(account.display, chosen))))          # the search may hide them
+            count.set_visible(bool(chosen))
 
         def fill(*_):
             while (child := rows.get_first_child()) is not None:
                 rows.remove(child)
             typed = search.get_text().strip().lower()
             shown = [(u, n) for u, n in people if not typed or typed in u or typed in n.lower()]
+            shown += [(u, u) for u in sorted(chosen) if all(u != p for p, _ in people) and typed in u and u != typed]
             if typed and re.fullmatch(r"[a-z0-9._-]{2,32}", typed) and typed not in members and all(u != typed for u, _ in people):
                 shown.insert(0, (typed, typed))
             for user, name in shown:
                 inside = user in members
                 check = Gtk.CheckButton(label=name if name == user else f"{name} ({user})", active=user in chosen or inside,
                                         sensitive=not inside, tooltip_text="Schon in der Gruppe" if inside else None)
-                check.connect("toggled", lambda c, u=user: chosen.add(u) if c.get_active() else chosen.discard(u))
+                check.connect("toggled", lambda c, u=user: choose(u, c.get_active()))
                 rows.append(check)
             if not shown:
-                rows.append(Gtk.Label(label="Noch keine Kontakte – Benutzernamen eintippen", css_classes=["dim-label"]))
+                rows.append(Gtk.Label(label="Niemand gefunden" if people else "Noch keine Kontakte – Benutzernamen eintippen", css_classes=["dim-label"]))
         search.connect("search-changed", fill)
         fill()
         dialog.set_extra_child(box)
         dialog.add_response("abbrechen", "Abbrechen")
-        dialog.add_response("hinzufuegen", "Hinzufügen")
-        dialog.set_response_appearance("hinzufuegen", Adw.ResponseAppearance.SUGGESTED)
-        dialog.connect("response", lambda _d, answer: answer == "hinzufuegen" and chosen and self.group_job(lambda a: a.add(cid, sorted(chosen))))
-        dialog.present(self)
+        dialog.add_response("ja", yes)
+        dialog.set_response_appearance("ja", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_response_enabled("ja", False)
         self.people_dialog = (dialog, search, rows, chosen)       # for the GUI test
+        return dialog, chosen
 
     def show_invite(self):
         """An invitation for someone new (Olaf 10.10.): its QR code – any phone camera opens the invitation page, LiChat
@@ -3025,6 +3114,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def tell(self, news):
         if not news:
             return
+        self.phone_news(news)
         self.hint_news(news)
         self.fill_list()
         # new bubbles, or ticks that moved; from another device of mine: names, pictures, who is blocked (2b67751e) – only what differs is built
@@ -3706,6 +3796,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             cr.move_to(7.4, 8.1); cr.line_to(7.7, 8.4); cr.line_to(13.7, 2.4)
         cr.stroke()
 
+    def beside(self, size):
+        """Where an attachment goes up: one after the other – a large one beside them, else it would hold up every photo (a7f06566)."""
+        return types.SimpleNamespace(do=Worker.wait) if size > 20 << 20 else self.uploader
+
     def retry(self, cid, mid):
         account = self.account
 
@@ -3714,7 +3808,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.show_conversation()
 
         message = next((m for m in account.chats[cid]["messages"] if m.get("mid") == mid), {})
-        busy = self.uploader if message.get("anhang") else self.worker
+        busy = self.beside(message["anhang"].get("groesse") or 0) if message.get("anhang") else self.worker
         busy.do(lambda: account.retry(cid, mid, changed=self.upload_moved), done)
 
     def upload_moved(self):
@@ -3729,18 +3823,27 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             GLib.idle_add(redraw)
 
     def with_upload(self, box, message):
-        """Under my bubble while it goes up: how far, and „Abbrechen“ (cf647f61, like the ring in Messages)."""
-        share = self.account.uploads.get(message.get("mid")) if message is not None else None
+        """Under a bubble while it goes up or comes down: how far, and „Abbrechen“ (cf647f61, like the ring in Messages)."""
+        account, info = self.account, (message or {}).get("anhang") or {}
+        share, up = account.uploads.get((message or {}).get("mid")), True
+        if share is None:
+            share, up = account.downloads.get(info.get("id")), False
         if share is None:
             return box
-        row = Gtk.Box(spacing=6, halign=Gtk.Align.END, margin_top=4)
+        row = Gtk.Box(spacing=6, halign=Gtk.Align.END if message.get("from") == account.username else Gtk.Align.START, margin_top=4)
+        if box.get_first_child() is not None:
+            box.get_first_child().set_halign(row.get_halign())         # the bubble keeps its width
+        size = max(0, info.get("groesse") or 0)
+        says = f"{self.size_text(share * size)} von {self.size_text(size)}"
         bar = Gtk.ProgressBar(fraction=share, valign=Gtk.Align.CENTER, width_request=140,
-                              tooltip_text=f"Wird gesendet, {int(share * 100)} %")
+                              tooltip_text=f"Wird {'gesendet' if up else 'geladen'}, {int(share * 100)} %")
         cancel = Gtk.Button(label="Abbrechen", css_classes=["flat"])
-        cancel.connect("clicked", lambda *_: self.account.cancel_upload(message.get("mid")))
+        cancel.connect("clicked", lambda *_: account.cancel_upload(message.get("mid")) if up else account.cancel_download(info.get("id")))
         row.append(bar)
         row.append(cancel)
         box.append(row)
+        if size > 20 << 20:              # it takes a while: in numbers too (a7f06566)
+            box.append(Gtk.Label(label=says, halign=row.get_halign(), css_classes=["caption", "dim-label"]))
         return box
 
     # ------------------------------------------------------------------------------------------ attachments
@@ -3945,10 +4048,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
     @staticmethod
     def size_text(size):
-        for unit in ("Byte", "KB", "MB"):
-            if size < 1024 or unit == "MB":
-                return f"{size:.0f} {unit}" if unit == "Byte" else f"{size:.1f} {unit}".replace(".", ",")
-            size /= 1024
+        return size_text(size)
 
     def private_folder(self):
         """Plain copies only for showing them: in the session's private folder in memory, gone at logout or the next start."""
@@ -3960,12 +4060,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         account = self.account
 
         def job():
-            data = account.open_attachment(info)
-            path = klartext.private(len(data)) / f"{info['id'][:8]}-{info.get('name') or 'anhang'}"
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            return path
+            size = max(0, info["groesse"]) if type(info.get("groesse")) is int else 0
+            return account.fetch_shown(info, klartext.private(size) / f"{info['id'][:8]}-{str(info.get('name') or 'anhang').replace('/', '_')}", self.upload_moved)
 
         def done(path, error):
             self.show_notice(error)
@@ -4056,6 +4152,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         sign, name = (MESH_SIGN, "Meshtastic (Versuch)") if far else (LIGHT_SIGN, "Lichtkopplung") if light else (MORSE_SIGN, "Morsen mit Ton" if tone else "Morsen mit Licht") if morse else ("bluetooth-active-symbolic", "Bluetooth") if radio else ("lichat-akustik-symbolic", "Akustikkopplung")
         tall = camera or tone or far
         from .koppler import Talk
+        if self.phone_holds_mic():
+            return
         self.leave_sound()
         self.sound_way, self.sound_open_now, self.sound_met = None if radio or far else HINT_WAYS[way], False, False
         account, cid = self.account, self.current
@@ -4323,7 +4421,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             return
 
         def job():
-            account.send_attachment(cid, path.read_bytes(), path.name, mime, kind, once=bool(once), secret=secret,
+            account.send_attachment(cid, path, path.name, mime, kind, once=bool(once), secret=secret,
                                     changed=self.upload_moved, caption=caption)
             return cid
 
@@ -4332,7 +4430,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.fill_list()
             self.show_conversation()
 
-        self.uploader.do(job, done)
+        self.beside(path.stat().st_size if path.exists() else 0).do(job, done)
 
     def show_media(self, cid):
         """Fotos, Links, Dokumente, Sprachnachrichten of this chat, sent and received (43358d35) – one-time pictures never,
@@ -4395,6 +4493,26 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
         self.worker.do(lambda: job(account), done)
 
+    def ask_out(self, heading, body, yes, job):
+        """ccc6a90d: nobody comes back into a group alone, so one tap is not enough."""
+        ask = self.out_dialog = Adw.AlertDialog(heading=heading, body=body)
+        ask.add_response("nein", "Abbrechen")
+        ask.add_response("ja", yes)
+        ask.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE)
+        ask.set_close_response("nein")
+        ask.set_default_response("nein")
+        ask.connect("response", lambda _d, answer: answer == "ja" and job())
+        ask.present(self)
+
+    def ask_remove(self, cid, name):
+        who = self.account.display(name)
+        self.ask_out(f"{who} entfernen?", f"{who} bekommt keine neuen Nachrichten mehr aus „{self.account.title(cid)}“ und wird darüber informiert. "
+                     "Du kannst die Person später wieder hinzufügen.", "Entfernen", lambda: self.remove_member(cid, name))
+
+    def ask_leave(self, cid):
+        self.ask_out("Unterhaltung verlassen?", f"Du bekommst keine neuen Nachrichten mehr aus „{self.account.title(cid)}“. Der Verlauf bleibt hier. "
+                     "Zurück kommst du nur, wenn dich jemand wieder hinzufügt.", "Verlassen", lambda: self.group_job(lambda a: a.leave(cid)))
+
     def remove_member(self, cid, name):
         account = self.account
 
@@ -4454,10 +4572,12 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         dialog.present(self)
         self.name_dialog = dialog
 
-    def choose_picture(self, cid=None, person=None):
+    def choose_picture(self, cid=None, person=None, then=None):
+        """[then](path): only chosen, the caller goes on with it."""
+        self.picture_then = then
         self.picture_for = cid      # None: my profile picture; a chat: that group's picture
         self.contact_picture_for = person      # a person: my own picture of them, only for me
-        dialog = Gtk.FileDialog(title="Kontaktbild wählen" if person else "Gruppenbild wählen" if cid else "Profilbild wählen")
+        dialog = Gtk.FileDialog(title="Kontaktbild wählen" if person else "Gruppenbild wählen" if cid or then else "Profilbild wählen")
         images = Gtk.FileFilter(name="Bilder")
         images.add_mime_type("image/*")
         filters = Gio.ListStore.new(Gtk.FileFilter)
@@ -4470,7 +4590,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             file = dialog.open_finish(result)
         except GLib.Error:
             return   # cancelled
-        if getattr(self, "contact_picture_for", None):
+        if self.picture_then:
+            self.picture_then(file.get_path())
+        elif getattr(self, "contact_picture_for", None):
             person, path = self.contact_picture_for, file.get_path()
             self.group_job(lambda a: a.set_contact_picture(person, path))
         elif getattr(self, "picture_for", None):
@@ -4507,12 +4629,16 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     @property
     def in_the_middle(self):
         """Something a restart would break off: sending, recording, tones, an open dialog, signing in."""
+        return self.busy_with_something() or self.get_visible_dialog() is not None
+
+    def busy_with_something(self):
         talk = getattr(self, "sound_talk", None)
-        return bool(self.account is None or self.worker.busy or self.uploader.busy or self.recorder_running() or getattr(self, "recorded", None)
-                    or (talk is not None and talk.core is not None) or self.get_visible_dialog() is not None or self.composing
+        return bool(self.account is None or self.worker.busy or self.uploader.busy or self.phone_busy or self.recorder_running() or getattr(self, "recorded", None)
+                    or (talk is not None and talk.core is not None) or self.composing
                     or getattr(self, "markup", None) is not None or getattr(self, "viewer", None) is not None)
 
     def quit_all(self):
+        self.phone_end()
         self.stop()
         self.get_application().quit()
 
@@ -4528,12 +4654,20 @@ class App(Adw.Application):
             action = Gio.SimpleAction.new(name, GLib.VariantType.new("s"))
             action.connect("activate", lambda _a, cid, what=what: self.window and self.window.account and getattr(self.window, what)(cid.get_string()))
             self.add_action(action)
+        for what in ("zeigen", "annehmen", "ablehnen"):               # from „Sprachanruf“
+            action = Gio.SimpleAction.new(f"anruf-{what}", None)
+            action.connect("activate", lambda *_, what=what: self.window and self.window.account and self.window.phone_from_note(what))
+            self.add_action(action)
+        action = Gio.SimpleAction.new("update", None)            # the tap on „LiChat 1.0.x ist bereit“
+        action.connect("activate", lambda *_: self.window and self.window.update_from_note())
+        self.add_action(action)
 
     def do_activate(self):
         if self.window is None:
             load_css()
             self.window = Window(self, *self.options)
             self.hold()     # stays alive with the window hidden (background); „LiChat beenden“ releases it
+            GLib.idle_add(lambda: (update.well(), self.window.account and self.window.update_done()) and False)
             if self.background and self.window.account is not None:
                 self.background = False
                 return
@@ -4558,16 +4692,20 @@ def main(argv=None):
         import hashlib
         app.set_application_id(APP_ID + ".Ordner" + hashlib.sha256(str(Path(folder).resolve()).encode()).hexdigest()[:8])
         code = app.run(argv)
+        if app.get_is_remote():
+            update.well()            # only woke the one that runs
         if app.again:
             start_again(argv)
         return code
     tidy_autostart()
     app = App(key_store=keys, background=background)
     code = app.run(argv)
+    if app.get_is_remote():
+        update.well()
     if app.again:
         start_again(argv)
     return code
 
 
 def start_again(argv):
-    os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve().parent.parent / "main.py"), *argv[1:]])
+    os.execv(sys.executable, [sys.executable, str(update.base() / "main.py"), *argv[1:]])

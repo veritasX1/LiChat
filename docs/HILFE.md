@@ -19,6 +19,10 @@ Reißt das Netz ab, geht es von selbst an derselben Stelle weiter, auch wenn du 
 nichts. Danach sagt eine Mitteilung Bescheid, und ein Tipp führt dich zurück, wo du warst. Beim ersten Mal fragt Android einmal nach, ob LiChat das darf.
 Was neu ist, steht auch in den Einstellungen unter „Updates“. Dort kannst du die automatische Suche ausschalten.
 
+**Updates unter Ubuntu.** Sie gehen genauso: Mitteilung antippen, den Rest macht LiChat. Es lädt, installiert und startet neu, danach ist dasselbe
+Gespräch offen und dein angefangener Text steht noch da. Unter „Softwareupdate …“ im Menü ⋮ siehst du, was neu ist, und schaltest die automatische Suche
+aus. Klappt etwas nicht, läuft die bisherige Version weiter. Fehlt für eine neue Version etwas in Ubuntu, zeigt LiChat den fertigen Befehl zum Kopieren.
+
 ## Loslegen
 
 **Mit einer Einladung.** Du bekommst von jemandem einen Link oder einen QR-Code. Öffne LiChat, tippe auf
@@ -31,6 +35,10 @@ nur noch deinen Namen ein. Ohne Kamera geht es auch von Hand: Serveradresse und 
 **Mitteilungen und Akku (Android).** LiChat hält selbst die Verbindung zu deinem Server, ohne Push-Dienst von Google.
 Damit Nachrichten sofort ankommen, fragt die App beim ersten Start, ob sie im Hintergrund laufen darf. Sagst du nein,
 kommen Nachrichten manchmal später.
+
+**Direkt aus der Mitteilung.** Unter einer Mitteilung stehen „Antworten“ und „Gelesen“. „Antworten“ gibt es nur, wenn die Mitteilung zeigt, wer
+geschrieben hat (Einstellungen › „Absender und Text zeigen“). Bei gesperrtem Handy fragt Android ab Version 12 zuerst nach deiner Sperre. Ist die App-Sperre
+an, gibt es beide nicht. Geht eine Antwort nicht hinaus, sagt LiChat es dir und behält den Text.
 
 **Akustisch statt QR-Code.** Einladung, Kontakt und neues Gerät gehen auch ohne Kamera: auf dem einen Gerät „Akustisch
 empfangen“ antippen, auf dem anderen „Akustisch senden“ oder „Akustisch teilen“. Es piept einige Sekunden. Danach zeigt
@@ -117,7 +125,7 @@ bist sofort im Gespräch mit ihm.
 braucht. Er scannt ihn mit der Handykamera oder in LiChat und muss nur noch seinen Namen eintippen. Auf manchen Servern lädt
 nur der Betreiber ein. Dann steht dort, wer das ist.
 
-**Gruppen.** Mehrere Leute ins Neue Gespräch eintragen. Über das Bild oben öffnest du die Infos: Name und Bild der
+**Gruppen.** Unter „Neue Nachricht“ auf „Neue Gruppe“ tippen und die Personen auswählen, Name und Bild sind freiwillig. Über das Bild oben öffnest du die Infos: Name und Bild der
 Gruppe, Leute hinzufügen oder entfernen, Gruppe verlassen, Mitteilungen stummschalten. Mit `@Name` erwähnst du jemanden,
 er bekommt dann auch bei stummgeschalteter Gruppe eine Mitteilung.
 
@@ -167,8 +175,14 @@ dazuschreiben, sie markieren (zeichnen, zuschneiden), als **Einmal-Ansicht** sch
 **Aus anderen Apps (Android).** In der Galerie, im Browser oder nach einem Bildschirmfoto auf „Teilen“ und dann auf LiChat
 tippen und das Gespräch wählen. Fotos und Text liegen dann im Eingabefeld bereit, Videos und andere Dateien gehen sofort raus.
 
+**Große Dateien.** Wie groß ein Anhang sein darf, legt dein Server fest, ab Werk 2 GB, bei älteren Servern 100 MB. Große Dateien gehen in Stücken: Bricht
+die Verbindung ab oder schließt du LiChat, geht es danach dort weiter, wo es aufgehört hat. Ein Tipp auf den Ring bricht ab. Texte und Fotos warten nicht darauf.
+
+
 **Ohne Maus auf Ubuntu.** Mit Tab gehst du zu einer Nachricht oder einem Gespräch, die Menütaste oder Umschalt+F10 öffnet dort dasselbe Menü
 wie ein Rechtsklick. Strg+T öffnet es für die letzte empfangene Nachricht. „Großer Text“ in den Ubuntu-Einstellungen vergrößert auch LiChat.
+Strg+Plus und Strg+Minus ändern die Schrift nur in LiChat, Strg+0 stellt sie zurück. Entf löscht die ausgewählte Nachricht nach einer Rückfrage.
+Alle Kurzbefehle zeigt Strg+? oder „Tastaturkurzbefehle“ im Menü ⋮.
 
 **Auf Ubuntu** ziehst du Fotos auch ins Gespräch oder fügst sie mit Strg+V ein. Ein Klick auf ein wartendes Foto öffnet „Markieren und
 zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
@@ -202,6 +216,24 @@ und nur für empfangene Nachrichten, die du ganz angehört hast. „Behalten“ 
 
 **Videonachricht.** „+“, dann „Videonachricht“: ein rundes Video von dir, höchstens 60 Sekunden. Du siehst es vor dem Senden an.
 Kamera und Mikrofon sind aus, sobald du sie schließt, und das Mikrofon läuft nur während der Aufnahme.
+
+## Anrufe
+
+**Sprachanruf** (im Einzelgespräch). Tippe oben rechts auf den Hörer. Beim ersten Mal fragt Android nach dem Mikrofon.
+Nach 45 Sekunden ohne Antwort hört es auf zu klingeln. Dann kannst du gleich eine Sprachnachricht aufnehmen oder schreiben.
+Im Gespräch stehen „Stumm“, „Auflegen“ und „Lautsprecher“. Am Ohr wird der Bildschirm dunkel. Du kannst nebenbei in LiChat lesen und
+schreiben, oben führt „Zurück zum Anruf“ wieder hin.
+
+**Unter Ubuntu** öffnet der Anruf ein eigenes kleines Fenster mit „Stumm“ und „Auflegen“. Schließt du es, ist aufgelegt. Es klingelt auch, wenn das
+LiChat-Fenster zu ist, dann kannst du direkt in der Mitteilung annehmen oder ablehnen. Bei „Nicht stören“ bleibt es still. Fehlt zum Telefonieren
+etwas in Ubuntu, zeigt LiChat den fertigen Befehl zum Kopieren.
+
+**Im selben WLAN und unterwegs.** Im selben WLAN sprechen eure Geräte direkt miteinander. Unterwegs lassen viele Netze das nicht zu. Dann läuft
+der Ton verschlüsselt über euren Server, falls er dafür eingerichtet ist. LiChat sagt es dir, wenn es nicht geht.
+
+**Wer dich anrufen kann.** Es klingelt nur bei Kontakten und Personen, denen du schon geschrieben hast, und nicht bei stummen oder blockierten.
+Die andere Person sieht dann nur „Keine Antwort“. Auf dem Sperrbildschirm steht der Name nur, wenn du die Vorschau eingeschaltet hast
+und die App-Sperre aus ist.
 
 ## Sticker
 

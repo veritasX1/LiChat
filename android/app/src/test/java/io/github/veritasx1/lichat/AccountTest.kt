@@ -335,7 +335,7 @@ httpd.serve_forever()
             file.inputStream().use { i -> val b = ByteArray(65536); while (true) { val n = i.read(b); if (n < 0) break; d.update(b, 0, n) } }; d.digest().toList() }
         val sent = mutableListOf<Float>()
         erika.sendFile(cid, source, "Karte.apk", "application/vnd.android.package-archive", "datei", changed = { erika.uploads.values.firstOrNull()?.let { sent.add(it) } })
-        assertTrue(sent.first() == 0f && sent.last() == 1f && sent.size in 5..40)
+        assertTrue(sent.first() == 0f && sent.last() == 1f && sent.size in 5..110)
         val news = bernd.fetch().single { it.attachment != null }
         val info = news.attachment!!
         assertEquals(67_000_000L, info.getLong("groesse"))
@@ -539,6 +539,26 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         erika.send(cid, "Noch eine")
         assertEquals("verbunden: nicht noch einmal abholen", 1, back)
         assertTrue("erzählt, und ohne zu warten", erika.fetch(30).any { it.text == "Neues Tablet" })
+    }
+
+    /** My other device says that I left, not that somebody took me out (ccc6a90d). */
+    @Test
+    fun leavingOnOneDevice() {
+        val phone = person("erika"); val bernd = person("bernd"); val erna = person("erna")
+        val cid = phone.start(listOf("bernd", "erna"))
+        bernd.fetch(); erna.fetch()
+        val tablet = link(phone)
+        for (one in listOf(tablet, phone, bernd, erna, tablet)) one.fetch()
+        assertTrue(tablet.chats.has(cid))
+        phone.leave(cid)
+        for (one in listOf(bernd, erna, bernd, tablet, phone, tablet)) one.fetch()
+        assertEquals(listOf("bernd", "erna"), bernd.members(cid).sorted())
+        for (mine in listOf(phone, tablet)) {
+            assertEquals("erika", mine.chat(cid).getString("removed"))
+            val lines = mine.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it).optString("text") } }
+            assertEquals(listOf("Du hast die Unterhaltung verlassen."), lines.filter { "verlassen" in it })
+            try { mine.send(cid, "noch da?"); throw AssertionError("nach dem Verlassen") } catch (e: LiChatException) { assertEquals("Du hast die Unterhaltung verlassen.", e.message) }
+        }
     }
 
     @Test
@@ -2167,6 +2187,14 @@ a.react("$cid", asked["mid"], "👍")
         assertEquals(null, io.github.veritasx1.lichat.core.Ruf.problem("x".repeat(132)))
         assertTrue(io.github.veritasx1.lichat.core.Ruf.problem("ä".repeat(67))!!.startsWith("Zu lang: 134"))
         assertNotNull(io.github.veritasx1.lichat.core.Ruf.problem("x".repeat(81), "morseton"))
+    }
+
+    /** Michelle 28.12.: „Fertig“ and „Zuhören“ again while a computer still calls – it writes the same packet once more. */
+    @Test
+    fun aCallStandsThereOnceAlsoWhenOpenedAgain() {
+        val max = person("max"); max.callsOpen(); val room = Saal(); val side = room.Funk(); val packet = uniffi.lichat_core.Rundruf(false).senden("Hallo", 6u)!!; val calls = io.github.veritasx1.lichat.core.CALLS
+        fun again() = io.github.veritasx1.lichat.core.Ruf(max, listOf(side), {}, {}, {}, {}, later = { _, _ -> }, keep = max::keepMorse).also { it.open(); side.core!!.nehmen(packet)?.let { e -> side.heard("funk", listOf(e)) } }
+        again().close(); again().close(); assertEquals(1, max.chat(calls).getJSONArray("messages").length())
     }
 
     /** a3c94ea7: whoever listens hears it by every way; the same call by two of them stands there once. */

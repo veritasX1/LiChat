@@ -10,10 +10,16 @@ class LiChatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         sweepPlain(this)
+        // A large attachment on its way: the processor stays awake with the screen off – each for two hours at most.
+        val power = getSystemService(android.os.PowerManager::class.java)
+        io.github.veritasx1.lichat.core.Awake.hold = {
+            val lock = power?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "LiChat:Anhang")?.apply { setReferenceCounted(false); acquire(2 * 3600_000L) };
+            { runCatching { lock?.release() } }
+        }
         if (BuildConfig.UPDATE_QUELLE.isNotEmpty()) li.aktualisierung.LiUpdate.apply {
             einrichten(this@LiChatApplication, BuildConfig.UPDATE_QUELLE, Notifications.appName(this@LiChatApplication), R.drawable.ic_stat_lichat,
                 android.content.Intent(this@LiChatApplication, MainActivity::class.java), sichtbar = { Hub.visible },
-                belegt = { Hub.busy || Hub.account?.uploads?.isNotEmpty() == true }, vorher = { Settings.keepPlace(this@LiChatApplication, Hub.openChat) })
+                belegt = { Hub.busy || Telefon.busy || Hub.account?.uploads?.isNotEmpty() == true }, vorher = { Settings.keepPlace(this@LiChatApplication, Hub.openChat) })
             val main = android.os.Handler(android.os.Looper.getMainLooper())
             beobachter = { main.post { io.github.veritasx1.lichat.ui.UpdateStand.now = zustand } }
         }
@@ -33,6 +39,7 @@ class LiChatApplication : Application() {
             // where versions up to 1.0.55 kept them, and halves of sealed attachments
             cache.listFiles { f -> f.name.startsWith("senden-") || f.name.startsWith("bereinigen-") || f.name in setOf("video-vorschau", "aufnahme.m4a") }
                 ?.forEach { it.deleteRecursively() }
+            io.github.veritasx1.lichat.core.Large.tidy(File(account, "anhaenge"))
             File(account, "anhaenge").listFiles { f -> f.name.startsWith("weiter-") || f.name.endsWith(".tmp") }?.forEach { it.delete() }
         }
     }

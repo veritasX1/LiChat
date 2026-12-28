@@ -159,7 +159,7 @@ fun String.unhex(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteA
 /** What arrived for the user. [received]: when the server took it (Michelle Z5: server_ms). */
 data class News(val chat: String?, val kind: Kind, val from: String = "", val text: String = "", val at: Long = 0, val received: Double = 0.0,
                 val attachment: JSONObject? = null, val mention: Boolean = false, val silent: Boolean = false) {
-    enum class Kind { Text, Joined, Picture, Removed, System, Problem, Receipt, Reaction, Typing, Edited, Synced, Settings, Asked, Hint }
+    enum class Kind { Text, Joined, Picture, Removed, System, Problem, Receipt, Reaction, Typing, Edited, Synced, Settings, Asked, Hint, Call }
 }
 
 /** One line for the list and notifications: the text, or what the attachment is (the same words as Ubuntu). */
@@ -295,14 +295,14 @@ class Server(url: String, var token: String? = null) {
     /** Bytes in, bytes out – the attachments (up to 100 MB, no JSON around them). Going up in 64 KB pieces: [progress]
      *  hears (sent, total) after each, [cancelled] is asked before each (cf647f61). */
     fun raw(method: String, path: String, data: ByteArray? = null, progress: ((Long, Long) -> Unit)? = null,
-            cancelled: () -> Boolean = { false }): ByteArray = exchange(method, path, data?.inputStream(), data?.size?.toLong() ?: 0, progress, cancelled)
+            cancelled: () -> Boolean = { false }, most: Long? = null): ByteArray = exchange(method, path, data?.inputStream(), data?.size?.toLong() ?: 0, progress, cancelled, most)
 
     /** The same out of a file: a big one is never in memory as a whole (52726d8e). */
-    fun upload(path: String, file: File, progress: ((Long, Long) -> Unit)? = null, cancelled: () -> Boolean = { false }): ByteArray =
-        exchange("PUT", path, file.inputStream(), file.length(), progress, cancelled)
+    fun upload(path: String, file: File, progress: ((Long, Long) -> Unit)? = null, cancelled: () -> Boolean = { false }, from: Long = 0, length: Long = file.length() - from): ByteArray =
+        exchange("PUT", path, file.inputStream().also { it.channel.position(from) }, length, progress, cancelled)
 
     private fun exchange(method: String, path: String, data: java.io.InputStream?, size: Long, progress: ((Long, Long) -> Unit)?,
-                         cancelled: () -> Boolean): ByteArray {
+                         cancelled: () -> Boolean, most: Long? = null): ByteArray {
         val connection = (URI(url + path).toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15_000
@@ -319,7 +319,7 @@ class Server(url: String, var token: String? = null) {
                     var sent = 0L
                     while (sent < size) {
                         if (cancelled()) throw UploadCancelled()
-                        val n = data.read(piece)
+                        val n = data.read(piece, 0, minOf(piece.size.toLong(), size - sent).toInt())
                         if (n < 0) break
                         out.write(piece, 0, n)
                         sent += n
@@ -333,7 +333,11 @@ class Server(url: String, var token: String? = null) {
                 val message = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
                 throw saidNo(path, message, code)
             }
-            return connection.inputStream.use { it.readBytes() }
+            if (most != null && connection.contentLengthLong > most) throw LiChatException(ALTERED)          // more than was announced is not read into memory
+            return connection.inputStream.use { given -> if (most == null) given.readBytes() else {
+                val all = java.io.ByteArrayOutputStream(); val piece = ByteArray(64 * 1024)
+                while (true) { val n = given.read(piece); if (n < 0) break; all.write(piece, 0, n); if (all.size() > most) throw LiChatException(ALTERED) }
+                all.toByteArray() } }
         } catch (e: java.io.IOException) {
             throw unreachable(e)
         } finally {
@@ -342,37 +346,48 @@ class Server(url: String, var token: String? = null) {
         }
     }
 
-    /** A big attachment straight into a file (Olaf 12.11.: Erika could not open a 67 MB file – the bytes were held in memory
-     *  several times over). Written as "….tmp" and renamed, readable only by LiChat. [progress] hears the share, 0…1. */
-    fun download(path: String, to: File, progress: (Float) -> Unit = {}) {
-        val connection = (URI(url + path).toURL().openConnection() as HttpURLConnection).apply {
+    /** An attachment straight into the file [to], readable only by LiChat (Olaf 12.11.: Erika could not open a 67 MB file, the bytes were held in
+     *  memory several times over). What is there already is not fetched again (a7f06566), and what came before a break stays: call it once
+     *  more. [most]: as many bytes as were announced – with more nothing is kept. */
+    fun fetch(path: String, to: File, most: Long, progress: (Long, Long) -> Unit = { _, _ -> }, cancelled: () -> Boolean = { false }) {
+        if (to.length() > most) to.delete()
+        var there = to.length()
+        fun open() = (URI(url + path).toURL().openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 120_000
+            setRequestProperty("Range", "bytes=$there-"); setRequestProperty("Accept-Encoding", "identity")
             token?.let { setRequestProperty("Authorization", "Bearer $it") }
         }
-        val tmp = File(to.parentFile, to.name + ".tmp")
+        var connection = open()
         try {
-            val code = connection.responseCode
+            var code = connection.responseCode
+            if (code == 416 && there > 0) { connection.disconnect(); to.delete(); there = 0; connection = open(); code = connection.responseCode }          // longer than what the server has
             if (code !in 200..299) throw saidNo(path, runCatching { JSONObject(connection.errorStream.use { String(it.readBytes()) }).optString("error") }.getOrNull(), code)
-            val all = connection.contentLengthLong
-            connection.inputStream.use { input -> tmp.outputStream().use { out ->
-                val piece = ByteArray(64 * 1024)
-                var had = 0L
-                while (true) {
-                    val n = input.read(piece)
-                    if (n < 0) break
-                    out.write(piece, 0, n)
-                    had += n
-                    if (all > 0) progress((had.toFloat() / all).coerceAtMost(1f))
+            val said = if (code == 206) Regex("bytes ([0-9]{1,15})-[0-9]{1,15}/([0-9]{1,15})").matchEntire(connection.getHeaderField("Content-Range").orEmpty()) else null
+            if (said == null || said.groupValues[1].toLong() != there) there = 0          // an older server sends all of it
+            val all = if (said != null && said.groupValues[1].toLong() == there) said.groupValues[2].toLong() else connection.contentLengthLong
+            if (all > most) { to.delete(); throw LiChatException(ALTERED) }
+            Large.room(to, all - there)
+            java.io.RandomAccessFile(to, "rw").use { out ->
+                to.setReadable(false, false); to.setReadable(true, true); to.setWritable(false, false); to.setWritable(true, true)
+                out.setLength(there); out.seek(there)
+                connection.inputStream.use { given ->
+                    val piece = ByteArray(64 * 1024)
+                    while (true) {
+                        if (cancelled()) throw UploadCancelled()
+                        val n = given.read(piece)
+                        if (n < 0) break
+                        there += n
+                        if (there > most) { out.setLength(0); throw LiChatException(ALTERED) }
+                        out.write(piece, 0, n)
+                        if (all > 0) progress(there, all)
+                    }
                 }
                 out.fd.sync()
-            } }
-            tmp.setReadable(false, false); tmp.setReadable(true, true)
-            if (!tmp.renameTo(to)) throw LiChatException("${to.name} nicht gespeichert")
+            }
+            if (there < all) throw java.io.EOFException("abgebrochen")
         } catch (e: java.io.IOException) {
             throw unreachable(e)
-        } finally {
-            tmp.delete(); connection.disconnect()
-        }
+        } finally { connection.disconnect() }
     }
 
     /** Ends a waiting fetch at once – the network changed, a new connection is better than a dead one. */
@@ -468,6 +483,7 @@ class Account(val folder: File, private val key: ByteArray) {
     val fedi = Fediverse(this)
     /** „… sendet mit Tönen“ (Hinweis.kt). */
     val hints = Hints(this)
+    val phone = Phone(this)
     private val owePicture = mutableSetOf<String>()
     /** Chat → mids that arrived and still get their „zugestellt“ (card db70d358). */
     private val oweDelivered = mutableMapOf<String, MutableList<String>>()
@@ -958,7 +974,7 @@ class Account(val folder: File, private val key: ByteArray) {
             }
             val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("koppler"); remove("koppler_an")
                 remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove("fraglich"); remove("listen_fragen")
-                remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("fern_personen"); remove("stand_gefragt"); remove("stand_schuldig"); (STATUS_HERE + FEDI_HERE).forEach { remove(it) } }
+                remove("anhang_grenze"); remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("fern_personen"); remove("stand_gefragt"); remove("stand_schuldig"); (STATUS_HERE + FEDI_HERE).forEach { remove(it) } }
             JSONObject().put("chats", list).put("fediverse", fedi.history()).put("profile", profile).toString().toByteArray()
         }
         val deflater = java.util.zip.Deflater(9)
@@ -1265,7 +1281,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 names.forEach { now.put(it, claimed.getValue(it).first.getJSONArray(it)) }
                 val started = fern.invite(cid, names.flatMap { claimed.getValue(it).second })
                 Plan(started.conversation, rest, now, started.welcome, names.flatMap { strings(now.getJSONArray(it)) }.sorted(),
-                    names.map { "Du hast $it hinzugefügt." } + names.filter { claimed.getValue(it).third.isNotEmpty() }.map { leftOut(display(it)) }, "alles")
+                    names.map { "Du hast ${display(it)} hinzugefügt." } + names.filter { claimed.getValue(it).third.isNotEmpty() }.map { leftOut(display(it)) }, "alles")
             }
         }
     }
@@ -1517,6 +1533,9 @@ class Account(val folder: File, private val key: ByteArray) {
             if (value.isNotEmpty()) "Du hast das Gruppenbild geändert." else "Du hast das Gruppenbild entfernt.")
     }
 
+    /** Why nothing can be written here any more; [by] is „removed“ of the conversation. */
+    fun outOf(by: String): String = if (by == username) "Du hast die Unterhaltung verlassen." else "${display(by)} hat dich aus der Unterhaltung entfernt."
+
     /** Leaving: the others are told, the first of them takes this device out; here the history stays readable. */
     fun leave(cid: String) {
         lichatOnly(cid)
@@ -1580,7 +1599,7 @@ class Account(val folder: File, private val key: ByteArray) {
 
     fun pinned(): List<String> = visibleChats().filter { chat(it).has("angeheftet") && !chat(it).has("geloescht") }.sortedBy { chat(it).optLong("angeheftet") }
 
-    private fun liveMessages(cid: String): List<JSONObject> = chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+    internal fun liveMessages(cid: String): List<JSONObject> = chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         .filter { !it.has("geloescht") }
 
     private fun readUpTo(cid: String) {
@@ -1623,7 +1642,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun unread(cid: String): Int {
         val chat = chats.optJSONObject(cid) ?: return 0
         val after = (readIndex(chat) ?: if (isFediId(cid)) -1 else null)?.let { afterMarker(chat, it) } ?: emptyList()      // there: nothing read yet
-        val count = after.count { it.optString("from") !in setOf("", username) && !it.optBoolean("system") }
+        val count = after.count { it.optString("from") !in setOf("", username) && (!it.optBoolean("system") || missedCall(it, username)) }
         return maxOf(count, if (chat.optBoolean("ungelesen")) 1 else 0)
     }
 
@@ -1995,7 +2014,7 @@ class Account(val folder: File, private val key: ByteArray) {
         lichatOnly(cid)
         val clean = text.trim()
         if (clean.isEmpty()) throw LiChatException("Leere Nachricht")
-        chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException(if (cid == CALLS) "Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." else "$it hat dich aus dem Gespräch entfernt") }
+        chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException(if (cid == CALLS) "Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." else outOf(it)) }
         val at = System.currentTimeMillis() / 1000
         if (later != null && later <= at) throw LiChatException("Der Zeitpunkt ist schon vorbei")
         val message = JSONObject().put("from", username).put("text", clean).put("at", later ?: at).put("mid", newMid())
@@ -2077,7 +2096,7 @@ class Account(val folder: File, private val key: ByteArray) {
 
     fun findMessage(cid: String, mid: String): JSONObject? {
         val list = chat(cid).getJSONArray("messages")
-        return (0 until list.length()).map { list.getJSONObject(it) }.firstOrNull { it.optString("mid") == mid }
+        return (0 until list.length()).map { list.getJSONObject(it) }.firstOrNull { it.optString("mid") == mid && !it.has("anruf") }
     }
 
     /** My reaction on a message (one per person, like iOS tapbacks); "" takes it back. */
@@ -2135,7 +2154,7 @@ class Account(val folder: File, private val key: ByteArray) {
             if (kind == "video" || kind == "datei") {          // may be big: through a file (52726d8e)
                 val plain = File(File(folder, PLAIN).apply { mkdirs() }, "weiter-" + newMid())
                 try {
-                    while (!openAttachmentTo(info, plain)) Thread.sleep(200)          // it is being opened for the person right now
+                    while (true) when (openInto(info, plain)) { Opened.Done -> break; Opened.Stopped -> return JSONObject(); Opened.Already -> Thread.sleep(200) }          // it is being opened for the person right now
                     return sendFile(toCid, plain, info.optString("name", "Datei"), info.optString("mime", "application/octet-stream"), kind,
                         preview = preview, caption = message.optString("text"), changed = changed, forwarded = true,
                         durationS = info.optDouble("dauer").takeIf { !it.isNaN() }, round = info.optBoolean("rund"))
@@ -2296,7 +2315,8 @@ class Account(val folder: File, private val key: ByteArray) {
         val failed = failed(nowS)
         var sent = 0
         for ((cid, message) in failed) {
-            try { if (retry(cid, message.getString("mid"), changed) != null) sent++ } catch (_: LiChatException) { }
+            if (large.waits(message)) large.beside { retry(cid, message.getString("mid"), changed) }
+            else try { if (retry(cid, message.getString("mid"), changed) != null) sent++ } catch (_: LiChatException) { }
         }
         return sent + fedi.resend(nowS, changed)
     }
@@ -2585,12 +2605,12 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     /** For what means nothing tomorrow: sent once or not at all, false when it cannot go right now. */
-    internal fun fleeting(cid: String, content: JSONObject): Boolean {
+    internal fun fleeting(cid: String, content: JSONObject, still: () -> Boolean = { true }): Boolean {
         val packet: ByteArray
         val targets: List<String>
         synchronized(lock) {
             targets = targets(cid)
-            if (targets.isEmpty() || underway(cid) != null || lists.guarded(cid)) return false      // nobody to tell yet (just joined) – no 400 every 3 s from the server
+            if (targets.isEmpty() || underway(cid) != null || lists.guarded(cid) || !still()) return false      // nobody to tell yet (just joined) – no 400 every 3 s from the server
             // Their server is out of reach.
             if (fern.isFar(cid) && chat(cid).getJSONArray("messages").let { it.length() > 0 && fern.waits(it.getJSONObject(it.length() - 1)) }) return false
             packet = device.encrypt(cid.unhex(), payload(cid, content))
@@ -2625,7 +2645,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val mids = synchronized(lock) {
             val list = chat(cid).getJSONArray("messages")
             (0 until list.length()).map { list.getJSONObject(it) }
-                .filter { it.has("mid") && it.optString("from") !in setOf("", username) && !it.optBoolean("gelesen_gemeldet") }
+                .filter { it.has("mid") && it.optString("from") !in setOf("", username) && !it.optBoolean("system") && !it.optBoolean("gelesen_gemeldet") }
                 .onEach { it.put("gelesen_gemeldet", true) }.map { it.getString("mid") }
         }
         receipt(cid, "gelesen", mids)
@@ -2657,7 +2677,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 val rest = targets(cid)
                 val roster = rosterCopy(cid)
                 here.forEach { roster.remove(it) }
-                Plan(device.removeMembers(cid.unhex(), here), rest, roster, lines = here.map { "Du hast $it aus der Unterhaltung entfernt." })
+                Plan(device.removeMembers(cid.unhex(), here), rest, roster, lines = here.map { "Du hast ${display(it)} aus der Unterhaltung entfernt." })
             }
         }
         lists.broughtBy(cid, out)
@@ -2717,8 +2737,11 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** A video or a file out of [file], sealed piece by piece – 100 MB do not fit into a phone's memory several times (52726d8e). */
     fun sendFile(cid: String, file: File, name: String, mime: String, kind: String, preview: ByteArray? = null, caption: String = "",
-                 changed: () -> Unit = onChange, forwarded: Boolean = false, durationS: Double? = null, round: Boolean = false): JSONObject =
-        sendPlain(cid, null, name, mime, kind, durationS, preview = preview, caption = caption, changed = changed, forwarded = forwarded, file = file, round = round)
+                 changed: () -> Unit = onChange, forwarded: Boolean = false, durationS: Double? = null, round: Boolean = false, defer: Boolean = false): JSONObject =
+        sendPlain(cid, null, name, mime, kind, durationS, preview = preview, caption = caption, defer = defer, changed = changed, forwarded = forwarded, file = file, round = round)
+
+    /** Attachments up to 2 GB (Gross.kt, a7f06566). */
+    val large = Large(this)
 
     private fun sendPlain(cid: String, data: ByteArray?, name: String, mime: String, kind: String, durationS: Double? = null,
                           preview: ByteArray? = null, once: Boolean = false, secret: Boolean = false, caption: String = "",
@@ -2727,9 +2750,9 @@ class Account(val folder: File, private val key: ByteArray) {
         lichatOnly(cid)
         if (kind !in KINDS) throw LiChatException("unbekannte Art von Anhang")
         if (once && kind !in setOf("bild", "sprache") || secret && kind != "bild") throw LiChatException("Das geht mit dieser Art Anhang nicht")
-        chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException(if (cid == CALLS) "Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." else "$it hat dich aus dem Gespräch entfernt") }
+        chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException(if (cid == CALLS) "Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." else outOf(it)) }
         val size = data?.size?.toLong() ?: file!!.length()
-        if (size > ATTACHMENT_MAX) throw LiChatException("Anhang zu groß (höchstens 100 MB)")
+        if (data == null) large.check(size) else if (size > ATTACHMENT_MAX) throw LiChatException("Anhang zu groß (höchstens 100 MB)")
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
         // The bubble is there at once (cf647f61, like Messages): the sealed bytes wait in the outbox under a local id until
@@ -2746,7 +2769,7 @@ class Account(val folder: File, private val key: ByteArray) {
         } else {
             val target = File(File(folder, "anhaenge").apply { mkdirs() }, local)
             val tmp = File(target.parentFile, "$local.tmp")
-            val made = inFiles { uniffi.lichat_core.sealFile(file!!.path, tmp.path, key, nonce, ATTACHMENT_MAGIC) }
+            val made = large.growing(cid, tmp, size, 0.6f, 1f) { inFiles { uniffi.lichat_core.sealFile(file!!.path, tmp.path, key, nonce, ATTACHMENT_MAGIC) } }
             tmp.setReadable(false, false); tmp.setReadable(true, true)
             if (!tmp.renameTo(target)) { tmp.delete(); throw LiChatException("Anhang nicht gespeichert") }
             made.hex()
@@ -2815,12 +2838,10 @@ class Account(val folder: File, private val key: ByteArray) {
             try {
                 val once = info.optBoolean("einmal")
                 val people = members(cid).count { it != username }.coerceAtLeast(1)
-                val answer = server.upload(if (once) "/v1/anhaenge?einmal=$people" else "/v1/anhaenge", file,
-                    progress = { sent, total ->
-                        val share = sent.toFloat() / total
-                        if (share - (uploads[mid] ?: 0f) >= 0.04f || sent == total) { uploads[mid] = share; changed() }
-                    }, cancelled = { mid in cancelling })
-                val id = JSONObject(String(answer)).getString("id")
+                val id = large.send(message, file, if (once) people else 0, { sent, total ->
+                    val share = sent.toFloat() / total
+                    if (kotlin.math.abs(share - (uploads[mid] ?: 0f)) >= (if (total > 50L shl 20) 0.01f else 0.04f) || sent == total) { uploads[mid] = share; changed() }
+                }, { mid in cancelling })
                 synchronized(lock) {
                     if (!mayLeave(cid, findMessage(cid, mid))) {
                         // Deleted or called back while it went up: nobody gets its key.
@@ -2828,7 +2849,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         notSent(message)
                         return null
                     }
-                    info.put("id", id)
+                    info.put("id", id); message.remove("hoch")
                     if (once) file.delete() else file.renameTo(File(File(folder, "anhaenge"), id))
                     save()
                 }
@@ -2839,6 +2860,7 @@ class Account(val folder: File, private val key: ByteArray) {
                     save()
                 }
                 file.delete()
+                large.drop(message)
                 return JSONObject()
             } catch (e: Exception) {
                 notSent(message)
@@ -2895,11 +2917,10 @@ class Account(val folder: File, private val key: ByteArray) {
     val openings = java.util.concurrent.ConcurrentHashMap<String, Float>()
 
     fun openAttachment(info: JSONObject): ByteArray {
-        val id = info.getString("id")
-        val local = File(File(folder, "anhaenge"), id)
-        val sealed = if (local.exists()) local.readBytes() else server.raw("GET", fern.keptAt(info))
-        if (sha256(sealed) != info.getString("sha256")) throw LiChatException("Anhang beschädigt oder verändert")
-        if (!local.exists()) keepSealed(id, sealed)
+        val file = large.sealed(info)
+        if (file.length() > ATTACHMENT_MAX + 28L) throw LiChatException("Dieser Anhang ist zu groß, um ihn hier zu zeigen")
+        val sealed = file.readBytes()
+        if (sha256(sealed) != info.getString("sha256")) { if (!file.name.startsWith(OUTBOX)) file.delete(); throw LiChatException(ALTERED) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(unb64(info.getString("schluessel")), "AES"), GCMParameterSpec(128, sealed, 0, 12))
         cipher.updateAAD(ATTACHMENT_MAGIC)
@@ -2908,27 +2929,35 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** Olaf 12.11.2026 (a 67 MB APK could not be opened), 52726d8e: the attachment through files, by the core – Android's own
      *  AES-GCM keeps everything in memory until the end. [out] is there only after the whole file proved genuine.
-     *  False: it is being opened already (a second tap). */
-    fun openAttachmentTo(info: JSONObject, out: File, changed: () -> Unit = onChange): Boolean {
+     *  False: it is being opened already (a second tap), or it was stopped. */
+    fun openAttachmentTo(info: JSONObject, out: File, changed: () -> Unit = onChange): Boolean = openInto(info, out, changed) == Opened.Done
+
+    enum class Opened { Done, Already, Stopped }
+
+    fun openInto(info: JSONObject, out: File, changed: () -> Unit = onChange): Opened {
         val id = info.getString("id")
-        if (openings.putIfAbsent(id, 0f) != null) return false
+        if (openings.putIfAbsent(id, 0f) != null) return Opened.Already
         changed()
         val tmp = File(out.parentFile?.apply { mkdirs() }, out.name + ".tmp")
+        val step = if (announced(info) > 50L shl 20) 0.01f else 0.03f
         try {
-            val local = File(File(folder, "anhaenge").apply { mkdirs() }, id)
-            if (!local.exists()) server.download(fern.keptAt(info), local) { share ->
+            val local = large.sealed(info, { share ->
                 val shown = share * 0.95f                 // the rest: decrypting
-                if (shown - (openings[id] ?: 0f) >= 0.03f) { openings[id] = shown; changed() }
-            }
+                if (kotlin.math.abs(shown - (openings[id] ?: 0f)) >= step) { openings[id] = shown; changed() }
+            }, { large.stopped(id) })
             openings[id] = 0.95f
             changed()
-            val sum = runCatching { info.getString("sha256").chunked(2).map { it.toInt(16).toByte() }.toByteArray() }
-                .getOrElse { throw LiChatException("Anhang beschädigt oder verändert") }
-            try { inFiles { uniffi.lichat_core.openFile(local.path, tmp.path, unb64(info.getString("schluessel")), sum, ATTACHMENT_MAGIC) } }
+            Large.room(tmp, local.length())
+            val sum = runCatching { info.getString("sha256").chunked(2).map { it.toInt(16).toByte() }.toByteArray() }.getOrElse { throw LiChatException(ALTERED) }
+            try {
+                val size = inFiles { uniffi.lichat_core.openFile(local.path, tmp.path, unb64(info.getString("schluessel")), sum, ATTACHMENT_MAGIC) }
+                if ((info.opt("groesse") as? Number)?.let { it.toLong() != size.toLong() } == true) throw LiChatException(ALTERED)
+            }
             catch (e: LiChatException) { if (e.detail == null && !local.name.startsWith(OUTBOX)) local.delete(); throw e }     // fetched anew next time
             if (!tmp.renameTo(out)) throw LiChatException("Anhang nicht gespeichert")
-            return true
-        } finally { tmp.delete(); openings.remove(id); changed() }
+            return Opened.Done
+        } catch (_: UploadCancelled) { return Opened.Stopped }
+        finally { tmp.delete(); openings.remove(id); large.over(id); changed() }
     }
 
     /** A one-time picture: "eigen" (I sent it), "neu", "geoeffnet" or "abgelaufen" (14 days unopened); else null. */
@@ -2976,7 +3005,7 @@ class Account(val folder: File, private val key: ByteArray) {
 
     private fun fetchOnceNow(message: JSONObject): ByteArray {
         val info = message.getJSONObject("anhang")
-        val sealed = try { server.raw("GET", fern.keptAt(info)) } catch (e: LiChatException) {
+        val sealed = try { server.raw("GET", fern.keptAt(info), most = announced(info) + 28) } catch (e: LiChatException) {
             if (e.status !in setOf(404, 410)) throw e        // offline: try again later
             synchronized(lock) { message.put("geoeffnet", System.currentTimeMillis() / 1000); save() }
             throw LiChatException("Das ist nicht mehr da")
@@ -3103,6 +3132,7 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** Before the first message after a break (a9694da5): meanwhile someone may have come in or linked a device, and what is
      *  written for the old round never reaches them. Only where a standing connection tells the news afterwards. */
+    internal fun catchUp() = catchUpFirst()
     private fun catchUpFirst() {
         val back = standing ?: return
         if (kotlin.math.abs(System.currentTimeMillis() - upToDate) < FRESH_MS || Thread.holdsLock(lock) || Thread.holdsLock(changing)) return
@@ -3114,7 +3144,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() {
-        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, ::keepOwnState, addresses::keep, fern::keep, status::keep, fedi::keep))
+        for (step in listOf(phone::answer, ::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, ::keepOwnState, addresses::keep, fern::keep, status::keep, fedi::keep))
             try { step() } catch (_: Exception) { }
     }
 
@@ -3500,7 +3530,7 @@ class Account(val folder: File, private val key: ByteArray) {
                     return emptyList()
                 }
                 val kind = data.optString("t")
-                if (blocked.has(sender) && kind in setOf("text", "anhang", "reaktion", "tippt", "kopplung", "bearbeiten", "zurueckrufen", "profile", "name"))
+                if (blocked.has(sender) && kind in setOf("text", "anhang", "reaktion", "tippt", "kopplung", "anruf", "bearbeiten", "zurueckrufen", "profile", "name"))
                     return emptyList()     // blocked (1f800b4f): nothing from them, no receipt, no notification
                 if (kind in STATUS_SHARED) return if (status.heard(cid, sender, data, arrived)) listOf(News(null, News.Kind.Settings)) else emptyList()
                 if (kind in setOf("text", "anhang")) data.optString("mid").takeIf { it.isNotEmpty() }?.let { findMessage(cid, it) }?.let { there ->
@@ -3592,6 +3622,11 @@ class Account(val folder: File, private val key: ByteArray) {
                         return listOf(News(cid, News.Kind.System, text = text, received = at))
                     }
                     "verlassen" -> {
+                        if (sender == username) {          // on another device of mine: the commit of whoever takes me out only confirms it (ccc6a90d)
+                            val text = outOf(username)
+                            system(chat, text); chat.put("removed", username)
+                            return listOf(News(cid, News.Kind.System, text = text, received = at))
+                        }
                         fern.rememberAll(chat)
                         chat.getJSONObject("roster").remove(sender)
                         val text = "${display(sender)} hat die Unterhaltung verlassen."
@@ -3671,6 +3706,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         typingSeen.getOrPut(cid) { mutableMapOf() }[sender] = System.currentTimeMillis()
                         return listOf(News(cid, News.Kind.Typing, from = sender, received = at))
                     }
+                    "anruf" -> return phone.heard(cid, sender, data, if (arrived > 0) status.now() - arrived else 0.0)
                     "kopplung" -> return hints.heard(cid, sender, data, if (arrived > 0) status.now() - arrived else 0.0)
                     "quittung" -> {
                         val kind = data.optString("art")

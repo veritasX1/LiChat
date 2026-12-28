@@ -33,43 +33,56 @@ class Media(private val context: Context) {
         return send(account, cid, bytes, name, mime, asFile, once, secret, caption, album, defer)
     }
 
-    /** Videos, recordings and files of any kind: through files, never as a whole in memory (52726d8e). */
+    /** Videos, recordings and files of any kind: through files, never as a whole in memory (52726d8e, a7f06566: up to what my server takes).
+     *  The unencrypted copies are gone before it goes up – that may take an hour. */
     private fun sendBig(account: Account, cid: String, uri: Uri, name: String, mime: String, asFile: Boolean): org.json.JSONObject {
+        val resolver = context.contentResolver
         val folder = plain("senden-${java.util.UUID.randomUUID()}").apply { mkdirs() }
-        try {
+        val made = mime.startsWith("video/") || mime.startsWith("audio/")          // is copied once more, without its metadata
+        val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null } ?: 0L
+        val seen = { share: Float -> if (size > io.github.veritasx1.lichat.core.LARGE) { account.large.preparing[cid] = share; account.onChange() } }
+        val message = try {
+            account.large.check(size, 2)
+            seen(0f)
             val plain = File(folder, "ein")
-            val limit = io.github.veritasx1.lichat.core.ATTACHMENT_MAX.toLong()
-            (context.contentResolver.openInputStream(uri) ?: throw LiChatException("Datei nicht lesbar")).use { input ->
+            val limit = if (size > io.github.veritasx1.lichat.core.LARGE) account.large.limits().first - 28 else null
+            (resolver.openInputStream(uri) ?: throw LiChatException("Datei nicht lesbar")).use { input ->
                 plain.outputStream().use { out ->
                     val piece = ByteArray(256 * 1024)
-                    var had = 0L
+                    var had = 0L; var told = 0f; var most = limit
                     while (true) {
                         val n = input.read(piece)
                         if (n < 0) break
                         had += n
-                        if (had > limit) throw LiChatException("Anhang zu groß (höchstens 100 MB)")
+                        if (most == null && had > io.github.veritasx1.lichat.core.LARGE) most = account.large.limits().first - 28          // its size was not said, or wrong
+                        if (most != null && had > most) account.large.check(had)
                         out.write(piece, 0, n)
+                        if (size > 0 && had.toFloat() / size - told >= 0.02f) { told = had.toFloat() / size; seen(told * if (made) 0.3f else 0.6f) }
                     }
                 }
             }
             val stem = name.substringBeforeLast('.')
-            return when {
+            when {
                 mime.startsWith("video/") -> {
                     // Without the container's metadata (Michelle: an MP4 carries the place ©xyz and the recording time).
                     val clean = File(folder, "aus.mp4")
-                    if (!clean(plain, clean)) throw LiChatException("Video lässt sich nicht ohne Ortsangaben verschicken")
-                    if (asFile) account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "datei")
-                    else account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "video", preview = Pictures.videoPreview(clean))
+                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { clean(plain, clean) }) throw LiChatException("Video lässt sich nicht ohne Ortsangaben verschicken")
+                    plain.delete()
+                    if (asFile) account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "datei", defer = true)
+                    else account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "video", preview = Pictures.videoPreview(clean), defer = true)
                 }
                 mime.startsWith("audio/") -> {
                     val clean = File(folder, "aus.m4a")
-                    if (!clean(plain, clean)) throw LiChatException("Aufnahme lässt sich nicht ohne Metadaten verschicken")
-                    if (asFile) account.sendFile(cid, clean, "$stem.m4a", "audio/mp4", "datei")
-                    else account.sendAttachment(cid, clean.readBytes(), "$stem.m4a", "audio/mp4", "sprache")
+                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { clean(plain, clean) }) throw LiChatException("Aufnahme lässt sich nicht ohne Metadaten verschicken")
+                    plain.delete()
+                    // what is too long to be played in its bubble goes as a file
+                    if (asFile || clean.length() > 2 * io.github.veritasx1.lichat.core.LARGE) account.sendFile(cid, clean, "$stem.m4a", "audio/mp4", "datei", defer = true)
+                    else account.sendAttachment(cid, clean.readBytes(), "$stem.m4a", "audio/mp4", "sprache", defer = true)
                 }
-                else -> account.sendFile(cid, plain, name, mime, "datei")
+                else -> account.sendFile(cid, plain, name, mime, "datei", defer = true)
             }
-        } finally { folder.deleteRecursively() }
+        } finally { folder.deleteRecursively(); if (account.large.preparing.remove(cid) != null) account.onChange() }
+        return account.sendQueued(cid, message)
     }
 
     /** The same from bytes already read – a photo kept in the draft (f0-04) has no picker link any more after a restart. */

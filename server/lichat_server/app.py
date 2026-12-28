@@ -21,6 +21,9 @@ them once fetched. Endpoints (all JSON, blobs base64):
     POST   /v1/messages/ack         {ids: [...]}  delivered, delete now
     PUT    /v1/anhaenge             raw encrypted bytes (≤ 100 MB, 1 GB per device) -> {id}   (card 9780f3a0)
     PUT    /v1/anhaenge?einmal=<n>  a one-time picture for n other people (fe9f2029): gone after 14 days unopened
+    POST   /v1/anhaenge/teile       {groesse, einmal?} -> {id, stueck, da: 0}: a large one, in pieces (stuecke.py, a7f06566)
+    PUT    /v1/anhaenge/<id>/teil?ab=<n>  the next piece, at most „stueck“ bytes -> {da}; 409 {da}: it goes on there. All there: it is an attachment
+    GET    /v1/anhaenge/<id>/teil   how much of my own is there -> {da}
     PUT    /v1/anhaenge?status=1    a status (7fb41993): not given out any more after 24 hours -> {id, zeit}
     DELETE /v1/anhaenge/<id>        one of my own goes at once; the same answer if there is none or it is not mine
     GET    /v1/anhaenge/<id>        the bytes again (signed in; gone after 30 days; a one-time one: 410 once I opened it)
@@ -75,6 +78,8 @@ open, like Signal without Google. No push service, no third party learns when so
 
 import base64
 import binascii
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -86,7 +91,7 @@ import traceback
 import urllib.parse
 from collections import defaultdict, deque
 
-from . import VERSION, fediverse, verbund
+from . import VERSION, fediverse, stuecke, verbund
 from .store import ATTACHMENT_BYTES, STATUS_BYTES, Store, invite_key
 
 USERNAME = re.compile(r"^[a-z0-9._-]{2,32}$")
@@ -100,6 +105,9 @@ MAX_BODY = 4 * 1024 * 1024
 STATUS_VERSION = 1            # GET /v1/server: attachments can end after a day (7fb41993)
 AWAY_S = 3                     # how long a sender waits for another server before it says „wartet“
 MAX_WAIT = 60                  # seconds one waiting fetch may stay open (nginx: proxy_read_timeout above it)
+
+
+RELAY_S = 12 * 3600          # a long call that changes to another network has to ask the relay again
 
 
 class Limiter:
@@ -195,8 +203,8 @@ def unb64(text, limit):
 
 
 class App:
-    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None, address=None, federation=None, bridge=None, public=None):
-        self.store = Store(data_dir or os.environ.get("LICHAT_DATA", "./data"), clock=clock)
+    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None, address=None, federation=None, bridge=None, public=None, relay=None, limits=None):
+        self.store = Store(data_dir or os.environ.get("LICHAT_DATA", "./data"), clock=clock, limits=stuecke.Limits.from_settings(os.environ) if limits is None else limits)
         # The address behind the names (8cfc426b) – not where the server is (LICHAT_DOMAIN). Every app remembers it for good.
         self.behind_names = self.store.fixed_address((os.environ.get("LICHAT_ADRESSE", "") if address is None else address).strip().lower())
         # Other servers (verbund.py): None as long as nobody turned it on. [federation]: the settings, else from the environment.
@@ -229,6 +237,11 @@ class App:
         self.my_requests = Limiter(20, 86400, clock)         # asking strangers, per person here …
         self.their_requests = Limiter(200, 86400, clock)     # … and all of another server
         self.asking_limit = Limiter(120, 3600, clock)       # my people asking elsewhere, per device
+        # The relay for calls (deploy/weiterleitung): „name:port“ and the secret it shares with this server; both or nothing.
+        self.relay, self.relay_secret = (os.environ.get(n, "").strip() for n in ("LICHAT_WEITERLEITUNG", "LICHAT_WEITERLEITUNG_GEHEIMNIS")) if relay is None else relay
+        if self.relay and (len(self.relay_secret) < 32 or not re.fullmatch(r"[A-Za-z0-9.-]{1,253}:[0-9]{1,5}", self.relay)):
+            raise SystemExit("LICHAT_WEITERLEITUNG braucht die Form name:port und ein LICHAT_WEITERLEITUNG_GEHEIMNIS ab 32 Zeichen")
+        self.relay_limit = Limiter(30, 3600, clock)         # calls, per person
         self.public = (os.environ.get("LICHAT_OEFFENTLICH", "") if public is None else public).strip().rstrip("/")
         # 30 days for unfetched messages and attachments: the server tidies up by itself, at most once an hour, beside
         # the requests (it said so in the README, but „purge“ only ran by hand – found for 1.0).
@@ -264,6 +277,7 @@ class App:
             ("GET", r"/v1/health", lambda env, body, me: {"ok": True, "version": VERSION}, False),
             ("GET", r"/v1/server", self.about, False),
             ("PUT", r"/v1/zustellschluessel", self.set_delivery_key, True),
+            ("POST", r"/v1/anrufe/weiterleitung", self.relay_access, True),
             ("POST", r"/v1/fern/(?P<what>geraete|schluesselpakete|geraeteliste)", self.ask_elsewhere, True),
             ("POST", r"/v1/fern/ordnung/(?P<name>[0-9a-f]{64})(?P<again>(?:/nachholen)?)", self.turn_elsewhere, True),
             ("POST", r"/v1/fern/(?P<what>anfrageschluessel|anfrage)", self.request_elsewhere, True),
@@ -290,6 +304,9 @@ class App:
             ("GET", r"/v1/einladungen/(?P<code>[A-Za-z0-9-]{4,40})", self.invite_state, True),
             ("POST", r"/v1/pins/einloesen", self.redeem_pin, True),
             ("GET", r"/e/(?P<code>[A-Za-z0-9-]{4,40})", self.invite_page, False),
+            ("POST", r"/v1/anhaenge/teile", self.begin_pieces, True),
+            ("PUT", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})/teil", self.put_piece, True),
+            ("GET", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})/teil", self.how_far, True),
             ("GET", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})", self.get_attachment, True),
             ("DELETE", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})", self.drop_attachment, True),
             ("POST", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})/gesehen", self.seen_once, True),
@@ -337,8 +354,9 @@ class App:
                                       ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")])
             return [data]
         if isinstance(payload, (Raw, verbund.Passing)):
-            start_response("200 OK", [("Content-Type", "application/octet-stream"), ("Content-Length", str(payload.size)),
-                                      ("Cache-Control", "no-store")])
+            part = [("Content-Range", payload.range)] if payload.range else []
+            start_response("206 Partial Content" if part else "200 OK", [("Content-Type", "application/octet-stream"), ("Content-Length", str(payload.size)),
+                                                                        ("Cache-Control", "no-store"), *part])
             return payload
         kind = "application/json"
         if isinstance(payload, fediverse.Document):
@@ -346,7 +364,7 @@ class App:
         else:
             data = json.dumps(payload).encode()
         reason = {200: "OK", 202: "Accepted", 410: "Gone", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
-                  405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large", 426: "Upgrade Required",
+                  405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large", 416: "Range Not Satisfiable", 507: "Insufficient Storage", 426: "Upgrade Required",
                   429: "Too Many Requests", 500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable"}.get(status, "Error")
         start_response(f"{status} {reason}", [("Content-Type", kind), ("Content-Length", str(len(data))),
                                               ("Cache-Control", "no-store")])
@@ -364,7 +382,7 @@ class App:
             if verb != method:
                 continue
             me = self.authenticate(environ) if signed_in else None
-            body = {} if handler in (self.put_attachment, self.from_fediverse) else self.body(environ, method)
+            body = {} if handler in (self.put_attachment, self.put_piece, self.from_fediverse) else self.body(environ, method)
             return handler(environ, body, me, **match.groupdict())
         raise HttpError(405 if allowed else 404, "unbekannt")
 
@@ -606,12 +624,22 @@ class App:
     # Other servers (verbund.py, 8cfc426b). My people's side: their app asks here, this server asks there – and does not say for whom.
 
     def about(self, environ, body, me):
-        answer = {"adresse": self.behind_names, "status": STATUS_VERSION}
+        answer = {"adresse": self.behind_names, "status": STATUS_VERSION, "anhang": {"groesse": self.store.pieces.limits.one, "stueck": stuecke.PIECE_BYTES}}
         if self.others:
             answer |= {"schluessel": self.others.public_key, "verbund": verbund.VERSION}
         if self.bridge:
             answer["fediverse"] = fediverse.VERSION
         return answer
+
+    def relay_access(self, environ, body, me):
+        """What a call needs to use the relay (TURN, use-auth-secret): a name that says until when, and nothing about who. Both sides of
+        the call use it; the caller sends it along end to end encrypted."""
+        if not self.relay:
+            raise HttpError(404, "keine Weiterleitung eingerichtet")
+        if not self.relay_limit.hit(me[1]):
+            raise HttpError(429, "zu viele Anrufe")
+        name = f"{int(self.clock()) + RELAY_S}:{secrets.token_hex(8)}"
+        return {"server": self.relay, "name": name, "wort": base64.b64encode(hmac.new(self.relay_secret.encode(), name.encode(), hashlib.sha1).digest()).decode()}
 
     def my_bridge(self, what, limit=None):
         """What an app asks of the bridge. What goes wrong has a fixed word: {"error", "grund"}."""
@@ -778,13 +806,16 @@ class App:
         question = {"id": attachment, "wer": self.others.who(f"{address}/{attachment}", me[1])}
         if seen:
             return self.ask(me, address, "gesehen", question)
-        return self.said(address, lambda: self.others.attachment(me[1], address, question, ATTACHMENT_BYTES))
+        asked = environ.get("HTTP_RANGE", "")
+        if asked:                      # an older server does not know it and sends all of it, at most 100 MB
+            question["teil"] = asked[:60]
+        return self.said(address, lambda: self.others.attachment(me[1], address, question, max(ATTACHMENT_BYTES, self.store.pieces.limits.one) if asked else ATTACHMENT_BYTES))
 
     def attachment_for_others(self, address, body, seen):
         attachment, who = str(body.get("id", "")), f"{self.hex64(body, 'wer')}@{address}"
         if not re.fullmatch(r"[0-9a-f]{32}", attachment):
             raise HttpError(400, "Anhang fehlt")
-        return self.seen_once(None, None, (None, who), attachment) if seen else self.get_attachment(None, None, (None, who), attachment)
+        return self.seen_once(None, None, (None, who), attachment) if seen else self.get_attachment(None, body, (None, who), attachment)
 
     def turn_elsewhere(self, environ, body, me, name, again):
         address = str(body.get("adresse", ""))
@@ -933,8 +964,8 @@ class App:
             size = 0
         if size <= 0:
             raise HttpError(400, "Anhang leer")
-        if size > ATTACHMENT_BYTES:
-            raise HttpError(413, "Anhang zu groß (höchstens 100 MB)")
+        if size > min(ATTACHMENT_BYTES, self.store.pieces.limits.one):
+            raise HttpError(413, "Anhang zu groß (höchstens 100 MB)" if size > ATTACHMENT_BYTES else self.too_large())
         if not self.send_limit.hit(me[0]):
             raise HttpError(429, "zu viele Anhänge")
         status = urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).get("status") == ["1"]          # 7fb41993: gone after a day
@@ -945,13 +976,54 @@ class App:
         except ValueError as error:
             if str(error) == "Status":
                 raise HttpError(413, "Du hast schon zu viele laufende Status. Lösche einen oder warte, bis einer abläuft")
-            raise HttpError(413, "Speicher für Anhänge voll – ältere verschwinden nach 30 Tagen")
+            raise self.no_room(error)
         except EOFError:
             raise HttpError(400, "Anhang unvollständig")
         people = urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).get("einmal", [""])[0]
         if people:
             self.store.keep_once(attachment, max(1, min(1000, int(people) if people.isdigit() else 1)))
         return {"id": attachment, "zeit": int(self.store.clock())}
+
+    def too_large(self):
+        return f"Dieser Server nimmt Anhänge bis {megabytes(self.store.pieces.limits.one)}."
+
+    def no_room(self, error):
+        return {"groesse": lambda: HttpError(413, self.too_large()),
+                "kontingent": lambda: HttpError(413, "Speicher für Anhänge voll – ältere verschwinden nach 30 Tagen"),
+                "offen": lambda: HttpError(429, "Es sind schon zu viele Anhänge unterwegs. Warte, bis einer fertig ist."),
+                "platte": lambda: HttpError(507, "Auf dem Server ist gerade nicht genug Platz für diesen Anhang.")}[error.why]()
+
+    def begin_pieces(self, environ, body, me):
+        size, people = body.get("groesse"), body.get("einmal", 0)
+        if type(size) is not int or size <= 0 or type(people) is not int or not 0 <= people <= 1000:
+            raise HttpError(400, "groesse fehlt")
+        if not self.send_limit.hit(me[0]):
+            raise HttpError(429, "zu viele Anhänge")
+        try:
+            return {"id": self.store.pieces.begin(me[0], size, people), "stueck": stuecke.PIECE_BYTES, "da": 0}
+        except stuecke.NoRoom as error:
+            raise self.no_room(error)
+
+    def put_piece(self, environ, body, me, attachment):
+        start, length = urllib.parse.parse_qs(environ.get("QUERY_STRING", "")).get("ab", [""])[0], environ.get("CONTENT_LENGTH") or ""
+        if not re.fullmatch(r"[0-9]{1,15}", start) or not re.fullmatch(r"[0-9]{1,15}", length) or not int(length):
+            raise HttpError(400, "ab fehlt")
+        if int(length) > stuecke.PIECE_BYTES:
+            raise HttpError(413, "Stück zu groß")
+        try:
+            return {"id": attachment, "da": self.store.pieces.add(me[0], attachment, int(start), environ["wsgi.input"], int(length))}
+        except (KeyError, FileNotFoundError):
+            raise HttpError(404, "Dieser Anhang ist hier nicht begonnen")
+        except stuecke.Elsewhere as error:
+            raise HttpError(409, "Es geht an anderer Stelle weiter", {"da": error.there})
+        except EOFError as error:
+            raise HttpError(400, "Stück unvollständig", {"da": error.args[0]})
+
+    def how_far(self, environ, body, me, attachment):
+        there = self.store.pieces.there(me[0], attachment)
+        if there is None:
+            raise HttpError(404, "Dieser Anhang ist hier nicht begonnen")
+        return {"id": attachment, "da": there}
 
     def drop_attachment(self, environ, body, me, attachment):
         """One of my own, at once. The same answer when it is not there or not mine."""
@@ -964,7 +1036,11 @@ class App:
             raise HttpError(404, "Anhang nicht mehr da")
         if self.store.once_seen_by(attachment, me[1]):
             raise HttpError(410, "Schon angesehen")
-        return Raw(*found)
+        path, size = found
+        asked = part_of(environ.get("HTTP_RANGE") if environ else body.get("teil"), size)
+        if asked is None and size > ATTACHMENT_BYTES:          # an older app would take all of it into memory
+            raise HttpError(426, "Dieser Anhang ist größer als 100 MB. Bitte aktualisiere LiChat, dann lässt er sich öffnen.")
+        return Raw(path, size, asked)
 
     def seen_once(self, environ, body, me, attachment):
         if not self.store.seen_once(attachment, me[1]):
@@ -1060,15 +1136,34 @@ class Page:
         self.html = html
 
 
-class Raw:
-    """A file answered as bytes, read in pieces (an attachment can be 100 MB)."""
+def megabytes(size):
+    return f"{size / 1024 ** 3:.1f} GB".replace(".0 ", " ").replace(".", ",") if size >= 1024 ** 3 else f"{max(1, size // 1024 ** 2)} MB"
 
-    def __init__(self, path, size):
-        self.path, self.size = path, size
+
+def part_of(asked, size):
+    """„bytes=100-“, „bytes=100-199“ → (from, up to) in a file of [size] bytes; None: all of it was asked for."""
+    match = re.fullmatch(r"bytes=([0-9]{1,15})-([0-9]{0,15})", asked.strip()) if isinstance(asked, str) else None
+    if not match:
+        return None
+    start, end = int(match[1]), min(int(match[2]) + 1 if match[2] else size, size)
+    if start >= end:
+        raise HttpError(416, "Dort ist nichts mehr")
+    return start, end
+
+
+class Raw:
+    """A file answered as bytes, read in pieces, or [part] of it: (from, up to)."""
+
+    def __init__(self, path, size, part=None):
+        self.start, end = part or (0, size)
+        self.path, self.size, self.range = path, end - self.start, f"bytes {self.start}-{end - 1}/{size}" if part else None
 
     def __iter__(self):
+        left = self.size
         with open(self.path, "rb") as f:
-            while chunk := f.read(1 << 20):
+            f.seek(self.start)
+            while left and (chunk := f.read(min(1 << 18, left))):
+                left -= len(chunk)
                 yield chunk
 
 

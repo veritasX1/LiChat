@@ -13,10 +13,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
 
 /** LiChat's symbols – the same drawings as LiMail (Li-Gestaltung), drawn in the manner of SF Symbols (regular weight, round ends) – no Apple artwork. */
-enum class Glyph { Handset, Bluetooth, Torch, Morse, Mesh, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save, Poll }
+enum class Glyph { Phone, HangUp, Loud, Headphones, MicOff, Handset, Bluetooth, Torch, Morse, Mesh, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save, Poll, People }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -132,10 +133,32 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
             drawCircle(color, 3.6f * s, Offset(12f * s, 8f * s), style = stroke)
             drawPath(Path().apply { moveTo(4.5f * s, 20.5f * s); cubicTo(5f * s, 14.5f * s, 19f * s, 14.5f * s, 19.5f * s, 20.5f * s) }, color, style = stroke)
         }
+        Glyph.People -> {  // a group
+            drawCircle(color, 3.2f * s, Offset(9f * s, 8.5f * s), style = stroke)
+            drawPath(Path().apply { moveTo(2.5f * s, 19.5f * s); cubicTo(3f * s, 14f * s, 15f * s, 14f * s, 15.5f * s, 19.5f * s) }, color, style = stroke)
+            drawPath(Path().apply { moveTo(14.5f * s, 5.6f * s); cubicTo(18.8f * s, 5f * s, 18.8f * s, 12f * s, 14.5f * s, 11.4f * s) }, color, style = stroke)
+            drawPath(Path().apply { moveTo(17f * s, 14.7f * s); cubicTo(19.8f * s, 15.2f * s, 21.3f * s, 16.8f * s, 21.5f * s, 19.5f * s) }, color, style = stroke)
+        }
         Glyph.Cart -> {
             line(2.5f to 4f, 5f to 4f, 7.6f to 15f, 18f to 15f, 20.3f to 7.5f, 6f to 7.5f)
             drawCircle(color, 1.4f * s, Offset(9.2f * s, 19f * s)); drawCircle(color, 1.4f * s, Offset(16.6f * s, 19f * s))
         }
+        Glyph.Phone, Glyph.HangUp -> {  // a receiver; hanging up: laid down
+            val path = androidx.compose.ui.graphics.vector.PathParser().parsePathString("M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.61 21 3 13.39 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z").toPath()
+            path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(s, s) })
+            if (glyph == Glyph.Phone) drawPath(path, color)
+            else withTransform({ rotate(135f, Offset(12f * s, 12f * s)) }) { drawPath(path, color) }
+        }
+        Glyph.Loud -> {
+            drawPath(path(3.5f to 9.3f, 7.3f to 9.3f, 12.3f to 5f, 12.3f to 19f, 7.3f to 14.7f, 3.5f to 14.7f, close = true), color)
+            for (r in listOf(3.6f, 7f)) drawArc(color, -45f, 90f, false, Offset((13f - r) * s, (12f - r) * s), Size(2 * r * s, 2 * r * s), style = stroke)
+        }
+        Glyph.Headphones -> {
+            drawArc(color, 180f, 180f, false, Offset(4.2f * s, 4.5f * s), Size(15.6f * s, 15.6f * s), style = stroke)
+            line(4.2f to 12.3f, 4.2f to 16f); line(19.8f to 12.3f, 19.8f to 16f)
+            for (x in listOf(3.4f, 16.6f)) drawRoundRect(color, Offset(x * s, 13.2f * s), Size(4f * s, 6.6f * s), androidx.compose.ui.geometry.CornerRadius(1.6f * s))
+        }
+        Glyph.MicOff -> { drawGlyph(Glyph.Mic, color); line(4.5f to 3.5f, 19.5f to 20.5f) }
         Glyph.Handset -> {  // „Akustikkopplung“ (Olaf 26.12., Michelle's draft B): a receiver on the coupler, sound below it
             val path = androidx.compose.ui.graphics.vector.PathParser().parsePathString("M3.2 9.2V8.1C3.2 5.6 7 4 12 4S20.8 5.6 20.8 8.1V9.2C20.8 9.9 20.3 10.4 19.6 10.4H16.9C16.2 10.4 15.7 9.9 15.7 9.2V8.3C14.7 7.95 13.4 7.8 12 7.8S9.3 7.95 8.3 8.3V9.2C8.3 9.9 7.8 10.4 7.1 10.4H4.4C3.7 10.4 3.2 9.9 3.2 9.2Z" +
             "M2.8 14C4.6 15.7 7 15.7 8.8 14M15.2 14C17 15.7 19.4 15.7 21.2 14M4 19.8H20").toPath()

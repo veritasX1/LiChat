@@ -813,7 +813,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_morseohr_hoeren(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_rundruf_gelesen(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_rundruf_hoeren(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_rundruf_kennt(
     ): Int
     external fun uniffi_lichat_core_checksum_method_rundruf_nehmen(
     ): Int
@@ -1003,8 +1007,12 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_lichat_core_fn_constructor_rundruf_new(`ton`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_lichat_core_fn_method_rundruf_gelesen(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_rundruf_hoeren(`ptr`: Long,`pcm`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_rundruf_kennt(`ptr`: Long,`nummern`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_lichat_core_fn_method_rundruf_nehmen(`ptr`: Long,`paket`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_rundruf_senden(`ptr`: Long,`text`: RustBuffer.ByValue,`nummer`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1377,7 +1385,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_morseohr_hoeren() and 0xFFFF) != 7428) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_rundruf_gelesen() and 0xFFFF) != 62915) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_rundruf_hoeren() and 0xFFFF) != 29809) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_rundruf_kennt() and 0xFFFF) != 1298) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_rundruf_nehmen() and 0xFFFF) != 53661) {
@@ -4160,9 +4174,16 @@ public object FfiConverterTypeMorseOhr: FfiConverter<MorseOhr, Long> {
 public interface RundrufInterface {
     
     /**
+     * The numbers read so far, and those a Rundruf before this one has read.
+     */
+    fun `gelesen`(): List<kotlin.UInt>
+    
+    /**
      * The next piece of the microphone (16 bit mono, 48 kHz).
      */
     fun `hoeren`(`pcm`: kotlin.ByteArray): List<Gerufen>
+    
+    fun `kennt`(`nummern`: List<kotlin.UInt>)
     
     fun `nehmen`(`paket`: kotlin.ByteArray): Gerufen?
     
@@ -4292,6 +4313,22 @@ open class Rundruf: Disposable, AutoCloseable, RundrufInterface
 
     
     /**
+     * The numbers read so far, and those a Rundruf before this one has read.
+     */override fun `gelesen`(): List<kotlin.UInt> {
+            return FfiConverterSequenceUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_rundruf_gelesen(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The next piece of the microphone (16 bit mono, 48 kHz).
      */override fun `hoeren`(`pcm`: kotlin.ByteArray): List<Gerufen> {
             return FfiConverterSequenceTypeGerufen.lift(
@@ -4305,6 +4342,19 @@ open class Rundruf: Disposable, AutoCloseable, RundrufInterface
     }
     )
     }
+    
+
+    override fun `kennt`(`nummern`: List<kotlin.UInt>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_rundruf_kennt(
+        it,
+        
+        FfiConverterSequenceUInt.lower(`nummern`),_status)
+}
+    }
+    
     
 
     override fun `nehmen`(`paket`: kotlin.ByteArray): Gerufen? {
@@ -6368,6 +6418,34 @@ public object FfiConverterSequenceUShort: FfiConverterRustBuffer<List<kotlin.USh
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterUShort.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>> {
+    override fun read(buf: ByteBuffer): List<kotlin.UInt> {
+        val len = buf.getInt()
+        return List<kotlin.UInt>(len) {
+            FfiConverterUInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.UInt>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterUInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.UInt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterUInt.write(it, buf)
         }
     }
 }

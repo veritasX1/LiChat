@@ -398,6 +398,15 @@ impl Rundruf {
         crate::ton::tones(packet).map(|pcm| PyBytes::new(py, &pcm))
     }
 
+    /// The numbers read so far, and those a Rundruf before this one has read.
+    fn gelesen(&self) -> Vec<u32> {
+        self.gate.numbers()
+    }
+
+    fn kennt(&mut self, nummern: Vec<u32>) {
+        self.gate.knows(&nummern)
+    }
+
     /// ("ruf", text) · ("zuviel", "") · None: not one of ours or known already
     fn nehmen(&mut self, packet: &[u8]) -> Option<(&'static str, String)> {
         Some(match self.gate.take(packet, self.since.elapsed().as_millis() as u64)? {

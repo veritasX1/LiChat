@@ -30,6 +30,8 @@ class CallUI:
 
     def listen_to_all(self):
         from . import rundruf
+        if self.phone_holds_mic():
+            return
         self.leave_sound()
         self.sound_way, self.sound_open_now, self.sound_met = None, False, False
         small = {"wrap": True, "xalign": 0, "css_classes": ["lichat-subtitle"]}

@@ -126,6 +126,8 @@ def main():
     next(w for w in walk(win.sound_bar) if isinstance(w, Gtk.Button) and w.get_label() == "Fertig").emit("clicked")
     settle(0.3)
     assert here.ear and isinstance(win.sound_talk, rundruf.Ruf)
+    settle(1.5)          # the bus still has the call by Bluetooth: opened again, it stands there once (Michelle 28.12.)
+    assert sum(m["text"] == "Hallo per Funk" for m in max_.chats[CALLS]["messages"]) == 1
 
     # Bluetooth is switched off: the others go on, and the bar says so
     win.sound_talk.carriers[1]._fail(bluetooth.OFF)

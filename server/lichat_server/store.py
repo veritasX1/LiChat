@@ -18,6 +18,8 @@ import threading
 import time
 from pathlib import Path
 
+from .stuecke import Limits, NoRoom, Pieces
+
 KEEP_UNFETCHED = 30 * 24 * 3600      # seconds
 KEEP_ONCE = 14 * 24 * 3600           # one-time pictures nobody opened (Michelle fe9f2029)
 MAX_KEY_PACKAGES = 100               # per device
@@ -44,8 +46,7 @@ def invite_key(code):
     Older codes (before 09.10., mixed case) are looked up as they are."""
     plain = "".join(ch for ch in str(code).upper() if ch.isalnum())
     return "-".join(plain[i:i + 4] for i in range(0, len(plain), 4))
-ATTACHMENT_BYTES = 100 * 1024 * 1024        # one attachment (a video from the phone)
-ATTACHMENTS_PER_DEVICE = 1024 * 1024 * 1024  # all of one device's attachments still kept
+ATTACHMENT_BYTES = 100 * 1024 * 1024        # one attachment in one go; larger ones come in pieces (stuecke.py)
 
 
 def token_hash(token):
@@ -53,7 +54,8 @@ def token_hash(token):
 
 
 class Store:
-    def __init__(self, data_dir, clock=time.time):
+    def __init__(self, data_dir, clock=time.time, limits=None):
+        self.pieces = Pieces(self, limits or Limits())
         self.dir = Path(data_dir)
         self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.clock = clock
@@ -94,6 +96,10 @@ class Store:
             CREATE TABLE IF NOT EXISTS attachments (
                 id TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
                 size INTEGER NOT NULL, created REAL NOT NULL);
+            -- Large ones on their way up (stuecke.py): „da“ bytes are good. personen: 0, or a one-time attachment for so many.
+            CREATE TABLE IF NOT EXISTS teile (
+                id TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE, size INTEGER NOT NULL,
+                da INTEGER NOT NULL, personen INTEGER NOT NULL, zuletzt REAL NOT NULL) WITHOUT ROWID;
             -- Attachments that end sooner: a status (7fb41993).
             CREATE TABLE IF NOT EXISTS befristet (
                 id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, bis REAL NOT NULL) WITHOUT ROWID;
@@ -153,6 +159,7 @@ class Store:
 
         if "art" not in [row[1] for row in self.db.execute("PRAGMA table_info(messages)")]:          # a18c028c
             self.db.execute("ALTER TABLE messages ADD COLUMN art TEXT")
+        self.pieces.finish_all()
 
     @property
     def db(self):
@@ -293,7 +300,7 @@ class Store:
     def _forget_device(self, device):
         """Everything of a signed-out device, at once (Michelle 09.10.: its mailbox must not stay): mailbox, key packages,
         last resort, attachment entries – explicitly, not only by cascade – then the device."""
-        for table in ("messages", "key_packages", "last_resort", "ganze_pakete", "ganze_reserve", "attachments"):
+        for table in ("messages", "key_packages", "last_resort", "ganze_pakete", "ganze_reserve", "attachments", "teile"):
             self.db.execute(f"DELETE FROM {table} WHERE device = ?", (device,))
         self.db.execute("DELETE FROM devices WHERE id = ?", (device,))
 
@@ -564,6 +571,7 @@ class Store:
             self.db.executemany("DELETE FROM attachments WHERE id = ?", [(i,) for i in old])
         for attachment in old:
             self.attachment_path(attachment).unlink(missing_ok=True)
+        self.pieces.purge()
         self.forget_orphans()
         return gone
 
@@ -811,9 +819,9 @@ class Store:
         with self.lock:
             if username:
                 room()
-            used = self.db.execute("SELECT COALESCE(SUM(size), 0) FROM attachments WHERE device = ?", (device,)).fetchone()[0]
-            if used + size > ATTACHMENTS_PER_DEVICE:
-                raise ValueError("Kontingent")
+            if self.pieces.used(device) + size > self.pieces.limits.device:
+                raise NoRoom("kontingent")
+            self.pieces.disk(size, small=True)
         attachment = secrets.token_hex(16)
         folder = self.dir / "anhaenge"
         folder.mkdir(exist_ok=True, mode=0o700)
@@ -879,7 +887,8 @@ class Store:
         return (path, row[0]) if row and path.exists() else None
 
     def drop_attachment(self, username, attachment):
-        """One this person has put here, from whichever device. Not said: whether there was one."""
+        """One this person has put here, from whichever device, also one only half up. Not said: whether there was one."""
+        self.pieces.give_up(username, attachment)
         with self.lock:
             mine = self.db.execute("DELETE FROM attachments WHERE id = ? AND device IN (SELECT id FROM devices WHERE username = ?)", (attachment, username)).rowcount
         if mine:
@@ -891,7 +900,7 @@ class Store:
         if not folder.exists():
             return
         with self.lock:
-            known = {row[0] for row in self.db.execute("SELECT id FROM attachments")}
+            known = {row[0] for row in self.db.execute("SELECT id FROM attachments UNION ALL SELECT id || '.teil' FROM teile UNION ALL SELECT id FROM teile")}
             for path in folder.iterdir():
                 if path.name in known:
                     continue

@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.veritasx1.lichat"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 68          // -P…: only for trying the update
-        versionName = "1.0.66"
+        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 69          // -P…: only for trying the update
+        versionName = "1.0.67"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf((project.findProperty("abi") as String?) ?: "arm64-v8a") }          // -Pabi=x86_64: the emulator
@@ -42,13 +42,15 @@ android {
     buildTypes {
         // The test build lives next to a real LiChat (Michelle Z5 c): own package and name.
         debug {
-            applicationIdSuffix = ".test"
+            // -Pkennung=gross: once more beside the test app, with an account of its own („Test gross“)
+            val beside = project.findProperty("kennung") as String?
+            applicationIdSuffix = "." + (beside ?: "test")
             // -Pmessung: the same test app, but not debuggable – only so its CPU load counts (07ecc820: debug code is interpreted)
             isDebuggable = !project.hasProperty("messung")
             versionNameSuffix = "-test"
             // … and it can update itself from a test server on the computer (6a849621, tools/update-probe.py); -Pprobefassung=69: a newer one
             if (project.hasProperty("messung")) buildConfigField("String", "UPDATE_QUELLE", "\"http://127.0.0.1:8092/\"")
-            manifestPlaceholders["appLabel"] = "Test LiChat"
+            manifestPlaceholders["appLabel"] = if (beside == null) "Test LiChat" else "Test " + (if (beside == "gross") "groß" else beside)
             manifestPlaceholders["testVor"] = "Test: "
         }
         release {
@@ -116,6 +118,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("com.airbnb.android:lottie:6.6.0")          // TGS stickers (Lottie) – 32c97057
+    // Voice calls (1ce3a760): Google's libwebrtc, built by the open webrtc-sdk project. Foreign data arrives here – keep it up to date.
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     // QR codes to link a device (Olaf 09.10.): ZXing draws and reads them, CameraX for the camera – all on the phone (as LiCal).
     implementation("com.google.zxing:core:3.5.3")
     val cameraxVersion = "1.4.0"

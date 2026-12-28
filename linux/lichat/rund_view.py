@@ -177,6 +177,6 @@ class RoundUI:
     round_maker = None
 
     def make_round(self):
-        if self.current is not None and self.round_maker is None and self.photo_maker is None and not self.recorder_running():
+        if self.current is not None and self.round_maker is None and self.photo_maker is None and not self.recorder_running() and not self.phone_holds_mic():
             self.pause_voice()
             self.round_maker = RoundMaker(self, self.current)

@@ -72,6 +72,7 @@ class Ruf(private val account: Account, private val carriers: List<RufTraeger>, 
             carriers.filter { "ton" in it.ways }.forEach { gone[it] = "Das Mikrofon hört schon zu." }
             uniffi.lichat_core.Rundruf(false)
         }
+        core.kennt(read[account].orEmpty())
         this.core = core
         page = Mitschrift({ text, mid -> account.callNote(text, false, "morseton", mid) }, keep, news, "", "Morsezeichen erkannt, liest …")
         rest()
@@ -218,6 +219,7 @@ class Ruf(private val account: Account, private val carriers: List<RufTraeger>, 
         abortQuietly()
         this.core = null
         carriers.forEach { it.stop() }
+        read[account] = core.gelesen()
         core.close()
     }
 
@@ -225,6 +227,8 @@ class Ruf(private val account: Account, private val carriers: List<RufTraeger>, 
 
     companion object {
         private const val REST = 600_000L
+        /** What was read, by every way: the bar may be closed and opened again while a call still goes on (Michelle 28.12.). */
+        private val read = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Account, List<UInt>>())
         private const val AGAIN = 10_000L
         /** In this order they go out. */
         val ORDER = listOf("ton", "morseton", "funk", "mesh")

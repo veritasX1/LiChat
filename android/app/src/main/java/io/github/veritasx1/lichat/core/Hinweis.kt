@@ -56,7 +56,7 @@ class Hints(private val a: Account) {
         }
 
     /** The one other person in here; null where there is nobody to tell. */
-    private fun partner(cid: String): String? = synchronized(a.lock) {
+    internal fun partner(cid: String): String? = synchronized(a.lock) {
         val chat = a.chats.optJSONObject(cid)
         if (isFediId(cid) || chat == null || chat.optString("removed").isNotEmpty() || chat.optBoolean("intern") || chat.optBoolean("anfrage") || a.lists.guarded(cid) || a.turnOf(cid) == null) null
         else a.members(cid).filter { it != a.username }.singleOrNull()?.takeIf { !a.blocked.has(it) }

@@ -7,6 +7,10 @@ VERSION=$(python3 -c "import sys; sys.path.insert(0, '$HIER/linux'); from lichat
 ZIEL="${1:-$HIER/homepage/download}"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/lichat/lichat" "$ZIEL"
+# paket.json: an ihr erkennt LiChat, dass es ein Paket ist und sich aktualisieren darf (04a000e4). Die Nummer ist die von Android.
+CODE="${LICHAT_CODE:-$(sed -nE 's/^ *versionCode = .*\?: ([0-9]+).*/\1/p' "$HIER/android/app/build.gradle.kts")}"
+test -n "$CODE" || { echo "versionCode nicht gefunden"; exit 1; }
+echo "{\"version\": \"$VERSION\", \"code\": $CODE}" > "$TMP/lichat/paket.json"
 test -f "$HIER/linux/lichat/lichat_core.abi3.so" || { echo "Kern fehlt – erst tools/kern-python.sh"; exit 1; }
 cp "$HIER"/linux/lichat/*.py "$HIER/linux/lichat/style.css" "$HIER/linux/lichat/lichat_core.abi3.so" "$HIER/shared/farben/farben.json" "$HIER/shared/mastodon/vorschlaege/mastodon-server.json" "$TMP/lichat/lichat/"
 cp "$HIER/linux/main.py" "$HIER/linux/lichat-cli" "$HIER/linux/install.sh" "$HIER/linux/io.github.veritasx1.LiChat.svg" "$HIER/linux/io.github.veritasx1.LiChat-symbolic.svg" "$HIER/LICENSE" "$TMP/lichat/"

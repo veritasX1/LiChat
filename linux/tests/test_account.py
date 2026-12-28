@@ -1927,6 +1927,26 @@ class Devices(Base):
         self.assertEqual([a for a in asked if a[0] == "GET"], [])
         self.assertIn("Neuer Laptop", [n.get("text") for n in erika.fetch(wait=30)])          # told, and without waiting
 
+    def test_leaving_on_one_device(self):
+        """My other device says that I left, not that somebody took me out (ccc6a90d)."""
+        phone, bernd, erna = self.person("erika"), self.person("bernd"), self.person("erna")
+        erna.set_name("Erna", "Beispiel")
+        cid = phone.start(["bernd", "erna"], "Runde")
+        bernd.fetch(), erna.fetch()
+        laptop = self.link(phone)
+        for one in (laptop, phone, bernd, erna, laptop):
+            one.fetch()
+        self.assertIn(cid, laptop.chats)
+        phone.leave(cid)
+        for one in (bernd, erna, bernd, laptop, phone, laptop):
+            one.fetch()
+        self.assertEqual(sorted(bernd.members(cid)), ["bernd", "erna"])
+        for mine in (phone, laptop):
+            self.assertEqual(mine.chats[cid]["removed"], "erika")
+            self.assertEqual([m["text"] for m in mine.chats[cid]["messages"] if "verlassen" in m["text"]], ["Du hast die Unterhaltung verlassen."])
+            with self.assertRaisesRegex(LiChatError, "Du hast die Unterhaltung verlassen"):
+                mine.send(cid, "noch da?")
+
     def test_second_device(self):
         phone, bernd = self.person("erika"), self.person("bernd")
         phone.set_name("Erika", "Beispiel")

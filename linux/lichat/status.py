@@ -518,7 +518,7 @@ class Status:
             sealed = path.read_bytes()
         except FileNotFoundError:
             try:
-                sealed = self.server.raw("GET", self._kept_at(info))
+                sealed = self.server.raw("GET", self._kept_at(info), most=info["groesse"])
             except LiChatError as error:
                 if error.status not in (404, 410):
                     raise

@@ -291,3 +291,29 @@ button.lichat-fedi-accept:hover { background-color: shade(@lc_fedi, 0.9); }
 .lichat-dark .lichat-problem { color: #ff8a80; }
 .lichat-masto-picture { padding: 0; border-radius: 18px; background-color: rgba(120, 120, 128, 0.2); color: @lc_quiet; font-weight: normal; }
 .lichat-fedi .lichat-send { background-color: @lc_fedi; color: #ffffff; }
+
+/* 04a000e4: an update on its way, over everything else */
+.lichat-update-card { padding: 14px 16px; border-radius: 18px; background-color: @lc_raised; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22); }
+.lichat-update-box { padding: 16px; }
+.lichat-update-command { background: alpha(currentColor, 0.08); border-radius: 8px; padding: 8px 10px; }
+
+/* ---------- a voice call (1ce3a760) ---------- */
+window.lichat-call { background: linear-gradient(#3a4256, #12151d); color: #ffffff; font-family: Inter, "Ubuntu Sans", sans-serif; font-size: 9.75pt; border-radius: 18px; }
+window.lichat-call headerbar { background: none; box-shadow: none; color: #ffffff; }
+.lichat-call-face { font-size: 27pt; }
+.lichat-call-name { font-size: 18pt; font-weight: 600; }
+.lichat-call-state { font-size: 12pt; color: rgba(255, 255, 255, 0.78); font-feature-settings: "tnum"; }
+.lichat-call-safe { font-size: 9pt; color: rgba(255, 255, 255, 0.78); margin-top: 2px; }
+.lichat-call-button { padding: 4px; border-radius: 14px; font-weight: 400; color: #ffffff; }
+.lichat-call-button:hover, .lichat-call-button:active { background: rgba(255, 255, 255, 0.08); }
+.lichat-call-round { min-width: 64px; min-height: 64px; border-radius: 999px; }
+.lichat-call-round.green { background-color: #34c759; }
+.lichat-call-round.red { background-color: #ff3b30; }
+.lichat-call-round.soft { background-color: rgba(255, 255, 255, 0.18); }
+.lichat-call-round.on { background-color: #ffffff; color: #12151d; }
+.lichat-call-pill { background: rgba(255, 255, 255, 0.18); color: #ffffff; border-radius: 999px; padding: 8px 18px; font-weight: 400; }
+.lichat-call-bar { background: #248a3d; color: #ffffff; border-radius: 0; min-height: 30px; padding: 0; font-weight: 600; font-feature-settings: "tnum"; }
+.lichat-call-line { font-size: 9pt; color: @lc_quiet; margin: 6px 0; }
+.lichat-call-line.missed { color: @lc_red; }
+.lichat-call-back { color: @lc_accent; font-size: 9pt; font-weight: 600; min-height: 24px; padding: 0 8px; }
+.lichat-call-who:focus-visible { outline: none; }

@@ -13,6 +13,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Voice calls (1ce3a760): the microphone goes on when one looks at something else meanwhile, it rings above the lock screen, and
+         the sound changes between ear, speaker and headphones. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Asks the person once (with an explanation) to exempt LiChat from Doze – else messages come late (Michelle Z6). -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Voice messages (card 9780f3a0) – asked only when the microphone is tapped. -->
@@ -102,6 +107,18 @@
                 <data android:scheme="sgnl" android:host="addstickers" />
             </intent-filter>
         </activity-alias>
+        <activity
+            android:name=".AnrufActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showOnLockScreen="true"
+            android:taskAffinity="${applicationId}.anruf"
+            android:configChanges="fontScale|density|uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden" />
+        <service
+            android:name=".AnrufDienst"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <service
             android:name=".LiChatService"
             android:exported="false"
@@ -116,6 +133,9 @@
         <!-- 9f07ed48: the installer's answer for LiUpdate (LiMaterial kern) -->
         <receiver
             android:name="li.aktualisierung.LiUpdateEmpfaenger"
+            android:exported="false" />
+        <receiver
+            android:name=".MitteilungEmpfaenger"
             android:exported="false" />
         <receiver
             android:name=".BootReceiver"

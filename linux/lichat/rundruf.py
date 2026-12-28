@@ -321,6 +321,7 @@ class Ruf:
         except ValueError:
             self.core = Kern(False)
             self.gone = {c: "Das Mikrofon hört schon zu." for c in self.carriers if "ton" in c.ways}
+        self.core.core.kennt(getattr(self.account, "calls_read", []))
         self.rest()
         for carrier in self.carriers:
             if carrier not in self.gone and opened == self.opened:
@@ -568,6 +569,8 @@ class Ruf:
         if self.core is None:
             return
         self.opened += 1
+        with self.core.lock:          # opened again while a call still goes on: it stands there once
+            self.account.calls_read = self.core.core.gelesen()
         self.core = None
         for carrier in self.carriers:
             carrier.stop()

@@ -1,0 +1,303 @@
+package io.github.veritasx1.lichat.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import uniffi.lichat_core.CoreException
+
+/*
+ * Voice calls between two people (1ce3a760): who rings, who answers, what stands in the history. The twin of linux/lichat/anrufe.py; the
+ * sound itself goes from device to device (WebRTC, ../Telefon.kt) and never comes through here.
+ *
+ * {"t": "anruf", "id", "was": "ruf", "art": "ton", "sdp", "ueber"?}   it rings; the description holds the key's fingerprint, but no address;
+ *                                                               [ueber]: the way into the relay of the caller's server, both use the same
+ * {"t": "anruf", "id", "was": "an", "wer", "sdp"}               taken; [wer]: which of the devices (16 hex)
+ * {"t": "anruf", "id", "was": "weg", "wer", "wege": [[mid, nr, text]]}   where I can be reached – only after it was taken
+ * {"t": "anruf", "id", "was": "ab" | "besetzt"}                 no
+ * {"t": "anruf", "id", "was": "ende", "dauer"}                  over
+ *
+ * All of it end-to-end like a message, only between two people, and none of it is kept as a message: the history gets one grey line. Who
+ * is called says nothing back unless it really rings there, so blocked, unknown, muted and switched off all look the same to the caller.
+ * A call holds 45 s, counted from when my server got it: a clock that is wrong on either side does not matter.
+ */
+
+/** s */
+const val CALL_RING = 45
+private const val TRIES = 3          // that often somebody rings in vain, then only the line in the history
+private const val TRIES_S = 600
+private const val SDP_MAX = 20_000
+private const val WAY_MAX = 1_000
+private const val WAYS_MAX = 40
+private val ID = Regex("[0-9a-f]{16}")
+private val CALL_KINDS = mapOf("ton" to "Sprachanruf")
+private val PRINT = Regex("^a=fingerprint:(.*)$")
+
+/** One way to a device: the part of the description it belongs to, its number, the text. */
+data class CallWay(val mid: String, val line: Int, val text: String)
+
+/** The way into a relay (TURN): „name:port“, until when with a random part, and the word that belongs to it. */
+data class CallRelay(val server: String, val name: String, val word: String) { internal fun json() = JSONObject().put("server", server).put("name", name).put("wort", word) }
+
+/** Only the usual ports: nobody sends me knocking elsewhere. */
+internal fun goodRelay(relay: Any?): CallRelay? {
+    val r = relay as? JSONObject ?: return null; fun part(key: String, form: String) = (r.opt(key) as? String)?.takeIf(Regex(form)::matches)
+    return CallRelay(part("server", "[A-Za-z0-9.-]{1,253}:(3478|443)") ?: return null, part("name", "[0-9]{1,12}:[0-9a-f]{1,32}") ?: return null, part("wort", "[A-Za-z0-9+/=]{1,64}") ?: return null)
+}
+
+/** This device's call. [state]: ruft | klingelt | an; [rest]: seconds it still rings. */
+data class CallNow(val id: String, val chat: String, val with: String, val out: Boolean, val state: String, val rest: Double)
+
+private fun sdpLines(sdp: String) = sdp.replace("\r\n", "\n").split("\n").filter { it.isNotEmpty() }
+
+/** The description before anybody has taken the call: nothing in it says where I am. */
+internal fun withoutAddresses(sdp: String): String = sdpLines(sdp).filter { !it.startsWith("a=candidate:") && !it.startsWith("a=end-of-candidates") }
+    .map { if (it.startsWith("c=") || it.startsWith("o=") || it.startsWith("a=rtcp:")) it.replace(Regex("IN IP[46] \\S+"), "IN IP4 0.0.0.0") else it }
+    .joinToString("\r\n", postfix = "\r\n")
+
+/** One key, and one the other side can check. */
+internal fun goodSdp(sdp: Any?): Boolean {
+    if (sdp !is String || sdp.length > SDP_MAX || !sdp.startsWith("v=0")) return false
+    val prints = sdpLines(sdp).mapNotNull { PRINT.find(it)?.groupValues?.get(1)?.trim()?.lowercase() }.toSet()
+    return prints.size == 1 && Regex("sha-256 ([0-9a-f]{2}:){31}[0-9a-f]{2}").matches(prints.single())
+}
+
+/** null: not one we take. */
+internal fun goodWays(ways: Any?): List<CallWay>? {
+    if (ways !is JSONArray || ways.length() !in 1..WAYS_MAX) return null
+    return (0 until ways.length()).map { i ->
+        val w = ways.opt(i) as? JSONArray ?: return null
+        val mid = w.opt(0) as? String; val line = w.opt(1) as? Int; val text = w.opt(2) as? String
+        if (w.length() != 3 || mid == null || mid.length > 32 || line == null || line !in 0..7 || text == null || text.length > WAY_MAX || '\n' in text || '\r' in text) return null
+        CallWay(mid, line, text)
+    }
+}
+
+fun callLasted(seconds: Long): String = if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%d:%02d".format(seconds / 60, seconds % 60)
+
+/** What the grey line says. „stand“: offen | an | ab | besetzt | gescheitert | fremd. */
+internal fun callLine(call: JSONObject, mine: Boolean): String {
+    val name = CALL_KINDS[call.optString("art")] ?: "Anruf"; val how = call.optString("stand")
+    return when {
+        how == "an" -> if (call.optLong("dauer") > 0) "$name, ${callLasted(call.getLong("dauer"))}" else name
+        how == "gescheitert" -> "$name, keine Verbindung"
+        mine -> "$name, " + when (how) { "ab" -> "abgelehnt"; "besetzt" -> "besetzt"; else -> "keine Antwort" }
+        how == "fremd" -> "Unbekannter Anrufer"
+        how == "ab" -> "Abgelehnter $name"
+        else -> "Verpasster $name"
+    }
+}
+
+fun missedCall(message: JSONObject, me: String): Boolean = message.optJSONObject("anruf")?.let { message.optString("from") != me && it.optString("stand") in setOf("offen", "besetzt", "fremd") } == true
+
+class Phone(private val a: Account) {
+    private class Call(val id: String, val chat: String, val with: String, val out: Boolean, var state: String, val until: Double, var sdp: String? = null, val relay: CallRelay? = null) {
+        var who: String? = null
+        var since: Double? = null
+    }
+    private var call: Call? = null
+    /** Another device of mine calls there. */
+    private var elsewhere: Pair<String, Double>? = null
+    private val vain = mutableMapOf<String, List<Double>>()
+    /** Calls that are over: a late packet does not bring them back. */
+    private val gone = ArrayDeque<String>()
+    /** Answers that go out after the fetch. */
+    private val owed = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, JSONObject>>()
+    internal var clock: () -> Double = { android.os.SystemClock.elapsedRealtime() / 1000.0 }
+    internal var newId: () -> String = { ByteArray(8).also { java.security.SecureRandom().nextBytes(it) }.hex() }
+    internal var send: (String, JSONObject) -> Boolean = { cid, what ->
+        // once more under its lock, so that nothing can come between
+        try { a.fleeting(cid, what.put("t", "anruf")) { what.optString("was") !in listOf("an", "weg") || call?.let(::sure) == true } } catch (e: LiChatException) { false } catch (e: CoreException) { false } catch (e: java.io.IOException) { false }
+    }
+    internal var knows: (String) -> Boolean = { cid -> a.known(cid) || lines(cid).any { it.optString("from") == a.username && it.has("anruf") } }
+
+    // ---------------------------------------------------------------------------------------- what the app does
+
+    /** Whom I can call in here, or null. */
+    fun partner(cid: String): String? = a.hints.partner(cid)
+
+    fun now(): CallNow? = synchronized(a.lock) {
+        val c = call ?: return null
+        if (c.state == "klingelt" && c.until <= clock()) { over(); return null }          // nobody took it: the line says so since it began
+        CallNow(c.id, c.chat, c.with, c.out, c.state, maxOf(0.0, c.until - clock()))
+    }
+
+    /** For a call I begin: the way into my server's relay, or null (none there, an older server, no net). */
+    fun relay(): CallRelay? = try { goodRelay(a.server.call("POST", "/v1/anrufe/weiterleitung", JSONObject())) } catch (_: LiChatException) { null } catch (_: java.io.IOException) { null }
+
+    /** Rings at the other side → the call's id. Addresses do not go along ([ways], once it is taken). */
+    fun call(cid: String, description: String, kind: String = "ton", relay: CallRelay? = null): String {
+        val sdp = withoutAddresses(description)
+        if (kind !in CALL_KINDS || !goodSdp(sdp)) throw LiChatException("Der Anruf ist nicht möglich")
+        val who = partner(cid) ?: throw LiChatException("Hier kannst du nicht anrufen")
+        if (now() != null) throw LiChatException("Du telefonierst gerade schon")
+        a.catchUp()
+        val c = synchronized(a.lock) {
+            if (call != null) throw LiChatException("Du telefonierst gerade schon")
+            Call(newId(), cid, who, true, "ruft", clock() + CALL_RING).also { call = it; line(cid, it.id, a.username, kind); a.save() }
+        }
+        if (!send(cid, JSONObject().put("id", c.id).put("was", "ruf").put("art", kind).put("sdp", sdp).apply { relay?.let { put("ueber", it.json()) } })) {
+            synchronized(a.lock) { if (call === c) over(); unline(cid, c.id); a.save() }
+            throw LiChatException("Keine Verbindung zum Server")
+        }
+        return c.id
+    }
+
+    /** The caller's description – to be read only once the call is taken. */
+    fun offer(id: String): String? = synchronized(a.lock) { call?.takeIf { it.id == id && !it.out }?.sdp }
+
+    /** The way into the caller's relay. */
+    fun offerRelay(id: String): CallRelay? = synchronized(a.lock) { call?.takeIf { it.id == id && !it.out }?.relay }
+
+    /** Taken here; my other devices stop ringing. false: too late. */
+    fun accept(id: String, description: String): Boolean {
+        val sdp = withoutAddresses(description)
+        if (!goodSdp(sdp)) return false
+        now()
+        var sure = false
+        val c = synchronized(a.lock) {
+            val c = call?.takeIf { it.id == id && it.state == "klingelt" } ?: return false
+            sure = sure(c); c.state = "an"; c.who = ByteArray(8).also { java.security.SecureRandom().nextBytes(it) }.hex()
+            mark(c.chat, id, "an"); vain.remove(c.with); a.save(); c
+        }
+        if (sure && send(c.chat, JSONObject().put("id", id).put("was", "an").put("wer", c.who).put("sdp", sdp))) return true
+        end(id, failed = true); return false
+    }
+
+    fun decline(id: String): Boolean {
+        val c = synchronized(a.lock) {
+            val c = call?.takeIf { it.id == id && it.state == "klingelt" } ?: return false
+            mark(c.chat, id, "ab"); over(); a.save(); c
+        }
+        return send(c.chat, JSONObject().put("id", id).put("was", "ab"))
+    }
+
+    /** Where I can be reached. Nothing goes out before the call was taken. */
+    fun ways(id: String, ways: List<CallWay>): Boolean {
+        val list = JSONArray(ways.map { JSONArray().put(it.mid).put(it.line).put(it.text) })
+        val c = synchronized(a.lock) { call?.takeIf { it.id == id && it.state == "an" && goodWays(list) != null } } ?: return false
+        if (!sure(c)) { end(id, failed = true); return false }
+        return send(c.chat, JSONObject().put("id", id).put("was", "weg").put("wer", c.who).put("wege", list))
+    }
+
+    /** From here on we hear each other: the time counts. */
+    fun connected(id: String) = synchronized(a.lock) { call?.takeIf { it.id == id && it.since == null }?.let { it.since = clock() }; Unit }
+
+    /** Seconds we have been talking. */
+    fun lasts(id: String): Long? = synchronized(a.lock) { call?.takeIf { it.id == id && it.since != null }?.let(::seconds) }
+
+    /** Hung up, given up, or [failed]: no connection between the two. */
+    fun end(id: String, failed: Boolean = false): Boolean {
+        val (c, long) = synchronized(a.lock) {
+            val c = call?.takeIf { it.id == id } ?: return false
+            val long = seconds(c)
+            if (c.state == "an") mark(c.chat, id, if (failed && c.since == null) "gescheitert" else "an", long)
+            over(); a.save(); c to long
+        }
+        return send(c.chat, JSONObject().put("id", id).put("was", "ende").put("dauer", long))
+    }
+
+    // ---------------------------------------------------------------------------------------- inside
+
+    private fun seconds(c: Call): Long = c.since?.let { maxOf(0L, (clock() - it).toLong()) } ?: 0L
+    /** Still the two of us, and no device nobody confirmed: one that came while it rang would learn where I am (Michelle 28.12.). */
+    private fun sure(c: Call): Boolean = synchronized(a.lock) { partner(c.chat) == c.with && !a.chat(c.chat).has("ungefragt") }
+    private fun over() { call?.let { forget(it.id) }; call = null }
+    private fun forget(id: String) { gone.addLast(id); while (gone.size > 50) gone.removeFirst() }
+
+    /** After a fetch: what is owed to a caller. */
+    internal fun answer() { while (true) { val (cid, what) = owed.poll() ?: return; send(cid, what) } }
+
+    private fun messages(cid: String) = a.chat(cid).getJSONArray("messages")
+    private fun lines(cid: String) = messages(cid).let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
+    private fun find(cid: String, id: String) = lines(cid).takeLast(200).lastOrNull { it.optJSONObject("anruf")?.optString("id") == id }
+
+    private fun line(cid: String, id: String, who: String, kind: String, how: String = "offen") {
+        val what = JSONObject().put("id", id).put("art", kind).put("stand", how)
+        // the number only for „gelesen bis hierher“: findMessage leaves it out, so nobody edits, answers or takes back this line
+        messages(cid).put(JSONObject().put("from", who).put("system", true).put("at", System.currentTimeMillis() / 1000).put("mid", id).put("anruf", what).put("text", callLine(what, who == a.username)))
+    }
+
+    private fun mark(cid: String, id: String, how: String, seconds: Long = 0) {
+        val l = find(cid, id) ?: return; val what = l.getJSONObject("anruf").put("stand", how)
+        if (seconds > 0) what.put("dauer", seconds)
+        l.put("text", callLine(what, l.optString("from") == a.username))
+    }
+
+    private fun unline(cid: String, id: String) { val m = messages(cid); (m.length() - 1 downTo 0).firstOrNull { m.getJSONObject(it).optJSONObject("anruf")?.optString("id") == id }?.let { m.remove(it) } }
+
+    /** Under the lock; [age]: seconds since my server got it. News.text: klingelt | kreuz | verpasst | an | weg | ab | besetzt | ende |
+     *  woanders; attachment: id and what belongs to it; silent: no notification. */
+    internal fun heard(cid: String, sender: String, data: JSONObject, age: Double): List<News> {
+        val id = (data.opt("id") as? String)?.takeIf(ID::matches) ?: return emptyList(); val what = data.opt("was") as? String
+        if (isFediId(cid)) return emptyList()
+        val me = sender == a.username; val c = call?.takeIf { it.id == id && it.chat == cid }
+        fun news(how: String, silent: Boolean = true, more: JSONObject.() -> Unit = {}) = listOf(News(cid, News.Kind.Call, from = sender, text = how, attachment = JSONObject().put("id", id).apply(more), silent = silent))
+        if (what == "ruf") return rings(cid, id, sender, data, maxOf(0.0, age), ::news)
+        if (!me && sender != a.hints.partner(cid)) return emptyList()
+        when (what) {
+            "an" -> {
+                val who = (data.opt("wer") as? String)?.takeIf(ID::matches) ?: return emptyList()
+                if (me) {
+                    if (c?.state == "klingelt") { mark(cid, id, "an"); over(); return news("woanders") }          // another device of mine took it
+                    if (c == null) mark(cid, id, "an")
+                    return emptyList()
+                }
+                if (c == null) { if (find(cid, id)?.optString("from") == a.username && id !in gone) mark(cid, id, "an"); return emptyList() }          // another device of mine called
+                if (!c.out || c.state != "ruft") return emptyList()          // a second device of theirs was slower: [ways] tells it
+                if (c.until <= clock() || !goodSdp(data.opt("sdp"))) {
+                    mark(cid, id, "gescheitert"); over(); owed.add(cid to JSONObject().put("id", id).put("was", "ende").put("dauer", 0)); return news("ende")
+                }
+                c.state = "an"; c.who = who; mark(cid, id, "an"); return news("an") { put("sdp", data.getString("sdp")) }
+            }
+            "weg" -> {
+                if (me || c == null || c.state != "an" || goodWays(data.opt("wege")) == null) return emptyList()
+                if (data.opt("wer") != c.who) { if (c.out) return emptyList(); over(); return news("woanders") }          // two of my devices took it, the other one was first
+                return news("weg") { put("wege", data.getJSONArray("wege")) }
+            }
+            "ab", "besetzt" -> {
+                if (me) {
+                    if (what == "ab" && c?.state == "klingelt") { mark(cid, id, "ab"); over(); return news("woanders") }
+                    if (what == "ab" && c == null) mark(cid, id, "ab")
+                    return emptyList()
+                }
+                val l = find(cid, id)
+                if (l == null || l.optString("from") != a.username || l.getJSONObject("anruf").optString("stand") != "offen" || c != null && c.state != "ruft") return emptyList()
+                mark(cid, id, what); if (c == null) return emptyList()
+                over(); return news(what)
+            }
+            "ende" -> {
+                val long = ((data.opt("dauer") as? Number)?.toLong() ?: 0L).coerceIn(0L, 7L * 86400)
+                if (me || c == null) {
+                    val l = find(cid, id)?.getJSONObject("anruf")
+                    if (c == null && l != null && l.optString("stand") == "an" && !l.has("dauer")) mark(cid, id, "an", long)          // on another device of mine
+                    if (me && elsewhere?.first == cid) elsewhere = null
+                    return emptyList()
+                }
+                if (c.state == "an") mark(cid, id, "an", seconds(c)) else if (c.out) return emptyList()          // not theirs to end before they took it
+                over(); return news("ende")
+            }
+        }
+        return emptyList()
+    }
+
+    private fun rings(cid: String, id: String, sender: String, data: JSONObject, age: Double, news: (String, Boolean, JSONObject.() -> Unit) -> List<News>): List<News> {
+        val kind = data.opt("art") as? String; val now = clock(); val rest = CALL_RING - age
+        if (find(cid, id) != null || id in gone || kind !in CALL_KINDS || !goodSdp(data.opt("sdp"))) return emptyList()
+        if (sender == a.username) {
+            line(cid, id, sender, kind!!); elsewhere = if (rest > 0) cid to now + rest else null          // called on another device of mine
+            return listOf(News(null, News.Kind.Settings))
+        }
+        if (a.hints.partner(cid) != sender) return emptyList()
+        var crossed = false
+        call?.takeIf { rest > 0 && it.chat == cid && it.out && it.state == "ruft" }?.let { mine ->
+            if (mine.id < id) { forget(id); return emptyList() }          // both at once: the smaller one goes on, the other side takes it
+            unline(cid, mine.id); over(); crossed = true
+        }
+        if (rest > 0 && elsewhere?.let { it.first == cid && it.second > now } == true) return emptyList()          // my other device has just called there: the two find each other
+        val known = crossed || knows(cid); line(cid, id, sender, kind!!, if (known) "offen" else "fremd")
+        val muted = a.chat(cid).optBoolean("stumm"); val before = vain[sender].orEmpty().filter { now - it < TRIES_S }; vain[sender] = (before + now).takeLast(TRIES)
+        if (!crossed && (rest <= 0 || !known || muted || before.size >= TRIES)) return news("verpasst", !(known && !muted && before.size < TRIES)) {}
+        if (call != null) { owed.add(cid to JSONObject().put("id", id).put("was", "besetzt")); return news("verpasst", false) {} }
+        call = Call(id, cid, sender, false, "klingelt", now + rest, data.getString("sdp"), goodRelay(data.opt("ueber")))
+        return news(if (crossed) "kreuz" else "klingelt", false) {}
+    }
+}

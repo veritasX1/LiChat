@@ -13,7 +13,9 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import io.github.veritasx1.lichat.core.Account
@@ -140,6 +142,7 @@ object Notifications {
     const val SERVICE_ID = 1
 
     fun channels(context: Context) {
+        AnrufDienst.channel(context)
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(MESSAGES, "Nachrichten", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Neue Nachrichten in deinen Gesprächen"
@@ -184,6 +187,8 @@ object Notifications {
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(open(context, chat))
+        if (net == null) MitteilungEmpfaenger.actions(context, chat, named = preview).forEach { builder.addAction(it) }
+        if (Build.VERSION.SDK_INT >= 29) builder.setAllowSystemGeneratedContextualActions(false)
         if (net != null) builder.setSubText(net)          // on the lock screen and without the preview, too
         if (preview) {
             val style = Notification.MessagingStyle(android.app.Person.Builder().setName("Ich").build())
@@ -194,14 +199,35 @@ object Notifications {
             // Without preview only „Neue Nachricht“ (Michelle S4) – the title says nothing either.
             builder.setContentTitle(appName(context)).setContentText(if (list.size > 1) "${list.size} neue Nachrichten" else text)
         }
-        context.getSystemService(NotificationManager::class.java).notify(chat.hashCode(), builder.build())
+        val built = builder.build(); synchronized(lines) { shownLast[chat] = built }
+        context.getSystemService(NotificationManager::class.java).notify(chat.hashCode(), built)
+    }
+
+    private val shownLast = mutableMapOf<String, Notification>()
+    /** An empty answer: Android waits until the notification comes anew. */
+    internal fun again(context: Context, chat: String) { synchronized(lines) { shownLast[chat] }?.let { it.flags = it.flags or Notification.FLAG_ONLY_ALERT_ONCE; context.getSystemService(NotificationManager::class.java).notify(chat.hashCode(), it) } }
+
+    /** Just answered, until it goes by itself: the service sees the conversation read and would take it away too early. */
+    private val answering = mutableMapOf<String, Notification>()
+
+    /** Answered in the notification: taken away right then, Android would keep it standing until somebody wipes it off. So it comes once more, and
+     *  goes a moment later – unless something new has arrived. */
+    internal fun answered(context: Context, chat: String) {
+        val old = synchronized(lines) { lines.remove(chat); shownLast[chat]?.also { answering[chat] = it } } ?: return cancel(context, chat, failed = false)
+        again(context, chat)
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (synchronized(lines) { answering.remove(chat, old); shownLast[chat] === old }) cancel(context, chat, failed = false)
+        }, 1_000)
     }
 
     /** The conversation was read (here or on another of my devices): its notification goes. */
-    fun cancel(context: Context, chat: String) {
-        synchronized(lines) { lines.remove(chat) }
+    fun cancel(context: Context, chat: String, failed: Boolean = true) {
+        if (synchronized(lines) { answering[chat].let { it != null && it === shownLast[chat] } }) return
+        synchronized(lines) { lines.remove(chat); shownLast.remove(chat) }
         context.getSystemService(NotificationManager::class.java).cancel(chat.hashCode())
         cancelHint(context, chat)
+        if (failed) MitteilungEmpfaenger.cancelFailed(context, chat)
+        AnrufDienst.cancelMissed(context, chat)
     }
 
     /** „Max sendet mit Tönen“ (d013c546): beside the messages of that conversation; it goes by itself when it would no longer be true. */
@@ -214,7 +240,7 @@ object Notifications {
     }
     fun cancelHint(context: Context, chat: String) = context.getSystemService(NotificationManager::class.java).cancel("hinweis", chat.hashCode())
 
-    private fun open(context: Context, chat: String?): PendingIntent =
+    internal fun open(context: Context, chat: String?): PendingIntent =
         PendingIntent.getActivity(context, chat?.hashCode() ?: 0,
             Intent(context, MainActivity::class.java).putExtra("gespraech", chat).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -380,6 +406,9 @@ class LiChatService : Service() {
                 val now = account.hints.now(item.chat)          // begun and over may have come together
                 if (now == null) Notifications.cancelHint(this, item.chat)
                 else if (!item.silent && account.soundOn && !(Hub.visible && Hub.openChat == item.chat) && Settings.notifying(this)) Notifications.hint(this, item.chat, account.display(now.from), now.way, now.rest)
+            }
+            if (item.kind == News.Kind.Call && item.chat != null) {          // 1ce3a760
+                if (item.text == "verpasst") { if (!item.silent) AnrufDienst.missed(this, item.chat, account.display(item.from)) } else Telefon.heard(this, account, item)
             }
             if (item.kind != News.Kind.Text || item.from == account.username) continue
             if (Hub.visible && Hub.openChat == item.chat) continue

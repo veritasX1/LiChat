@@ -251,9 +251,13 @@ def reachable(widget):
     return widget.get_focusable()
 
 
-def menu_key(widget, show):
-    """What a right click opens, from the keyboard too: the menu key or Shift+F10 while [widget] or something in it has the focus."""
+def menu_key(widget, show, delete=None):
+    """What a right click opens, from the keyboard too: the menu key or Shift+F10 while [widget] or something in it has the focus.
+    [delete]: what Entf does there."""
     def pressed(controller, key, _code, state):
+        if delete and key in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete) and not state & Gtk.accelerator_get_default_mod_mask():
+            delete()
+            return True
         if key != Gdk.KEY_Menu and not (key == Gdk.KEY_F10 and state & Gdk.ModifierType.SHIFT_MASK):
             return False
         show(controller)
