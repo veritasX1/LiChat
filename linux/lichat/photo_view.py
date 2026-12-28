@@ -107,8 +107,8 @@ class PhotoUI:
         self.staged_keeper.do(klartext.tidy)
         self.fill_staged()
 
-    def stage_paths(self, paths, as_file=False):
-        """Photos from the file chooser, dropped or pasted as files."""
+    def stage_paths(self, paths, as_file=False, cid=None):
+        """Photos from the file chooser, dropped or pasted as files. [cid]: as in stage_after."""
         def read():
             found, problem = [], None
             for path in paths:
@@ -121,15 +121,18 @@ class PhotoUI:
                 except OSError:
                     problem = problem or f"{path.name} lässt sich nicht lesen"
             return found, problem
-        self.stage_after(read)
+        self.stage_after(read, cid)
 
-    def stage_after(self, read):
-        """[read] works beside the window (a large HEIC takes a moment); the photos land where they were meant to."""
-        cid = self.current
-        if cid is None or self.composing:
-            self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
-            return
-        self.leave_sound()              # photos go over the network
+    def stage_after(self, read, cid=None):
+        """[read] works beside the window (a large HEIC takes a moment); the photos land where they were meant to. [cid]: whatever
+        opened a dialog says for which conversation – „Antworten“ in a notification may have opened another one meanwhile (f134)."""
+        if cid is None:
+            if self.current is None or self.composing:
+                self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
+                return
+            cid = self.current
+        if cid == self.current:
+            self.leave_sound()              # photos go over the network
 
         def done(result, error):
             found, problem = result or ([], None)
@@ -146,6 +149,7 @@ class PhotoUI:
                 account = self.account
                 self.staged_keeper.do(lambda: account.set_draft_photos(cid, (account.draft_photos(cid) + [f.kept() for f in found])[:ALBUM_MAX]),
                                      lambda *_: self.fill_list())
+                self.show_info(f"{'Das Foto wartet' if len(found) == 1 else 'Die Fotos warten'} im Gespräch „{account.title(cid)}“.", 10)
             if error or problem:
                 self.show_notice(error or problem)
         from .app import Worker
@@ -213,7 +217,7 @@ class PhotoUI:
 
     def photo_options(self, index):
         """A waiting photo: mark it up, one-time view, pixelate – like the sheet on the phone."""
-        item = self.staged[index]
+        item, cid = self.staged[index], self.staged_for
         dialog = Adw.AlertDialog(heading="Foto")
         options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         try:
@@ -228,7 +232,7 @@ class PhotoUI:
             """The switches into the waiting photo – once, also when „Markieren“ closes the sheet."""
             chosen = replace(now[0], once=once.get_active(), secret=secret.get_active())
             if chosen != now[0]:
-                self.swap_staged(now[0], chosen)
+                self.swap_staged(now[0], chosen, cid)
                 now[0] = chosen
             return now[0]
         edit = Gtk.Button(label="Markieren und zuschneiden …", visible=item.mime != "image/gif")
@@ -249,20 +253,35 @@ class PhotoUI:
         dialog.present(self)
         return dialog
 
-    def swap_staged(self, old, new):
-        at = next((i for i, s in enumerate(self.staged) if s is old), None)
-        if at is not None:
-            self.set_staged(self.staged[:at] + [new] + self.staged[at + 1:])
+    def swap_staged(self, old, new, cid):
+        """[cid]: where the photo waits. With another conversation open by now it is changed there – what somebody blacked out or made a
+        one-time view must never be lost without a word."""
+        if self.staged_for == cid:
+            at = next((i for i, s in enumerate(self.staged) if s is old), None)
+            if at is None:                  # been away and back: read anew, equal but not the same
+                at = next((i for i, s in enumerate(self.staged) if s == old), None)
+            if at is not None:
+                self.set_staged(self.staged[:at] + [new] + self.staged[at + 1:])
+            return
+        account = self.account
+
+        def job():
+            photos = account.draft_photos(cid) if cid in account.chats else []
+            if old.kept() in photos:
+                photos[photos.index(old.kept())] = new.kept()
+                account.set_draft_photos(cid, photos)
+        self.staged_keeper.do(job)
 
     def mark_up(self, item):
         """The photo opens for marking once it is read – beside the window, a large one takes a moment."""
         from .app import Worker
+        cid = self.staged_for
 
         def opened(drawing, error):
             if drawing is None:
                 self.show_notice(error)
             elif any(s is item for s in self.staged):
-                self.markup = MarkupWindow(self, drawing, lambda made: self.swap_staged(item, made),
+                self.markup = MarkupWindow(self, drawing, lambda made: self.swap_staged(item, made, cid),
                                            lambda data: replace(item, data=data, name=Path(item.name).stem + ".jpg", mime="image/jpeg", marked=True).ready())
                 self.markup.present()
         Worker.wait(lambda: bilder.Drawing.of(item.data), opened)
@@ -305,9 +324,9 @@ class PhotoUI:
 
     # -------------------------------------------------------------------------- dropped and pasted
 
-    def take_picture(self, texture):
+    def take_picture(self, texture, cid=None):
         """A picture itself, not a file: copied in a browser, a screenshot, dragged out of a web page."""
-        self.stage_after(lambda: ([take_in(bytes(texture.save_to_png_bytes().get_data()), "Foto.png")], None))
+        self.stage_after(lambda: ([take_in(bytes(texture.save_to_png_bytes().get_data()), "Foto.png")], None), cid)
 
     # -------------------------------------------------------------------------- looking at them
 

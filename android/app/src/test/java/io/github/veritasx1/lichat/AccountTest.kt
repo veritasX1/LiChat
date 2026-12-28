@@ -870,6 +870,27 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertFalse(theirs.optBoolean("angehoert"))
     }
 
+    /** 28.12.: whatever recorded it, what arrives says nothing about the phone or the time – for every kind that is an MP4. */
+    @Test
+    fun recordingsSayNothingAboutThePhone() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd")); bernd.fetch()
+        val file = File(root, "aufnahme.m4a")
+        ProcessBuilder("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac", "-metadata", "com.android.model=moto g84 5G",
+            "-metadata", "com.android.manufacturer=motorola", "-metadata", "creation_time=2026-12-28T06:21:30Z", "-movflags", "+use_metadata_tags", file.absolutePath).start().waitFor()
+        val raw = file.readBytes()
+        assertTrue(String(raw, Charsets.ISO_8859_1).contains("motorola"))
+        for ((mime, kind) in listOf("audio/mp4" to "sprache", "audio/mp4" to "datei", "video/mp4" to "video", "video/mp4" to "datei")) {
+            erika.sendAttachment(cid, raw, "x", mime, kind, 1.0)
+            bernd.fetch()
+            val got = bernd.openAttachment(bernd.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getJSONObject("anhang"))
+            val text = String(got, Charsets.ISO_8859_1)
+            assertFalse("$kind: Modell", text.contains("moto"))
+            for (type in listOf("mvhd", "tkhd", "mdhd")) assertEquals("$kind: $type", 0L, java.nio.ByteBuffer.wrap(got, text.indexOf(type) + 8, 8).long)
+        }
+        assertThrows(LiChatException::class.java) { erika.sendAttachment(cid, raw.copyOf(raw.size - 9), "x", "audio/mp4", "sprache", 1.0) }     // broken: rather not at all
+    }
+
     /** Olaf 10.10.: invite by QR code – the code brings server and invitation, the new person only chooses a name and lands
      *  in the conversation with whoever invited them. Both link forms are read. */
     @Test

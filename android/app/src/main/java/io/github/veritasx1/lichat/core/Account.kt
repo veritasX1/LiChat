@@ -2533,7 +2533,10 @@ class Account(val folder: File, private val key: ByteArray) {
             return sendPlain(cid, clean, Sticker.fileName(cleanMime, Sticker.id(clean)), cleanMime, kind, changed = changed,
                 forwarded = forwarded, pack = pack, effect = effect)
         }
-        return sendPlain(cid, data, name, mime, kind, durationS, preview, once, secret, caption, album, defer,
+        // Whoever made it – recorder, camera, another app – may have put the phone's model and the time into it (28.12.): out here, for all.
+        val clean = if (mime != "audio/mp4" && mime != "video/mp4") data else try { Mp4.withoutMetadata(data) }
+            catch (_: RuntimeException) { throw LiChatException("${if (kind == "video") "Das Video" else "Die Aufnahme"} lässt sich nicht ohne Zusatzdaten verschicken") }
+        return sendPlain(cid, clean, name, mime, kind, durationS, preview, once, secret, caption, album, defer,
             wave, changed, forwarded, null)
     }
 

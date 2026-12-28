@@ -734,10 +734,10 @@ class StickerUI:
         if button is not None and button.get_root() is not None and self.current is not None:
             self.sticker_drawer(button, page)
 
-    def send_sticker(self, sid):
+    def send_sticker(self, sid, cid=None):
         if self.sticker_drawer_popover is not None:
             self.sticker_drawer_popover.popdown()
-        account, cid = self.account, self.current
+        account, cid = self.account, cid or self.current
         if cid is None:
             self.show_notice("Erst das Gespräch beginnen, dann einen Sticker schicken.")
             return
@@ -1099,7 +1099,7 @@ class StickerUI:
         return True
 
     def on_paste(self, view):
-        clipboard = view.get_clipboard()
+        clipboard, cid = view.get_clipboard(), self.current            # the other program may take its time: it stays with this conversation
         formats = clipboard.get_formats()
         if self.fedi_here() and (formats.contain_gtype(Gdk.FileList) or formats.contain_gtype(Gdk.Texture) and not formats.contain_gtype(GObject.TYPE_STRING)):
             view.stop_emission_by_name("paste-clipboard")
@@ -1118,7 +1118,7 @@ class StickerUI:
                     if texture is None:
                         self.show_notice("Dieses Bild lässt sich nicht einfügen")
                     else:
-                        self.take_picture(texture)
+                        self.take_picture(texture, cid)
                 clipboard.read_texture_async(None, picture)
             return              # text: as always
         view.stop_emission_by_name("paste-clipboard")
@@ -1130,12 +1130,13 @@ class StickerUI:
                 return
             paths = [Path(f.get_path()) for f in files.get_files() if f.get_path()]
             if paths:
-                self.take_files(paths)
+                self.take_files(paths, cid)
         clipboard.read_value_async(Gdk.FileList, GLib.PRIORITY_DEFAULT, None, read)
 
-    def take_files(self, paths):
+    def take_files(self, paths, cid=None):
         """A .wastickers → the import preview; a TGS/WebM/animated WebP → „Als Sticker senden?“; the rest as before."""
-        if self.current is None:
+        cid = cid or self.current
+        if cid is None:
             self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
             return
         plain = []
@@ -1148,18 +1149,20 @@ class StickerUI:
             if kind == "paket":
                 self.import_files([path])
             elif kind == "sticker":
-                self.ask_as_sticker(path, head)
+                self.ask_as_sticker(path, head, cid)
             else:
                 plain.append(path)
         if plain:
             photos = [p for p in plain if is_photo(p)]
             for path in plain:
                 if path not in photos:
-                    self.send_attachment(path)
+                    self.send_attachment(path, cid=cid)
             if photos:
-                self.stage_paths(photos)
+                self.stage_paths(photos, cid=cid)
 
-    def ask_as_sticker(self, path, data):
+    def ask_as_sticker(self, path, data, cid=None):
+        """[cid]: another conversation may be open by the time of the answer."""
+        cid = cid or self.current
         dialog = Adw.AlertDialog(heading="Als Sticker senden?",
                                  body=f"{path.name} – als Sticker ohne Blase und ohne Metadaten, oder als Datei.")
         dialog.add_response("abbrechen", "Abbrechen")
@@ -1171,14 +1174,14 @@ class StickerUI:
 
         def answered(_d, answer):
             if answer == "datei":
-                self.send_attachment(path)
+                self.send_attachment(path, cid=cid)
             elif answer == "sticker":
                 try:
                     sid = self.account.stickers.add_own(data)        # an own sticker: into „Zuletzt“ like one from a photo
                 except core.StickerError as error:
                     self.show_notice(str(error))
                     return
-                self.send_sticker(sid)
+                self.send_sticker(sid, cid)
         dialog.connect("response", answered)
         dialog.present(self)
         self.as_sticker_dialog = dialog          # for the GUI test

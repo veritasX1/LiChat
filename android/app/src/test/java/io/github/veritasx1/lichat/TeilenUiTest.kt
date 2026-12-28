@@ -33,7 +33,7 @@ import java.nio.file.Files
 /** Another app's photos, like the gallery hands them over. */
 class Galerie : ContentProvider() {
     override fun onCreate() = true
-    override fun getType(uri: Uri) = "image/jpeg"
+    override fun getType(uri: Uri) = if (uri.lastPathSegment == "brief") "application/pdf" else "image/jpeg"
     override fun query(uri: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
     override fun insert(uri: Uri, values: ContentValues?) = null
     override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
@@ -54,6 +54,7 @@ class TeilenUiTest {
     private lateinit var server: Process
     private lateinit var max: Account
     private lateinit var cid: String
+    private lateinit var other: String
     private var activity: ActivityController<MainActivity>? = null
 
     @Before
@@ -71,7 +72,7 @@ class Q(WSGIRequestHandler):
     def log_message(self, *a): pass
 app = create_app("${File(root, "server").absolutePath}")
 httpd = make_server("127.0.0.1", 0, app, server_class=T, handler_class=Q)
-print(httpd.server_port, *[app.store.create_invite() for _ in range(2)], flush=True)
+print(httpd.server_port, *[app.store.create_invite() for _ in range(3)], flush=True)
 httpd.serve_forever()
 """).redirectErrorStream(true).start()
         val first = server.inputStream.bufferedReader().readLine().split(" ")
@@ -79,6 +80,8 @@ httpd.serve_forever()
         person("erika", first[1])
         max = person("max", first[2])
         cid = max.start(listOf("erika"))
+        person("paul", first[3])
+        other = max.start(listOf("paul"))
         val bitmap = android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7FB8D8.toInt()) }
         Galerie.photo = File(root, "foto.jpg").apply { outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } }
         Robolectric.setupContentProvider(Galerie::class.java, "org.example.galerie")
@@ -150,6 +153,46 @@ httpd.serve_forever()
         until("der Hinweis") { texts("Höchstens 10 Fotos auf einmal. Die übrigen bitte danach teilen.") == 1 }
         until("zehn im Entwurf") { max.draftPhotos(cid).size == 10 }
         assertEquals(10, max.draftPhotos(cid).size)
+    }
+
+    private fun plus(entry: String) {
+        until("das Plus") { compose.onAllNodesWithContentDescription("Anhang").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithContentDescription("Anhang")[0].performClick()
+        until(entry) { texts(entry) == 1 }
+        compose.onAllNodesWithText(entry)[0].performClick()
+    }
+
+    /** 28.12.: picked for Erika, meanwhile a notification led to Paul – it stays Erika's. */
+    @Test
+    fun pickedForOneNeverGoesToAnother() {
+        open(Intent(app, MainActivity::class.java))
+        val shadow = Shadows.shadowOf(activity!!.get())
+        fun show(chat: String) { activity!!.newIntent(Intent(app, MainActivity::class.java).putExtra("gespraech", chat)); until("Gespräch") { Hub.openChat == chat } }
+        fun files(chat: String) = max.chat(chat).getJSONArray("messages").let { a -> (0 until a.length()).count { a.getJSONObject(it).has("anhang") } }
+        fun asked(): Intent { until("die Auswahl") { shadow.peekNextStartedActivityForResult() != null }; return shadow.nextStartedActivityForResult.intent }
+        while (shadow.nextStartedActivityForResult != null) { }
+
+        show(cid); plus("Dateien")
+        val file = asked()
+        show(other)
+        shadow.receiveResult(file, android.app.Activity.RESULT_OK, Intent().setData(Uri.parse("content://org.example.galerie/brief")))
+        until("die Datei bei Erika") { files(cid) == 1 }
+        assertEquals(0, files(other))
+
+        show(cid); plus("Fotos")
+        val photo = asked()
+        show(other)
+        shadow.receiveResult(photo, android.app.Activity.RESULT_OK, Intent().setData(Uri.parse("content://org.example.galerie/1")))
+        until("das Foto in Erikas Entwurf") { max.draftPhotos(cid).size == 1 }
+        assertEquals(0, photos()); assertEquals(0, max.draftPhotos(other).size)
+        show(cid)
+        until("das Foto im Eingabefeld") { photos() == 1 }
+
+        // the menu opened for Erika does not stay open over Paul's conversation
+        compose.onAllNodesWithContentDescription("Anhang")[0].performClick()
+        until("das Menü") { texts("Dateien") == 1 }
+        show(other)
+        until("das Menü zu") { texts("Dateien") == 0 }
     }
 
     /** f076, the whole way: ⊕, „Umfrage“, given up, once more, sent and chosen. */

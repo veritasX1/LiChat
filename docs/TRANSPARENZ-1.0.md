@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.59) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.60) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
@@ -51,7 +51,7 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 - Android braucht zum Senden, Weiterleiten und Öffnen von Dateien kurz unverschlüsselte Kopien. Sie liegen nur in LiChats eigenem Speicher und werden danach gelöscht, nach einem Absturz beim nächsten Start. Dateien, die du in einer anderen App geöffnet hast, bleiben dort, bis du LiChat das nächste Mal startest.
 - Ubuntu legt Fotos (HEIC), Videos, Aufnahmen und Tondateien beim Verarbeiten sowie zum Ansehen geöffnete Dateien kurz unverschlüsselt in einem Ordner ab, den nur du lesen kannst. Er liegt im Arbeitsspeicher und verschwindet spätestens beim Abmelden. Reicht der Platz dort nicht, etwa bei großen Videos, nimmt LiChat seinen eigenen Datenordner auf der Festplatte. Zwischenkopien löscht LiChat nach Gebrauch. Geöffnete Dateien und was nach einem Absturz liegen bleibt, löscht es beim nächsten Start.
 - Keine Sicherung in eine Cloud (Android-Backup ist ausgeschaltet).
-- Beim Senden entfernt LiChat aus Fotos die Ortsangabe, Kameradaten und Zeitstempel (EXIF). Auch aus Videos, Sprachnachrichten und GIFs werden Zusatzdaten entfernt.
+- Beim Senden entfernt LiChat aus Fotos die Ortsangabe, Kameradaten und Zeitstempel (EXIF). Auch aus Videos, Sprachnachrichten und GIFs werden Zusatzdaten entfernt. Bis 1.0.59 galt das für in LiChat aufgenommene Sprachnachrichten von Android nicht: Darin standen Hersteller, Modell, Android-Version und Aufnahmezeit. Lesen konnten das nur die Empfänger.
 - Entwürfe bleiben nur auf diesem Gerät.
 
 ## Was der Server sieht und speichert

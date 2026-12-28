@@ -4,11 +4,12 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 
 /** MP4 without metadata (Michelle 9780f3a0): MediaMuxer writes the phone's maker, model and Android version into
- *  moov/udta and moov/meta by itself. Every „udta“ and „meta“ box inside moov and its tracks is dropped; when moov lies
- *  before mdat, the chunk offsets (stco/co64) move by what was cut. Samples, timing and rotation stay as they are. */
+ *  moov/udta and moov/meta by itself, and the time of recording into every header. Every „udta“ and „meta“ box inside moov and its tracks is dropped; when moov lies
+ *  before mdat, the chunk offsets (stco/co64) move by what was cut. The times become 0 („unknown“). Samples, timing and rotation stay as they are. */
 object Mp4 {
     private val CONTAINERS = setOf("moov", "trak", "mdia", "minf", "stbl", "edts", "dinf")
     private val DROP = setOf("udta", "meta")
+    private val TIMED = setOf("mvhd", "tkhd", "mdhd")
 
     private class Box(val type: String, val start: Int, val size: Int, val header: Int)
 
@@ -60,9 +61,9 @@ object Mp4 {
                     f.seek(at); f.readFully(moov)
                     val cleaned = rewrite(moov, boxes(moov, 0, moov.size).first())
                     val left = moov.size - cleaned.size
+                    f.seek(at); f.write(cleaned)          // the times are gone even when nothing was cut
                     if (left > 0) {
                         // every box dropped was at least 8 bytes long: the rest is a box of its own, „free“ and all zeros
-                        f.seek(at); f.write(cleaned)
                         f.write(ByteBuffer.allocate(left).putInt(left).put("free".toByteArray(Charsets.ISO_8859_1)).array())
                     }
                 }
@@ -73,7 +74,10 @@ object Mp4 {
 
     /** A container box without its udta/meta children (recursively); other boxes are copied byte for byte. */
     private fun rewrite(data: ByteArray, box: Box): ByteArray {
-        if (box.type !in CONTAINERS) return data.copyOfRange(box.start, box.start + box.size)
+        if (box.type !in CONTAINERS) return data.copyOfRange(box.start, box.start + box.size).also {
+            // version (1) and flags (3), then made and changed: 4 bytes each, in version 1 eight
+            if (box.type in TIMED) { val from = box.header + 4; java.util.Arrays.fill(it, from, from + if (it[box.header].toInt() == 1) 16 else 8, 0) }
+        }
         val body = ByteArrayOutputStream()
         for (child in boxes(data, box.start + box.header, box.start + box.size)) {
             if (child.type in DROP) continue

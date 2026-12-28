@@ -2072,6 +2072,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
             self.leave_sound()
         if getattr(self, "mic", None) is not None:
             self.show_mic()
+            if self.record_box.get_visible():
+                self.record_says()
         if getattr(self, "notice_in", None) not in (None, (self.current, self.composing)):
             self.show_notice(None)          # belongs where it happened, never to the conversation opened next (3fb44499)
         self.offer_sound()
@@ -2079,6 +2081,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
         self.switch_draft()
         self.show_net()
         if self.composing or self.current != self.spoilers_in:
+            self.close_menus("plus_menu", "sticker_drawer_popover")         # opened for the other one: a click there would send here
             self.cover_all()         # the conversation is left – everything uncovered in it is covered again (07ecc820)
             self.spoilers_in = None if self.composing else self.current
         self.first_pill.target = None
@@ -3332,6 +3335,28 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
         """„Später senden …“: a quick time or one typed in („24.12. 18:00“)."""
         if not self.input.get_text().strip() or self.composing or self.current is None:
             return
+        if self.editing:
+            self.show_notice("Eine Änderung geht sofort – einfach Enter drücken.")
+            return
+        if self.staged or self.current == CALLS or getattr(self, "sound_bar", None) is not None or self.fedi_here():
+            self.send(later=1)          # not from here – send() says why, before anybody picks a time
+            return
+        account, cid, text = self.account, self.current, self.input.get_text().strip()
+        reply = self.reply_to["mid"] if self.reply_to else None
+
+        def plan(when):
+            if self.current == cid and not self.composing:
+                self.send(later=when)
+                return
+            # Another conversation was opened meanwhile, the field holds what belongs there: this one from its draft.
+            quote, begun = account.draft_quote(cid) if not reply else None, account.draft(cid)
+
+            def job():
+                account.send(cid, text, reply_to=reply, changed=self.upload_moved, later=when, quote=quote, begun=begun)
+                account.set_draft_reply(cid, None)
+                if quote:
+                    account.set_draft_quote(cid, None)
+            self.worker.do(job, lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation()))
         dialog = Adw.AlertDialog(heading="Später senden", body="Wann soll die Nachricht rausgehen? Dein Rechner muss dann an sein.")
         typed = Gtk.Entry(placeholder_text="oder eigene Zeit, z. B. 24.12. 18:00")
         dialog.set_extra_child(typed)
@@ -3343,7 +3368,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
 
         def chosen(_dialog, answer):
             if answer.startswith("zeit"):
-                self.send(later=choices[int(answer[4:])][1])
+                plan(choices[int(answer[4:])][1])
             elif answer == "eigene":
                 found = re.fullmatch(r"\s*(\d{1,2})\.(\d{1,2})\.(\d{4})?\s+(\d{1,2})[:.](\d{2})\s*", typed.get_text())
                 if not found:
@@ -3354,7 +3379,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
                 if when <= time.time():
                     self.show_notice("Der Zeitpunkt ist schon vorbei")
                     return
-                self.send(later=when)
+                plan(when)
         dialog.connect("response", chosen)
         self.later_dialog = (dialog, typed, chosen)         # for the GUI test
         dialog.present(self)
@@ -4031,8 +4056,14 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
         if not self.recorder_running():
             return False
         seconds = int(self.recorder.seconds)
-        self.record_label.set_label(f"Aufnahme  {seconds // 60}:{seconds % 60:02d}")
+        self.record_says(f"Aufnahme  {seconds // 60}:{seconds % 60:02d}")
         return True
+
+    def record_says(self, words=None):
+        """[words] None: the same as before. With another conversation open it says whom the recording is for."""
+        self.record_words = words = words or getattr(self, "record_words", "")
+        cid = getattr(self, "recording_for", None)
+        self.record_label.set_label(words if cid == self.current or cid not in self.account.chats else f"{words}, für {self.account.title(cid)}")
 
     def recording_pressed(self):
         """■ while recording: stop and keep it for listening; ▶/⏸ afterwards: hear it first."""
@@ -4049,7 +4080,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
             self.record_preview_path = Path(name)
             media = self.record_preview = Player(name, on_ended=lambda: (media.set_playing(False), media.seek(0), self.record_play.set_icon_name("media-playback-start-symbolic")))
             self.record_dot.set_visible(False)
-            self.record_label.set_label(f"Sprachnachricht  {int(seconds) // 60}:{int(round(seconds)) % 60:02d}")
+            self.record_says(f"Sprachnachricht  {int(seconds) // 60}:{int(round(seconds)) % 60:02d}")
             self.record_play.set_icon_name("media-playback-start-symbolic")
             self.record_play.set_tooltip_text("Anhören")
             self.show_mic()
@@ -4510,34 +4541,38 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
             filters = Gio.ListStore.new(Gtk.FileFilter)
             filters.append(only)
             dialog.set_filters(filters)
-        dialog.open_multiple(self, None, lambda d, r: self.on_attachment_chosen(d, r, not photos))       # several at once (5749ebd0)
+        dialog.open_multiple(self, None, lambda d, r, cid=None if self.composing else self.current: self.on_attachment_chosen(d, r, cid, not photos))       # several at once (5749ebd0)
 
-    def on_attachment_chosen(self, dialog, result, as_file=False):
+    def on_attachment_chosen(self, dialog, result, cid, as_file=False):
+        """[cid]: the conversation the chooser was opened in – another one may be open by now, and files leave at once."""
         try:
             files = dialog.open_multiple_finish(result)
         except GLib.Error:
             return
         paths = [Path(files.get_item(i).get_path()) for i in range(files.get_n_items())]
+        if cid not in self.account.chats:
+            self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
+            return
         photos = [p for p in paths if is_photo(p)]
         for path in paths:
             if path not in photos:
-                self.send_attachment(path)
+                self.send_attachment(path, cid=cid)
         if photos:
-            self.stage_paths(photos, as_file)
+            self.stage_paths(photos, as_file, cid)
 
-    def send_attachment(self, path, once=None, secret=False, caption=""):
+    def send_attachment(self, path, once=None, secret=False, caption="", cid=None):
         """The kind from the file's type: photo, video, audio (as a voice message) or any other file. A photo waits in the
         input first (photo_view.py)."""
         import mimetypes
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         kind = "bild" if mime.startswith("image/") and mime != "image/svg+xml" else "video" if mime.startswith("video/") \
             else "sprache" if mime.startswith("audio/") else "datei"
-        account, cid = self.account, self.current
+        account, cid = self.account, cid or self.current
         if cid is None:
             self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
             return
         if kind == "bild" and once is None:
-            self.stage_paths([path])
+            self.stage_paths([path], cid=cid)
             return
 
         def job():
