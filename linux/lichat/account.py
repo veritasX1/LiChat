@@ -549,6 +549,26 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
         self.device = lichat_core.Device.load((self.folder / "state.bin").read_bytes(), self.key)
         self.chats = self._unseal("chats.bin", CHATS_MAGIC, {})
         self.profiles = self._unseal("profile.bin", PROFILE_MAGIC, {"me": None, "people": {}})
+        self._fresh()
+        token = self.info.get("token")
+        if token:
+            # An account from before 09.10. evening: the token moves out of account.json into token.bin (sealed), no new
+            # sign-in (Michelle f09a8086: a copied account.json let someone fetch – and so lose – this device's packets).
+            # The old token stays in backups of account.json – it gets replaced by a new one (Michelle, „erneuern“ below).
+            seal_file(self.folder / "token.bin", self.key, TOKEN_MAGIC, {"token": token, "erneuern": True})
+            self.info.pop("token")
+            write_private(self.folder / "account.json", json.dumps(self.info, indent=1).encode())
+        else:
+            token = self._unseal("token.bin", TOKEN_MAGIC, {}).get("token")
+            if not token:
+                raise LiChatError("Anmeldedaten fehlen (token.bin) – dieses Gerät bitte neu koppeln")
+        self.server = Server(self.info["server"], token)
+        self._renew_token()
+        self._put_right()
+        self._tidy_status()
+
+    def _fresh(self):
+        """What is only in memory."""
         # Held while the state changes (never during a wait at the server): the app's window reads under it too – and a
         # second lichat-cli on the same profile waits for it (Michelle 09.10.: „warten“ + „abholen“ overwrote each other).
         self.lock = ProfileLock(self)
@@ -584,22 +604,6 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
         self._bare = set()          # joined, but no list of devices yet
         self._owe_roster = set()    # chats whose list of devices has gaps
         self._unordered = set()     # chats whose next change goes without the server's list (it does not fit this device)
-        token = self.info.get("token")
-        if token:
-            # An account from before 09.10. evening: the token moves out of account.json into token.bin (sealed), no new
-            # sign-in (Michelle f09a8086: a copied account.json let someone fetch – and so lose – this device's packets).
-            # The old token stays in backups of account.json – it gets replaced by a new one (Michelle, „erneuern“ below).
-            seal_file(self.folder / "token.bin", self.key, TOKEN_MAGIC, {"token": token, "erneuern": True})
-            self.info.pop("token")
-            write_private(self.folder / "account.json", json.dumps(self.info, indent=1).encode())
-        else:
-            token = self._unseal("token.bin", TOKEN_MAGIC, {}).get("token")
-            if not token:
-                raise LiChatError("Anmeldedaten fehlen (token.bin) – dieses Gerät bitte neu koppeln")
-        self.server = Server(self.info["server"], token)
-        self._renew_token()
-        self._put_right()
-        self._tidy_status()
 
     def _put_right(self):
         """At the start: what an ended LiChat left as „Wird gesendet“ is „Nicht gesendet“ (it goes out again with the next
@@ -3378,7 +3382,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             return umfrage.short(message["umfrage"])
         if not info:
             from .formatting import preview_text
-            return preview_text(message.get("text", ""))
+            words, there = preview_text(message.get("text", "")), message.get("anhaenge") or []        # there: over the Fediverse
+            if there and not message.get("geloescht") and (there[0].get("art") == "bild" or not words.strip()):
+                label = {"bild": "Foto", "video": "Video", "ton": "Ton", "umfrage": "Umfrage", "zitat": "Zitat"}.get(there[0].get("art"), "Datei")
+                return f"{label}: {words}" if words.strip() else label
+            return words
         if info.get("einmal"):
             return "Sprachnachricht · Einmal anhören" if info.get("art") == "sprache" else "Foto · Einmal-Ansicht"
         label = {"bild": "Foto", "video": "Videonachricht" if info.get("rund") else "Video", "sprache": "Sprachnachricht", "sticker": "Sticker"}.get(info.get("art"), "Datei: " + info.get("name", ""))

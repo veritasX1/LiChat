@@ -12,6 +12,11 @@ NO_LIBRARY = 3
 SECONDS, MEMORY = 10, 768 << 20
 
 
+def telling(covered):
+    """Which of these pictures stands for all, by how much each covers: many animations begin empty or with a dot. As on Android."""
+    return next(n for n, much in enumerate(covered) if 2 * much >= max(covered))
+
+
 def limits():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_CPU, (4 * SECONDS, 4 * SECONDS))          # it draws on several cores
@@ -45,9 +50,15 @@ def main(box, most):
         return 1
     total = max(1, lib.lottie_animation_get_totalframe(animation))
     step = max(1, total // most)
-    numbers = range(0, total, step) if most > 1 else range(1)
+    numbers = range(0, total, step)
     buffer = (ctypes.c_uint32 * (box * box))()
     out = sys.stdout.buffer
+    if most == 1:                          # one for all
+        numbers, covered = sorted({total * part // 4 for part in range(4)}), []
+        for number in numbers:
+            lib.lottie_animation_render(animation, number, buffer, box, box, box * 4)
+            covered.append(box * box - bytes(buffer)[3::4].count(0))
+        numbers = [numbers[telling(covered)]]
     out.write(b"%d %d\n" % (len(numbers), max(16, int(1000 * step / (lib.lottie_animation_get_framerate(animation) or 30.0)))))
     for number in numbers:
         lib.lottie_animation_render(animation, number, buffer, box, box, box * 4)

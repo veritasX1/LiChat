@@ -6,17 +6,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import li.material.liBlattFlaeche
 
+private val Page.sheet get() = this == Page.New || this == Page.NewMasto
+
 /** Where „Zurück“ leads from a page; null on the list. */
 fun parent(page: Page): Page? = when (page) {
     Page.List -> null
-    is Page.Chat, Page.New, Page.Settings, Page.Requests -> Page.List
+    is Page.Chat, Page.New, Page.NewMasto, Page.Settings, Page.Requests -> Page.List
     is Page.Info -> Page.Chat(page.cid)
     Page.Look -> Page.Settings
 }
 
-/** The pages under [page], from the list up – what the back gesture walks through (Page.New is a sheet, not a page). */
+/** The pages under [page], from the list up – what the back gesture walks through (a new conversation is a sheet, not a page). */
 fun stack(page: Page): kotlin.collections.List<Page> =
-    if (page == Page.New) listOf(Page.List) else (parent(page)?.let { stack(it) } ?: emptyList()) + page
+    if (page.sheet) listOf(Page.List) else (parent(page)?.let { stack(it) } ?: emptyList()) + page
 
 /**
  * Shows [page] and moves every change like iOS 27 (card f97a1bd3, Michelle's iPhone measurement): LiMaterial's page
@@ -32,10 +34,10 @@ fun Navigation(page: Page, onBack: (Page) -> Unit, content: @Composable (Page) -
         seiten = pages,
         schluessel = { p -> "${pages.indexOf(p)}:$p" },
         zurueck = { parent(pages.last())?.let(onBack) },
-        zurueckErlaubt = page != Page.New,
+        zurueckErlaubt = !page.sheet,
     ) { p -> content(p) }
-    li.material.LiErscheinen(page == Page.New) {
-        androidx.compose.foundation.layout.Box(Modifier.liBlattFlaeche().fillMaxSize()) { content(Page.New) }
+    li.material.LiErscheinen(page.takeIf { it.sheet }) { sheet ->
+        androidx.compose.foundation.layout.Box(Modifier.liBlattFlaeche().fillMaxSize()) { content(sheet) }
         BackHandler { onBack(Page.List) }
     }
 }

@@ -1,13 +1,13 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.63) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.64) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
 ## Kurz gesagt
 
 - Deine App spricht nur mit **einem** Server: dem, den du selbst einträgst. Ab Werk ist keiner eingetragen. Zu Personen auf anderen Servern reicht er deine Nachrichten weiter, wenn sein Betreiber das eingeschaltet hat.
-- Zwei weitere Verbindungen gibt es, beide in deiner Hand: Die Android-App fragt lisoftware.de nach Updates (abschaltbar), und ein Signal-Sticker-Paket lädt LiChat nur, wenn du es verlangst.
+- Drei weitere Verbindungen gibt es, alle in deiner Hand: Meldest du dich mit einem Mastodon-Konto an, spricht die App auch mit deinem Mastodon-Server. Die Android-App fragt lisoftware.de nach Updates (abschaltbar), und ein Signal-Sticker-Paket lädt LiChat nur, wenn du es verlangst.
 - Nachrichten, Fotos, Sprachnachrichten und Dateien sind **Ende-zu-Ende-verschlüsselt** (MLS nach RFC 9420). Der Server leitet nur Pakete weiter, die er nicht lesen kann. Ausgenommen sind Nachrichten ins Fediverse: Die sind unverschlüsselt, und beide Server können sie lesen. Ab Werk ist das aus.
 - Werbung und Tracker gibt es in LiChat nicht. Es schickt auch keine Nutzungsdaten und kommt ohne Google-Dienste aus.
 - Zum Anmelden reichen eine Einladung und ein Name, den du dir aussuchst. Nach Telefonnummer oder Adressbuch fragt LiChat nicht.
@@ -20,6 +20,7 @@ Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbi
 | Dein LiChat-Server | solange die App läuft, als wartende Abfrage | Nachrichten senden und abholen, Schlüssel austauschen |
 | lisoftware.de (nur Android, APK von lisoftware.de oder GitHub) | höchstens alle 12 Stunden, abschaltbar unter Einstellungen → Updates, und wenn du selbst suchst | fragen, ob es eine neue Version gibt, und sie laden, wenn du auf die Mitteilung tippst |
 | cdn.signal.org | nur wenn du einen Signal-Sticker-Link einfügst und das Laden bestätigst | dieses eine Sticker-Paket holen, danach liegt es auf deinem Gerät |
+| dein Mastodon-Server und der Rechner, auf dem er Bilder ablegt | nur wenn du dich mit einem Mastodon-Konto anmeldest | private Nachrichten senden und abholen, Bilder daraus laden |
 | sonst nirgendwohin | | |
 
 - Mitteilungen laufen über eine eigene, dauerhafte Verbindung zu deinem Server, nicht über Google-Push.
@@ -141,6 +142,14 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 | Fediverse: dass es das gelöschte Profil gab, eine Zufallskennung | 1 Jahr |
 | Kontakt-PIN, Kopplungscode | 10 Minuten |
 | Anmeldeschlüssel der Geräte | nur als Prüfsumme |
+
+**Eigenes Mastodon-Konto** (seit 1.0.64, nur wenn du dich damit anmeldest): LiChat zeigt dann deine privaten Nachrichten von Mastodon und schickt welche in deinem Namen. **Auch sie sind nicht Ende-zu-Ende verschlüsselt, dein Mastodon-Server und der andere können sie lesen.** Dein LiChat-Server ist daran nicht beteiligt.
+
+- Anmelden kannst du dich nur im Browser bei deinem Anbieter. LiChat bekommt kein Passwort, sondern einen Zugriff, den du jederzeit zurücknehmen kannst. Er liegt verschlüsselt auf deinem Gerät.
+- Der Zugriff reicht weiter, als LiChat braucht: Mastodon kennt kein Recht nur für private Nachrichten. LiChat dürfte alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, Bilder hochladen und Konten blockieren. Es nutzt das nur für private Nachrichten. Das steht vor dem Anmelden da.
+- LiChat verschickt nur Nachrichten, die Mastodon als privat behandelt. Nimmt dein Server eine nicht als privat an, löscht LiChat sie sofort und sagt es dir.
+- Bilder lädt LiChat nur von deinem eigenen Anbieter, nie vom Server der anderen Person. Als heikel gekennzeichnete lädt es erst, wenn du sie antippst. Eigene Fotos gehen ohne Ort, Kamera und Uhrzeit hinaus.
+- Nachrichten und Bilder liegen verschlüsselt auf deinem Gerät. Beim Abmelden löscht LiChat sie dort.
 
 ## Bibliotheken
 

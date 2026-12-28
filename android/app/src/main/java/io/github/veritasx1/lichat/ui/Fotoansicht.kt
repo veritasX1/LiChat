@@ -90,7 +90,7 @@ import kotlin.math.min
  * (a profile picture). [von] and [zeit] go into the bar on top, like Messages.
  */
 class Foto(val info: JSONObject? = null, val bytes: ByteArray? = null, val von: String = "", val zeit: Long = 0,
-           val nachricht: JSONObject? = null) {
+           val nachricht: JSONObject? = null, val worte: String = "", val klein: ImageBitmap? = null) {
     val schluessel: String = info?.optString("id") ?: bytes.hashCode().toString()
 }
 
@@ -173,8 +173,10 @@ fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray
             }
         }
         if (aktionen && foto?.info != null && laden != null) AnimatedVisibility(leisten && runter.value == 0f, enter = fadeIn(), exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)) {
-            Row(Modifier.fillMaxWidth().background(colors.background.copy(alpha = 0.92f)).windowInsetsPadding(WindowInsets.navigationBars).height(50.dp)
+            modifier = Modifier.align(Alignment.BottomCenter)) { androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(colors.background.copy(alpha = 0.92f)).windowInsetsPadding(WindowInsets.navigationBars)) {
+            if (foto.worte.isNotEmpty()) androidx.compose.foundation.text.BasicText(foto.worte, style = style(15f, 400, colors.label), maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+            Row(Modifier.fillMaxWidth().height(50.dp)
                 .padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 val nachricht = foto.nachricht
                 val weiter = nachricht == null || darfWeiter(nachricht)
@@ -192,7 +194,7 @@ fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray
                             "In Fotos gesichert" else "Sichern nicht möglich"
                     }
                 }
-            }
+            } }
         }
         hinweis?.let {
             Box(Modifier.align(Alignment.Center).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(Color(0xCC1C1C1E))
@@ -232,7 +234,7 @@ private fun wann(sekunden: Long): String {
 private fun ZoomBild(foto: Foto, laden: ((JSONObject) -> ByteArray)?, aktiv: Boolean, runter: Float, zoomGeaendert: (Boolean) -> Unit,
                      tipp: () -> Unit, ziehen: (Float) -> Unit, loslassen: (Float) -> Unit) {
     val vorschau = remember(foto.schluessel) {
-        foto.info?.optString("vorschau")?.takeIf { it.isNotEmpty() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+        foto.klein ?: foto.info?.optString("vorschau")?.takeIf { it.isNotEmpty() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
             ?.let { io.github.veritasx1.lichat.core.Pictures.small(it, 640)?.asImageBitmap() }
     }
     var fehler by remember(foto.schluessel) { mutableStateOf(false) }

@@ -78,6 +78,7 @@ def main():
     play(host.invite_tone)
     picture(host, "einladen.png")
     new = window("erika")
+    new.show_invitation()
     button(new.get_content(), "Einladung akustisch empfangen").emit("clicked")
     settle(1)
     picture(new, "hoert.png")

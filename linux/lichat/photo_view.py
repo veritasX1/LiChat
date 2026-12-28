@@ -18,6 +18,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk  # noqa: E402
 
 from . import bilder, klartext  # noqa: E402
+from .konten import is_masto  # noqa: E402
 from .account import ALBUM_MAX, ATTACHMENT_MAX, LiChatError, unb64  # noqa: E402
 
 THUMB = 72
@@ -41,6 +42,7 @@ class Staged:
     secret: bool = False
     marked: bool = False
     as_file: bool = False       # at full size („Dateien“)
+    alt: str = ""               # what is on it, in words – only over Mastodon
     small: bytes = field(default=b"", repr=False, compare=False)       # a small JPEG to show, made beside the window
 
     def ready(self):
@@ -51,7 +53,7 @@ class Staged:
 
     def kept(self):
         """What the draft keeps of it."""
-        return {k: v for k, v in vars(self).items() if k != "small"}
+        return {k: v for k, v in vars(self).items() if k != "small" and (k != "alt" or v)}
 
 
 def take_in(data, name, as_file=False):
@@ -139,21 +141,25 @@ class PhotoUI:
             if self.account is None or cid not in self.account.chats:
                 return
             if cid == self.current and not self.composing:
-                room = ALBUM_MAX - len(self.staged)
+                most = self.most_photos(cid)
+                room = max(0, most - len(self.staged))
                 self.set_staged(self.staged + found[:room])
                 if len(found) > room:
-                    problem = problem or f"Höchstens {ALBUM_MAX} Fotos auf einmal"
+                    problem = problem or f"Höchstens {most} Fotos auf einmal"
                 if found:
                     self.input.grab_focus()
             elif found:                 # meanwhile another conversation: they wait in theirs
                 account = self.account
-                self.staged_keeper.do(lambda: account.set_draft_photos(cid, (account.draft_photos(cid) + [f.kept() for f in found])[:ALBUM_MAX]),
+                self.staged_keeper.do(lambda: account.set_draft_photos(cid, (account.draft_photos(cid) + [f.kept() for f in found])[:self.most_photos(cid)]),
                                      lambda *_: self.fill_list())
                 self.show_info(f"{'Das Foto wartet' if len(found) == 1 else 'Die Fotos warten'} im Gespräch „{account.title(cid)}“.", 10)
             if error or problem:
                 self.show_notice(error or problem)
         from .app import Worker
         Worker.wait(read, done)
+
+    def most_photos(self, cid):
+        return self.masto.most_pictures if is_masto(cid) else ALBUM_MAX
 
     def set_staged(self, staged, keep=True):
         self.staged = staged
@@ -184,11 +190,20 @@ class PhotoUI:
 
         def done(found, _error):
             if found and self.staged_for == cid and account is self.account:
-                self.set_staged((found + self.staged)[:ALBUM_MAX], keep=bool(self.staged))      # something came in meanwhile: keep both
+                self.set_staged((found + self.staged)[:self.most_photos(cid)], keep=bool(self.staged))      # something came in meanwhile: keep both
         self.staged_keeper.do(read, done)
+
+    def input_again(self):
+        """The cursor stands in the input: the next Enter sends. On a waiting photo it would open it again, on its ✕ throw it away (Olaf 28.12.)."""
+        if self.input.get_mapped() and self.input.get_sensitive():
+            self.input.grab_focus()
+        return False
 
     def fill_staged(self):
         strip = self.input.strip
+        focus = self.get_focus()
+        if focus is not None and focus.is_ancestor(strip):
+            self.input_again()
         while (child := strip.get_first_child()) is not None:
             strip.remove(child)
         for index, item in enumerate(self.staged):
@@ -201,7 +216,7 @@ class PhotoUI:
                                content_fit=Gtk.ContentFit.COVER, can_shrink=True)
         except (GLib.Error, OSError, bilder.PictureError):
             face = Gtk.Image(icon_name="image-x-generic-symbolic", pixel_size=32)
-        label = f"Foto {index + 1}" + (", Einmal-Ansicht" if item.once else "") + (", verpixelt" if item.secret else "")
+        label = f"Foto {index + 1}" + (", Einmal-Ansicht" if item.once else "") + (", verpixelt" if item.secret else "") + (f", {item.alt}" if item.alt else "")
         button = Gtk.Button(child=in_size(face, THUMB, THUMB), css_classes=["flat", "lichat-staged"], overflow=Gtk.Overflow.HIDDEN, tooltip_text="Bearbeiten und Optionen")
         button.update_property([Gtk.AccessibleProperty.LABEL], [f"{label} – Optionen"])
         button.connect("clicked", lambda *_: self.photo_options(index))
@@ -230,7 +245,7 @@ class PhotoUI:
 
         def take_over():
             """The switches into the waiting photo – once, also when „Markieren“ closes the sheet."""
-            chosen = replace(now[0], once=once.get_active(), secret=secret.get_active())
+            chosen = replace(now[0], alt=words.get_text().strip()) if over_there else replace(now[0], once=once.get_active(), secret=secret.get_active())
             if chosen != now[0]:
                 self.swap_staged(now[0], chosen, cid)
                 now[0] = chosen
@@ -241,14 +256,20 @@ class PhotoUI:
         rows = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
         once = Adw.SwitchRow(title="Einmal-Ansicht", subtitle="Nach dem Ansehen weg", active=item.once)
         secret = Adw.SwitchRow(title="Verpixeln", subtitle="Erst ein Tippen zeigt es", active=item.secret)
-        rows.append(once)
-        rows.append(secret)
+        over_there = is_masto(cid)
+        words = Adw.EntryRow(title="Bildbeschreibung", text=item.alt, max_length=self.masto.most_words if over_there else 0)
+        for row in (words,) if over_there else (once, secret):
+            rows.append(row)
         options.append(rows)
+        if over_there:
+            options.append(Gtk.Label(label="Sie hilft Menschen, die das Bild nicht sehen können.", wrap=True, xalign=0, css_classes=["lichat-subtitle"]))
+        self.photo_words = words
         dialog.set_extra_child(options)
         dialog.add_response("fertig", "Fertig")
         dialog.set_default_response("fertig")
         dialog.set_close_response("fertig")
         dialog.connect("response", lambda *_: take_over())
+        dialog.connect("closed", lambda *_: GLib.idle_add(self.input_again))       # after the dialog gave the focus back
         self.photo_dialog = (dialog, once, secret, edit)       # for the GUI test
         dialog.present(self)
         return dialog
@@ -283,6 +304,7 @@ class PhotoUI:
             elif any(s is item for s in self.staged):
                 self.markup = MarkupWindow(self, drawing, lambda made: self.swap_staged(item, made, cid),
                                            lambda data: replace(item, data=data, name=Path(item.name).stem + ".jpg", mime="image/jpeg", marked=True).ready())
+                self.markup.connect("unmap", lambda *_: GLib.idle_add(self.input_again))
                 self.markup.present()
         Worker.wait(lambda: bilder.Drawing.of(item.data), opened)
 

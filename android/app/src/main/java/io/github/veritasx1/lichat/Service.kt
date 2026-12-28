@@ -58,6 +58,17 @@ object Hub {
         return Account(folder, key).also { account = it }
     }
 
+    /** My own Mastodon account (3f187e40), beside the LiChat account and without it. A state of Compose: whatever is on the screen
+     *  notices signing in and out by itself (dcf1f4f4 – the questions did not come until LiChat was started anew). */
+    private val mastoNow = androidx.compose.runtime.mutableStateOf<io.github.veritasx1.lichat.core.Masto?>(null)
+    var masto: io.github.veritasx1.lichat.core.Masto?
+        get() = mastoNow.value
+        set(value) { value?.onChange = ::changed; mastoNow.value = value }
+    fun mastoFolder(context: Context): File = context.filesDir
+    /** One that still has to be asked about (somebody else signed in) is not used yet: MastoFlow asks. */
+    fun openMasto(context: Context, vault: KeyVault = KeyVault.Keystore): io.github.veritasx1.lichat.core.Masto? = masto
+        ?: io.github.veritasx1.lichat.core.Masto.all(mastoFolder(context), vault).minByOrNull { it.since }?.takeIf { it.otherThanTyped == null }?.also { masto = it }
+
     fun changed() {
         changes.value = changes.value + 1
     }
@@ -190,6 +201,9 @@ object Notifications {
 
 class LiChatService : Service() {
     @Volatile private var running = false
+    @Volatile private var listening = false
+    @Volatile private var heard: io.github.veritasx1.lichat.core.Masto? = null
+    private fun reached() = if (Hub.account != null) Hub.connected.value else Hub.masto?.connected == true
     /** Wakes the pause after an error at once when a network comes (Michelle 79b25b24: 21,8 s after flight mode). */
     private val wake = Object()
     @Volatile private var networkCame = false
@@ -200,26 +214,31 @@ class LiChatService : Service() {
         const val WAIT_S = 50
         const val SEEN_PAUSE = 5_000L
 
-        fun start(context: Context) {
-            if (Hub.open(context) == null) return
+        fun start(context: Context, vault: KeyVault = KeyVault.Keystore) {
+            if (Hub.open(context, vault) == null && Hub.openMasto(context, vault) == null) return
             context.startForegroundService(Intent(context, LiChatService::class.java))
         }
+
+        /** The Mastodon account was signed out: without a LiChat account there is nothing left to wait for. */
+        fun check(context: Context) { if (Hub.account == null && Hub.masto == null) context.stopService(Intent(context, LiChatService::class.java)) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Notifications.channels(this)
-        val notification = Notifications.connection(this, Hub.connected.value)
+        val notification = Notifications.connection(this, reached())
         if (Build.VERSION.SDK_INT >= 34) startForeground(Notifications.SERVICE_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
         else startForeground(Notifications.SERVICE_ID, notification)
         if (!running) {
             running = true
             watchNetwork()
-            Thread(::listen, "LiChat-Verbindung").start()
             Thread(::planned, "LiChat-Geplant").start()
             Thread(::updates, "LiChat-Update").start()
         }
+        // Either account can come later than the service.
+        if (!listening && Hub.open(this) != null) { listening = true; Thread(::listen, "LiChat-Verbindung").start() }
+        Hub.openMasto(this)?.takeIf { it !== heard }?.let { m -> heard = m; Thread({ m.listen({ !running || Hub.masto !== m }, { Hub.visible }) { news -> handleMasto(m, news) } }, "LiChat-Mastodon").start(); showMasto() }
         return START_STICKY
     }
 
@@ -252,6 +271,7 @@ class LiChatService : Service() {
         var first = true
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (!first) Hub.masto?.interrupt()
                 if (first) { first = false; return }
                 // A new way out: end the waiting fetch on the old one, and end any pause – connect again right now.
                 Hub.account?.server?.interrupt()
@@ -259,6 +279,7 @@ class LiChatService : Service() {
             }
 
             override fun onLost(network: Network) {
+                Hub.masto?.interrupt()
                 // The way is gone (flight mode): do not wait for the old connection's timeout.
                 Hub.account?.server?.interrupt()
             }
@@ -300,6 +321,28 @@ class LiChatService : Service() {
         }
     }
 
+    /** Without a LiChat account the lasting notification says how it is with Mastodon. */
+    private fun showMasto() = Thread({
+        var last: Boolean? = null
+        while (running && Hub.account == null && Hub.masto != null) {
+            val now = reached()
+            if (now != last) { last = now; getSystemService(NotificationManager::class.java).notify(Notifications.SERVICE_ID, Notifications.connection(this, now)) }
+            try { Thread.sleep(2_000) } catch (_: InterruptedException) { return@Thread }
+        }
+    }, "LiChat-Anzeige").start()
+
+    private fun handleMasto(m: io.github.veritasx1.lichat.core.Masto, news: List<News>) {
+        for (cid in m.visible) if (m.unread(cid) == 0) Notifications.cancel(this, cid)
+        for (item in news) {
+            val cid = item.chat ?: continue
+            if (item.kind != News.Kind.Text || Hub.visible && Hub.openChat == cid || m.muted(cid) || !Settings.notifying(this)) continue
+            val people = m.people(cid)
+            // the name was chosen over there: never without the whole address
+            val from = item.from.removePrefix("masto:"); val name = m.display(item.from)
+            Notifications.message(this, item, if (name == from) from else "$name ($from)", if (people.size > 1) m.title(cid) else null, net = io.github.veritasx1.lichat.ui.OPEN_LINE)
+        }
+    }
+
     private fun setConnected(on: Boolean) {
         if (Hub.connected.value == on) return
         Hub.connected.value = on
@@ -335,6 +378,7 @@ class LiChatService : Service() {
         running = false
         networkCallback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         Hub.account?.server?.interrupt()
+        Hub.masto?.interrupt()
         Hub.connected.value = false
         super.onDestroy()
     }

@@ -1,6 +1,7 @@
 """Photos on Ubuntu (c9aeff7c, 607207cd, 4fb76dfd, e3d7d0fd): the viewer, pasting, the strip in the input, marking up, a HEIC.
 Invented people and pictures, a server in this process, only in an invisible session. Pictures with --shots <folder>."""
 import io
+from dataclasses import replace
 import os
 import sys
 import threading
@@ -217,6 +218,27 @@ def main():
     window.switch_staged(cid)
     until(lambda: len(window.staged) == 4)
 
+    # --- the sheet closed, a photo thrown away: the cursor is in the input, Enter sends (Olaf 28.12.: it threw the photo away)
+    def tile(name, at=0):
+        return [w for w in walk(window.input.strip) if isinstance(w, Gtk.Button) and w.get_tooltip_text() == name][at]
+    assert window.send_button.get_visible() and not window.mic.get_visible()
+    for pixelate in (False, True):
+        tile("Bearbeiten und Optionen").grab_focus()
+        tile("Bearbeiten und Optionen").emit("clicked")
+        settle(0.4)
+        dialog, _once, secret_row, _edit = window.photo_dialog
+        secret_row.set_active(pixelate)
+        dialog.close()
+        settle(0.7)
+        assert window.staged[0].secret == pixelate and window.get_focus() is window.input.view, window.get_focus()
+    window.set_staged([replace(window.staged[0], secret=False), *window.staged[1:]])
+    spare = window.staged[-1]
+    window.set_staged([*window.staged, replace(spare)])
+    tile("Foto entfernen", -1).grab_focus()
+    tile("Foto entfernen", -1).emit("clicked")
+    settle(0.4)
+    assert len(window.staged) == 4 and window.get_focus() is window.input.view
+
     # --- marking up (4fb76dfd), after a switch was set in the sheet
     window.photo_options(0)
     settle(0.3)
@@ -265,6 +287,8 @@ def main():
     drawn = markup.drawing
     markup.finish()
     until(lambda: window.markup is None)
+    settle(0.5)
+    assert window.get_focus() is window.input.view
     first = window.staged[0]
     assert first.marked and first.secret, "Schalter und Markierung gehören beide zum Foto"
     with Image.open(io.BytesIO(first.data)) as made:
@@ -272,7 +296,9 @@ def main():
 
     # --- sent: as marked, without place and camera; the HEIC upright
     window.input.set_text("Vom Ausflug")
-    window.send()
+    shot(window, "f6b-senden.png")
+    window.send_button.emit("clicked")
+    assert not window.send_button.get_visible() and window.mic.get_visible() and window.get_focus() is window.input.view
     assert not window.staged and not window.input.strip_scroll.get_visible()
     until(lambda: sum(1 for m in erika.chats[cid]["messages"] if m["from"] == "erika" and m.get("status") == "gesendet") == 4, 30)
     window.staged_keeper.jobs.join()
@@ -295,6 +321,41 @@ def main():
         assert frame is None or 200 <= frame.get_width() <= 242 and frame.get_height() <= 242, \
             (m["anhang"]["name"], frame.get_width(), frame.get_height())        # an album is as wide as a single photo
     shot(window, "f7-gesendet.png")
+
+    # --- a secret photo is uncovered and covered again: the conversation stays where it is, at its end and further up
+    for n in range(25):
+        max_.send(cid, f"Zeile {n}")
+    max_.send_attachment(cid, picture((20, 120, 200)), "geheim2.jpg", "image/jpeg", "bild", secret=True)
+    for n in range(4):
+        max_.send(cid, f"Danach {n}")
+    until(lambda: window.account.chats[cid]["messages"][-1].get("text") == "Danach 3" or erika.fetch() and False, 20)
+    window.show_conversation()
+    settle(0.5)
+    hidden = next(m for m in erika.chats[cid]["messages"] if (m.get("anhang") or {}).get("name") == "geheim2.jpg")
+    place = window.scroller.get_vadjustment()
+    cover = lambda: next(w for w in walk(window.bubble_of[hidden["mid"]]) if isinstance(w, Gtk.Button) and w.has_css_class("lichat-attachment"))
+    for up in (0, 150):
+        window.to_end()
+        settle(0.4)
+        place.set_value(place.get_value() - up)
+        settle(0.4)
+        button, stood = cover(), place.get_value()
+        assert stood > 300 and button.grab_focus()
+        settle(0.2)
+        assert abs(place.get_value() - stood) <= 2
+        button.emit("clicked")
+        settle(0.8)
+        assert hidden["anhang"]["id"] in window.revealed and abs(place.get_value() - stood) <= 2, (up, stood, place.get_value())
+        until(lambda: hidden["anhang"]["id"] not in window.revealed, 15)
+        settle(0.6)
+        assert abs(place.get_value() - stood) <= 2, (up, stood, place.get_value())
+        assert window.get_focus() is cover(), window.get_focus()
+    # deleted while it has the focus: the cursor goes to the input, the place stays
+    cover().grab_focus()
+    erika.delete_message(cid, hidden["mid"])
+    window.show_conversation()
+    settle(0.5)
+    assert window.get_focus() is window.input.view and place.get_value() > 300
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
     window.stage_paths(files[:2])
     until(lambda: len(window.staged) == 2)

@@ -283,6 +283,9 @@ object Sticker {
     private const val WEBM_SEGMENT = 0x18538067L
     private const val WEBM_CLUSTER = 0x1F43B675L
 
+    /** What there is to show in a WebM, cleaned as if it went out; null when it cannot be read. */
+    internal fun webm(data: ByteArray): WebmClip? = if (data.size > STICKER_MAX) null else try { WebmClip.of(webmClean(data)) } catch (_: StickerException) { null }
+
     /** A WebM of the same length: whatever is not needed becomes „Void“ full of zeros, so every place named in it stays right. Only the picture stays, a sticker makes no sound. */
     private fun webmClean(data: ByteArray): ByteArray {
         val out = data.copyOf(); val pictures = mutableSetOf<Long>()          // the numbers of the tracks that stay

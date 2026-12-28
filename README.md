@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.63/LiChat-1.0.63.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.63<br>
-  <sub>SHA-256 08c3bc6a8498c45374702657529a9071f9ffd6a97540ebb2f16f8647019052a9</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.63"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.63<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.64/LiChat-1.0.64.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.64<br>
+  <sub>SHA-256 8e484af0c4c610e08800c50b48eecdc8551b1d52112e7fa304f344da7584d8de</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.64"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.64<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -46,6 +46,7 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 - **Gruppen** mit Namen, Bild und @Erwähnungen.
 - **Umfragen:** Frage stellen, zwei bis zwölf Antworten, eine oder mehrere wählbar. Verschlüsselt wie jede Nachricht.
 - **Fediverse (in Erprobung, ab Werk aus):** Wenn dein Server es erlaubt und du es einschaltest, schreibst du auch mit Leuten außerhalb von LiChat. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Geprüft mit Mastodon und GoToSocial.
+- **Eigenes Mastodon-Konto:** Melde dich mit deinem Konto an und schreib private Nachrichten samt Fotos direkt aus LiChat, auch ohne eigenen Server und ohne LiChat-Konto. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Geprüft mit Mastodon.
 - **Einladen per QR-Code:** Wer neu ist, scannt den Code und gibt nur noch seinen Namen ein. Als Betreiber entscheidest du, ob nur du einlädst oder alle.
 - **Mehrere Geräte:** Handy und Rechner koppeln, der Verlauf kommt verschlüsselt mit.
 - **App-Sperre** mit Fingerabdruck. Gesperrt zeigen Mitteilungen keinen Inhalt.

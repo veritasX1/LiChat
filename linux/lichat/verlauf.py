@@ -21,6 +21,18 @@ SPACING, MARGIN = 2, 8
 WIDEST = 48            # characters in a line of a bubble
 
 
+def way_to(widget, above):
+    """Where [widget] is under [above]: the number of the child at each level."""
+    way = []
+    while widget is not above:
+        number, before = 0, widget.get_prev_sibling()
+        while before is not None:
+            number, before = number + 1, before.get_prev_sibling()
+        way.insert(0, number)
+        widget = widget.get_parent()
+    return way
+
+
 class SnugLayout(Gtk.LayoutManager):
     """A wrapped label exactly as wide as its longest line. GTK does this too (halign start/end), but tries out a dozen
     line breaks for it, each from scratch – with long messages 15 ms each, a second for a conversation. Here it is a few steps
@@ -123,6 +135,7 @@ class TranscriptUI:
         self.bubbles.append(self.below)
         self.start, self.drawn_to = 0, None         # the messages drawn; None: up to the last
         self.typical = GUESS
+        self.opened = None          # the message just uncovered
         self.anchor = None          # reading further up: (block, how far below the upper edge it stands)
         self.jump = None            # (block, its place) after a jump into the empty space
         self.placing, self.filling_view = False, 0
@@ -156,7 +169,11 @@ class TranscriptUI:
     def lay_blocks(self, wanted):
         """[wanted]: [(key, what it shows, builder)] in order. Only what is new or shows something else is built."""
         keys = {key for key, _s, _b in wanted}
+        focus = self.get_focus()
+        focus = focus if focus is not None and focus.is_ancestor(self.bubbles) else None
         for key in [k for k in self.blocks if k not in keys]:
+            if focus is not None and focus.is_ancestor(self.blocks[key][1]):
+                self.input_again()
             self.let_go(self.blocks.pop(key)[1])
         drawn, last = {}, self.above
         for key, shows, build in wanted:
@@ -166,16 +183,41 @@ class TranscriptUI:
                 if widget.get_prev_sibling() is not last:
                     self.bubbles.reorder_child_after(widget, last)
             else:
+                way = None
                 if old is not None:
+                    if focus is not None and focus.is_ancestor(old[1]):
+                        way = way_to(focus, old[1])
+                        self.set_focus(None)
                     self.let_go(old[1])
                 widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SPACING)
                 widget.mid = widget.piece = widget.stamp = None
                 build(widget)
                 self.bubbles.insert_child_after(widget, last)
+                if way is not None:
+                    self.focus_again(widget, way)
             drawn[key] = (shows, widget)
             last = widget
         self.blocks = drawn
         self.peek_times = [w.stamp for _s, w in drawn.values() if w.stamp is not None]
+
+    def focus_again(self, block, way):
+        """What was clicked is drawn anew: the new one has the focus, else GTK gives it to the first thing up in the transcript and scrolls there
+        (Michelle 28.12.). Not scrolled to either: it stands where the old one stood."""
+        found = block
+        for number in way:
+            child = found.get_first_child()
+            for _ in range(number):
+                child = child.get_next_sibling() if child is not None else None
+            if child is None:
+                break
+            found = child
+        while found is not None and found is not block and not (found.get_focusable() and found.get_sensitive()):
+            found = found.get_parent()
+        view = self.scroller.get_child()
+        view.set_scroll_to_focus(False)
+        if found is None or found is block or not found.grab_focus():
+            self.input_again()
+        view.set_scroll_to_focus(True)
 
     def set_space(self, box, height):
         self.space[box] = height = max(0, round(height))
@@ -247,9 +289,12 @@ class TranscriptUI:
         if self.stick:
             value = end
         elif self.anchor is not None:
-            y = next((y for key, y, _h in self.places() if key == self.anchor[0]), None)
+            y, height = next(((y, h) for key, y, h in self.places() if key == self.anchor[0]), (None, 0))
             if y is not None:
-                value = min(max(0.0, y - self.anchor[1]), end)
+                below = self.anchor[1]
+                if self.opened == self.anchor[0]:
+                    below = min(below, max(0, adjustment.get_page_size() - height - MARGIN))
+                value = min(max(0.0, y - below), end)
         if value is not None and abs(value - adjustment.get_value()) >= 1:
             self.placing = True
             adjustment.set_value(value)
@@ -261,7 +306,7 @@ class TranscriptUI:
             return                     # a size change, not the person scrolling
         if self.end_pending and abs(adjustment.get_value() - (adjustment.get_upper() - adjustment.get_page_size())) < 1:
             return                     # shorter than before: GTK moved it to the new end – hold_place decides
-        self.stick = self.drawn_to is None and adjustment.get_value() >= adjustment.get_upper() - adjustment.get_page_size() - 40
+        self.stick, self.opened = self.at_end(), None
         self.anchor = None if self.stick else self.anchor_at(adjustment.get_value())
         if self.stick and self.unseen:
             self.unseen = 0
@@ -355,6 +400,17 @@ class TranscriptUI:
         self.stick, self.anchor = False, (mid, 40)
         self.place_soon()
         self.fill_soon()
+
+    def stay_at(self, mid, opens=False):
+        """What was clicked in this message opens or closes below: the message stays where it is, also when the end was in view. [opens]: where
+        there is no room below, it moves up as far as needed, at most to the upper edge (Michelle 28.12.)."""
+        y = next((y for key, y, _h in self.places() if key == mid), None)
+        if y is not None:
+            self.stick, self.anchor, self.opened = False, (mid, y - self.scroller.get_vadjustment().get_value()), mid if opens else None
+
+    def at_end(self):
+        adjustment = self.scroller.get_vadjustment()
+        return self.drawn_to is None and adjustment.get_value() >= adjustment.get_upper() - adjustment.get_page_size() - 40
 
     def to_end(self):
         self.stick, self.anchor, self.unseen = True, None, 0

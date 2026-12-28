@@ -18,9 +18,11 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 from .player import Player
 from . import sticker as core, tgs_zeichnen
 from .fedi_view import NOT_HERE as FEDI_NOT
+from .konten import is_masto
 from .photo_view import is_photo
 
 SIZE = 160              # in the transcript (about 160 pt on the iPhone)
+PNG = b"\x89PNG\r\n\x1a\n"
 THUMB = 64              # in the drawer
 PIXELS_MAX = 4096 * 4096   # what a sticker may unpack to; one is at most 512 px, others' programs may make larger ones
 FRAMES_MAX = 120        # a long animation is cut there (memory: 320 × 320 × 4 bytes a frame)
@@ -42,6 +44,12 @@ SIGNAL_QUESTION = "Lädt das Paket einmal von Signal (cdn.signal.org). Danach bl
 tgs_missing = False        # no rlottie here: not asked again until LiChat starts anew
 
 
+def covers(image, number=0):
+    """How much of this frame is not see-through, 0 to 1."""
+    image.seek(number)
+    return 1 - image.convert("RGBA").getchannel("A").histogram()[0] / (image.width * image.height)
+
+
 def frames(data, box=SIZE * 2, still=False, limit=FRAMES_MAX):
     """[(RGBA bytes, width, height, milliseconds)] – every frame of a WebP/APNG/GIF (Pillow puts them together), or only
     the first. Made at twice the size for sharp HiDPI screens."""
@@ -49,9 +57,15 @@ def frames(data, box=SIZE * 2, still=False, limit=FRAMES_MAX):
     image = Image.open(io.BytesIO(data))
     if image.width * image.height > PIXELS_MAX:
         raise ValueError("Bild zu groß")
-    count = 1 if still else max(1, min(getattr(image, "n_frames", 1), limit))
+    there = getattr(image, "n_frames", 1)
+    if still and there > 1:                # one for all
+        numbers = sorted({there * part // 4 for part in range(4)})
+        numbers = [numbers[tgs_zeichnen.telling([covers(image, n) for n in numbers])]]
+        image = Image.open(io.BytesIO(data))         # Pillow does not find its way back in every APNG
+    else:
+        numbers = range(1 if still else max(1, min(there, limit)))
     out = []
-    for number in range(count):
+    for number in numbers:
         image.seek(number)
         frame = image.convert("RGBA")
         frame.thumbnail((box, box))
@@ -83,19 +97,25 @@ def tgs_frames(data, box=SIZE * 2, still=False, limit=180):
 
 
 def webm_still(data, box=SIZE * 2):
-    """The first frame of a WebM sticker as PNG (ffmpeg through pipes, nothing on disk) – or None. libvpx keeps the
-    transparency that ffmpeg's own VP8/VP9 decoder drops."""
+    """The first frame of a WebM sticker that covers at least 2 %, else the fullest (as on Android), as PNG (ffmpeg through pipes, nothing on disk) – or None. libvpx keeps
+    the transparency that ffmpeg's own VP8/VP9 decoder drops."""
+    from PIL import Image
+    empty = None
     for decoder in (["-c:v", "libvpx-vp9"], ["-c:v", "libvpx"], []):
         try:
-            result = subprocess.run(["ffmpeg", "-v", "error", "-protocol_whitelist", "pipe", *decoder, "-i", "pipe:0", "-frames:v", "1",
-                                     "-vf", f"scale={box}:{box}:force_original_aspect_ratio=decrease",
+            result = subprocess.run(["ffmpeg", "-v", "error", "-protocol_whitelist", "pipe", *decoder, "-i", "pipe:0", "-frames:v", "8",
+                                     "-vf", f"framestep=10,scale={box}:{box}:force_original_aspect_ratio=decrease",
                                      "-f", "image2pipe", "-c:v", "png", "pipe:1"],
                                     input=data, capture_output=True, timeout=20)
         except (OSError, subprocess.TimeoutExpired):
             return None
-        if result.returncode == 0 and result.stdout[:8] == b"\x89PNG\r\n\x1a\n":
-            return result.stdout
-    return None
+        if result.returncode == 0 and result.stdout[:8] == PNG:
+            pictures = [PNG + part for part in result.stdout.split(PNG)[1:]]
+            covered = [covers(Image.open(io.BytesIO(png))) for png in pictures]
+            if max(covered):
+                return pictures[next((n for n, much in enumerate(covered) if much >= 0.02), covered.index(max(covered)))]
+            empty = empty or pictures[0]
+    return empty
 
 
 def still_frame(data, mime, box=THUMB * 2):
@@ -1071,7 +1091,7 @@ class StickerUI:
 
     def on_drop(self, _target, value, _x, _y):
         self.input.remove_css_class("lichat-drop")
-        if self.fedi_here():
+        if self.fedi_here() and not self.masto_photos():
             self.show_notice(FEDI_NOT)
             return True
         if isinstance(value, Gdk.Texture):          # a picture out of a web page (607207cd)
@@ -1087,7 +1107,7 @@ class StickerUI:
     def on_paste(self, view):
         clipboard, cid = view.get_clipboard(), self.current            # the other program may take its time: it stays with this conversation
         formats = clipboard.get_formats()
-        if self.fedi_here() and (formats.contain_gtype(Gdk.FileList) or formats.contain_gtype(Gdk.Texture) and not formats.contain_gtype(GObject.TYPE_STRING)):
+        if self.fedi_here() and not self.masto_photos() and (formats.contain_gtype(Gdk.FileList) or formats.contain_gtype(Gdk.Texture) and not formats.contain_gtype(GObject.TYPE_STRING)):
             view.stop_emission_by_name("paste-clipboard")
             self.show_notice(FEDI_NOT)
             return
@@ -1124,6 +1144,9 @@ class StickerUI:
         cid = cid or self.current
         if cid is None:
             self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
+            return
+        if is_masto(cid):
+            self.masto_files(paths, cid)
             return
         plain = []
         for path in paths:

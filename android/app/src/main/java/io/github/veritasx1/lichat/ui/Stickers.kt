@@ -4,6 +4,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import li.material.liZoomFlaeche
 import li.material.liAbdunkeln
@@ -42,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -120,7 +123,7 @@ fun StickerView(bytes: ByteArray, mime: String, key: String, modifier: Modifier 
                 }
             }, modifier, update = { view -> if (!view.isAnimating) view.playAnimation() })
         }
-        "video/webm" -> WebmSticker(bytes, still, modifier)
+        "video/webm" -> WebmSticker(bytes, key, still, modifier)
         else -> {
             // dekodiert im Hintergrund (card 14ef7de1); bis dahin der gleich große Platzhalter, das Layout springt nicht
             val drawable by produceState<android.graphics.drawable.Drawable?>(null, key) {
@@ -187,7 +190,7 @@ internal object TgsShelf {
         return kept.get(name)?.first ?: turn.withLock { currentCoroutineContext().ensureActive(); kept.get(name)?.first ?: read(name, bytes)?.also { kept.put(name, it) }?.first }
     }
 
-    /** Its first moment as a picture. */
+    /** Its first moment as a picture, or a later one when there is nothing on it yet. */
     suspend fun first(bytes: ByteArray): ImageBitmap? {
         val plain = name(bytes); val name = "tgs $plain"
         return stillCache.get(name) ?: turn.withLock {
@@ -195,9 +198,13 @@ internal object TgsShelf {
             stillCache.get(name) ?: read(plain, bytes)?.first?.let { read ->
                 try {
                     val scale = 256f / maxOf(read.bounds.width(), read.bounds.height(), 1); val wide = (read.bounds.width() * scale).toInt().coerceAtLeast(1); val high = (read.bounds.height() * scale).toInt().coerceAtLeast(1)
-                    val picture = android.graphics.Bitmap.createBitmap(wide, high, android.graphics.Bitmap.Config.ARGB_8888)
-                    com.airbnb.lottie.LottieDrawable().apply { composition = read; setBounds(0, 0, wide, high); progress = 0f; draw(android.graphics.Canvas(picture)) }
-                    picture.asImageBitmap().also { stillCache.put(name, it) }
+                    val drawing = com.airbnb.lottie.LottieDrawable().apply { composition = read; setBounds(0, 0, wide, high) }; val pixels = IntArray(wide * high)
+                    val some = listOf(0f, 0.25f, 0.5f, 0.75f).map { at ->
+                        val picture = android.graphics.Bitmap.createBitmap(wide, high, android.graphics.Bitmap.Config.ARGB_8888)
+                        drawing.progress = at; drawing.draw(android.graphics.Canvas(picture)); picture.getPixels(pixels, 0, wide, 0, 0, wide, high); picture to covered(pixels)
+                    }
+                    some.first { it.second >= some.maxOf { s -> s.second } / 2 }.first          // many begin with nothing, or with a dot
+                        .asImageBitmap().also { stillCache.put(name, it) }
                 } catch (_: Exception) { null } catch (_: StackOverflowError) { null } catch (_: OutOfMemoryError) { null }
             }
         }
@@ -222,41 +229,63 @@ private fun StickerPlaceholder(modifier: Modifier) {
     }
 }
 
-/** A WebM sticker: MediaPlayer from memory onto a TextureView, silent, looping – nothing plain on disk. */
+/** Pictures of WebM stickers are made by at most three threads; more than eight at once stand still. */
+private val filming = Dispatchers.Default.limitedParallelism(3)
+/** A film mostly waits for its decoder: with a thread for each, none waits for another. */
+private val playing = Dispatchers.IO.limitedParallelism(8)
+private val films = kotlinx.coroutines.sync.Semaphore(8)
+
+/** How much of a picture is covered, 0 to 1. */
+private fun covered(pixels: IntArray) = pixels.count { it ushr 24 > 8 }.toFloat() / pixels.size
+
+/** The first picture on which there is something to see, for where nothing moves and until it does. */
+private suspend fun webmFirst(clip: io.github.veritasx1.lichat.core.WebmClip): ImageBitmap? = try {
+    io.github.veritasx1.lichat.core.WebmPlayer(clip, 512).use { player ->
+        val pixels = IntArray(player.wide * player.high); var best = pixels; var most = -1f
+        while (most < 0.02f) { currentCoroutineContext().ensureActive(); player.next { pixels } ?: break; val now = covered(pixels); if (now > most) { most = now; best = pixels.copyOf() } }
+        android.graphics.Bitmap.createBitmap(best, player.wide, player.high, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+} catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+
+/** A WebM sticker: silent, looping, see-through where it should be – nothing plain on disk, and nothing of it on the main thread. */
 @Composable
-private fun WebmSticker(bytes: ByteArray, still: Boolean, modifier: Modifier) {
-    val player = remember(bytes) { android.media.MediaPlayer() }
-    DisposableEffect(player) { onDispose { runCatching { player.release() } } }
-    androidx.compose.ui.viewinterop.AndroidView({ c ->
-        android.view.TextureView(c).apply {
-            isOpaque = false
-            surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(texture: android.graphics.SurfaceTexture, w: Int, h: Int) {
-                    runCatching {
-                        player.setDataSource(object : android.media.MediaDataSource() {
-                            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                                if (position >= bytes.size) return -1
-                                val n = minOf(size, bytes.size - position.toInt())
-                                System.arraycopy(bytes, position.toInt(), buffer, offset, n)
-                                return n
-                            }
-                            override fun getSize() = bytes.size.toLong()
-                            override fun close() {}
-                        })
-                        player.setSurface(android.view.Surface(texture))
-                        player.setVolume(0f, 0f)
-                        player.isLooping = !still
-                        player.setOnPreparedListener { if (!still) it.start() else it.seekTo(0) }
-                        player.prepareAsync()
-                    }
-                }
-                override fun onSurfaceTextureSizeChanged(texture: android.graphics.SurfaceTexture, w: Int, h: Int) {}
-                override fun onSurfaceTextureDestroyed(texture: android.graphics.SurfaceTexture) = true
-                override fun onSurfaceTextureUpdated(texture: android.graphics.SurfaceTexture) {}
-            }
-        }
-    }, modifier)
+private fun WebmSticker(bytes: ByteArray, key: String, still: Boolean, modifier: Modifier) {
+    var shown by remember(key) { mutableStateOf<ImageBitmap?>(null) }
+    val life = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(key, still) { withContext(filming) {
+        val name = "webm " + java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        stillCache.get(name)?.let { shown = it; if (still) return@withContext }
+        val clip = io.github.veritasx1.lichat.core.Sticker.webm(bytes) ?: return@withContext
+        if (shown == null) shown = webmFirst(clip)?.also { stillCache.put(name, it) } ?: return@withContext
+        if (still || clip.frames.size < 2) return@withContext
+        life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { withContext(playing) { films.withPermit { playWebm(clip) { shown = it } } } }
+    } }
+    shown?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier) } ?: StickerPlaceholder(modifier)
 }
+
+private suspend fun playWebm(clip: io.github.veritasx1.lichat.core.WebmClip, show: (ImageBitmap) -> Unit) = try {
+    io.github.veritasx1.lichat.core.WebmPlayer(clip, 512).use { player ->
+        // three in turn: one is on the screen, one may still be on its way there
+        val sheets = List(3) { android.graphics.Bitmap.createBitmap(player.wide, player.high, android.graphics.Bitmap.Config.ARGB_8888) }; val pixels = IntArray(player.wide * player.high)
+        var turn = 0; var began = System.nanoTime() / 1_000_000; var passed = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            // A device that does not keep up shows fewer pictures and in the end plays more slowly – it never stands still (Michelle 28.12.).
+            var late = false
+            val at = player.next { at ->
+                val behind = System.nanoTime() / 1_000_000 - began - at
+                late = behind > 100 && passed < 2
+                if (late) passed++ else { passed = 0; if (behind > 100) began += behind }
+                pixels.takeIf { !late }
+            }
+            if (at == null) { began = maxOf(began + clip.lasts, System.nanoTime() / 1_000_000 - 50); player.again(); kotlinx.coroutines.yield(); continue }
+            if (late) { kotlinx.coroutines.yield(); continue }
+            val sheet = sheets[turn++ % 3]; sheet.setPixels(pixels, 0, player.wide, 0, 0, player.wide, player.high)
+            kotlinx.coroutines.delay(began + at - System.nanoTime() / 1_000_000)
+            show(sheet.asImageBitmap())
+        }
+    }
+} catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { } catch (_: OutOfMemoryError) { }
 
 /** The last stickers of the transcript, so the one lifted above the menu is there at once instead of its placeholder. */
 private val stickerBytes = object : android.util.LruCache<String, ByteArray>(4 * 1024 * 1024) {

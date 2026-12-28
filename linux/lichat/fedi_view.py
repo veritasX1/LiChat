@@ -13,6 +13,7 @@ from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 
 from .account import find_links  # noqa: E402
 from .fedi import server_of, why  # noqa: E402
+from .konten import is_masto  # noqa: E402
 from .verlauf import snug  # noqa: E402
 
 OPEN_LINE = "Fediverse · unverschlüsselt"
@@ -20,7 +21,7 @@ NOT_HERE = "Das geht im Fediverse nicht. Dort gibt es bei LiChat nur Text."
 READ_BY = "Dein Server und der andere Server können diese Nachrichten lesen."
 # Mastodon filters private mentions of people one does not follow: „Zugestellt“ is true, and still nobody may notice (same words on Android)
 FEDI_FIRST = "Wer dir auf Mastodon nicht folgt, findet deine Nachricht dort oft nur unter „Gefilterte Benachrichtigungen“."
-LINK_NAMES = {"bild": "Bild", "video": "Video", "ton": "Ton", "datei": "Datei"}
+LINK_NAMES = {"bild": "Bild", "video": "Video", "ton": "Ton", "datei": "Datei", "umfrage": "Umfrage", "zitat": "Zitierten Beitrag"}
 
 
 def small(text, *more, **how):
@@ -60,8 +61,10 @@ class FediUI:
 
     def show_net(self):
         """From show_conversation, before anything else: colour, input and tools of the net this belongs to."""
-        choice = self.composing and self.account.fedi_ready()
-        if self.composing and not choice or not self.composing and self.net != "lichat":
+        choice = self.composing and self.account.fedi_ready() and not self.alone
+        if self.composing and self.alone:
+            self.net = "fediverse"                       # there is no other
+        elif self.composing and not choice or not self.composing and self.net != "lichat":
             self.net = "lichat"
             self.net_lichat.set_active(True)
         self.net_line.set_visible(choice)
@@ -73,9 +76,11 @@ class FediUI:
         self.input.view.update_property([Gtk.AccessibleProperty.LABEL], ["Fediverse-Nachricht, unverschlüsselt" if fedi else "Nachricht"])
         self.input.view.set_extra_menu(None if fedi else self.input.extra)
         self.input.plain = fedi
-        self.attach_button.set_visible(not fedi)
+        self.attach_button.set_visible(not fedi or self.masto_photos())
         self.contact_button.set_visible(not fedi)
         self.to_entry.set_placeholder_text("Eine Adresse, zum Beispiel max@b.example" if fedi else "Benutzernamen, durch Komma getrennt")
+        if not self.composing and is_masto(self.current) and self.current != getattr(self, "fedi_open_in", None):
+            self.masto_open(self.current)
         if self.composing or self.current != getattr(self, "fedi_open_in", None):
             self.fedi_open.clear()
             self.fedi_open_in = None if self.composing else self.current
@@ -84,11 +89,15 @@ class FediUI:
         """Under the name, always there: the whole address and what this net is."""
         if cid is not None:
             self.title_box.append(Gtk.Label(label=self.account.chats[cid]["adresse"], css_classes=["lichat-subtitle"], ellipsize=Pango.EllipsizeMode.MIDDLE))
+        elif self.masto and self.account.through_masto():
+            self.title_box.append(Gtk.Label(label=f"Du schreibst als {self.masto.me}", css_classes=["lichat-subtitle"], ellipsize=Pango.EllipsizeMode.MIDDLE))
         self.title_box.append(Gtk.Label(label=OPEN_LINE, css_classes=["lichat-fedi-open"]))
 
     def fedi_note(self, cid):
         """Why nothing can be written here, or None."""
         account, chat = self.account, self.account.chats[cid]
+        if is_masto(cid):
+            return self.masto_note(cid)
         if account.fedi_can_write(cid) or chat.get("weg"):            # „weg“ has its grey line already
             return None
         if account.fedi_ready():
@@ -100,10 +109,10 @@ class FediUI:
 
     def fedi_send(self, silent=False, later=None, effect=None):
         account, text, cid = self.account, self.input.get_text().strip(), self.current
-        if silent or later or effect or getattr(self, "staged", None):
+        if silent or later or effect or getattr(self, "staged", None) and not is_masto(cid):
             self.show_notice(NOT_HERE)
             return
-        if not text:
+        if not text and not (is_masto(cid) and self.staged):
             return
         if self.composing:
             typed = self.to_entry.get_text().strip()
@@ -124,6 +133,9 @@ class FediUI:
                 self.show_conversation()
                 self.fedi_send()
             self.worker.do(lambda: account.fedi_start(account.fedi_search(typed)), found)
+            return
+        if is_masto(cid):
+            self.masto_send()
             return
         begun = account.draft(cid)
         self.input.set_text("")
@@ -163,7 +175,7 @@ class FediUI:
             words.append(Gtk.Label(label=f"Inhaltswarnung: {m['hinweis']}", wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0, max_width_chars=44))
             words.append(Gtk.Label(label="Anzeigen" if covered else "Verbergen", xalign=0, css_classes=["lichat-fedi-hint-do"]))
             toggle.set_child(words)
-            toggle.connect("clicked", lambda *_: (self.fedi_open.symmetric_difference_update({m["mid"]}), self.show_conversation()))
+            toggle.connect("clicked", lambda *_: (self.fedi_open.symmetric_difference_update({m["mid"]}), self.stay_at(m["mid"], covered), self.show_conversation()))
             column.append(toggle)
         if covered:
             return column
@@ -179,7 +191,10 @@ class FediUI:
             column.append(snug(label, limited=False))
         if m.get("gekuerzt"):
             column.append(small("Gekürzt, die Nachricht war sehr lang."))
-        for link in m.get("anhaenge") or []:
+        for index, link in enumerate(m.get("anhaenge") or []):
+            if link.get("lokal") or link.get("vorschau_url"):
+                column.append(self.masto_picture(self.current, m, index, side))
+                continue
             name, where = LINK_NAMES[link["art"]], server_of(link)
             row = Gtk.Button(css_classes=["lichat-bubble", colour, "lichat-fedi-link"], halign=side, tooltip_text=link["url"])
             words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -202,7 +217,13 @@ class FediUI:
         dialog.present(self)
 
     def fedi_message_menu(self, cid, message, box, popover):
-        """What there is: copying and deleting here."""
+        """What there is: copying and deleting here; with one's own Mastodon account more."""
+        if is_masto(cid):
+            for label, action, red in self.masto_entries(cid, message):
+                button = Gtk.Button(label=label, css_classes=["flat"] + (["lichat-destructive"] if red else []))
+                button.connect("clicked", lambda _b, act=action: (popover.popdown(), act()))
+                box.append(button)
+            return
         entries = [("Löschen", lambda: self.worker.do(lambda: self.account.delete_message(cid, message["mid"]),
                                                        lambda *_: (self.fill_list(), self.show_conversation())))]
         if message.get("text"):
@@ -224,8 +245,8 @@ class FediUI:
         box.append(face)
         box.append(Gtk.Label(label=account.title(cid), css_classes=["lichat-title"], wrap=True, max_width_chars=34))
         box.append(Gtk.Label(label=chat["adresse"], css_classes=["lichat-subtitle"], selectable=True, wrap=True, wrap_mode=Pango.WrapMode.CHAR, max_width_chars=34))
-        where = chat["wer"].split("/")[2]
-        if where != chat["adresse"].partition("@")[2]:
+        where = "" if is_masto(cid) else chat["wer"].split("/")[2]
+        if where and where != chat["adresse"].partition("@")[2]:
             box.append(Gtk.Label(label=f"Das Konto liegt auf {where}.", css_classes=["lichat-subtitle"], wrap=True, max_width_chars=34))
         box.append(Gtk.Label(label=OPEN_LINE, css_classes=["lichat-fedi-open"]))
         box.append(small(f"{READ_BY} Den Namen hat die Person selbst gewählt, verlass dich auf die Adresse.",
@@ -233,6 +254,10 @@ class FediUI:
         mute = Gtk.CheckButton(label="Mitteilungen stummschalten", active=bool(chat.get("stumm")))
         mute.connect("toggled", lambda c: account.mute(cid, c.get_active()))
         box.append(mute)
+        if is_masto(cid):
+            self.masto_people(box, button, cid)
+            button.set_popover(Gtk.Popover(child=box))
+            return
         servers = sorted({where.partition(":")[0], chat["adresse"].partition("@")[2]})
         for whom, name in [(chat["adresse"], chat["adresse"])] + [(s, f"Alle von {s}") for s in servers]:
             blocked = whom in account.fedi_blocked
@@ -266,7 +291,10 @@ class FediUI:
                                      ("Löschen", ["flat"], lambda c=cid: account.fedi_decline(c)),
                                      ("Blockieren", ["flat", "lichat-remove"], lambda c=chat: account.fedi_block(c["adresse"], who=c["wer"]) and None)):
                 button = Gtk.Button(label=label, css_classes=look)
-                button.connect("clicked", lambda _b, j=job, li=line: (li.set_sensitive(False), self.worker.do(j, show)))
+                if is_masto(cid) and label == "Blockieren":
+                    button.connect("clicked", lambda _b, people=account.members(cid): self.masto_block(people[0], then=show))
+                else:
+                    button.connect("clicked", lambda _b, j=job, li=line: (li.set_sensitive(False), self.worker.do(j, show)))
                 line.append(button)
             one.append(line)
             rows.append(one)

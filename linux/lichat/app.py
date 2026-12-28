@@ -40,6 +40,9 @@ from .ink import InkBubble, seconds_shown  # noqa: E402
 from .photo_view import PhotoUI, in_size, is_photo  # noqa: E402
 from .einladen_view import InviteUI  # noqa: E402
 from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
+from .konten import is_masto  # noqa: E402
+from .masto_view import MastoUI  # noqa: E402
+from .start_view import StartUI  # noqa: E402
 from .umfrage_view import SIGN as POLL_SIGN, PollUI  # noqa: E402
 from .player import NO_SOUND, Player, get_ready  # noqa: E402
 from .verlauf import MOST, PAGE, TranscriptUI, frozen, snug  # noqa: E402
@@ -714,7 +717,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, InviteUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -747,7 +750,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         manager.connect("notify::dark", lambda *_: self.follow_appearance())
         self.follow_appearance()
         if self.account is None:
-            self.account = self.open_existing()
+            self.account = self.with_masto(self.open_existing())
         if self.account is None:
             self.show_setup()
         else:
@@ -780,6 +783,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def stop(self):
         if self.listener:
             self.listener.running = False
+        if self.masto_listener:
+            self.masto_listener.end()
 
     def wants_dark(self):
         """Dark as chosen, or as the system has it – a palette with one version may still show the other."""
@@ -914,80 +919,6 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         except (LiChatError, ValueError) as error:
             self.problem = str(error)
             return None
-
-    def show_setup(self):
-        """Sign in once: server, invitation, user name (like LiNotes' first start)."""
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["lichat-setup"],
-                      halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=340)
-        logo = avatar("Li Chat", 72)
-        logo.set_halign(Gtk.Align.CENTER)
-        box.append(logo)
-        box.append(Gtk.Label(label="Bei LiChat anmelden", css_classes=["lichat-big"], margin_top=8))
-        box.append(Gtk.Label(label="Mit der Einladung deines Servers. Alles, was du schreibst, ist Ende-zu-Ende verschlüsselt.",
-                             wrap=True, justify=Gtk.Justification.CENTER, css_classes=["lichat-subtitle"], margin_bottom=8))
-        # Empty from the factory (Olaf 10.10., bf77cf96): the address comes with the invitation – no server is built in,
-        # and nothing goes out before „Anmelden“.
-        self.f_server = Gtk.Entry(placeholder_text="Server (https://…)", css_classes=["lichat-field"])
-        self.f_invite = Gtk.Entry(placeholder_text="Einladung (Code oder Einladungs-Link)", css_classes=["lichat-field"])
-
-        def invite_pasted(*_):
-            # Olaf 10.10.: a pasted invitation link brings the server along – only the name is left to type
-            link = Account.parse_link(self.f_invite.get_text())
-            if link and link["art"] == "einladung":
-                if link["server"]:
-                    self.f_server.set_text(urllib.parse.unquote(link["server"]))
-                self.f_invite.set_text(link["code"])
-                self.f_first.grab_focus()
-        self.f_invite.connect("changed", invite_pasted)
-        # Name as people write it (Olaf: capitals, spaces) – the user name is made from it, and can still be changed.
-        words = Gtk.InputHints.UPPERCASE_WORDS
-        plain = Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.LOWERCASE
-        self.f_first = Gtk.Entry(placeholder_text="Vorname", css_classes=["lichat-field"], input_hints=words, input_purpose=Gtk.InputPurpose.NAME)
-        self.f_last = Gtk.Entry(placeholder_text="Nachname (freiwillig)", css_classes=["lichat-field"], input_hints=words, input_purpose=Gtk.InputPurpose.NAME)
-        self.f_name = Gtk.Entry(placeholder_text="Benutzername", css_classes=["lichat-field"], input_hints=plain)
-        self.f_server.set_input_purpose(Gtk.InputPurpose.URL)
-        self.f_server.set_input_hints(Gtk.InputHints.NO_SPELLCHECK)
-        self.f_invite.set_input_hints(Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.UPPERCASE_CHARS)
-        self.name_touched = False
-
-        def suggest(*_):
-            if not self.name_touched:
-                self.f_name.set_text(Account.suggest_username(self.f_first.get_text(), self.f_last.get_text()))
-        self.f_first.connect("changed", suggest)
-        self.f_last.connect("changed", suggest)
-        self.f_name.connect("changed", lambda e: setattr(self, "name_touched", self.name_touched or (
-            e.has_focus() and e.get_text() != Account.suggest_username(self.f_first.get_text(), self.f_last.get_text()))))
-        for entry in (self.f_server, self.f_invite, self.f_first, self.f_last, self.f_name):
-            box.append(entry)
-            entry.connect("activate", lambda *_: self.sign_in())
-            if entry is self.f_invite:
-                box.append(Gtk.Label(label="Die Server-Adresse steht in deiner Einladung. Am einfachsten: den Einladungs-Link einfügen.",
-                                     wrap=True, max_width_chars=44, css_classes=["lichat-subtitle"], xalign=0))
-                hear = Gtk.Button(label="Einladung akustisch empfangen", css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER)
-                hear.connect("clicked", lambda *_: self.listen("einladung", self, lambda link: (
-                    self.f_invite.set_text(link), self.f_first.grab_focus())))
-                box.append(hear)
-        self.setup_note = Gtk.Label(css_classes=["lichat-notice"], wrap=True, justify=Gtk.Justification.CENTER,
-                                    label=getattr(self, "problem", ""))
-        box.append(Gtk.Label(label="Der Benutzername ist deine Kennung zum Finden (klein, ohne Leerzeichen). Deinen Namen sehen nur deine Gesprächspartner.",
-                             wrap=True, max_width_chars=44, css_classes=["lichat-subtitle"], xalign=0))
-        box.append(self.setup_note)
-        # A taken user name: free ones to click (ebc3d629)
-        self.setup_suggestions = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, halign=Gtk.Align.CENTER, max_children_per_line=3,
-                                             column_spacing=6, visible=False)
-        box.append(self.setup_suggestions)
-        self.setup_button = Gtk.Button(label="Anmelden", css_classes=["lichat-blue"], halign=Gtk.Align.END)
-        self.setup_button.connect("clicked", lambda *_: self.sign_in())
-        box.append(self.setup_button)
-        other = Gtk.Button(label="Mit vorhandenem Gerät verbinden", css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER, margin_top=12)
-        other.connect("clicked", lambda *_: self.show_link_setup())
-        box.append(other)
-        page = Gtk.WindowHandle(child=box)
-        page.add_css_class("lichat-setup")
-        self.set_content(Adw.ToolbarView(content=page, top_bar_style=Adw.ToolbarStyle.FLAT))
-        self.get_content().add_top_bar(Adw.HeaderBar(show_title=False, css_classes=["lichat-bar"]))
-        # bf77cf96: start in „Einladung“ – a pasted link brings the server along
-        self.f_invite.grab_focus()
 
     def show_link_setup(self):
         """A second device (card da5cbfcb), like Signal: this one shows a code, the existing device accepts it."""
@@ -1321,67 +1252,6 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         ask.present(parent)
         self.link_dialog = ask
 
-    def sign_in(self):
-        server, invite = complete_server(self.f_server.get_text()), self.f_invite.get_text().strip()
-        if server:
-            self.f_server.set_text(server)
-        name = Account.suggest_username(self.f_name.get_text()) or Account.suggest_username(self.f_first.get_text(), self.f_last.get_text())
-        first, last = self.f_first.get_text().strip(), self.f_last.get_text().strip()
-        if not server:
-            self.setup_note.set_label("Bitte die Server-Adresse aus deiner Einladung eintragen.")
-            self.f_server.grab_focus()
-            return
-        if not (invite and name):
-            self.setup_note.set_label("Bitte Einladung und Benutzername eintragen." if not invite and not name else
-                                      "Bitte die Einladung eintragen." if not invite else "Bitte einen Benutzernamen eintragen.")
-            (self.f_invite if not invite else self.f_name).grab_focus()
-            return
-        self.setup_button.set_sensitive(False)
-        self.setup_note.set_label("")
-        folder, store = self.folder, self.key_store
-
-        def job():
-            key = store.create(folder) if store else None
-            try:
-                account = Account.register(folder, server, invite, name, key, first, last)
-            except LiChatError as error:
-                if error.suggestions:
-                    return error.suggestions
-                raise
-            if first or last:
-                account.set_name(first, last)
-            if account.invited_by:
-                # invited by someone: they are a contact at once and their conversation is open – „direkt loslegen“
-                account.add_contact(account.invited_by)
-                self.after_setup = account.chat_with(account.invited_by)
-            return account
-
-        def done(account, error):
-            self.setup_button.set_sensitive(True)
-            self.setup_suggestions.remove_all()
-            self.setup_suggestions.set_visible(isinstance(account, list))
-            if isinstance(account, list):
-                self.setup_note.set_label(f"„{name}“ ist schon vergeben. Frei wären:")
-                for free in account:
-                    choice = Gtk.Button(label=free, css_classes=["pill", "lichat-suggestion"])
-                    choice.connect("clicked", lambda _b, n=free: (self.f_name.set_text(n), setattr(self, "name_touched", True),
-                                                                  self.setup_suggestions.set_visible(False), self.setup_note.set_label("")))
-                    self.setup_suggestions.append(choice)
-                return
-            if error:
-                self.setup_note.set_label(error)
-                return
-            self.account = account
-            if self.settings["hintergrund"] and not self.separate:
-                autostart(True)
-            self.show_main()
-            if getattr(self, "after_setup", None):
-                self.current = self.after_setup
-                self.fill_list()
-                self.show_conversation()
-
-        self.worker.do(job, done)
-
     # ------------------------------------------------------------------------------------------ main window
 
     SHORTCUTS = (
@@ -1569,6 +1439,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         sidebar.append(self.requests_button)
         self.list = Gtk.ListBox(css_classes=["lichat-list"], selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.connect("row-selected", self.on_row)
+        self.list_rows = {}               # built anew with another account: the rows of the old list are none of this one
         sidebar.append(Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
 
         # The conversation: name on top, the bubbles, the input line.
@@ -1701,6 +1572,11 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.input.connect("changed", lambda *_: self.show_mic())
         line.append(self.recording_line())          # before the microphone, so it stays under the finger while it is held
         line.append(self.mic)
+        self.send_button = Gtk.Button(label="↑", css_classes=["circular", "lichat-send"], tooltip_text="Senden", valign=Gtk.Align.CENTER, visible=False,
+                                      focus_on_click=False)           # in the microphone's place as soon as something waits (Olaf 28.12.)
+        self.send_button.update_property([Gtk.AccessibleProperty.LABEL], ["Senden"])
+        self.send_button.connect("clicked", lambda *_: (self.send(), self.input_again()))
+        line.append(self.send_button)
         self.sound_send = Gtk.Button(icon_name="lichat-akustik-symbolic", css_classes=["lichat-sound-send", "circular"], valign=Gtk.Align.CENTER,
                                      tooltip_text="Als Ton senden", visible=False)           # f0e9923d: only while this chat sounds
         self.sound_send.update_property([Gtk.AccessibleProperty.LABEL], ["Als Ton senden"])
@@ -1723,7 +1599,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.photos_setup()               # before the first conversation shows: its waiting photos come with it
         self.fill_list()
         self.show_conversation()
-        self.listener = Listener(self.account, self.fetched, self.no_way, self.resent, seen=lambda: self.in_sight)
+        self.listener = None if self.alone else Listener(getattr(self.account, "lichat", self.account), self.fetched, self.no_way, self.resent, seen=lambda: self.in_sight)
         # f020/f021: right click in the input – „Lautlos senden“, „Später senden …“
         sending = Gio.SimpleActionGroup()
         for name, action in (("lautlos", lambda *_: self.send(silent=True)), ("spaeter", lambda *_: self.ask_later())):
@@ -1747,6 +1623,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         options.append("Lautlos senden", "senden.lautlos")
         options.append("Später senden …", "senden.spaeter")
         self.input.extra.append_section(None, options)
+        self.masto_setup()
         self.sticker_setup(menu)          # 32c97057: keeping time in the settings, tidying, drop and paste
         if not getattr(self, "due_timer", 0):
             self.due_timer = GLib.timeout_add_seconds(15, self.send_due)
@@ -1821,7 +1698,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                            ("Konversation löschen …", lambda: self.account.delete_chat(cid))]
             for label, job in entries:
                 item = Gtk.Button(label=label, css_classes=["flat"] + (["lichat-destructive"] if "löschen" in label else []))
-                item.connect("clicked", lambda _b, j=job: (popover.popdown(), self.worker.do(j, lambda *_: self.after_list_change(cid))))
+                if is_masto(cid) and "löschen" in label:           # asked first: it goes only from this device
+                    item.connect("clicked", lambda *_: (popover.popdown(), self.masto_delete_chat(cid)))
+                else:
+                    item.connect("clicked", lambda _b, j=job: (popover.popdown(), self.worker.do(j, lambda *_: self.after_list_change(cid))))
                 box.append(item)
             person = self.account.person_of(cid)
             if person and self.filter != "geloescht":
@@ -1838,7 +1718,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         menu_key(widget, show)
 
     def after_list_change(self, cid):
-        if self.current == cid and (self.account.chats[cid].get("geloescht")):
+        if self.current == cid and (cid not in self.account.chats or self.account.chats[cid].get("geloescht")):
             self.current = None
         self.fill_list()
         self.show_conversation()
@@ -1934,6 +1814,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             group = len(account.members(cid)) > 2 or bool(chat.get("title"))
             writing = ("schreibt …" if not group else f"{account.display(typists[0])} schreibt …" if len(typists) == 1
                        else f"{len(typists)} Personen schreiben …")
+        if is_masto(cid) and len(chat["teilnehmer"]) > 1:          # „Max, Lena“ fits, the full names do not; they stand above the conversation
+            title = ", ".join((p["name"] or p["adresse"]).split()[0] for p in chat["teilnehmer"])
         return (title, account.picture(others[0]) if len(others) == 1 else account.group_picture(cid),
                 bool(account.unread(cid)) and cid != self.current, when, preview, draft, writing,
                 farben.named(self.settings["farben"], self.wants_dark())["lc_red"], self.has_css_class("lichat-dark"), account.is_fedi(cid))
@@ -2130,8 +2012,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.new_pill.set_visible(False)
             self.start, self.drawn_to = max(0, len(listed) - PAGE), None
         elif count > self.seen.get(cid, count):
-            if chat["messages"][-1]["from"] == self.account.username:
-                self.stick, self.anchor = True, None      # what I sent myself is always shown
+            if chat["messages"][-1]["from"] == self.account.username or not self.stick and self.at_end():
+                self.stick, self.anchor = True, None      # what I sent myself is always shown; so is what comes while the end is in view
             elif not self.stick:
                 self.unseen += count - self.seen[cid]
                 self.new_pill.set_label("↓ Neue Nachricht" if self.unseen == 1 else f"↓ {self.unseen} neue Nachrichten")
@@ -2149,7 +2031,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         others = [u for u in chat["roster"] if u != self.account.username]
         if len(others) > 1:
             self.title_box.append(Gtk.Label(label=f"{len(others) + 1} Personen", css_classes=["lichat-subtitle"]))
-        group = not fedi and (len(others) > 1 or bool(chat.get("title")))     # a chat with a name is a group too (Michelle)
+        group = len(chat["teilnehmer"]) > 1 if is_masto(cid) else not fedi and (len(others) > 1 or bool(chat.get("title")))     # a chat with a name is a group too (Michelle)
         previous = None
         # „↑ Zur ersten ungelesenen“ (300129f8): worked out before this view counts as read.
         first = self.account.first_unread(cid) if self.shown_unread_for != cid else None
@@ -2998,6 +2880,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         """LiChat was opened or something is sent: a pause after an error ends now, not after up to a minute."""
         if getattr(self, "listener", None) is not None:
             self.listener.soon()
+        if self.masto_listener:
+            self.masto_listener.soon()
 
     def send(self, silent=False, later=None, effect=None):
         """[silent] (f021): without sound for the others; [later] (f020): planned, sent at that time (unix seconds)."""
@@ -3125,6 +3009,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if self.offline:
             self.offline = False
             self.offer_sound()
+        self.tell(news)
+
+    def tell(self, news):
         if not news:
             return
         self.fill_list()
@@ -3212,8 +3099,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.explained = Adw.AlertDialog(
             heading="Nachrichten auch bei geschlossenem Fenster",
             body="LiChat bleibt nach dem Schließen des Fensters verbunden und startet nach der Anmeldung am Rechner mit, "
-                 "damit neue Nachrichten sofort ankommen. Es spricht dabei nur mit deinem LiChat-Server – kein anderer "
-                 "Dienst erfährt davon. Ohne Hintergrund kommen Nachrichten erst, wenn du LiChat öffnest.\n\n"
+                 "damit neue Nachrichten sofort ankommen. Es spricht dabei nur mit "
+                 + ("deinem Mastodon-Anbieter" if self.alone else "deinem LiChat-Server und deinem Mastodon-Anbieter" if self.masto else "deinem LiChat-Server")
+                 + " – kein anderer Dienst erfährt davon. Ohne Hintergrund kommen Nachrichten erst, wenn du LiChat öffnest.\n\n"
                  "Du kannst das jederzeit im Menü ⋮ ändern.")
         self.explained.add_response("aus", "Ausschalten")
         self.explained.add_response("an", "Eingeschaltet lassen")
@@ -3731,8 +3619,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
     def start_reply(self, message):
         """Answering: a line above the input with the quote, ✕ takes it back. It waits with the draft (f004)."""
-        if message.get("netz"):
-            return                 # there, a message always answers the last one
+        if message.get("netz") and not is_masto(self.current):
+            return                 # over the bridge, a message always answers the last one
         self.show_reply(message)
         if self.current is not None and not self.composing and message.get("mid"):
             self.account.set_draft_reply(self.current, message["mid"])
@@ -3768,7 +3656,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                                                               lambda _r, error: (self.show_notice(error), self.show_conversation())))
             return now
         if state == "fehler" and message.get("netz"):
-            return self.fedi_failed(cid, message)
+            return self.masto_failed(cid, message) if is_masto(cid) else self.fedi_failed(cid, message)
         if state == "fehler":
             retry = Gtk.Button(label="Nicht gesendet – klicken zum Wiederholen", css_classes=["flat", "lichat-failed"], halign=Gtk.Align.END)
             retry.connect("clicked", lambda *_: self.retry(cid, message["mid"]))
@@ -4110,6 +3998,12 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.plus_menu = popover
             popover.popup()
             return popover
+        if not self.composing and is_masto(self.current):
+            entry("Kamera", "camera-photo-symbolic", "gray", self.make_photo)
+            entry("Fotos", "image-x-generic-symbolic", "blue", lambda: self.choose_attachment(photos=True))
+            self.plus_menu = popover
+            popover.popup()
+            return popover
         if not self.composing:
             entry("Kamera", "camera-photo-symbolic", "gray", self.make_photo)          # f082
         entry("Fotos", "image-x-generic-symbolic", "blue", lambda: self.choose_attachment(photos=True))
@@ -4354,11 +4248,12 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def choose_attachment(self, photos=False):
         if self.current is None and not self.composing:
             return
-        dialog = Gtk.FileDialog(title="Fotos und Videos wählen" if photos else "Dateien wählen")
+        dialog = Gtk.FileDialog(title="Fotos wählen" if is_masto(self.current) else "Fotos und Videos wählen" if photos else "Dateien wählen")
         if photos:
-            only = Gtk.FileFilter(name="Fotos und Videos")
+            only = Gtk.FileFilter(name="Fotos" if is_masto(self.current) else "Fotos und Videos")
             only.add_mime_type("image/*")
-            only.add_mime_type("video/*")
+            if not is_masto(self.current):
+                only.add_mime_type("video/*")
             filters = Gio.ListStore.new(Gtk.FileFilter)
             filters.append(only)
             dialog.set_filters(filters)
@@ -4373,6 +4268,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         paths = [Path(files.get_item(i).get_path()) for i in range(files.get_n_items())]
         if cid not in self.account.chats:
             self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
+            return
+        if is_masto(cid):
+            self.masto_files(paths, cid)
             return
         photos = [p for p in paths if is_photo(p)]
         for path in paths:

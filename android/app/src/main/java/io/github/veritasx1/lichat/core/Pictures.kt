@@ -46,7 +46,7 @@ object Pictures {
     } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
     private const val MOVING_MAX = 4096L * 4096
 
-    private fun fit(bitmap: Bitmap, longest: Int): Bitmap {
+    internal fun fit(bitmap: Bitmap, longest: Int): Bitmap {
         val scale = minOf(1f, longest.toFloat() / maxOf(bitmap.width, bitmap.height))
         return if (scale >= 1f) bitmap else Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
             (bitmap.height * scale).toInt().coerceAtLeast(1), true)

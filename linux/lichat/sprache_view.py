@@ -34,6 +34,8 @@ class VoiceUI:
     def show_mic(self):
         recording = getattr(self, "recorded", None) is not None or self.recorder_running()
         self.mic.set_visible(self.mic_hold is not None or getattr(self, "sound_bar", None) is None and not recording and not self.input.get_text() and not getattr(self, "staged", None) and not self.composing and self.current not in (None, CALLS) and not self.fedi_here())
+        self.send_button.set_visible(self.mic_hold is None and getattr(self, "sound_bar", None) is None and not recording
+                                     and bool(self.input.get_text().strip() or getattr(self, "staged", None)) and (self.composing or self.current not in (None, CALLS)))
         self.input.set_visible(not recording)
         self.record_box.set_visible(recording)
 

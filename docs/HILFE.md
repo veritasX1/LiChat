@@ -234,6 +234,20 @@ Das Fediverse ist ein Netz aus vielen unabhängigen Servern, zum Beispiel Mastod
 - **Profil endgültig löschen:** steht darunter. Andere Server werden gebeten, dein Profil zu löschen. Auf manchen Servern kannst du unter deiner Adresse danach niemanden mehr erreichen, auch nicht nach dem Wiedereinschalten. Was sie schon haben, lässt
   sich nicht sicher zurückholen.
 
+## Eigenes Mastodon-Konto
+
+Hast du schon ein Konto bei Mastodon, kannst du deine privaten Nachrichten von dort in LiChat lesen und schreiben. Das geht auch ohne LiChat-Konto und ohne eigenen Server.
+
+**Wichtig:** Diese Nachrichten sind nicht Ende-zu-Ende verschlüsselt. Dein Mastodon-Server und der andere Server können sie lesen.
+
+- **Anmelden:** beim ersten Start „Ich habe ein Mastodon-Konto“, später in den Einstellungen unter „Mastodon“ (Ubuntu: Menü oben links, „Mastodon-Konto hinzufügen …“). Dein Passwort gibst du nur im Browser bei deinem Anbieter ein, LiChat sieht es nicht.
+- **Was LiChat darf:** Mastodon kennt kein Recht nur für private Nachrichten. LiChat dürfte deshalb alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, Bilder hochladen und Konten blockieren. Es nutzt das nur für private Nachrichten.
+- **Fotos:** Mit „+“ wählst du Fotos aus, meist bis zu vier je Nachricht, je nach Anbieter. Unter Ubuntu beginnt ein neues Gespräch mit Text, danach gehen auch Fotos. Tippst du eines davon an, kannst du eine Bildbeschreibung eintragen, für Menschen, die das Foto nicht sehen können. Ort, Kamera und Uhrzeit entfernt LiChat vor dem Senden. Videos und Tonaufnahmen von dort siehst du als Link.
+- **Heikler Inhalt:** Hat jemand ein Bild so gekennzeichnet, lädt LiChat es erst, wenn du es antippst. Steht eine Inhaltswarnung davor, zeigt „Anzeigen“ Text und Bilder zusammen.
+- **@ im Text:** Wer mit @ genannt wird, bekäme die Nachricht auch. LiChat sendet sie deshalb nicht und bietet dir an, das @ wegzunehmen.
+- **Nur „Gesendet“:** Mastodon meldet nicht, ob eine Nachricht angekommen ist oder gelesen wurde.
+- **Abmelden:** in den Einstellungen unter „Mastodon“ (Ubuntu: Menü oben links, „Mastodon-Konto …“). LiChat gibt den Zugriff zurück und löscht die Gespräche von diesem Gerät, bei deinem Anbieter bleiben sie.
+
 ## Mit Nachrichten arbeiten
 
 **Lange drücken** auf eine Nachricht (oder zweimal tippen; Ubuntu: Rechtsklick oder Doppelklick):
@@ -315,7 +329,7 @@ Keine Inhalte, keine Gruppennamen, keine Kontaktlisten. Mehr im [Transparenzberi
 
 **Brauche ich eine Telefonnummer?** Nein, nur eine Einladung für einen LiChat-Server.
 
-**Kann ich mit WhatsApp- oder Signal-Nutzern schreiben?** Nein. Außer Leuten auf LiChat erreichst du nur Personen im Fediverse, etwa auf Mastodon, wenn dein Server das eingeschaltet hat.
+**Kann ich mit WhatsApp- oder Signal-Nutzern schreiben?** Nein. Außer Leuten auf LiChat erreichst du nur Personen im Fediverse, etwa auf Mastodon, wenn dein Server das eingeschaltet hat oder du ein eigenes Mastodon-Konto hast.
 
 **Was passiert, wenn mein Handy weg ist?** Auf einem anderen gekoppelten Gerät geht es weiter. Dort entfernst du das
 verlorene Gerät unter „Meine Geräte“. Ohne zweites Gerät brauchst du eine neue Einladung. Die alten Gespräche sind dann

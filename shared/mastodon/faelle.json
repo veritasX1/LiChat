@@ -1,0 +1,776 @@
+{
+ "hinweis": "Mastodon-Anmeldung (3f187e40, docs/MASTODON-SCHNITTSTELLE.md): beide Apps lesen diese Datei. Eigenes Konto überall erika@m.example, Kontonummer 1. eingaben: was jemand eintippt → Server und Name, null heißt abgelehnt. html: Inhalt eines Beitrags → Text (dieselben Regeln wie server/lichat_server/fediverse.py, plain). vorn: Text und die Adressen aller im Kreis samt mir → was gezeigt wird; nur führende Erwähnungen des Kreises fallen weg. fremd: Text an max@b.example → Erwähnungen, wegen denen LiChat nicht sendet. frei: Text, Grenze, Zeichen je Link, Empfänger → noch freie Zeichen, gezählt in Codepoints, jede Adresse vorn mit @ und Leerzeichen. beitraege: Status von der Schnittstelle → Gespräch und Nachricht, null heißt verworfen; ich in from steht für mich; fehlende Felder heißen: nicht vorhanden. bilder: laden ist die Adresse des kleinen Bildes (vorschau_url), null heißt Verweis; dass ein Name auf ein Gerät im eigenen Netz zeigt, prüft erst die Verbindung.",
+ "eingaben": [
+  {
+   "getippt": "@Erika@m.example ",
+   "server": "m.example",
+   "name": "erika"
+  },
+  {
+   "getippt": "erika@m.example",
+   "server": "m.example",
+   "name": "erika"
+  },
+  {
+   "getippt": "m.example",
+   "server": "m.example",
+   "name": ""
+  },
+  {
+   "getippt": "https://m.example/@erika",
+   "server": "m.example",
+   "name": "erika"
+  },
+  {
+   "getippt": "https://m.example",
+   "server": "m.example",
+   "name": ""
+  },
+  {
+   "getippt": "https://m.example/",
+   "server": "m.example",
+   "name": ""
+  },
+  {
+   "getippt": "https://m.example/@erika/",
+   "server": "m.example",
+   "name": "erika"
+  },
+  {
+   "getippt": "social.m.example",
+   "server": "social.m.example",
+   "name": ""
+  },
+  {
+   "getippt": "erika",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "@erika",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "http://m.example",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "erika@localhost",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "https://erika:x@m.example/",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "https://m.example:8443/",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "https://m.example/@max@b.example",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "erika@m.example/x",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "127.0.0.1",
+   "server": null,
+   "name": null
+  },
+  {
+   "getippt": "m..example",
+   "server": null,
+   "name": null
+  }
+ ],
+ "html": [
+  {
+   "html": "<p>Hallo<br>Welt</p><p>Zweiter &amp; letzter</p>",
+   "text": "Hallo\nWelt\n\nZweiter & letzter"
+  },
+  {
+   "html": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://b.example/@max\" class=\"u-url mention\">@<span>max</span></a></span> Kommst du?</p>",
+   "text": "@max Kommst du?"
+  },
+  {
+   "html": "<p><a href=\"https://x.example/a/b\" rel=\"nofollow\"><span class=\"invisible\">https://</span><span class=\"ellipsis\">x.example/a</span><span class=\"invisible\">/b</span></a></p>",
+   "text": "https://x.example/a/b"
+  },
+  {
+   "html": "<a href=\"https://boese.example/\">Hier zur Bank</a>",
+   "text": "Hier zur Bank (https://boese.example/)"
+  },
+  {
+   "html": "<script>alert(1)</script>Text<style>p{}</style>",
+   "text": "Text"
+  },
+  {
+   "html": "<ul><li>eins</li><li>zwei</li></ul>",
+   "text": "• eins\n• zwei"
+  },
+  {
+   "html": "<a href=\"javascript:alert(1)\">klick</a>",
+   "text": "klick"
+  },
+  {
+   "html": "",
+   "text": ""
+  },
+  {
+   "html": "a‮b",
+   "text": "ab"
+  },
+  {
+   "html": "<p>1 &lt; 2</p>",
+   "text": "1 < 2"
+  }
+ ],
+ "vorn": [
+  {
+   "text": "@erika Hallo",
+   "kreis": [
+    "erika@m.example",
+    "max@b.example"
+   ],
+   "gezeigt": "Hallo"
+  },
+  {
+   "text": "@erika@m.example Hallo",
+   "kreis": [
+    "erika@m.example",
+    "max@b.example"
+   ],
+   "gezeigt": "Hallo"
+  },
+  {
+   "text": "@erika @max\n\nHallo @max",
+   "kreis": [
+    "erika@m.example",
+    "max@b.example"
+   ],
+   "gezeigt": "Hallo @max"
+  },
+  {
+   "text": "@lena Hallo",
+   "kreis": [
+    "erika@m.example",
+    "max@b.example"
+   ],
+   "gezeigt": "@lena Hallo"
+  },
+  {
+   "text": "@max@c.example Hallo",
+   "kreis": [
+    "erika@m.example",
+    "max@b.example"
+   ],
+   "gezeigt": "@max@c.example Hallo"
+  },
+  {
+   "text": "Hallo @erika",
+   "kreis": [
+    "erika@m.example",
+    "max@b.example"
+   ],
+   "gezeigt": "Hallo @erika"
+  },
+  {
+   "text": "@erika",
+   "kreis": [
+    "erika@m.example",
+    "max@b.example"
+   ],
+   "gezeigt": ""
+  },
+  {
+   "text": "@Erika, schau",
+   "kreis": [
+    "erika@m.example",
+    "max@b.example"
+   ],
+   "gezeigt": "@Erika, schau"
+  }
+ ],
+ "fremd": [
+  {
+   "text": "Hallo",
+   "fremde": []
+  },
+  {
+   "text": "Frag @lena",
+   "fremde": [
+    "@lena"
+   ]
+  },
+  {
+   "text": "Frag @lena@c.example!",
+   "fremde": [
+    "@lena@c.example"
+   ]
+  },
+  {
+   "text": "Danke @max@b.example",
+   "fremde": []
+  },
+  {
+   "text": "Danke @MAX@b.example",
+   "fremde": []
+  },
+  {
+   "text": "Danke @max",
+   "fremde": [
+    "@max"
+   ]
+  },
+  {
+   "text": "Ich bin @erika",
+   "fremde": []
+  },
+  {
+   "text": "Mail: lena@c.example",
+   "fremde": []
+  },
+  {
+   "text": "https://m.example/@lena",
+   "fremde": []
+  },
+  {
+   "text": "(@lena) und @paul.",
+   "fremde": [
+    "@lena",
+    "@paul"
+   ]
+  },
+  {
+   "text": "@lena\n@lena",
+   "fremde": [
+    "@lena"
+   ]
+  },
+  {
+   "text": "um 5 @ Bahnhof",
+   "fremde": []
+  },
+  {
+   "text": "> @lena schrieb",
+   "fremde": [
+    "@lena"
+   ]
+  },
+  {
+   "text": "a=@lena",
+   "fremde": []
+  }
+ ],
+ "frei": [
+  {
+   "text": "Hallo",
+   "grenze": 500,
+   "je_link": 23,
+   "an": [
+    "max@b.example"
+   ],
+   "frei": 480
+  },
+  {
+   "text": "https://x.example/ganz/lange/adresse/die/viel/laenger/ist",
+   "grenze": 500,
+   "je_link": 23,
+   "an": [
+    "max@b.example"
+   ],
+   "frei": 462
+  },
+  {
+   "text": "Schau: https://x.de ok",
+   "grenze": 60,
+   "je_link": 23,
+   "an": [
+    "max@b.example"
+   ],
+   "frei": 12
+  },
+  {
+   "text": "äöü👍",
+   "grenze": 30,
+   "je_link": 23,
+   "an": [
+    "max@b.example",
+    "lena@c.example"
+   ],
+   "frei": -5
+  }
+ ],
+ "beitraege": [
+  {
+   "status": {
+    "id": "100",
+    "uri": "https://b.example/s/100",
+    "url": "https://b.example/@x/100",
+    "created_at": "2026-12-28T06:00:00.000Z",
+    "edited_at": null,
+    "visibility": "direct",
+    "sensitive": false,
+    "spoiler_text": "",
+    "in_reply_to_id": null,
+    "account": {
+     "id": "22",
+     "username": "max",
+     "acct": "max@b.example",
+     "display_name": "Max Mustermann"
+    },
+    "content": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://m.example/@erika\" class=\"u-url mention\">@<span>erika</span></a></span> Hallo Erika</p>",
+    "mentions": [
+     {
+      "id": "1",
+      "username": "erika",
+      "acct": "erika"
+     }
+    ],
+    "media_attachments": [],
+    "poll": null
+   },
+   "cid": "masto:8399be19c4aa5fde",
+   "nachricht": {
+    "mid": "447609f35057069e",
+    "from": "masto:max@b.example",
+    "at": 1798437600,
+    "text": "Hallo Erika",
+    "masto_id": "100"
+   }
+  },
+  {
+   "status": {
+    "id": "101",
+    "uri": "https://b.example/s/101",
+    "url": "https://b.example/@x/101",
+    "created_at": "2026-12-28T06:01:00.000Z",
+    "edited_at": null,
+    "visibility": "direct",
+    "sensitive": false,
+    "spoiler_text": "",
+    "in_reply_to_id": "100",
+    "account": {
+     "id": "1",
+     "username": "erika",
+     "acct": "erika",
+     "display_name": "Erika Mustermann"
+    },
+    "content": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://b.example/@max\" class=\"u-url mention\">@<span>max</span></a></span> Hallo Max</p>",
+    "mentions": [
+     {
+      "id": "22",
+      "username": "max",
+      "acct": "max@b.example"
+     }
+    ],
+    "media_attachments": [],
+    "poll": null
+   },
+   "cid": "masto:8399be19c4aa5fde",
+   "nachricht": {
+    "mid": "bd3fde311baede53",
+    "from": "ich",
+    "at": 1798437660,
+    "text": "Hallo Max",
+    "masto_id": "101"
+   }
+  },
+  {
+   "status": {
+    "id": "102",
+    "uri": "https://b.example/s/102",
+    "url": "https://b.example/@x/102",
+    "created_at": "2026-12-28T06:02:00.000Z",
+    "edited_at": "2026-12-28T06:03:00.000Z",
+    "visibility": "direct",
+    "sensitive": false,
+    "spoiler_text": "Vorsicht",
+    "in_reply_to_id": "101",
+    "account": {
+     "id": "22",
+     "username": "max",
+     "acct": "max@b.example",
+     "display_name": "Max Mustermann"
+    },
+    "content": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://m.example/@erika\" class=\"u-url mention\">@<span>erika</span></a></span> Geheim</p>",
+    "mentions": [
+     {
+      "id": "1",
+      "username": "erika",
+      "acct": "erika"
+     }
+    ],
+    "media_attachments": [
+     {
+      "id": "5",
+      "type": "image",
+      "url": "https://files.m.example/5.png",
+      "remote_url": "https://b.example/5.png",
+      "description": "Ein Baum"
+     }
+    ],
+    "poll": null
+   },
+   "cid": "masto:8399be19c4aa5fde",
+   "nachricht": {
+    "mid": "b3cfe6c76b0efba7",
+    "from": "masto:max@b.example",
+    "at": 1798437720,
+    "text": "Geheim",
+    "hinweis": "Vorsicht",
+    "bearbeitet_am": 1798437780,
+    "masto_id": "102",
+    "anhaenge": [
+     {
+      "art": "bild",
+      "url": "https://files.m.example/5.png",
+      "alt": "Ein Baum",
+      "id": "5",
+      "vorschau_url": "https://files.m.example/5.png"
+     }
+    ]
+   }
+  },
+  {
+   "status": {
+    "id": "103",
+    "uri": "https://b.example/s/103",
+    "url": "https://b.example/@x/103",
+    "created_at": "2026-12-28T06:04:00.000Z",
+    "edited_at": null,
+    "visibility": "public",
+    "sensitive": false,
+    "spoiler_text": "",
+    "in_reply_to_id": null,
+    "account": {
+     "id": "22",
+     "username": "max",
+     "acct": "max@b.example",
+     "display_name": "Max Mustermann"
+    },
+    "content": "<p>Öffentlich</p>",
+    "mentions": [
+     {
+      "id": "1",
+      "username": "erika",
+      "acct": "erika"
+     }
+    ],
+    "media_attachments": [],
+    "poll": null
+   },
+   "cid": null,
+   "nachricht": null
+  },
+  {
+   "status": {
+    "id": "104",
+    "uri": "https://b.example/s/104",
+    "url": "https://b.example/@x/104",
+    "created_at": "2026-12-28T06:05:00.000Z",
+    "edited_at": null,
+    "visibility": "direct",
+    "sensitive": false,
+    "spoiler_text": "",
+    "in_reply_to_id": null,
+    "account": {
+     "id": "9",
+     "username": "lena",
+     "acct": "lena@c.example",
+     "display_name": "Lena ‮Muster"
+    },
+    "content": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://m.example/@erika\" class=\"u-url mention\">@<span>erika</span></a></span> <span class=\"h-card\" translate=\"no\"><a href=\"https://b.example/@max\" class=\"u-url mention\">@<span>max</span></a></span> Zu dritt</p>",
+    "mentions": [
+     {
+      "id": "1",
+      "username": "erika",
+      "acct": "erika"
+     },
+     {
+      "id": "22",
+      "username": "max",
+      "acct": "max@b.example"
+     }
+    ],
+    "media_attachments": [],
+    "poll": null
+   },
+   "cid": "masto:6a0c404be01dcbb1",
+   "nachricht": {
+    "mid": "909eb72c9ffff187",
+    "from": "masto:lena@c.example",
+    "at": 1798437900,
+    "text": "Zu dritt",
+    "masto_id": "104"
+   }
+  },
+  {
+   "status": {
+    "id": "105",
+    "uri": "https://b.example/s/105",
+    "url": "https://b.example/@x/105",
+    "created_at": "2026-12-28T06:06:00.000Z",
+    "edited_at": null,
+    "visibility": "direct",
+    "sensitive": false,
+    "spoiler_text": "",
+    "in_reply_to_id": null,
+    "account": {
+     "id": "1",
+     "username": "erika",
+     "acct": "erika",
+     "display_name": "Erika Mustermann"
+    },
+    "content": "<p>Notiz an mich</p>",
+    "mentions": [],
+    "media_attachments": [],
+    "poll": null
+   },
+   "cid": null,
+   "nachricht": null
+  },
+  {
+   "status": {
+    "id": "110",
+    "uri": "https://b.example/s/110",
+    "url": "https://b.example/@x/110",
+    "created_at": "2026-12-28T06:02:00.000Z",
+    "edited_at": null,
+    "visibility": "direct",
+    "sensitive": true,
+    "spoiler_text": "",
+    "in_reply_to_id": "101",
+    "account": {
+     "id": "22",
+     "username": "max",
+     "acct": "max@b.example",
+     "display_name": "Max Mustermann"
+    },
+    "content": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://m.example/@erika\" class=\"u-url mention\">@<span>erika</span></a></span> Geheim</p>",
+    "mentions": [
+     {
+      "id": "1",
+      "username": "erika",
+      "acct": "erika"
+     }
+    ],
+    "media_attachments": [
+     {
+      "id": "6",
+      "type": "image",
+      "url": "https://files.m.example/6.png",
+      "preview_url": "https://files.m.example/klein/6.png",
+      "remote_url": "https://b.example/6.png",
+      "description": "Ein Kuchen",
+      "meta": {
+       "original": {
+        "width": 1200,
+        "height": 900
+       },
+       "small": {
+        "width": 400,
+        "height": 300
+       }
+      }
+     },
+     {
+      "id": "7",
+      "type": "image",
+      "url": "https://files.m.example/7.png",
+      "preview_url": "https://b.example/klein/7.png",
+      "remote_url": "https://b.example/7.png",
+      "description": null,
+      "meta": {
+       "original": {
+        "width": -1,
+        "height": 900
+       }
+      }
+     },
+     {
+      "id": "8",
+      "type": "gifv",
+      "url": "https://files.m.example/8.mp4",
+      "preview_url": "https://files.m.example/klein/8.png",
+      "remote_url": null,
+      "description": null
+     }
+    ],
+    "poll": null
+   },
+   "cid": "masto:8399be19c4aa5fde",
+   "nachricht": {
+    "mid": "a33d4339fa6db98e",
+    "from": "masto:max@b.example",
+    "at": 1798437720,
+    "text": "Geheim",
+    "masto_id": "110",
+    "anhaenge": [
+     {
+      "art": "bild",
+      "url": "https://files.m.example/6.png",
+      "alt": "Ein Kuchen",
+      "id": "6",
+      "vorschau_url": "https://files.m.example/klein/6.png",
+      "breite": 1200,
+      "hoehe": 900,
+      "heikel": true
+     },
+     {
+      "art": "bild",
+      "url": "https://files.m.example/7.png",
+      "alt": ""
+     },
+     {
+      "art": "video",
+      "url": "https://files.m.example/8.mp4",
+      "alt": ""
+     }
+    ]
+   }
+  }
+ ],
+ "bilder": [
+  {
+   "url": "https://files.m.example/a.png",
+   "preview_url": "https://files.m.example/k.png",
+   "remote_url": "https://b.example/a.png",
+   "laden": "https://files.m.example/k.png"
+  },
+  {
+   "url": "https://files.m.example/a.png",
+   "preview_url": "https://files.m.example/k.png",
+   "remote_url": null,
+   "laden": "https://files.m.example/k.png"
+  },
+  {
+   "url": "https://files.m.example/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": "https://files.m.example/a.png"
+  },
+  {
+   "url": "https://m.example/system/a.png",
+   "preview_url": null,
+   "remote_url": null,
+   "laden": "https://m.example/system/a.png"
+  },
+  {
+   "url": "https://files.m.example:443/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": "https://files.m.example:443/a.png"
+  },
+  {
+   "url": "https://b.example/a.png",
+   "preview_url": "https://files.m.example/k.png",
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://files.m.example/a.png",
+   "preview_url": "https://b.example/a.png",
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://files.m.example/a.png",
+   "preview_url": "https://B.example/k.png",
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": null,
+   "preview_url": "https://files.m.example/k.png",
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://files.m.example/a.png",
+   "preview_url": "https://files.m.example/k.png",
+   "remote_url": "kaputt",
+   "laden": null
+  },
+  {
+   "url": "http://files.m.example/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://files.m.example:8443/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://x@files.m.example/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://127.0.0.1/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://[::1]/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://192.0.2.20/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://localhost/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://nas.local/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://box.home.arpa/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://drucker.lan/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  },
+  {
+   "url": "https://fritz.box/a.png",
+   "preview_url": null,
+   "remote_url": "https://b.example/a.png",
+   "laden": null
+  }
+ ]
+}

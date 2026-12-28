@@ -56,7 +56,7 @@ import java.util.Locale
 const val OPEN_LINE = "Fediverse · unverschlüsselt"
 const val FEDI_INPUT = "Fediverse-Nachricht"
 const val FEDI_FIRST = "Wer dir auf Mastodon nicht folgt, findet deine Nachricht dort oft nur unter „Gefilterte Benachrichtigungen“."
-private val LINK_NAMES = mapOf("bild" to "Bild", "video" to "Video", "ton" to "Ton")
+private val LINK_NAMES = mapOf("bild" to "Bild", "video" to "Video", "ton" to "Ton", "umfrage" to "Umfrage", "zitat" to "Zitierter Beitrag")
 
 /** Everything inside in the colour of the other net. */
 @Composable
@@ -81,10 +81,10 @@ internal fun fediText(text: String, linkColor: androidx.compose.ui.graphics.Colo
         link.range.first, link.range.last + 1)
 }
 
-/** One message. Behind a content warning nothing shows before a tap, and nothing is ever loaded from over there. */
+/** One message. Behind a content warning nothing shows before a tap, and nothing is ever loaded from over there – only a [picture] my own provider has. */
 @Composable
 internal fun FediBubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modifier, interact: Modifier = Modifier, shown: Boolean = true, onShown: () -> Unit = {},
-                        onLink: (FediLink) -> Unit = {}, maxLines: Int = Int.MAX_VALUE) {
+                        onLink: (FediLink) -> Unit = {}, maxLines: Int = Int.MAX_VALUE, picture: (@Composable (index: Int, info: JSONObject) -> Unit)? = null) {
     val colors = palette()
     val ink = if (mine) colors.onMine else colors.label
     val box = Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp)).background(if (mine) colors.mine else colors.theirs)
@@ -99,10 +99,13 @@ internal fun FediBubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modif
         if (text.isNotBlank()) BasicText(remember(text, ink, colors) { fediText(text, if (mine) ink else colors.accent) }, style = style(17f, 400, ink), maxLines = maxLines, overflow = TextOverflow.Ellipsis,
             modifier = box.padding(horizontal = 12.dp, vertical = 7.dp))
         if (m.optBoolean("gekuerzt")) BasicText("Gekürzt, die Nachricht war sehr lang.", style = style(12f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 12.dp))
-        for (link in remember(m.toString()) { fediLinks(m) }) Column(box.clickable(role = Role.Button) { onLink(link) }.padding(horizontal = 12.dp, vertical = 9.dp)) {
+        for ((index, link) in remember(m.toString()) { fediLinks(m) }.withIndex()) {
+            val info = m.getJSONArray("anhaenge").optJSONObject(index)
+            if (picture != null && info != null && (info.has("vorschau_url") || info.has("lokal"))) picture(index, info)
+            else Column(box.clickable(role = Role.Button) { onLink(link) }.padding(horizontal = 12.dp, vertical = 9.dp)) {
             BasicText("${LINK_NAMES[link.kind] ?: "Datei"} auf ${fediServer(link.url)} öffnen …", style = style(15f, 600, ink))
             if (link.alt.isNotBlank()) BasicText(link.alt.trim(), style = style(13f, 400, ink), maxLines = 4, overflow = TextOverflow.Ellipsis)
-        }
+        } }
     }
 }
 

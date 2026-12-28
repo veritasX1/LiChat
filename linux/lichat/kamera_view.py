@@ -19,13 +19,13 @@ WIDE, HIGH = 480, 360          # how large one sees oneself
 
 
 class Still(rund.Camera):
-    """look(): the picture, mirrored. take(): the photo as the others see it, in all of the camera's pixels, as JPEG."""
+    """look(): the picture, the same way round as the photo (Olaf 28.12.). take(): the photo as the others see it, in all of the camera's pixels, as JPEG."""
 
     def look(self):
         return self._start(
             f"{rund.CAMERA} ! videoconvert ! tee name=t "
             f"t. ! queue leaky=downstream max-size-buffers=2 ! videoscale ! video/x-raw,width={WIDE * 2},pixel-aspect-ratio=1/1 "
-            "! videoflip video-direction=horiz ! videoconvert ! video/x-raw,format=RGBA ! appsink name=bild sync=false max-buffers=1 drop=true "
+            "! videoconvert ! video/x-raw,format=RGBA ! appsink name=bild sync=false max-buffers=1 drop=true "
             "t. ! queue leaky=downstream max-size-buffers=1 ! videorate max-rate=8 ! videoconvert ! video/x-raw,format=RGB "
             "! appsink name=foto sync=false max-buffers=1 drop=true")
 

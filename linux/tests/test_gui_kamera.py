@@ -52,13 +52,13 @@ def main():
     assert names[:2] == ["Kamera", "Fotos"], names
     menu.popdown()
 
-    # look: mirrored, and the microphone has nothing to do with it
+    # look: the same way round as the photo (Olaf 28.12.), and the microphone has nothing to do with it
     win.make_photo()
     maker = win.photo_maker
     until(lambda: maker.picture.get_paintable() is not None)
     assert maker.camera.pipeline.get_by_name("mux") is None and not any("pulse" in e.get_factory().get_name() for e in maker.camera.pipeline.children)
     seen = Image.open(io.BytesIO(bytes(maker.picture.get_paintable().save_to_png_bytes().get_data()))).convert("RGB")
-    assert seen.size == (960, 540) and near(seen.getpixel((40, 100)), BLUE) and near(seen.getpixel((920, 100)), WHITE), "like in a mirror"
+    assert seen.size == (960, 540) and near(seen.getpixel((40, 100)), WHITE) and near(seen.getpixel((920, 100)), BLUE), "Vorschau und Foto gleich herum"
     shot(win, "kamera-1-schauen.png")
 
     # take it: camera off, all its pixels, as the others see it, nothing else in the file

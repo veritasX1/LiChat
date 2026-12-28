@@ -41,6 +41,7 @@ import io.github.veritasx1.lichat.core.KeyVault
 import io.github.veritasx1.lichat.core.LiChatException
 import io.github.veritasx1.lichat.core.Pictures
 import io.github.veritasx1.lichat.core.UNREACHABLE
+import li.material.liBlattFlaeche
 import io.github.veritasx1.lichat.ui.AttachmentActions
 import io.github.veritasx1.lichat.ui.AttachmentSheet
 import io.github.veritasx1.lichat.ui.ChatList
@@ -109,6 +110,8 @@ sealed class Page {
     data object List : Page()
     data class Chat(val cid: String) : Page()
     data object New : Page()
+    /** Somebody on Mastodon, from „Neue Nachricht“ (3f187e40). */
+    data object NewMasto : Page()
     data class Info(val cid: String) : Page()
     data object Settings : Page()
     data object Look : Page()
@@ -275,6 +278,11 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var account by remember { mutableStateOf(runCatching { Hub.open(context, vault) }.getOrNull()) }
     val version by Hub.changes.collectAsState()
     val serverProblem by Hub.problem.collectAsState()
+    // My own Mastodon account (3f187e40): beside the LiChat account, before it and without it.
+    val flow = remember { runCatching { Hub.openMasto(context, vault) }; MastoFlow(context, vault) }
+    val masto = remember(version) { Hub.masto }
+    var beginning by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(io.github.veritasx1.lichat.ui.Beginning.Start) }
+    var joining by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }          // a LiChat account besides
     var problem by remember { mutableStateOf<String?>(null) }
     var updateHinweis by remember { mutableStateOf<String?>(null) }
     val connected by Hub.connected.collectAsState()
@@ -288,7 +296,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var busy by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<Page>(Page.List) }
     // It belongs where it happened, never to the conversation opened next (3fb44499).
-    LaunchedEffect(page) { problem = null }
+    LaunchedEffect(page) { problem = null; if (!flow.signingIn) flow.problem = null }
     val seen = remember { mutableStateMapOf<String, Int>() }
     var preview by remember { mutableStateOf(Settings.preview(context)) }
     var lockOn by remember { mutableStateOf(Settings.lock(context)) }
@@ -324,6 +332,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     androidx.compose.runtime.DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                flow.lookedAgain()
                 notifying = runCatching { Settings.notifying(context) }.getOrDefault(true)
                 unrestricted = runCatching { Settings.unrestricted(context) }.getOrDefault(true)
             }
@@ -335,7 +344,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         runCatching { context.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)) }
     }
 
-    LaunchedEffect(opened.value) { opened.value?.let { cid -> if (account?.chats?.has(cid) == true) page = Page.Chat(cid); opened.value = null } }
+    LaunchedEffect(opened.value) { opened.value?.let { cid -> if (account?.chats?.has(cid) == true || Hub.masto?.has(cid) == true) page = Page.Chat(cid); opened.value = null } }
     Hub.openChat = (page as? Page.Chat)?.cid
 
     val battery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -362,7 +371,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         }) { _, error -> problem = error; Hub.changed() }
     }
 
-    fun chatId() = (page as? Page.Chat)?.cid
+    /** Of my LiChat account only: what goes on around a conversation there must never meet one of Mastodon (it has its own page). */
+    fun chatId() = (page as? Page.Chat)?.cid?.takeUnless { io.github.veritasx1.lichat.core.isMastoId(it) }
     fun sendFile(cid: String, uri: Uri?, asFile: Boolean) {
         val acc = account ?: return
         if (uri == null) return
@@ -690,6 +700,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         // the invitation page's „In LiChat öffnen“ (lichat://einladung?…) lands here with server and code – also when
         // the setup screen is already open
         (incoming.value ?: (context as? android.app.Activity)?.intent)?.data?.toString()?.let { Account.parseInviteUri(it) }?.let { scannedInvite = it }
+        // the browser comes back from the sign-in at the Mastodon server; used once, never again after a rotation
+        (incoming.value ?: (context as? android.app.Activity)?.intent)?.let { back -> back.data?.toString()?.takeIf { it.startsWith(io.github.veritasx1.lichat.core.Masto.BACK) }?.let { back.data = null; flow.returned(it) } }
         // 47363330: a contact link from outside – shown first, like every passed-on one
         val intent = incoming.value ?: (context as? android.app.Activity)?.intent
         intent?.data?.toString()?.takeIf { Account.parseContactUri(it) != null }?.let { offered = it; intent.data = null }
@@ -946,8 +958,53 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     CompositionLocalProvider(LocalPalette provides colors, androidx.compose.foundation.LocalIndication provides
         remember(colors) { li.material.LiDruckAnzeige(colors.pressed, dark) }) {
         val acc = account
+        // Over whatever is there: my own Mastodon account wants something (3f187e40).
+        @Composable
+        fun MastoOver() {
+            li.material.LiErscheinen(flow.signingIn) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.liBlattFlaeche().fillMaxSize()) {
+                    io.github.veritasx1.lichat.ui.MastoLoginScreen(flow.typed, flow.busy, flow.problem, remember { io.github.veritasx1.lichat.core.Masto.servers(context) }, onBack = { flow.close() }, onBegin = { flow.begin(it) })
+                }
+            }
+            flow.Cards { page = it }
+        }
+        if (acc == null && masto != null && !joining && scannedInvite == null) {
+            if (locked) { io.github.veritasx1.lichat.ui.LockScreen { (context as? MainActivity)?.unlock() }; return@CompositionLocalProvider }
+            LaunchedEffect(Unit) { if (!Settings.explained(context)) explaining = true }
+            Navigation(page, onBack = { page = it }) { p -> when (p) {
+                is Page.Chat, is Page.Info -> flow.Conversation(masto, p, version) { page = it }
+                Page.New, Page.NewMasto -> NewOnMasto(flow, masto, version) { page = it }
+                Page.Requests -> io.github.veritasx1.lichat.ui.RequestsScreen(emptyList(), flow.busy, flow.problem, { flow.problem = null }, onBack = { page = Page.List }, onAccept = {}, onDecline = { _, _ -> },
+                    fedi = remember(version) { io.github.veritasx1.lichat.ui.mastoRequests(masto) }, onFedi = { request, answer -> flow.answerRequest(masto, request, answer) })
+                Page.Look -> io.github.veritasx1.lichat.ui.LookScreen(appearance, colorsId, darkWanted, onAppearance = { appearance = it; Settings.setAppearance(context, it) },
+                    onColors = { colorsId = it; Settings.setColors(context, it) }, onBack = { page = Page.Settings })
+                Page.Settings -> io.github.veritasx1.lichat.ui.MastoOnlySettings(masto, version, flow.busy, flow.problem, { flow.problem = null }, onBack = { page = Page.List }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look },
+                    preview = preview, onPreview = { preview = it; Settings.setPreview(context, it) }, lock = lockOn, lockPossible = Settings.lockPossible(context),
+                    onLock = { on -> lockOn = on; Settings.setLock(context, on); (context as? MainActivity)?.applyOverview() }, updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() },
+                    onUpdates = { on -> updatesAn = on; Settings.setUpdates(context, on) }, appVersion = BuildConfig.VERSION_NAME, onSignIn = { flow.open(masto.me.address) }, onLeave = { flow.card = "abmelden" },
+                    onUnblock = { whom -> flow.work { masto.block(whom, false) } }, onJoin = { beginning = io.github.veritasx1.lichat.ui.Beginning.Invitation; joining = true })
+                Page.List -> ChatList(null, version, seen, masto.trouble, unrestricted, onOpen = { page = Page.Chat(it) }, onNew = { page = Page.New }, onSettings = { page = Page.Settings }, onRequests = { page = Page.Requests },
+                    onUnrestrict = { askBattery() }, notifying = notifying, onNotifications = { openNotificationSettings() }, onAction = { cid, action -> flow.rowAction(masto, cid, action) },
+                    failed = flow.problem, onFailedSeen = { flow.problem = null }, masto = masto)
+            } }
+            MastoOver()
+            li.material.LiErscheinen(explaining, li.material.LiAuftrittArt.DIALOG) { Explain(onContinue = {
+                explaining = false
+                Settings.setExplained(context)
+                if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else askBattery()
+            }, onLater = { explaining = false; Settings.setExplained(context) }) }
+            return@CompositionLocalProvider
+        }
+        if (acc == null && !joining && scannedInvite == null && linkCode == null && beginning != io.github.veritasx1.lichat.ui.Beginning.Invitation && beginning != io.github.veritasx1.lichat.ui.Beginning.Linking) {
+            if (beginning == io.github.veritasx1.lichat.ui.Beginning.Server) io.github.veritasx1.lichat.ui.ServerScreen(onBack = { beginning = io.github.veritasx1.lichat.ui.Beginning.Start },
+                onGuide = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(io.github.veritasx1.lichat.ui.SERVER_GUIDE))) } }, onRuns = { beginning = io.github.veritasx1.lichat.ui.Beginning.Invitation })
+            else io.github.veritasx1.lichat.ui.StartScreen { way -> problem = null; if (way == io.github.veritasx1.lichat.ui.Beginning.Mastodon) flow.open() else beginning = way }
+            MastoOver()
+            return@CompositionLocalProvider
+        }
         if (acc == null) {
             SetupScreen(busy, problem, linkCode, linkNumber = linkNumber, suggestions = nameSuggestions, scannedInvite = scannedInvite,
+                onBack = { problem = null; scannedInvite = null; joining = false; beginning = io.github.veritasx1.lichat.ui.Beginning.Start }, startLinking = beginning == io.github.veritasx1.lichat.ui.Beginning.Linking,
                 onScanInvite = { problem = null; startScan("einladung") }, onHearInvite = { startHearing("einladung") },
                 onLink = { server ->
                     // A second device (card da5cbfcb): show a code, wait for the other device to accept it, then sign in.
@@ -1031,8 +1088,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     else { problem = null; statusNew = true }
                 },
                 onUnrestrict = { askBattery() }, notifying = notifying, onNotifications = { openNotificationSettings() },
-                onAction = { cid, action ->
-                    work({
+                masto = masto, onAction = { cid, action ->
+                    if (masto != null && io.github.veritasx1.lichat.core.isMastoId(cid)) flow.rowAction(masto, cid, action) else work({
                         when (action) {
                             "anheften" -> acc.pin(cid, true); "loesen" -> acc.pin(cid, false)
                             "ungelesen" -> acc.markUnread(cid); "gelesen" -> acc.markRead(cid)
@@ -1041,8 +1098,9 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         }
                     }) { _, error -> problem = error; Hub.changed() }
                 }, onShare = { user, sound -> share(acc, user, sound) },
-                failed = problem, onFailedSeen = { problem = null })
-            is Page.Chat -> {
+                failed = problem ?: flow.problem, onFailedSeen = { problem = null; flow.problem = null })
+            Page.NewMasto -> masto?.let { NewOnMasto(flow, it, version) { page = it } }
+            is Page.Chat -> if (masto != null && io.github.veritasx1.lichat.core.isMastoId(p.cid)) flow.Conversation(masto, p, version) { page = it } else {
                 // opened = read (2e35e6a3); so is what came while LiChat was in the background, once it is back on the screen
                 WhileLookedAt(version, p.cid) {
                     Notifications.cancel(context, p.cid)
@@ -1133,7 +1191,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     if (cid != null) page = Page.Chat(cid)
                 }
                 LaunchedEffect(Unit) { work({ acc.askInviting() }) { _, _ -> Hub.changed() } }       // without a connection: what it said last
-                NewMessage(problem, whoInvites = remember(version) { acc.inviting }.takeIf { !it.may }?.let { io.github.veritasx1.lichat.ui.whoInvites(it.operators.map(acc::display)) }, fediBusy = answering, onFedi = if (!remember(version) { acc.fedi.ready }) null else ({ address, text ->
+                NewMessage(problem, onMasto = masto?.let { { page = Page.NewMasto } }, whoInvites = remember(version) { acc.inviting }.takeIf { !it.may }?.let { io.github.veritasx1.lichat.ui.whoInvites(it.operators.map(acc::display)) }, fediBusy = answering, onFedi = if (!remember(version) { acc.fedi.ready }) null else ({ address, text ->
                     problem = null; askedNote = null; answering = true
                     work({
                         val cid = acc.fedi.start(acc.fedi.search(address))
@@ -1154,7 +1212,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     }
                 }
             }
-            is Page.Info -> {
+            is Page.Info -> if (masto != null && io.github.veritasx1.lichat.core.isMastoId(p.cid)) flow.Conversation(masto, p, version) { page = it } else {
                 fun groupWork(job: () -> Unit) = work(job) { _, error -> problem = error; Hub.changed() }
                 Details(acc, p.cid, version, failed = problem, onFailedSeen = { problem = null }, onBack = { page = Page.Chat(p.cid) }, onRemove = { name -> groupWork { acc.remove(p.cid, listOf(name)) } },
                     group = GroupActions(
@@ -1176,7 +1234,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             Page.Look -> io.github.veritasx1.lichat.ui.LookScreen(appearance, colorsId, darkWanted,
                 onAppearance = { appearance = it; Settings.setAppearance(context, it) },
                 onColors = { colorsId = it; Settings.setColors(context, it) }, onBack = { page = Page.Settings })
-            Page.Requests -> io.github.veritasx1.lichat.ui.RequestsScreen(remember(version) { acc.requests.list }, answering, problem, { problem = null }, onBack = { page = Page.List },
+            Page.Requests -> io.github.veritasx1.lichat.ui.RequestsScreen(remember(version) { acc.requests.list }, answering || flow.busy, problem ?: flow.problem, { problem = null; flow.problem = null }, onBack = { page = Page.List },
                 onAccept = { request -> answering = true; work({ acc.requests.accept(request.id) }) { cid, error -> answering = false; problem = error; Hub.changed(); if (cid != null) page = Page.Chat(cid) } },
                 onDecline = { request, block -> answering = true; work({ acc.requests.decline(request.id, block) }) { _, error ->
                     answering = false; problem = error; Hub.changed()
@@ -1185,25 +1243,26 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 onServer = { address, block -> answering = true; work({ acc.requests.answerServer(address, if (block) true else null) }) { _, error ->
                     answering = false; problem = error; Hub.changed()
                     if (error == null && acc.requests.list.isEmpty() && acc.fedi.requests.isEmpty() && page == Page.Requests) page = Page.List
-                } }, fedi = remember(version) { io.github.veritasx1.lichat.ui.fediRequests(acc) },
-                onFedi = { request, answer -> answering = true; work({
+                } }, fedi = remember(version) { io.github.veritasx1.lichat.ui.fediRequests(acc) + masto?.let { io.github.veritasx1.lichat.ui.mastoRequests(it) }.orEmpty() },
+                onFedi = { request, answer -> if (masto != null && io.github.veritasx1.lichat.core.isMastoId(request.cid)) flow.answerRequest(masto, request, answer) else { answering = true; work({
                     when (answer) { "annehmen" -> acc.fedi.accept(request.cid); "loeschen" -> acc.fedi.decline(request.cid)
                         else -> acc.fedi.block(request.address, true, acc.chat(request.cid).getString("wer")) }
                 }) { _, error ->
                     answering = false; problem = error; Hub.changed()
                     if (error == null && page == Page.Requests) { if (answer == "annehmen") page = Page.Chat(request.cid) else if (acc.requests.list.isEmpty() && acc.fedi.requests.isEmpty()) page = Page.List }
-                } })
+                } } })
             Page.Settings -> {
                 LaunchedEffect(Unit) { work({ acc.askInviting() }) { _, _ -> Hub.changed() } }
                 var requestsOn by remember(version) { mutableStateOf(acc.requests.wanted) }
                 var expires by remember { mutableStateOf(acc.voiceExpires) }
-                SettingsScreen(acc, preview, unrestricted, failed = problem, onFailedSeen = { problem = null }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onPreview = { preview = it; Settings.setPreview(context, it) },
+                SettingsScreen(acc, preview, unrestricted, failed = problem ?: flow.problem, onFailedSeen = { problem = null; flow.problem = null }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onPreview = { preview = it; Settings.setPreview(context, it) },
                     status = if (acc.profiles.optBoolean("status_server")) { { io.github.veritasx1.lichat.ui.StatusSettings(acc, version, onAudience = { statusCard = "auswahl" }, onOff = { statusCard = "aus" }) } } else null,
                     fediverse = if (acc.fedi.possible || acc.fedi.on) { {
                         fun fedi(job: () -> Unit) { answering = true; work(job) { _, error -> answering = false; problem = error; Hub.changed() } }
                         io.github.veritasx1.lichat.ui.FediSettings(acc, version, answering, onTurnOn = { problem = null; statusCard = "fedi-an" }, onTurnOff = { statusCard = "fedi-aus" }, onLeave = { statusCard = "fedi-weg" },
                             onName = { name -> fedi { acc.fedi.turnOn(name) } }, onAllow = { whom -> fedi { acc.fedi.block(whom, false) } })
                     } } else null,
+                    mastodon = { io.github.veritasx1.lichat.ui.MastoSection(masto, version, flow.busy, onSignIn = { flow.open(masto?.me?.address.orEmpty()) }, onLeave = { flow.card = "abmelden" }, onUnblock = { whom -> masto?.let { m -> flow.work { m.block(whom, false) } } }) },
                     own = remember(version) { acc.inviting }.takeIf { it.mine }?.let { inviting -> {
                         io.github.veritasx1.lichat.ui.ServerSettings(inviting) { only -> work({ if (only) acc.askInviting() else acc.setInviting(false) }) { now, error ->
                             problem = unchanged(error); Hub.changed()
@@ -1489,6 +1548,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 account?.let { acc -> waitWork({ acc.rejectLink(request.code) }) { _, _ -> } }
             })
         }
+        MastoOver()
         li.material.LiErscheinen(explaining, li.material.LiAuftrittArt.DIALOG) { Explain(onContinue = {
             explaining = false
             Settings.setExplained(context)
@@ -1496,3 +1556,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         }, onLater = { explaining = false; Settings.setExplained(context) }) }
     }
 }
+
+@Composable
+private fun NewOnMasto(flow: MastoFlow, masto: io.github.veritasx1.lichat.core.Masto, version: Int, go: (Page) -> Unit) = io.github.veritasx1.lichat.ui.MastoNew(
+    remember(version) { masto.visible.flatMap(masto::people).distinctBy { it.number }.sortedBy { it.name.ifEmpty { it.address }.lowercase() } }, flow.busy, flow.problem,
+    onCancel = { go(Page.List) }, onStart = { addresses -> flow.start(masto, addresses) { go(Page.Chat(it)) } })

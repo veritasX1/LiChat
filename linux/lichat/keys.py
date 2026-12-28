@@ -22,3 +22,7 @@ def create(folder):
     Secret.password_store_sync(SCHEMA, {"folder": str(folder)}, Secret.COLLECTION_DEFAULT, "LiChat – Schlüssel des Geräts",
                                base64.b64encode(key).decode(), None)
     return key
+
+
+def delete(folder):
+    Secret.password_clear_sync(SCHEMA, {"folder": str(folder)}, None)

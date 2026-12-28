@@ -278,3 +278,15 @@ button.lichat-fedi-hint, button.lichat-fedi-link { font-weight: 400; background-
 button.lichat-fedi-accept { background-image: none; background-color: @lc_fedi; color: #ffffff; box-shadow: none; }
 button.lichat-fedi-accept:hover { background-color: shade(@lc_fedi, 0.9); }
 .lichat-fedi-alt { font-size: 9pt; }
+
+/* ---------- the first start (3f187e40): explanations one can read ---------- */
+.lichat-words, .lichat-start row label.subtitle { font-size: 10.5pt; font-weight: 400; color: rgba(60, 60, 67, 0.85); opacity: 1; }
+.lichat-dark .lichat-words, .lichat-dark .lichat-start row label.subtitle { color: rgba(235, 235, 245, 0.85); }
+.lichat-start .lichat-link { color: #0066d6; }
+.lichat-dark .lichat-start .lichat-link { color: #4da3ff; }
+.lichat-start .lichat-fedi-open { font-size: 10.5pt; }
+.lichat-start .heading, .lichat-start row label.title { font-size: 12pt; font-weight: 700; }
+.lichat-problem { font-size: 10.5pt; color: #c4001a; }
+.lichat-dark .lichat-problem { color: #ff8a80; }
+.lichat-masto-picture { padding: 0; border-radius: 18px; background-color: rgba(120, 120, 128, 0.2); color: @lc_quiet; font-weight: normal; }
+.lichat-fedi .lichat-send { background-color: @lc_fedi; color: #ffffff; }

@@ -79,6 +79,25 @@ class ZusatzdatenTest {
         val broken = bytes(cases.getJSONObject("kaputt").getString("tgs_viele_bewegungen")); assertNull(TgsShelf.first(broken)); assertNull(TgsShelf.drawing(broken))
     }
 
+    /** Where the pictures stand in a WebM, and how much shows through beside them. */
+    @Test
+    fun whatIsInAWebm() {
+        val sample = javaClass.getResourceAsStream("/durchsichtig.webm")!!.readBytes(); val clip = Sticker.webm(sample)!!
+        assertEquals("video/x-vnd.on2.vp9", clip.codec); assertEquals(listOf(256, 256, 30), listOf(clip.wide, clip.high, clip.frames.size)); assertTrue(clip.seeThrough); assertTrue(clip.frames.all { it.alphaSize > 0 })
+        assertEquals(listOf(0L, 67L, 133L), clip.frames.take(3).map { it.at }); assertEquals(2000L, clip.lasts / 100 * 100 + if (clip.lasts % 100 > 50) 100 else 0)
+        // every picture of VP9 begins with the same two bits
+        assertTrue(clip.frames.all { f -> listOf(f.from, f.alphaFrom).all { (clip.data[it].toInt() and 0xC0) == 0x80 } })
+        val stickers = cases.getJSONObject("sticker")
+        for (name in stickers.keys()) if (name.startsWith("webm")) { val c = Sticker.webm(bytes(stickers.getJSONObject(name).getString("vorher"))); assertNotNull(name, c); assertFalse(name, c!!.seeThrough) }
+        val broken = cases.getJSONObject("kaputt"); for (name in broken.keys()) if (!name.startsWith("tgs")) assertNull(name, Sticker.webm(bytes(broken.getString(name))))
+        for (cut in 1 until sample.size step 97) Sticker.webm(sample.copyOf(cut))          // whatever comes: an answer, no crash
+        val noise = java.util.Random(7); repeat(400) { Sticker.webm(sample.copyOf().also { d -> repeat(3) { d[noise.nextInt(d.size)] = noise.nextInt(256).toByte() } }) }
+        fun near(want: Int, got: Int) = (0..24 step 8).all { Math.abs((want ushr it and 255) - (got ushr it and 255)) <= 2 }
+        assertTrue(near(0xFFFFFFFF.toInt(), WebmPlayer.colour(235, 128, 128, 255, false, false))); assertTrue(near(0x80000000.toInt(), WebmPlayer.colour(16, 128, 128, 128, false, false)))
+        assertTrue(near(0xFFFF0000.toInt(), WebmPlayer.colour(81, 90, 240, 255, false, false))); assertTrue(near(0xFFFF0000.toInt(), WebmPlayer.colour(63, 102, 240, 255, true, false))); assertTrue(near(0xFF00FF00.toInt(), WebmPlayer.colour(145, 54, 34, 255, false, false)))
+        assertEquals(0, WebmPlayer.colour(90, 1, 2, 0, false, false))
+    }
+
     /** A few bytes can be a picture of any size: never unpacked as it is, on no way a picture is shown. */
     @Test
     fun largePicturesStaySmall() {

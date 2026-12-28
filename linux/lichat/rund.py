@@ -26,7 +26,7 @@ ROOM = 120 * 1024 * 1024
 
 class Camera:
     """look(): the picture only. record(): into the file as well. stop(): (path) – then made(path) on another thread.
-    [show](texture): what the camera sees, mirrored like in a mirror; what is sent is not. [failed](): no camera."""
+    [show](texture): what the camera sees, the same way round as it is sent (Olaf 28.12.). [failed](): no camera."""
 
     def __init__(self, show, failed):
         Gst.init(None)
@@ -57,7 +57,7 @@ class Camera:
         return self._start(
             f"{CAMERA} ! videoconvert ! aspectratiocrop aspect-ratio=1/1 ! videoscale ! videorate "
             f"! video/x-raw,format=I420,width={SIDE},height={SIDE},framerate=30/1,pixel-aspect-ratio=1/1 ! tee name=t "
-            "t. ! queue leaky=downstream max-size-buffers=2 ! videoflip video-direction=horiz ! videoconvert ! video/x-raw,format=RGBA "
+            "t. ! queue leaky=downstream max-size-buffers=2 ! videoconvert ! video/x-raw,format=RGBA "
             "! appsink name=bild sync=false max-buffers=1 drop=true " + more)
 
     def _start(self, line):

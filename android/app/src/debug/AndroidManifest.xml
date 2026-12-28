@@ -7,5 +7,10 @@
         <activity android:name=".ClipProbe" android:exported="true" />
         <!-- … and one that sends and opens a big file against a test server (52726d8e) -->
         <activity android:name=".FileProbe" android:exported="true" />
+        <!-- … and one that shows stickers from files (b48db666) -->
+        <activity android:name=".StickerProbe" android:exported="true" />
+        <!-- … and the way to a Mastodon on the computer, for names below „.test“ (3f187e40) -->
+        <activity android:name=".MastoStand" android:exported="true" android:theme="@android:style/Theme.NoDisplay" />
+        <provider android:name=".MastoStand$Early" android:authorities="${applicationId}.mastostand" android:exported="false" android:initOrder="1000" />
     </application>
 </manifest>

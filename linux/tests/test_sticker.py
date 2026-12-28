@@ -71,6 +71,32 @@ class SameAsAndroid(unittest.TestCase):
         with self.assertRaises(ValueError):
             sticker_view.frames(out.getvalue())
 
+    def test_the_still_shows_something(self):
+        """Many animations begin empty or with a dot: the drawer shows a frame there is something on."""
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        import subprocess
+        from lichat import sticker_view, tgs_zeichnen
+        empty, full = Image.new("RGBA", (64, 64), (0, 0, 0, 0)), Image.new("RGBA", (64, 64), (255, 0, 0, 255))
+        dot = empty.copy()
+        dot.putpixel((5, 5), (255, 0, 0, 255))
+        pictures = [dot] * 12 + [full.copy() for _ in range(12)]
+        self.assertEqual([tgs_zeichnen.telling(c) for c in ([0, 0, 0, 0], [1, 40, 90, 100], [60, 100, 0, 0], [0, 0, 0, 5])], [0, 2, 0, 3])
+        for n, picture in enumerate(pictures[12:]):
+            picture.putpixel((0, 0), (0, n, 255, 255))         # Pillow would put equal ones together
+        for kind, more in (("WEBP", {"lossless": True}), ("PNG", {})):
+            out = io.BytesIO()
+            pictures[0].save(out, kind, save_all=True, append_images=pictures[1:], duration=50, **more)
+            self.assertEqual(min(sticker_view.still_frame(out.getvalue(), sticker.sniff(out.getvalue()))[0][3::4]), 255, kind)
+        out = io.BytesIO()
+        empty.save(out, "PNG")
+        self.assertEqual(max(sticker_view.still_frame(out.getvalue(), "image/png")[0]), 0, "ganz leer bleibt leer")
+        made = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "64x64", "-r", "20", "-i", "pipe:0", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p",
+                               "-f", "webm", "pipe:1"], input=b"".join(p.tobytes() for p in pictures), capture_output=True, timeout=60)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertGreater(min(sticker_view.still_frame(made.stdout, "video/webm")[0][3::4]), 200, "WebM")
+
     def test_drawing_can_be_ended(self):
         """rlottie draws in a process of its own: it gets its time and its memory and no more, and nothing of it is left."""
         import gi

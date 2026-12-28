@@ -62,6 +62,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="lichat" android:host="einladung" />
                 <data android:scheme="lichat" android:host="kontakt" />
+                <!-- the browser comes back from the sign-in at the own Mastodon server (3f187e40) -->
+                <data android:scheme="lichat" android:host="mastodon" />
             </intent-filter>
         </activity>
         <!-- 607207cd: photos, videos, files and text from other apps into a conversation; which one is asked in LiChat -->

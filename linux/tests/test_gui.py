@@ -107,7 +107,7 @@ def main():
     window = app_module.Window(app, folder=Path(SCRATCH) / "erika")
     window.present()
     settle(0.5)
-    assert "Bei LiChat anmelden" in texts(window)
+    assert "Willkommen bei LiChat" in texts(window)
     shot(window, "01-anmelden.png")
     window.f_server.set_text(url)
     window.f_invite.set_text(server.store.create_invite())
