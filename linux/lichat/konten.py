@@ -123,6 +123,9 @@ class Side:
     def typing_now(self, _cid):
         return []
 
+    def hint_now(self, _cid):
+        return None
+
     def __getattr__(self, name):
         def refuse(*_args, **_how):
             raise LiChatError(NOT_THERE)

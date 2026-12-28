@@ -437,6 +437,70 @@ for line in sys.stdin:
         assertEquals("nothing here is replaced", picture, laptop.profiles.optString("me"))
     }
 
+    /** „… sendet mit Tönen“ (d013c546): the rules in shared/kopplung/faelle.json, the same for Ubuntu. */
+    @Test
+    fun coupling_hint_cases() {
+        val (me, _) = friends("max"); val cid = me.visibleChats().single(); var now = 1000.0
+        val cases = JSONObject(File(repo, "shared/kopplung/faelle.json").readText()).getJSONArray("faelle"); assertTrue(cases.length() >= 11)
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i); val name = case.getString("name"); val steps = case.getJSONArray("schritte"); val own = case.optString("eigen")
+            val hints = io.github.veritasx1.lichat.core.Hints(me); hints.clock = { now }; if (own.isNotEmpty()) hints.mine[cid] = io.github.veritasx1.lichat.core.Hints.Mine(own, "ton")
+            for (k in 0 until steps.length()) {
+                val step = steps.getJSONObject(k); val where = "$name, Schritt $k"; now += step.optDouble("nach", 0.0)
+                step.optJSONObject("paket")?.let { packet ->
+                    val from = step.getString("von").let { if (it == "ich") me.username else it }
+                    val news = synchronized(me.lock) { hints.heard(cid, from, packet, step.optDouble("alter", 0.0)) }
+                    assertEquals(where, listOfNotNull(step.opt("neu") as? String), news.map { it.text })
+                    if (step.has("melden")) assertEquals(where, step.getBoolean("melden"), !news[0].silent)
+                }
+                if (step.has("bereit")) assertEquals(where, step.getBoolean("geht"), hints.ready(cid, step.getString("bereit")))
+                if (step.optBoolean("beginnt")) hints.begun(cid)
+                if (step.has("wartet")) assertEquals(where, step.opt("wartet") as? String, hints.waits(cid))
+                val shown = hints.now(cid); val want = step.optJSONObject("jetzt")
+                assertEquals(where, want?.let { Triple(it.getString("id"), it.getString("way"), it.getDouble("rest")) }, shown?.let { Triple(it.id, it.way, it.rest) })
+                if (step.has("gehoert")) assertEquals(where, step.opt("gehoert") as? String, hints.heard(cid, own))
+            }
+        }
+    }
+
+    @Test
+    fun coupling_hint_both_ways() {
+        val (erika, max) = friends("max"); val cid = erika.visibleChats().single(); val before = max.chat(cid).getJSONArray("messages").toString()
+        fun hints(news: List<io.github.veritasx1.lichat.core.News>) = news.filter { it.kind == io.github.veritasx1.lichat.core.News.Kind.Hint }.map { it.text }
+        val id = erika.hints.begin(cid, "ton", 20.0)!!; assertEquals(listOf("beginn"), hints(max.fetch())); assertEquals("erika" to id, max.hints.now(cid)!!.let { it.from to it.id })
+        assertTrue(max.hints.ready(cid, id)); assertNull(max.hints.now(cid)); assertEquals(listOf("bereit"), hints(erika.fetch())); assertEquals("max", erika.hints.heard(cid, id))
+        assertTrue(erika.hints.renew(cid, id, 20.0)); assertTrue(max.fetch().isEmpty()); assertTrue(erika.hints.end(cid, id)); assertFalse(erika.hints.end(cid, id)); max.fetch()
+        erika.hints.begin(cid, "ton", 20.0); later(21); assertEquals(emptyList<String>(), hints(max.fetch())); assertNull(max.hints.now(cid))
+        val next = erika.hints.begin(cid, "licht", 20.0)!!; erika.hints.end(cid, next); assertEquals(listOf("beginn", "ende"), hints(max.fetch())); assertNull(max.hints.now(cid))
+        assertEquals(before, max.chat(cid).getJSONArray("messages").toString())
+
+        val laptop = link(max, "laptop"); round(max, laptop, erika, times = 4); val both = erika.hints.begin(cid, "morseton", 60.0)!!; round(max, laptop, times = 1)
+        assertEquals(both to both, max.hints.now(cid)?.id to laptop.hints.now(cid)?.id); laptop.hints.ready(cid, both); max.fetch(); erika.fetch()
+        assertNull(max.hints.now(cid)); assertEquals("max", erika.hints.heard(cid, both))
+        max.hints.wanted = false; laptop.fetch(); assertFalse(laptop.hints.wanted); erika.hints.begin(cid, "ton", 20.0); assertEquals(emptyList<String>(), hints(max.fetch())); assertNull(max.hints.begin(cid, "ton", 9.0))
+        max.hints.wanted = true; max.block("erika"); erika.hints.begin(cid, "ton", 20.0); assertEquals(emptyList<String>(), hints(max.fetch())); assertNull(max.hints.now(cid))
+        server.destroy(); server.waitFor(); assertNull(erika.hints.begin(cid, "ton", 9.0)); assertFalse(erika.hints.mine.containsKey(cid))
+    }
+
+    /** Michelle 28.12.: both waited, both said „bereit“, both sounded at once. */
+    @Test
+    fun coupling_hint_both_at_once() {
+        val (erika, max) = friends("max"); val cid = erika.visibleChats().single()
+        val ids = listOf(erika, max).associateWith { it.hints.begin(cid, "ton", 20.0)!! }; erika.fetch(); max.fetch()
+        val (first, second) = ids.keys.sortedBy { ids[it] }
+        assertNull(first.hints.waits(cid)); assertEquals(first.username, second.hints.waits(cid))
+        assertFalse(first.hints.ready(cid, ids[second]!!)); assertTrue(second.hints.ready(cid, ids[first]!!))
+        first.fetch(); assertEquals(second.username, first.hints.heard(cid, ids[first]!!)); first.hints.begun(cid); assertEquals(first.username, second.hints.waits(cid))
+        first.hints.end(cid, ids[first]!!); second.fetch(); assertNull(second.hints.waits(cid)); assertTrue(second.hints.renew(cid, ids[second]!!, 20.0))
+        first.fetch(); assertTrue(first.hints.ready(cid, ids[second]!!)); second.fetch(); assertEquals(first.username, second.hints.heard(cid, ids[second]!!))
+        second.hints.end(cid, ids[second]!!); first.fetch()
+        // whoever begins with a hint on the screen comes after it, whatever the dice say
+        repeat(8) { val a = erika.hints.begin(cid, "ton", 20.0)!!; max.fetch(); val b = max.hints.begin(cid, "ton", 20.0)!!; assertTrue(b > a); assertEquals("erika", max.hints.waits(cid)); erika.hints.end(cid, a); max.hints.end(cid, b); max.fetch(); erika.fetch() }
+        // … also into one that was answered already
+        val a = erika.hints.begin(cid, "ton", 20.0)!!; max.fetch(); max.hints.ready(cid, a); assertNull(max.hints.now(cid)); assertTrue(max.hints.taken(cid, "ton"))
+        max.hints.begin(cid, "ton", 20.0); assertEquals("erika", max.hints.waits(cid)); erika.hints.end(cid, a); max.fetch(); assertNull(max.hints.waits(cid)); assertFalse(max.hints.taken(cid, "ton"))
+    }
+
     /** The invitation came, but not the packet that says what kind of group it is (Michelle 28.12.: an empty conversation in the list). */
     @Test
     fun a_group_nobody_introduced() {

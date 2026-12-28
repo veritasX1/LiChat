@@ -78,6 +78,51 @@ internal class WebmClip(val data: ByteArray, val codec: String, val wide: Int, v
     }
 }
 
+/** A clip once unpacked: of every picture only the points that differ from the one before, exactly as they were, and a stretch of one colour
+ *  only once. Every entry: how many stay, then n points one by one (n > 0) or -n of the one that follows. So a short sticker runs on
+ *  without a decoder and without working out a colour – on a phone several of them together cost more than a core (Michelle 28.12.). */
+internal class WebmFilm(val wide: Int, val high: Int, val lasts: Long, private val pictures: List<Pair<Long, IntArray>>) {
+    val size get() = pictures.size
+    /** In memory, in bytes. */
+    val weight = pictures.sumOf { it.second.size } * 4
+    fun at(index: Int) = pictures[index].first
+    /** Turns the picture before [index] into this one; the first needs none before it. */
+    fun draw(index: Int, pixels: IntArray) {
+        if (index == 0) pixels.fill(0)
+        val change = pictures[index].second; var from = 0; var to = 0
+        while (from < change.size) {
+            to += change[from]; val count = change[from + 1]
+            if (count < 0) { pixels.fill(change[from + 2], to, to - count); from += 3; to -= count }
+            else { System.arraycopy(change, from + 2, pixels, to, count); from += 2 + count; to += count }
+        }
+    }
+
+    /** Takes the pictures down as they are shown; more than [most] bytes are not kept. */
+    class Recorder(private val wide: Int, private val high: Int, private val lasts: Long, private val most: Int) {
+        private val before = IntArray(wide * high); private val change = IntArray(wide * high + 8)
+        private val pictures = mutableListOf<Pair<Long, IntArray>>(); private var weight = 0L
+        /** false: it is too much, nothing of it is of use any more. */
+        fun add(at: Long, pixels: IntArray): Boolean {
+            var used = 0; var x = 0; val n = before.size
+            while (x < n) {
+                val same = x; while (x < n && pixels[x] == before[x]) x++
+                if (x == n) break
+                val start = x; var alike = 1; while (x + alike < n && pixels[x + alike] == pixels[x]) alike++
+                change[used++] = start - same
+                if (alike >= 6) { change[used++] = -alike; change[used++] = pixels[x]; x += alike; continue }
+                // goes on until four in a row stay or six are alike: so it is never longer than the picture itself
+                var end = x + 1; alike = 1; x++
+                while (x < n && x - end < 4) { alike = if (pixels[x] == pixels[x - 1]) alike + 1 else 1; if (alike == 6) { end = minOf(end, x - 5); break }; if (pixels[x] != before[x]) end = x + 1; x++ }
+                x = end; change[used++] = end - start
+                System.arraycopy(pixels, start, change, used, end - start); used += end - start
+            }
+            weight += used * 4L; if (weight > most) { pictures.clear(); return false }
+            pictures += at to change.copyOf(used); System.arraycopy(pixels, 0, before, 0, n); return true
+        }
+        fun film(): WebmFilm? = if (pictures.size < 2) null else WebmFilm(wide, high, lasts, pictures.toList())
+    }
+}
+
 /** Plays a clip picture by picture, over and over. For one thread at a time; [close] it. */
 internal class WebmPlayer(private val clip: WebmClip, longest: Int) : AutoCloseable {
     private val step = maxOf(1, (maxOf(clip.wide, clip.high) + longest - 1) / longest)

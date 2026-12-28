@@ -118,6 +118,23 @@ class ZusatzdatenTest {
         return (a shl 24) or (fit(r) shl 16) or (fit(g) shl 8) or fit(b)
     }
 
+    /** A clip kept unpacked gives every picture back point by point, also when it begins again; too much is refused. */
+    @Test
+    fun anUnpackedClipIsTheSame() {
+        val chance = java.util.Random(3); val n = 40 * 30; var now = IntArray(n)
+        val all = List(12) { i -> now = now.copyOf(); when (i) { 0, 5 -> Unit; 7 -> now.fill(-1); 8 -> for (x in now.indices) now[x] = chance.nextInt()
+            else -> repeat(9) { val from = chance.nextInt(n); for (x in from until minOf(n, from + chance.nextInt(60))) now[x] = chance.nextInt(3) }.also { now[0] = i; now[n - 1] = i } }; now }
+        val recorder = io.github.veritasx1.lichat.core.WebmFilm.Recorder(40, 30, 480, 1_000_000)
+        val live = IntArray(n); for ((i, p) in all.withIndex()) { p.copyInto(live); assertTrue(recorder.add(i * 40L, live)) }
+        val film = recorder.film()!!; val got = IntArray(n); assertEquals(12, film.size); assertTrue(film.weight < 12 * n * 4 / 2)
+        repeat(2) { for (i in all.indices) { film.draw(i, got); assertTrue("Bild $i", all[i].contentEquals(got)); assertEquals(i * 40L, film.at(i)) } }
+        // the hardest there is for it: short stretches of every length, thousands of pictures
+        val hard = io.github.veritasx1.lichat.core.WebmFilm.Recorder(40, 30, 480, 100_000_000); val kept = List(1500) { val a = IntArray(n); var x = 0; val most = 1 + chance.nextInt(9); val colours = 1 + chance.nextInt(4)
+            while (x < n) { val c = chance.nextInt(colours); repeat(1 + chance.nextInt(most)) { if (x < n) a[x++] = c } }; assertTrue(hard.add(it.toLong(), a)); a }
+        hard.film()!!.let { for (i in kept.indices) { it.draw(i, got); assertTrue("Bild $i", kept[i].contentEquals(got)) } }
+        val small = io.github.veritasx1.lichat.core.WebmFilm.Recorder(40, 30, 480, 1000); assertFalse(small.add(0, all[8])); assertNull(small.film())
+    }
+
     /** A few bytes can be a picture of any size: never unpacked as it is, on no way a picture is shown. */
     @Test
     fun largePicturesStaySmall() {

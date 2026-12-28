@@ -16,6 +16,11 @@ NO_REGION = "Im Funkgerät ist noch keine Region eingestellt, so darf es nicht s
 NOT_HEARD, USED_UP = 5, 9
 
 
+def why(failed):
+    return "Die Sendezeit für diese Stunde ist aufgebraucht. So schreibt es das Gesetz vor." if failed == USED_UP \
+        else "Kein anderes Funkgerät hat es gehört." if failed == NOT_HEARD else "Das Funkgerät konnte nicht senden."
+
+
 def ports():
     """[(name, path)] of what hangs on USB and has a serial line. Nothing is opened: it may be something else entirely."""
     folder = Path("/dev/serial/by-id")
@@ -87,13 +92,30 @@ class Mesh:
         return 20000 + 8000 * len(packets)
 
     def start(self, core, linked, got, over):
-        from . import lichat_core
         self.stop()
-        turn = self.turn
         epoch = core.epoche()
         if epoch is None:
             GLib.idle_add(lambda: over("Für dieses Gespräch fehlt noch der Schlüssel") and False)
             return
+
+        def seen(event):
+            kind, value = event
+            if kind == "bereit":
+                if value:
+                    linked(epoch)
+                else:
+                    self.stop()
+                    over(NO_REGION)
+            elif kind == "paket":
+                got(bytes(value))
+            elif kind == "fehler":
+                self.tell(why(value))
+        self._run(seen, over)
+
+    def _run(self, seen, over):
+        """The line on a thread of its own, seen(event) and over(reason) in the main loop."""
+        from . import lichat_core
+        turn = self.turn
         radio = self.radio = lichat_core.Funkgeraet(secrets.randbits(31) | 1)
 
         def here(what, *args):
@@ -106,19 +128,6 @@ class Mesh:
         def ended(reason):
             self.stop()
             over(reason)
-
-        def seen(event):
-            kind, value = event
-            if kind == "bereit":
-                if value:
-                    linked(epoch)
-                else:
-                    ended(NO_REGION)
-            elif kind == "paket":
-                got(bytes(value))
-            elif kind == "fehler":
-                self.tell("Die Sendezeit für diese Stunde ist aufgebraucht. So schreibt es das Gesetz vor." if value == USED_UP
-                          else "Kein anderes Funkgerät hat es gehört." if value == NOT_HEARD else "Das Funkgerät konnte nicht senden.")
 
         def run():
             line = None

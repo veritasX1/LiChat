@@ -81,15 +81,17 @@ fun lichtModus(account: Account, cid: String, onChanged: () -> Unit, onClose: ()
     DisposableEffect(ended) { screen.keepScreenOn = !ended; onDispose { screen.keepScreenOn = false } }
     LeavingStops { talk.close(); if (!ended) { note = "Angehalten."; busy = false; blinking = false; ended = true } }
     val close = { talk.close(); onClose() }
+    val ansage = rememberAnsage(account, cid, "licht", active = (busy || blinking) && !ended, open = !busy && !blinking && !ended)
     return TonModus(bar = {
-        LichtLeiste(account.title(cid), note, !used, close, asked?.first, blinking, onBlink = { asked?.let { (text, taken) -> asked = null; talk.send(text, taken) } },
-            onNot = { asked = null }, onAbort = { light.abort(); talk.abort() }, onAgain = if (ended) ({ round++ }) else null) {
+        LichtLeiste(account.title(cid), note, !used, close, asked?.first, blinking,
+            onBlink = { asked?.let { (text, taken) -> asked = null; ansage.first(Licht.seconds(text) + Licht.ANSWER_S) { talk.send(text, taken) } } },
+            onNot = { asked = null }, onAbort = { light.abort(); talk.abort() }, onAgain = if (ended) ({ round++ }) else null, ansage = ansage) {
             if (view != null && !ended && !blinking) AndroidView({ view }, Modifier.fillMaxSize())
         }
-    }, ready = !busy && !blinking && !ended && asked == null, close = close, glyph = Glyph.Torch, placeholder = "Nachricht per Lichtkopplung", label = "Per Lichtkopplung senden") { text, taken ->
+    }, ready = !busy && !blinking && !ended && asked == null && !ansage.waiting, close = close, glyph = Glyph.Torch, placeholder = "Nachricht per Lichtkopplung", label = "Per Lichtkopplung senden") { text, taken ->
         val long = text.trim().let { it.codePointCount(0, it.length) }
         when {
-            busy || blinking || ended -> {}
+            busy || blinking || ended || ansage.waiting -> {}
             long > Licht.CHARS || text.trim().toByteArray().size > 100 -> note = "Zu lang für die Lichtkopplung: $long von höchstens ${Licht.CHARS} Zeichen."
             else -> asked = text to taken
         }
@@ -98,11 +100,12 @@ fun lichtModus(account: Account, cid: String, onChanged: () -> Unit, onClose: ()
 
 @Composable
 fun LichtLeiste(who: String, note: String, explain: Boolean, onClose: () -> Unit, asked: String?, blinking: Boolean, onBlink: () -> Unit, onNot: () -> Unit,
-                onAbort: () -> Unit, onAgain: (() -> Unit)? = null, picture: @Composable () -> Unit) =
+                onAbort: () -> Unit, onAgain: (() -> Unit)? = null, ansage: Ansage? = null, picture: @Composable () -> Unit) =
     TonLeiste(who, note, null, explain && asked == null, onClose, onAgain, "Lichtkopplung", Glyph.Torch, "Noch einmal",
         "Schaltet die Lichtkopplung auch auf dem Gerät von $who ein. Alle sehen das Blinken, lesen kann nur dieses Gespräch.",
         picture = if (onAgain == null && !blinking) picture else null) {
         val colors = palette()
+        ansage?.let { AnsageZeile(it, who) }
         when {
             asked != null -> {
                 BasicText("Blinkt etwa ${dauer(Licht.seconds(asked))}, die Bestätigung danach noch einmal ${Licht.ANSWER_S}. Kommt keine, blinkt es ein zweites Mal. $BLITZE",
@@ -148,6 +151,7 @@ fun morseModus(account: Account, cid: String, onChanged: () -> Unit, onClose: ()
     DisposableEffect(ended) { screen.keepScreenOn = !ended; onDispose { screen.keepScreenOn = false } }
     LeavingStops { talk.close(); if (!ended) { note = "Angehalten."; ended = true; levels.clear() } }
     val close = { talk.close(); onClose() }
+    val ansage = rememberAnsage(account, cid, if (ton) "morseton" else "morselicht", active = blinking && !ended, open = !blinking && !ended)
     val seconds = remember(typed) { if (typed.isBlank()) 0 else Morsen.seconds(typed.trim(), ton) }
     val long = typed.trim().let { it.codePointCount(0, it.length) }
     return TonModus(bar = {
@@ -156,21 +160,22 @@ fun morseModus(account: Account, cid: String, onChanged: () -> Unit, onClose: ()
             long > Morsen.CHARS -> "Zu lang: $long von höchstens ${Morsen.CHARS} Zeichen."
             seconds == 0 -> "Daran gibt es nichts zu morsen."
             else -> "Morst etwa ${dauer(seconds)}."
-        }, blinking, onAbort = { talk.abort() }, onAgain = if (ended) ({ round++ }) else null, levels = if (ton && !blinking) levels else null, ton = ton) {
+        }, blinking, onAbort = { talk.abort() }, onAgain = if (ended) ({ round++ }) else null, levels = if (ton && !blinking) levels else null, ton = ton, ansage = ansage, who = account.title(cid)) {
             if (view != null && !ended && !blinking) AndroidView({ view }, Modifier.fillMaxSize())
         }
-    }, ready = !blinking && !ended && seconds > 0 && long <= Morsen.CHARS, close = close, glyph = Glyph.Morse, placeholder = "Text zum Morsen", label = "Morsen",
+    }, ready = !blinking && !ended && !ansage.waiting && seconds > 0 && long <= Morsen.CHARS, close = close, glyph = Glyph.Morse, placeholder = "Text zum Morsen", label = "Morsen",
         typed = { typed = it; talk.rest() }) { text, taken ->
         if (ton && device == null && audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) note = "Die Medienlautstärke ist aus – lauter stellen und noch einmal."
-        else if (talk.send(text.trim())) taken()
+        else ansage.first(seconds) { if (talk.send(text.trim())) taken() }
     }
 }
 
 @Composable
 fun MorseLeiste(note: String, explain: Boolean, onClose: () -> Unit, length: String?, blinking: Boolean, onAbort: () -> Unit, onAgain: (() -> Unit)? = null,
-                levels: List<Float>? = null, ton: Boolean = false, picture: @Composable () -> Unit) =
+                levels: List<Float>? = null, ton: Boolean = false, ansage: Ansage? = null, who: String = "", picture: @Composable () -> Unit) =
     TonLeiste("", note, levels, explain, onClose, onAgain, if (ton) "Morsen mit Ton" else "Morsen mit Licht", Glyph.Morse, "Noch einmal",
         if (ton) "Alle in Hörweite hören es, und niemand kann sicher sagen, wer morst." else "Niemand kann sicher sagen, wer blinkt. $BLITZE",
         picture = if (!ton && onAgain == null && !blinking) picture else null, warning = "Unverschlüsselt, jeder kann mitlesen.", length = length) {
+        ansage?.let { AnsageZeile(it, who) }
         if (blinking) TextButton("Morsen abbrechen", palette().red, 600, onClick = onAbort)
     }

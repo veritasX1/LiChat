@@ -40,6 +40,8 @@ from .ink import InkBubble, seconds_shown  # noqa: E402
 from .photo_view import PhotoUI, in_size, is_photo  # noqa: E402
 from .einladen_view import InviteUI  # noqa: E402
 from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
+from . import rundruf_view  # noqa: E402
+from .hinweis_view import WAYS as HINT_WAYS, HintUI  # noqa: E402
 from .konten import is_masto  # noqa: E402
 from .masto_view import MastoUI  # noqa: E402
 from .start_view import StartUI  # noqa: E402
@@ -64,7 +66,7 @@ AUTOSTART = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") /
 # phone (Olaf 09.10. 19:16: „einverstanden“). True opens them here too, in memory only, never as a file.
 ONCE_ON_DESKTOP = False
 
-DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False, "erscheinungsbild": "auto", "farben": "blau", "funkgeraet": "",
+DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False, "erscheinungsbild": "auto", "farben": "blau", "funkgeraet": "", "rundrufweg": "ton",
             "fotos_hoch": True}
 GAP = 15 * 60          # a time stamp over the bubbles after this much quiet (like Messages)
 BUBBLE_PIXELS = 720    # the longer side of a photo kept for its bubble
@@ -676,7 +678,6 @@ class Worker:
 
 LIGHT_SIGN = "lichat-licht-symbolic"
 MORSE_SIGN = "lichat-morse-symbolic"
-CALL_WARNING = "Unverschlüsselt: Alle in der Nähe können mitlesen, und niemand kann sicher sagen, wer ruft."
 MESH_SIGN = "lichat-mesh-symbolic"
 
 
@@ -717,7 +718,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, HintUI, rundruf_view.CallUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -1346,6 +1347,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         menu.append("Tipp-Anzeige senden", "win.tippanzeige")
         self.main_menu = menu
         menu.append("Wege ohne Netz unter „+“ anbieten", "win.koppler")
+        menu.append("Hinweis vor dem Senden", "win.kopplungshinweise")
         menu.append("Rundruf an alle in der Nähe …", "win.rundruf")
         menu.append("Meshtastic-Funkgerät (Versuch) …", "win.funkgeraet")
         menu.append("Name ändern …", "win.name")
@@ -1365,6 +1367,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         typing = Gio.SimpleAction.new_stateful("tippanzeige", None, GLib.Variant.new_boolean(self.account.typing_indicator))
         typing.connect("change-state", self.on_typing_setting)
         self.add_action(typing)
+        hints = Gio.SimpleAction.new_stateful("kopplungshinweise", None, GLib.Variant.new_boolean(self.account.coupling_hints))
+        hints.connect("change-state", self.on_hint_setting)
+        self.add_action(hints)
         expires = Gio.SimpleAction.new_stateful("sprache_verfaellt", None, GLib.Variant.new_boolean(self.account.voice_expires))
         expires.connect("change-state", self.on_expiry_setting)
         self.add_action(expires)
@@ -1527,6 +1532,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         offer.connect("clicked", lambda *_: self.talk_by_sound())
         self.sound_offer.append(offer)
         self.pane.append(self.sound_offer)
+        self.pane.append(self.hint_card())
+        self.pane.append(self.call_offer())
         # A device nobody confirmed, or other devices than before (geraeteliste.py): what it is, and the ways out
         self.question_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_start=16, margin_end=16, margin_top=4, margin_bottom=2,
                                     visible=False, css_classes=["lichat-sound-bar"])
@@ -1974,6 +1981,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if getattr(self, "notice_in", None) not in (None, (self.current, self.composing)):
             self.show_notice(None)          # belongs where it happened, never to the conversation opened next (3fb44499)
         self.offer_sound()
+        self.show_hint()
+        self.show_call_offer()
         self.show_question()
         self.switch_draft()
         self.show_net()
@@ -2124,7 +2133,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.typing_timer = GLib.timeout_add(TYPING_FRESH * 1000 + 100, self.typing_over, cid)
         text = None
         if cid == CALLS:
-            text = None if listed else f"{CALL_WARNING} Wähle unter „+“, wie du rufen und empfangen willst."
+            text = None if listed else f"{rundruf_view.WARNING} {rundruf_view.HOW}"
         elif self.account.is_fedi(cid):
             text = self.fedi_note(cid)
         elif chat.get("removed"):
@@ -2163,7 +2172,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             block.append(Gtk.Label(label="∿ Akustikkopplung" if m.get("ton") else "Per Bluetooth" if m.get("funk") else "Per Meshtastic" if m.get("mesh") else "Per Lichtkopplung", css_classes=["lichat-forwarded"],
                                           halign=Gtk.Align.END if mine else Gtk.Align.START))
         if m.get("morse"):
-            block.append(Gtk.Label(label=({"ton": "Rundruf mit Tönen", "funk": "Rundruf per Bluetooth"}.get(m.get("rundruf")) or "Gemorst") + ", unverschlüsselt" + (", abgebrochen" if m.get("abgebrochen") else "" if mine else " · Absender nicht geprüft"),
+            block.append(Gtk.Label(label=(rundruf_view.MARKS.get(m.get("rundruf")) or "Gemorst") + ", unverschlüsselt" + (", abgebrochen" if m.get("abgebrochen") else "" if mine else " · Absender nicht geprüft"),
                                           css_classes=["lichat-forwarded"], halign=Gtk.Align.END if mine else Gtk.Align.START))
         if m.get("weitergeleitet"):
             block.append(Gtk.Label(label="↪ Weitergeleitet", css_classes=["lichat-forwarded"],
@@ -2909,8 +2918,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if not text:
             return
         account = self.account
-        if self.current == CALLS and not self.composing:          # how first
-            self.attachment_menu(self.attach_button)
+        if self.current == CALLS and not self.composing:          # listening first, then it says how long it will take
+            self.listen_to_all()
             return
         if self.composing:
             names = [n.strip().lower() for n in self.to_entry.get_text().replace(";", ",").split(",") if n.strip()]
@@ -3016,6 +3025,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def tell(self, news):
         if not news:
             return
+        self.hint_news(news)
         self.fill_list()
         # new bubbles, or ticks that moved; from another device of mine: names, pictures, who is blocked (2b67751e) – only what differs is built
         if self.current and any(n.get("chat") == self.current or n.get("settings") and not n.get("status") for n in news):
@@ -3994,10 +4004,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             entries.append(row)
             return row
         if self.current == CALLS and not self.composing:
-            entry("Rundruf per Bluetooth", "bluetooth-active-symbolic", "blue", lambda: self.talk_by_sound(way="ruf-funk"), "Für alle in der Nähe")
-            entry("Rundruf mit Tönen", "lichat-akustik-symbolic", "teal", lambda: self.talk_by_sound(way="ruf-ton"), "Für alle hörbar")
+            entry("Zuhören und rufen", rundruf_view.SIGN, "teal", self.listen_to_all, "Töne, Morsen und Bluetooth zugleich")
             entry("Morsen mit Licht", MORSE_SIGN, "orange", lambda: self.talk_by_sound(way="morse"), "Für alle sichtbar")
-            entry("Morsen mit Ton", MORSE_SIGN, "teal", lambda: self.talk_by_sound(way="morseton"), "Für alle hörbar")
             self.plus_menu = popover
             popover.popup()
             return popover
@@ -4040,16 +4048,16 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         """„Akustikkoppler“ (f0e9923d): this conversation sounds instead of using the network (Olaf 26.12.: transcript and input
         stay as they are, sending plays it). A bar says so all the time. Microphone and tones run only until leave_sound().
         [radio]: by Bluetooth instead (9dc45951); [way] „licht“: this screen and the camera; „morse“: the same, but real Morse that everybody can read;
-        „morseton“: that as a tone; „mesh“: by a Meshtastic radio; „ruf-ton“, „ruf-funk“: a call to everybody (rundruf.py)."""
-        from . import bluetooth, funk, licht, mesh, rundruf
-        far, call = way == "mesh", (way or "").startswith("ruf-")
-        radio = radio or way == "ruf-funk"
+        „morseton“: that as a tone; „mesh“: by a Meshtastic radio. A call to everybody: rundruf_view.py."""
+        from . import bluetooth, funk, licht, mesh
+        far = way == "mesh"
         light, tone, morse = way == "licht", way == "morseton", way in ("morse", "morseton")
         camera = light or way == "morse"
-        sign, name = (MESH_SIGN, "Meshtastic (Versuch)") if far else (LIGHT_SIGN, "Lichtkopplung") if light else (MORSE_SIGN, "Morsen mit Ton" if tone else "Morsen mit Licht") if morse else ("bluetooth-active-symbolic", "Rundruf per Bluetooth" if call else "Bluetooth") if radio else ("lichat-akustik-symbolic", "Rundruf mit Tönen" if call else "Akustikkopplung")
-        tall = camera or tone or far or call
+        sign, name = (MESH_SIGN, "Meshtastic (Versuch)") if far else (LIGHT_SIGN, "Lichtkopplung") if light else (MORSE_SIGN, "Morsen mit Ton" if tone else "Morsen mit Licht") if morse else ("bluetooth-active-symbolic", "Bluetooth") if radio else ("lichat-akustik-symbolic", "Akustikkopplung")
+        tall = camera or tone or far
         from .koppler import Talk
         self.leave_sound()
+        self.sound_way, self.sound_open_now, self.sound_met = None if radio or far else HINT_WAYS[way], False, False
         account, cid = self.account, self.current
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=16, margin_end=16, margin_top=4, margin_bottom=6, css_classes=["lichat-sound-bar"])
         head = Gtk.Box(spacing=10)
@@ -4064,14 +4072,13 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         words.append(title)
         note = Gtk.Label(wrap=True, xalign=0, hexpand=True, accessible_role=Gtk.AccessibleRole.STATUS)
         done = Gtk.Button(label="Fertig", css_classes=["flat"], valign=Gtk.Align.START)
-        done.connect("clicked", lambda *_: self.leave_sound())
+        done.connect("clicked", lambda *_: self.listen_to_all() if cid == CALLS else self.leave_sound())          # from there it goes back to listening
         words.append(note)
         head.append(words)
         head.append(done)
         box.append(head)
         explain = Gtk.Label(label=f"Schaltet Meshtastic auch im Gespräch auf dem Gerät von {account.title(cid)} ein. Lesen kann es nur dieses Gespräch. Fremde "
                             "Funkgeräte leiten es weiter und sehen dabei die Nummer deines Funkgeräts." if far
-                            else CALL_WARNING + (" Ein Rechner erreicht so nur Handys, die auf Empfang sind." if radio else "") if call
                             else "Unverschlüsselt: Alle in Hörweite können mitlesen, und niemand kann sicher sagen, wer morst." if tone
                             else "Unverschlüsselt: Jeder, der das Licht sieht, kann mitlesen, und niemand kann sicher sagen, wer blinkt. " + licht.FLASHES if morse
                             else f"Schaltet die Lichtkopplung auch im Gespräch auf dem Gerät von {account.title(cid)} ein. Dein Bildschirm blinkt, alle sehen es, lesen kann nur "
@@ -4080,26 +4087,40 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                             "Alle in Hörweite hören die Töne, lesen kann sie nur diese Gruppe. Die Geräte bestätigen nacheinander." if len(account.members(cid)) > 2
                             else f"Schaltet die Akustikkopplung auch auf dem Gerät von {account.title(cid)} ein. Alle in Hörweite hören die Töne, "
                             "lesen kann sie nur dieses Gespräch.", wrap=True, xalign=0, css_classes=["lichat-subtitle"])
+        box.append(self.hint_line())
         box.append(explain)
         level = Gtk.LevelBar(max_value=1.0, css_classes=["lichat-level"], visible=not radio and not camera and not far)
         for offset in (Gtk.LEVEL_BAR_OFFSET_LOW, Gtk.LEVEL_BAR_OFFSET_HIGH, Gtk.LEVEL_BAR_OFFSET_FULL):
             level.remove_offset_value(offset)
         box.append(level)
         length = Gtk.Label(wrap=True, xalign=0, visible=False, css_classes=["lichat-subtitle"])
-        (words if morse or call else box).append(length)
+        (words if morse else box).append(length)
 
         def show(what, busy):
             note.set_label(what)
             self.sound_send.set_sensitive(not busy)
 
-        def news(_came):
+        def hears(loud):
+            level.set_value(loud ** 0.5)
+            if not talk.sending:                    # while it sounds itself nobody listens
+                self.ear_open(talk)
+
+        def sees(shown):
+            picture.set_paintable(shown)
+            if shown is not None:
+                self.ear_open(talk)
+
+        def news(came):
+            self.sound_met = self.sound_met or bool(came)          # heard once: nobody needs to be told any more
             if self.sound_talk is talk and self.sound_bar is box:
-                explain.set_visible(morse or call)          # something went through; that everybody reads it stays there
+                explain.set_visible(morse)          # something went through; that everybody reads it stays there
             self.fill_list()
             if self.current == cid:
                 self.show_conversation()
 
         def over(reason):
+            self.sound_open_now = False
+            self.end_hint()
             note.set_label(reason or "")
             level.set_value(0)
             picture.set_visible(False)
@@ -4110,12 +4131,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         stop = Gtk.Button(label="Morsen abbrechen", halign=Gtk.Align.START, visible=False, css_classes=["flat", "lichat-destructive"])
         stop.connect("clicked", lambda *_: talk.abort())
         box.append(stop)
-        if call:
-            def calling(on):
-                self.sound_send.set_sensitive(not on)
-                GLib.idle_add(lambda: self.show_morse_length() and False)
-        elif tone:
-            eye, tell = self.morse_ear(lambda loud: level.set_value(loud ** 0.5)), note.set_label
+        if tone:
+            eye, tell = self.morse_ear(hears), note.set_label
 
             def blinking(on):
                 stop.set_visible(on)
@@ -4129,14 +4146,13 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             def tell(what):
                 note.set_label(what)
                 lamp.say(what)
-            eye = self.eye(picture.set_paintable, lamp.shine)
+            eye = self.eye(sees, lamp.shine)
         if light:
             carrier = licht.Licht(eye, tell, blinking)
         if far:
             carrier = mesh.Mesh(self.settings["funkgeraet"], note.set_label)
-        talk = rundruf.Ruf(account, rundruf.Funk() if radio else rundruf.Toene(lambda loud: level.set_value(loud ** 0.5)), note.set_label, lambda: news([]), calling, over) if call \
-            else licht.Morsen(account, cid, eye, tell, lambda: news([]), blinking, over) if morse else funk.Talk(account, cid, show, news, over, job, carrier) if light or far else funk.Talk(account, cid, show, news, over, job, bluetooth.Bluetooth()) if radio \
-            else Talk(account, cid, show, news, over, job, lambda loud: level.set_value(loud ** 0.5))
+        talk = licht.Morsen(account, cid, eye, tell, lambda: news([]), blinking, over) if morse else funk.Talk(account, cid, show, news, over, job, carrier) if light or far else funk.Talk(account, cid, show, news, over, job, bluetooth.Bluetooth()) if radio \
+            else Talk(account, cid, show, news, over, job, hears)
 
         def listen_again(*_):
             try:
@@ -4156,21 +4172,23 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             return
         self.end_reply()
         self.sound_by_light = light
-        self.morse_length = length if morse or call else None
+        self.morse_length = length if morse else None
         self.sound_talk, self.sound_note, self.sound_again, self.sound_bar = talk, note, again, box
         self.pane.insert_child_after(box, self.reply_line)
-        self.sound_look(True, radio, light, morse, far, call)
+        self.sound_look(True, radio, light, morse, far)
         self.show_morse_length()
         self.input.grab_focus()
 
     def sound_look(self, on, radio=False, light=False, morse=False, far=False, call=False):
         """The input while a conversation sounds: a loudspeaker to send with, no attachment and no recording."""
         self.sound_send.set_visible(on)
-        self.sound_send.set_icon_name(MESH_SIGN if far else LIGHT_SIGN if light else MORSE_SIGN if morse else "bluetooth-active-symbolic" if radio else "lichat-akustik-symbolic")
+        self.sound_send.set_icon_name(rundruf_view.SIGN if call else MESH_SIGN if far else LIGHT_SIGN if light else MORSE_SIGN if morse else "bluetooth-active-symbolic" if radio else "lichat-akustik-symbolic")
         self.sound_send.update_property([Gtk.AccessibleProperty.LABEL], ["Rundruf an alle senden" if call else "Per Meshtastic senden" if far else "Per Lichtkopplung senden" if light else "Morsen" if morse else "Per Bluetooth senden" if radio else "Als Ton senden"])
         self.input.placeholder.set_label("LiChat" if not on else "Rundruf an alle, unverschlüsselt" if call else "Nachricht per Meshtastic" if far else "Nachricht per Lichtkopplung" if light else "Text zum Morsen, unverschlüsselt" if morse else "Nachricht per Bluetooth" if radio else "Nachricht als Ton")
         self.attach_button.set_visible(not on)
         self.offer_sound()
+        self.show_hint()
+        self.show_call_offer()
         self.show_mic()
 
     def show_morse_length(self, *_):
@@ -4182,10 +4200,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             return
         text = self.input.get_text().strip()
         if hasattr(talk, "problem"):          # rundruf.Ruf
-            why = talk.problem(text) or ("Dein Rundruf läuft noch. Danach kannst du den nächsten senden." if talk.sending and text else "")
-            label.set_label(why)
-            label.set_visible(bool(why))
-            talk.rest()
+            self.show_call_length()
             return
         seconds = talk.seconds(text) if text else 0
         label.set_label(f"Zu lang: {len(text)} von höchstens {talk.CHARS} Zeichen." if len(text) > talk.CHARS else f"Morst etwa {words(seconds)}." if seconds
@@ -4194,28 +4209,20 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
     def send_by_sound(self):
         talk, text = self.sound_talk, self.input.get_text().strip()
-        if not text or talk.core is None:
+        if not text or talk.core is None or self.hint_going and not self.hint_going["started"]:
             return
         if hasattr(talk, "problem"):
-            if talk.send(text):
-                self.input.set_text("")
+            self.call_out()
             return
         if self.morse_length is not None:
             if len(text) <= talk.CHARS and not talk.sending and talk.seconds(text):
-                talk.send(text)
-                self.input.set_text("")
+                self.tell_first(talk.seconds(text), self.sound_away)
             return
         if len(text) > self.account.SOUND_CHARS:
             self.sound_note.set_label(f"Zu lang: {len(text)} von höchstens {self.account.SOUND_CHARS} Zeichen.")
             return
-        def send(*_):
-            try:
-                talk.send(text)
-                self.input.set_text("")
-            except LiChatError as error:
-                self.sound_note.set_label(str(error))
         if not self.sound_by_light:
-            send()
+            self.tell_first(3 + len(text.encode()) / 12, self.sound_away)
             return
         from . import licht
         if len(text) > licht.CHARS or len(text.encode()) > 100:
@@ -4227,9 +4234,26 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         ask.add_response("ja", "Blinken")
         ask.set_response_appearance("ja", Adw.ResponseAppearance.SUGGESTED)
         ask.set_close_response("nein")
-        ask.connect("response", lambda _d, answer: send() if answer == "ja" and self.sound_talk is talk and talk.core is not None else None)
+        ask.connect("response", lambda _d, answer: self.tell_first(licht.seconds(text), self.sound_away) if answer == "ja" and self.sound_talk is talk and talk.core is not None else None)
         self.light_ask = ask          # for the GUI test
         ask.present(self)
+
+    def sound_away(self):
+        """What stands in the input now goes out – after a wait it may have been changed."""
+        talk, text = self.sound_talk, self.input.get_text().strip()
+        if not text or talk.core is None:
+            return
+        if self.morse_length is not None and (len(text) > talk.CHARS or not talk.seconds(text)):          # the bar says so already
+            return
+        try:
+            if self.sound_by_light:
+                from . import licht
+                if len(text) > licht.CHARS or len(text.encode()) > 100:
+                    raise LiChatError(f"Zu lang für die Lichtkopplung: {len(text)} von höchstens {licht.CHARS} Zeichen.")
+            talk.send(text)
+            self.input.set_text("")
+        except LiChatError as error:
+            self.sound_note.set_label(str(error))
 
     def morse_ear(self, level):
         from . import ton
@@ -4244,6 +4268,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         box, self.sound_bar = getattr(self, "sound_bar", None), None
         if box is None:
             return
+        self.end_hint()
         self.sound_talk.close()
         self.pane.remove(box)
         self.sound_look(False)
@@ -4389,6 +4414,12 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         action.set_state(value)
         account = self.account
         self.worker.do(lambda: account.set_typing_indicator(value.get_boolean()), lambda *_: self.show_conversation())
+
+    def on_hint_setting(self, action, value):
+        """d013c546: on by default, mutual – off means none goes out and none is shown."""
+        action.set_state(value)
+        account = self.account
+        self.worker.do(lambda: account.set_coupling_hints(value.get_boolean()), lambda *_: self.show_hint())
 
     def on_requests_setting(self, action, value):
         action.set_state(value)

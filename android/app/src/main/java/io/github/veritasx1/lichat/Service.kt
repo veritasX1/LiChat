@@ -42,6 +42,8 @@ object Hub {
     /** The chat on screen right now – no notification for it (Messages does the same). */
     @Volatile var openChat: String? = null
     @Volatile var visible = false
+    /** Something is recorded, sounds or listens right now: no update in the middle of it. */
+    @Volatile var busy = false
     /** The voice message playing (its mid): it does not lapse meanwhile (f096). */
     @Volatile var playing: String? = null
 
@@ -85,6 +87,14 @@ object Settings {
     /** 321eebee: the Meshtastic radio – "", Meshtastic.BLUETOOTH or its address in the house. */
     fun radio(context: Context) = prefs(context).getString("funkgeraet", "").orEmpty()
     fun setRadio(context: Context, where: String) = prefs(context).edit().putString("funkgeraet", where).apply()
+
+    /** 04a000e4: the conversation that was open when the update began – „LiChat wurde aktualisiert“ leads back there. */
+    fun keepPlace(context: Context, cid: String?) { prefs(context).edit().putString("vor_dem_update", cid).commit() }
+    fun takePlace(context: Context): String? = prefs(context).getString("vor_dem_update", null).also { prefs(context).edit().remove("vor_dem_update").apply() }
+
+    /** By which way „Rundruf“ calls: ton, morseton, funk, mesh or alle. */
+    fun callWay(context: Context) = prefs(context).getString("rundrufweg", "ton").orEmpty()
+    fun setCallWay(context: Context, way: String) = prefs(context).edit().putString("rundrufweg", way).apply()
 
     /** Notifications allowed – the app's switch and the channel „Nachrichten“ (Michelle 24e8f89c: say it when not). */
     fun notifying(context: Context): Boolean {
@@ -191,7 +201,18 @@ object Notifications {
     fun cancel(context: Context, chat: String) {
         synchronized(lines) { lines.remove(chat) }
         context.getSystemService(NotificationManager::class.java).cancel(chat.hashCode())
+        cancelHint(context, chat)
     }
+
+    /** „Max sendet mit Tönen“ (d013c546): beside the messages of that conversation; it goes by itself when it would no longer be true. */
+    fun hint(context: Context, chat: String, who: String, way: String, seconds: Double) {
+        val preview = Settings.preview(context) && !Settings.lock(context)
+        context.getSystemService(NotificationManager::class.java).notify("hinweis", chat.hashCode(), Notification.Builder(context, MESSAGES)
+            .setSmallIcon(R.drawable.ic_stat_lichat).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setContentIntent(open(context, chat))
+            .setTimeoutAfter((seconds * 1000).toLong().coerceAtLeast(1000))
+            .setContentTitle(if (preview) who else appName(context)).setContentText(io.github.veritasx1.lichat.ui.ansageText(if (preview) who else "Jemand", way)).build())
+    }
+    fun cancelHint(context: Context, chat: String) = context.getSystemService(NotificationManager::class.java).cancel("hinweis", chat.hashCode())
 
     private fun open(context: Context, chat: String?): PendingIntent =
         PendingIntent.getActivity(context, chat?.hashCode() ?: 0,
@@ -242,14 +263,13 @@ class LiChatService : Service() {
         return START_STICKY
     }
 
-    /** 9f07ed48: once an hour LiUpdate is asked; it looks at most every 12 h and says „Update verfügbar“ once per version. */
+    /** 9f07ed48: once an hour, and when a network comes, LiUpdate is asked; it looks every 6 h, fetches over Wi-Fi and says „LiChat … ist bereit“ once per version. */
     private fun updates() {
         while (running) {
             if (BuildConfig.UPDATE_QUELLE.isNotEmpty() && Settings.updates(this)) runCatching {
-                li.aktualisierung.LiUpdate.imHintergrund(this, BuildConfig.UPDATE_QUELLE, Notifications.appName(this), R.drawable.ic_stat_lichat,
-                    Intent(this, MainActivity::class.java))
+                li.aktualisierung.LiUpdate.imHintergrund()
             }
-            try { Thread.sleep(3600_000) } catch (_: InterruptedException) { return }
+            try { li.aktualisierung.LiUpdate.warten(3600_000) } catch (_: InterruptedException) { return }
         }
     }
 
@@ -356,6 +376,11 @@ class LiChatService : Service() {
             for (c in account.visibleChats()) if (account.unread(c) == 0) Notifications.cancel(this, c)
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         for (item in news) {
+            if (item.kind == News.Kind.Hint && item.chat != null) {
+                val now = account.hints.now(item.chat)          // begun and over may have come together
+                if (now == null) Notifications.cancelHint(this, item.chat)
+                else if (!item.silent && account.soundOn && !(Hub.visible && Hub.openChat == item.chat) && Settings.notifying(this)) Notifications.hint(this, item.chat, account.display(now.from), now.way, now.rest)
+            }
             if (item.kind != News.Kind.Text || item.from == account.username) continue
             if (Hub.visible && Hub.openChat == item.chat) continue
             if (item.chat != null && account.muted(item.chat) && !item.mention) continue   // muted – but a mention comes through (d54175ed)
@@ -392,7 +417,7 @@ class BootReceiver : BroadcastReceiver() {
             // 9f07ed48: „LiChat wurde aktualisiert“ after our own update
             if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) runCatching {
                 li.aktualisierung.LiUpdate.nachAktualisierung(context, Notifications.appName(context), R.drawable.ic_stat_lichat,
-                    Intent(context, MainActivity::class.java))
+                    Intent(context, MainActivity::class.java).apply { Settings.takePlace(context)?.let { putExtra("gespraech", it) } })
             }
         }
     }

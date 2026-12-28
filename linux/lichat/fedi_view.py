@@ -72,11 +72,13 @@ class FediUI:
         (self.pane.add_css_class if fedi else self.pane.remove_css_class)("lichat-fedi")
         self.fedi_words.set_visible(fedi and self.composing)
         words = "Fediverse-Nachricht" if fedi else "LiChat"
-        self.input.placeholder.set_label(words)
+        sounds = getattr(self, "sound_bar", None) is not None           # then the input says how it goes out, and there is no „+“ (sound_look)
+        if not sounds:
+            self.input.placeholder.set_label(words)
         self.input.view.update_property([Gtk.AccessibleProperty.LABEL], ["Fediverse-Nachricht, unverschlüsselt" if fedi else "Nachricht"])
         self.input.view.set_extra_menu(None if fedi else self.input.extra)
         self.input.plain = fedi
-        self.attach_button.set_visible(not fedi or self.masto_photos())
+        self.attach_button.set_visible(not sounds and (not fedi or self.masto_photos()))
         self.contact_button.set_visible(not fedi)
         self.to_entry.set_placeholder_text("Eine Adresse, zum Beispiel max@b.example" if fedi else "Benutzernamen, durch Komma getrennt")
         if not self.composing and is_masto(self.current) and self.current != getattr(self, "fedi_open_in", None):

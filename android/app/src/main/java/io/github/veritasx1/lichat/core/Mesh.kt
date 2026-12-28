@@ -64,11 +64,7 @@ class Meshtastic(private val line: Leitung, private val tell: (String) -> Unit) 
                 when (event) {
                     is Funkmeldung.Bereit -> if (event.region) linked(epoch) else end(NO_REGION)
                     is Funkmeldung.Paket -> got(event.daten)
-                    is Funkmeldung.Fehler -> tell(when (event.grund) {
-                        9u -> "Die Sendezeit für diese Stunde ist aufgebraucht. So schreibt es das Gesetz vor."
-                        5u -> "Kein anderes Funkgerät hat es gehört."
-                        else -> "Das Funkgerät konnte nicht senden."
-                    })
+                    is Funkmeldung.Fehler -> tell(why(event.grund))
                     is Funkmeldung.Gehoert -> {}
                 }
             }
@@ -84,11 +80,15 @@ class Meshtastic(private val line: Leitung, private val tell: (String) -> Unit) 
         line.close()
     }
 
-    private fun number() = (SecureRandom().nextInt() and Int.MAX_VALUE or 1).toUInt()
-
     companion object {
         /** The radio drops who has been silent for a quarter of an hour. */
-        private const val ALIVE = 240_000L
+        const val ALIVE = 240_000L
+        fun number() = (SecureRandom().nextInt() and Int.MAX_VALUE or 1).toUInt()
+        fun why(reason: UInt) = when (reason) {
+            9u -> "Die Sendezeit für diese Stunde ist aufgebraucht. So schreibt es das Gesetz vor."
+            5u -> "Kein anderes Funkgerät hat es gehört."
+            else -> "Das Funkgerät konnte nicht senden."
+        }
         const val NO_REGION = "Im Funkgerät ist noch keine Region eingestellt, so darf es nicht senden."
         const val BLUETOOTH = "bluetooth"
         /** [where]: [BLUETOOTH] or an address in the house. */

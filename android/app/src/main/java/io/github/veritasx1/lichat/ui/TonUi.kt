@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -164,18 +165,19 @@ fun tonModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onCh
     DisposableEffect(ended) { view.keepScreenOn = !ended; onDispose { view.keepScreenOn = false } }
     LeavingStops { talk.close(); if (!ended) { note = "Angehalten."; busy = false; ended = true; levels.clear() } }
     val close = { talk.close(); onClose() }
-    return TonModus(bar = { 
+    val ansage = rememberAnsage(account, cid, "ton", active = busy && !ended, open = !busy && !ended)
+    return TonModus(bar = {
         if (account.members(cid).size > 2) TonLeiste(account.title(cid), note, levels, !used, close, if (ended) ({ round++ }) else null, about = TON_GRUPPE)
-        else TonLeiste(account.title(cid), note, levels, !used, close, if (ended) ({ round++ }) else null) },
-        ready = !busy && !ended, close = close) { text, taken ->
+        else TonLeiste(account.title(cid), note, levels, !used, close, if (ended) ({ round++ }) else null) { AnsageZeile(ansage, account.title(cid)) } },
+        ready = !busy && !ended && !ansage.waiting, close = close) { text, taken ->
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val long = text.trim().let { it.codePointCount(0, it.length) }
         talk.rest()
         when {
-            busy || ended -> {}
+            busy || ended || ansage.waiting -> {}
             long > io.github.veritasx1.lichat.core.SOUND_CHARS -> note = "Zu lang für Töne: $long von höchstens ${io.github.veritasx1.lichat.core.SOUND_CHARS} Zeichen."
             audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 && device == null -> note = "Die Medienlautstärke ist aus – lauter stellen und noch einmal."
-            else -> talk.send(text, taken)
+            else -> ansage.first(20 + long / 8, known = talk.met) { talk.send(text, taken) }
         }
     }
 }
@@ -344,48 +346,93 @@ fun TonGehoert(heard: Ton.Heard, onYes: () -> Unit, onNo: () -> Unit, bySound: B
     }
 }
 
-/** „Rundruf“ (9794eef5): to everybody nearby, by tones or [funk] = by Bluetooth. Open only while this is on screen. */
+/** „Rundruf“ (9794eef5, a3c94ea7): hears every way at once and calls by the chosen one, or by all. Open only while this is on screen.
+ *  [mic], [funk]: allowed; [mesh]: the radio, or ""; [onLight]: Morse with the lamp needs the camera and has its own bar. */
 @Composable
-fun rufModus(account: io.github.veritasx1.lichat.core.Account, funk: Boolean, onChanged: () -> Unit, onClose: () -> Unit,
-             carrier: io.github.veritasx1.lichat.core.RufTraeger? = null): TonModus {
+fun rufModus(account: io.github.veritasx1.lichat.core.Account, mic: Boolean, funk: Boolean?, mesh: String, onChanged: () -> Unit, onClose: () -> Unit,
+             onLight: (() -> Unit)? = null, carriers: List<io.github.veritasx1.lichat.core.RufTraeger>? = null): TonModus {
     val context = LocalContext.current
     var note by remember { mutableStateOf("") }
     var calling by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
+    var way by remember { mutableStateOf(io.github.veritasx1.lichat.Settings.callWay(context)) }
+    var without by remember { mutableStateOf(emptyMap<String, String>()) }
     val levels = remember { androidx.compose.runtime.mutableStateListOf<Float>() }
     var round by remember { mutableIntStateOf(0) }
-    val talk = remember(funk, round) {
-        io.github.veritasx1.lichat.core.Ruf(account, carrier ?: if (funk) io.github.veritasx1.lichat.core.RufFunk(context.applicationContext)
-            else io.github.veritasx1.lichat.core.RufToene { levels.add(it); if (levels.size > 60) levels.removeAt(0) },
-            show = { note = it }, news = onChanged, calling = { calling = it }, over = { note = it; calling = false; ended = true; levels.clear() })
-    }
     val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    val stop = { talk.close(); if (!ended) { note = "Angehalten."; calling = false; ended = true; levels.clear() } }
+    // A call or another player: quiet at once. Taken already: the other ways do without the sound.
+    var stop: () -> Unit = {}
+    val focus = remember(round) { if (!mic || carriers != null) null else android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+        .setOnAudioFocusChangeListener({ change -> if (change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) stop() },
+            android.os.Handler(android.os.Looper.getMainLooper())).build() }
+    val sound = remember(round) { mic && (focus == null || audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) }
+    val talk = remember(round) {
+        io.github.veritasx1.lichat.core.Ruf(account, carriers ?: listOfNotNull(
+                if (sound) io.github.veritasx1.lichat.core.RufOhr { levels.add(it); if (levels.size > 60) levels.removeAt(0) } else null,
+                if (funk == true) io.github.veritasx1.lichat.core.RufFunk(context.applicationContext) else null,
+                if (mesh.isNotEmpty() && (mesh != io.github.veritasx1.lichat.core.Meshtastic.BLUETOOTH || funk == true))
+                    io.github.veritasx1.lichat.core.RufMesh(io.github.veritasx1.lichat.core.Meshtastic.line(context.applicationContext, mesh)) else null),
+            show = { note = it }, news = onChanged, calling = { calling = it }, over = { note = it; calling = false; ended = true; levels.clear() }, without = { without = it })
+    }
+    stop = { talk.close(); if (!ended) { note = "Angehalten."; calling = false; ended = true; levels.clear() } }
     DisposableEffect(talk) {
         ended = false
-        // A call or another player: quiet at once.
-        val focus = if (funk || carrier != null) null else android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-            .setOnAudioFocusChangeListener({ change -> if (change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) stop() },
-                android.os.Handler(android.os.Looper.getMainLooper())).build()
-        if (focus == null || audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) talk.open()
-        else { note = "Der Ton ist gerade belegt, zum Beispiel durch einen Anruf."; ended = true }
+        talk.open(listOfNotNull(
+            if (carriers != null || sound) null else "Töne und Morsen" to if (mic) "Der Ton ist gerade belegt, zum Beispiel durch einen Anruf." else "LiChat darf das Mikrofon nicht benutzen.",
+            if (funk == false) "Bluetooth" to "LiChat darf Geräte in der Nähe nicht finden." else null).toMap())
         onDispose { talk.close(); focus?.let(audio::abandonAudioFocusRequest) }
     }
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(ended) { view.keepScreenOn = !ended; onDispose { view.keepScreenOn = false } }
     LeavingStops { stop() }
     val close = { talk.close(); onClose() }
-    val problem = io.github.veritasx1.lichat.core.Ruf.problem(typed) ?: if (calling && typed.isNotBlank()) "Dein Rundruf läuft noch. Danach kannst du den nächsten senden." else null
-    return TonModus(bar = { RufLeiste(funk, note, close, if (ended) ({ round++; Unit }) else null, if (funk || calling) null else levels, problem) },
-        ready = !calling && !ended && problem == null, close = close, glyph = if (funk) Glyph.Bluetooth else Glyph.Handset, placeholder = "Rundruf an alle",
+    val ways = remember(without, ended, talk) { if (ended) emptyList() else talk.ways }
+    val chosen = if (way == "alle" && ways.size > 1) ways else listOf(way.takeIf { it in ways } ?: ways.firstOrNull() ?: "")
+    val fits = remember(typed, chosen) { chosen.filter { io.github.veritasx1.lichat.core.Ruf.problem(typed, it) == null } }
+    val length = remember(typed, chosen, calling) {
+        when {
+            typed.isBlank() || ended || ways.isEmpty() -> null
+            calling -> "Dein Rundruf läuft noch. Danach kannst du den nächsten senden."
+            fits.isEmpty() -> io.github.veritasx1.lichat.core.Ruf.problem(typed, chosen[0])
+            else -> rufDauer(typed, fits) + (chosen - fits.toSet()).joinToString("") { " Ohne ${io.github.veritasx1.lichat.core.Ruf.name(it)}, dafür ist der Text nicht geeignet." }
+        }
+    }
+    return TonModus(bar = { RufLeiste(note, close, if (ended) ({ round++; Unit }) else null, if (sound && !calling && "ton" in ways) levels else null, length, ways,
+            if (chosen.size > 1) "alle" else chosen[0], { way = it; io.github.veritasx1.lichat.Settings.setCallWay(context, it) }, onLight?.let { light -> { talk.close(); light() } }, without, if (calling) talk::abort else null) },
+        ready = !calling && !ended && fits.isNotEmpty(), close = close, glyph = Glyph.Megaphone, placeholder = "Rundruf an alle",
         label = "Rundruf an alle senden", typed = { typed = it; talk.rest() }) { text, taken ->
-        if (!funk && carrier == null && audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) note = "Die Medienlautstärke ist aus – lauter stellen und noch einmal."
-        else if (talk.send(text)) taken()
+        if (carriers == null && fits.any { it == "ton" || it == "morseton" } && audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) note = "Die Medienlautstärke ist aus – lauter stellen und noch einmal."
+        else if (talk.send(text, if (chosen.size > 1) chosen else fits)) taken()
     }
 }
 
+/** „Etwa 40 s: Töne 3 s, Morsen 37 s.“ Sounds go one after the other, the radio meanwhile. */
+internal fun rufDauer(text: String, ways: List<String>): String {
+    val each = ways.map { it to io.github.veritasx1.lichat.core.Ruf.seconds(text, it) }
+    val (loud, quiet) = each.partition { it.first == "ton" || it.first == "morseton" }
+    val all = maxOf(loud.sumOf { it.second }, quiet.maxOfOrNull { it.second } ?: 0)
+    return if (each.size < 2) "Dauert etwa ${dauer(all)}." else "Dauert etwa ${dauer(all)}: " + each.joinToString(", ") { (way, s) -> "${io.github.veritasx1.lichat.core.Ruf.name(way)} $s s" } + "."
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun RufLeiste(funk: Boolean, note: String, onClose: () -> Unit, onAgain: (() -> Unit)? = null, levels: List<Float>? = null, length: String? = null) =
-    TonLeiste("", note, levels, true, onClose, onAgain, if (funk) "Rundruf per Bluetooth" else "Rundruf mit Tönen", if (funk) Glyph.Bluetooth else Glyph.Handset,
-        "Wieder auf Empfang", io.github.veritasx1.lichat.core.Ruf.WARNING, warning = "Unverschlüsselt", length = length)
+fun RufLeiste(note: String, onClose: () -> Unit, onAgain: (() -> Unit)? = null, levels: List<Float>? = null, length: String? = null, ways: List<String> = emptyList(),
+              way: String = "", onWay: (String) -> Unit = {}, onLight: (() -> Unit)? = null, without: Map<String, String> = emptyMap(), onAbort: (() -> Unit)? = null) =
+    TonLeiste("", note, levels, true, onClose, onAgain, "Rundruf", Glyph.Megaphone, "Wieder zuhören", io.github.veritasx1.lichat.core.Ruf.WARNING, warning = "Unverschlüsselt", length = length) {
+        val colors = palette()
+        without.forEach { (what, why) -> BasicText("Ohne $what: $why", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(end = 8.dp, bottom = 4.dp)) }
+        if (onAbort != null) TextButton("Rundruf abbrechen", colors.red, 600, onClick = onAbort)
+        else if (onAgain == null) androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(end = 8.dp, top = 2.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            @Composable
+            fun chip(text: String, on: Boolean, role: androidx.compose.ui.semantics.Role, label: String, onClick: () -> Unit) =
+                Box(Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) colors.accent else colors.background).clickable(role = role, onClick = onClick)
+                    .semantics { contentDescription = label; if (role == androidx.compose.ui.semantics.Role.RadioButton) selected = on }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    BasicText(text, style = style(14f, if (on) 600 else 400, if (on) Color.White else colors.label), modifier = Modifier.clearAndSetSemantics {})
+                }
+            for (one in ways + if (ways.size > 1) listOf("alle") else emptyList()) io.github.veritasx1.lichat.core.Ruf.name(one).let { name ->
+                chip(name, one == way, androidx.compose.ui.semantics.Role.RadioButton, if (one == "alle") "Auf allen Wegen rufen" else "Rufen mit $name") { onWay(one) } }
+            onLight?.let { chip("Licht …", false, androidx.compose.ui.semantics.Role.Button, "Morsen mit Licht, braucht die Kamera", it) }
+        }
+    }

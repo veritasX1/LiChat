@@ -231,14 +231,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action != li.aktualisierung.LiUpdate.AKTION || BuildConfig.UPDATE_QUELLE.isEmpty()) return
         intent.action = null
         setIntent(Intent(this, MainActivity::class.java))   // a rotation must not start it again
-        android.widget.Toast.makeText(this, "Update wird geladen …", android.widget.Toast.LENGTH_SHORT).show()
-        Thread({
-            val ergebnis = runCatching { li.aktualisierung.LiUpdate.installierenAusMitteilung(this, BuildConfig.UPDATE_QUELLE) }
-            runOnUiThread {
-                val text = ergebnis.fold({ neu -> if (neu) null else "LiChat ist schon aktuell." }, { "Update nicht möglich: ${it.message}" })
-                text?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() }
-            }
-        }, "LiChat-Aktualisieren").start()
+        li.aktualisierung.LiUpdate.los()
     }
 
     override fun onResume() {
@@ -782,6 +775,21 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED) { if (morse) morseton = cid else koppler = cid } else kopplerMicrophone.launch(Manifest.permission.RECORD_AUDIO)
     }
+    var ruf by remember { mutableStateOf<String?>(null) }           // a3c94ea7: „Rundruf“ listens, to whatever is allowed
+    var afterLight by remember { mutableStateOf(false) }           // … and does so again once the lamp is through
+    fun may(what: String) = androidx.core.content.ContextCompat.checkSelfPermission(context, what) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val bluetoothThere = remember { io.github.veritasx1.lichat.core.Bluetooth.there(context) }
+    val callAllowed = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val reachable = meshRadio.isNotEmpty() && meshRadio != io.github.veritasx1.lichat.core.Meshtastic.BLUETOOTH
+        if (may(Manifest.permission.RECORD_AUDIO) || bluetoothThere && io.github.veritasx1.lichat.core.Bluetooth.allowed(context) || reachable) ruf = chatId()?.takeIf { it == io.github.veritasx1.lichat.core.CALLS }
+        else problem = "LiChat darf weder das Mikrofon benutzen noch Geräte in der Nähe finden – in den Android-Einstellungen erlauben."
+    }
+    fun startCalls(cid: String) {
+        morsen = null
+        problem = null
+        val asks = listOf(Manifest.permission.RECORD_AUDIO) + if (bluetoothThere) io.github.veritasx1.lichat.core.Bluetooth.permissions.toList() else emptyList()
+        if (asks.all(::may)) ruf = cid else callAllowed.launch(asks.toTypedArray())
+    }
     fun startMesh(cid: String) {
         koppler = null; funk = null; licht = null; morsen = null; morseton = null
         problem = null
@@ -941,6 +949,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         },
     )
     var receipts by remember { mutableStateOf(account?.readReceipts ?: false) }
+    var hintsOn by remember { mutableStateOf(account?.hints?.wanted ?: true) }
     var typingOn by remember { mutableStateOf(account?.typingIndicator ?: false) }
     var linkCode by remember { mutableStateOf<String?>(null) }
     var linkNumber by remember { mutableStateOf<Pair<String, String>?>(null) }     // new device: (number, account) to compare (6c9e0340)
@@ -959,6 +968,24 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         remember(colors) { li.material.LiDruckAnzeige(colors.pressed, dark) }) {
         val acc = account
         // Over whatever is there: my own Mastodon account wants something (3f187e40).
+        val lookForUpdate: () -> Unit = {
+            updateHinweis = UPDATE_SUCHT
+            waitWork({ li.aktualisierung.LiUpdate.suchen() }) { stand, error ->
+                updateHinweis = when {
+                    error != null -> "Keine Verbindung zu lisoftware.de"
+                    stand == null -> "LiChat ${BuildConfig.VERSION_NAME} ist aktuell."
+                    else -> null          // the row turns into the update itself
+                }
+            }
+        }
+        @Composable
+        fun UpdateOver() {
+            val now = io.github.veritasx1.lichat.ui.UpdateStand.now
+            if (page != Page.Settings && (now.phase != li.aktualisierung.LiUpdate.Phase.RUHE || now.fehler != null)) io.github.veritasx1.lichat.ui.UpdateKarte(now,
+                onAgain = { li.aktualisierung.LiUpdate.los() }, onClose = { li.aktualisierung.LiUpdate.fehlerGesehen() })
+            // the settings show a newer version without being asked
+            LaunchedEffect(page) { if (page == Page.Settings && updatesAn && BuildConfig.UPDATE_QUELLE.isNotEmpty() && li.aktualisierung.LiUpdate.zustand.stand == null) waitWork({ li.aktualisierung.LiUpdate.suchen() }) { _, _ -> } }
+        }
         @Composable
         fun MastoOver() {
             li.material.LiErscheinen(flow.signingIn) {
@@ -981,13 +1008,14 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 Page.Settings -> io.github.veritasx1.lichat.ui.MastoOnlySettings(masto, version, flow.busy, flow.problem, { flow.problem = null }, onBack = { page = Page.List }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look },
                     preview = preview, onPreview = { preview = it; Settings.setPreview(context, it) }, lock = lockOn, lockPossible = Settings.lockPossible(context),
                     onLock = { on -> lockOn = on; Settings.setLock(context, on); (context as? MainActivity)?.applyOverview() }, updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() },
-                    onUpdates = { on -> updatesAn = on; Settings.setUpdates(context, on) }, appVersion = BuildConfig.VERSION_NAME, onSignIn = { flow.open(masto.me.address) }, onLeave = { flow.card = "abmelden" },
+                    onUpdates = { on -> updatesAn = on; Settings.setUpdates(context, on) }, appVersion = BuildConfig.VERSION_NAME, updateRow = { io.github.veritasx1.lichat.ui.UpdateSuche(updateHinweis, lookForUpdate) { li.aktualisierung.LiUpdate.los() } }, onSignIn = { flow.open(masto.me.address) }, onLeave = { flow.card = "abmelden" },
                     onUnblock = { whom -> flow.work { masto.block(whom, false) } }, onJoin = { beginning = io.github.veritasx1.lichat.ui.Beginning.Invitation; joining = true })
                 Page.List -> ChatList(null, version, seen, masto.trouble, unrestricted, onOpen = { page = Page.Chat(it) }, onNew = { page = Page.New }, onSettings = { page = Page.Settings }, onRequests = { page = Page.Requests },
                     onUnrestrict = { askBattery() }, notifying = notifying, onNotifications = { openNotificationSettings() }, onAction = { cid, action -> flow.rowAction(masto, cid, action) },
                     failed = flow.problem, onFailedSeen = { flow.problem = null }, masto = masto)
             } }
             MastoOver()
+            UpdateOver()
             li.material.LiErscheinen(explaining, li.material.LiAuftrittArt.DIALOG) { Explain(onContinue = {
                 explaining = false
                 Settings.setExplained(context)
@@ -1112,14 +1140,16 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 // the bar in the conversation says it – and it is not to come back in red once that is settled
                 LaunchedEffect(problem, version) { if (problem != null && problem == acc.lists.question(p.cid)?.text) problem = null }
                 ChatScreen(acc, p.cid, version, problem,
-                    sound = if (p.cid == io.github.veritasx1.lichat.core.CALLS && (koppler == p.cid || funk == p.cid)) io.github.veritasx1.lichat.ui.rufModus(acc, funk = funk == p.cid,
-                            onChanged = { Hub.changed() }, onClose = { koppler = null; funk = null })
+                    sound = if (ruf == p.cid) io.github.veritasx1.lichat.ui.rufModus(acc, mic = may(Manifest.permission.RECORD_AUDIO), funk = if (radio) io.github.veritasx1.lichat.core.Bluetooth.allowed(context) else null,
+                            mesh = meshRadio, onChanged = { Hub.changed() }, onClose = { ruf = null }, onLight = if (lamp) ({ ruf = null; afterLight = true; startLight(p.cid, morse = true) }) else null)
                         else if (koppler == p.cid) io.github.veritasx1.lichat.ui.tonModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { koppler = null })
                         else if (funk == p.cid) io.github.veritasx1.lichat.ui.funkModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { funk = null })
                         else if (mesh == p.cid) io.github.veritasx1.lichat.ui.funkModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { mesh = null }, radio = meshRadio)
                         else if (licht == p.cid) io.github.veritasx1.lichat.ui.lichtModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { licht = null })
-                        else if (morsen == p.cid) io.github.veritasx1.lichat.ui.morseModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { morsen = null })
+                        else if (morsen == p.cid) io.github.veritasx1.lichat.ui.morseModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { morsen = null; if (afterLight) { afterLight = false; startCalls(p.cid) } })
                         else if (morseton == p.cid) io.github.veritasx1.lichat.ui.morseModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { morseton = null }, ton = true) else null,
+                    onCall = if (p.cid == io.github.veritasx1.lichat.core.CALLS) ({ startCalls(p.cid) }) else null,
+                    onListen = { way -> when (way) { "licht" -> startLight(p.cid); "morselicht" -> startLight(p.cid, morse = true); "morseton" -> startSound(p.cid, morse = true); else -> startSound(p.cid) } },
                     offerSound = if (offline && soundOn && acc.soundPossible(p.cid)) ({ startSound(p.cid) }) else null,
                     offerRadio = if (radio && acc.soundPossible(p.cid, "funk")) ({ startRadio(p.cid) }) else null,
                     onWrite = { name -> work({ acc.chatWith(name) }) { cid, error -> problem = error; Hub.changed(); if (cid != null) page = Page.Chat(cid) } },
@@ -1273,19 +1303,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     highQuality = hochQualitaet, onHighQuality = { on -> hochQualitaet = on; Settings.setHighQuality(context, on) },
                     updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() }, version = BuildConfig.VERSION_NAME,
                     onUpdates = { on -> updatesAn = on; Settings.setUpdates(context, on) },
-                    updateStatus = updateHinweis,
-                    onUpdateNow = {
-                        updateHinweis = UPDATE_SUCHT
-                        waitWork({ li.aktualisierung.LiUpdate.pruefen(context, BuildConfig.UPDATE_QUELLE) }) { stand, error ->
-                            updateHinweis = when {
-                                error != null -> "Keine Verbindung zu lisoftware.de"
-                                stand == null -> "LiChat ${BuildConfig.VERSION_NAME} ist aktuell."
-                                else -> "LiChat ${stand.version} ist verfügbar."
-                            }
-                            if (error == null && stand != null) context.startActivity(Intent(context, MainActivity::class.java).setAction(li.aktualisierung.LiUpdate.AKTION)
-                                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                        }
-                    },
+                    updateStatus = updateHinweis, onUpdate = { li.aktualisierung.LiUpdate.los() },
+                    onUpdateNow = lookForUpdate,
                     onLock = { on -> lockOn = on; Settings.setLock(context, on); (context as? MainActivity)?.applyOverview() },
                     onLockAfter = { seconds -> lockAfter = seconds; Settings.setLockAfter(context, seconds) },
                     onPicture = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -1299,6 +1318,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     },
                     voiceExpires = expires, onVoiceExpires = { on -> expires = on; work({ acc.voiceExpires = on }) { _, error -> problem = error; Hub.changed() } },
                     typing = typingOn, onTyping = { on -> typingOn = on; work({ acc.typingIndicator = on }) { _, _ -> Hub.changed() } },
+                    hints = hintsOn, onHints = { on -> hintsOn = on; work({ acc.hints.wanted = on }) { _, _ -> Hub.changed() } },
                     requests = requestsOn.takeIf { acc.fern.connected },
                     blockedServers = remember(version) { acc.requests.blockedServers },
                     onAllowServer = { address -> work({ acc.requests.answerServer(address, false) }) { _, error -> problem = error; Hub.changed() } },
@@ -1317,6 +1337,11 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         LaunchedEffect(version, account) { voices.check(account) }
         voices.now?.let { n -> io.github.veritasx1.lichat.ui.VoiceBar(if (n.from == acc.username) "Du" else if (n.from.isEmpty()) "Sprachnachricht" else acc.display(n.from), voices.paused, voices.speed,
             progress = { voices.progress() }, soft = sheet, below = page !is Page.Chat, onToggle = { previewQuiet(); voices.toggle() }, onThere = { page = Page.Chat(n.cid) }, onSpeed = { voices.nextSpeed() }, onClose = { voices.close() }) }
+        UpdateOver()
+        // never installed in the middle of one of these
+        val busyNow = recording != null || ruf != null || koppler != null || funk != null || mesh != null || licht != null || morsen != null || morseton != null || rounding != null
+        androidx.compose.runtime.SideEffect { Hub.busy = busyNow }
+        DisposableEffect(Unit) { onDispose { Hub.busy = false } }
         val calls = chatId() == io.github.veritasx1.lichat.core.CALLS
         li.material.LiErscheinen(sheet, li.material.LiAuftrittArt.MENUE) { AttachmentSheet(
             onPhotos = { sheet = false; pickFor = chatId(); pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
@@ -1328,18 +1353,18 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             onPoll = { sheet = false; pollIn = chatId() },
             onSound = chatId()?.takeIf { cid -> calls || account?.soundPossible(cid) == true }?.let { cid -> {
                 sheet = false
-                startSound(cid)
-            } }, onRadio = chatId()?.takeIf { cid -> radio && (calls || account?.soundPossible(cid, "funk") == true) }?.let { cid -> { sheet = false; startRadio(cid) } },
+                if (calls) startCalls(cid) else startSound(cid)
+            } }, onRadio = chatId()?.takeIf { cid -> radio && account?.soundPossible(cid, "funk") == true }?.let { cid -> { sheet = false; startRadio(cid) } },
             onMesh = chatId()?.takeIf { cid -> meshRadio.isNotEmpty() && account?.soundPossible(cid, "funk") == true }?.let { cid -> {
                 sheet = false
                 if (meshRadio != io.github.veritasx1.lichat.core.Meshtastic.BLUETOOTH || io.github.veritasx1.lichat.core.Bluetooth.allowed(context)) startMesh(cid)
                 else meshAllowed.launch(io.github.veritasx1.lichat.core.Bluetooth.permissions.toTypedArray())
             } },
             onLight = chatId()?.takeIf { cid -> lamp && account?.soundPossible(cid, "funk") == true }?.let { cid -> { sheet = false; startLight(cid) } },
-            onMorse = chatId()?.takeIf { lamp && (soundOn || calls) }?.let { cid -> { sheet = false; startLight(cid, morse = true) } },
-            onMorseTone = chatId()?.takeIf { soundOn || calls }?.let { cid -> { sheet = false; startSound(cid, morse = true) } }, calls = calls, soundTooMany = chatId()?.let { account?.soundTooMany(it) } == true) }
+            onMorse = chatId()?.takeIf { lamp && (soundOn || calls) }?.let { cid -> { sheet = false; afterLight = false; ruf = null; startLight(cid, morse = true) } },
+            onMorseTone = chatId()?.takeIf { soundOn && !calls }?.let { cid -> { sheet = false; startSound(cid, morse = true) } }, calls = calls, soundTooMany = chatId()?.let { account?.soundTooMany(it) } == true) }
         LaunchedEffect(chatId()) { sheet = false; stickers = false }          // opened for the conversation before
-        LaunchedEffect(page) { if ((page as? Page.Chat)?.cid != koppler) koppler = null; if ((page as? Page.Chat)?.cid != funk) funk = null; if ((page as? Page.Chat)?.cid != mesh) mesh = null; if ((page as? Page.Chat)?.cid != licht) licht = null; if ((page as? Page.Chat)?.cid != morsen) morsen = null; if ((page as? Page.Chat)?.cid != morseton) morseton = null }       // only in its own conversation
+        LaunchedEffect(page) { if ((page as? Page.Chat)?.cid != ruf) ruf = null; if (morsen == null || (page as? Page.Chat)?.cid != morsen) afterLight = false; if ((page as? Page.Chat)?.cid != koppler) koppler = null; if ((page as? Page.Chat)?.cid != funk) funk = null; if ((page as? Page.Chat)?.cid != mesh) mesh = null; if ((page as? Page.Chat)?.cid != licht) licht = null; if ((page as? Page.Chat)?.cid != morsen) morsen = null; if ((page as? Page.Chat)?.cid != morseton) morseton = null }       // only in its own conversation
         account?.let { acc ->
             li.material.LiErscheinen(rounding) { cid -> io.github.veritasx1.lichat.ui.RoundMaker(onClose = { rounding = null }, onSend = { clip ->
                 val bytes = runCatching { clip.file.readBytes() }.getOrNull()          // the file goes with the maker

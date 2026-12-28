@@ -1367,18 +1367,21 @@ httpd.serve_forever()
     fun callsEmpty() {
         val cid = erika.callsOpen()
         var asked = 0
-        shot("0l-ruf-leer") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, actions = AttachmentActions(plus = { asked++ }, micStart = {})) }
+        shot("0l-ruf-leer") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, onCall = { asked++ }, actions = AttachmentActions(plus = {}, micStart = {})) }
         compose.onNodeWithContentDescription("Nachricht").performTextInput("Hallo")
-        compose.onNodeWithContentDescription("Wählen, wie gerufen wird").performClick()
-        assertEquals("erst den Weg wählen", 1, asked)
+        compose.onNodeWithContentDescription("Zuhören und rufen").performClick()
+        assertEquals("erst zuhören", 1, asked)
         compose.onNodeWithText("Hallo").assertExists()
+        compose.onNodeWithText("Zuhören").performClick()
+        assertEquals(2, asked)
     }
 
     @Test
     fun callsWays() {
         shot("0l-ruf-wege") { io.github.veritasx1.lichat.ui.AttachmentSheet({}, {}, {}, onCamera = {}, onSound = {}, onRadio = {}, onMorse = {}, onMorseTone = {}, calls = true) }
         compose.onNodeWithText("Fotos").assertDoesNotExist()
-        compose.onNodeWithText("Rundruf mit Tönen").assertExists()
+        compose.onNodeWithText("Zuhören und rufen").assertExists()
+        compose.onNodeWithText("Morsen mit Licht").assertExists()
     }
 
     @Test
@@ -1386,9 +1389,38 @@ httpd.serve_forever()
         val cid = erika.callsOpen()
         erika.callNote("Wer kommt mit zum Grillen?", true, "ton"); erika.callNote("Ich bringe Salat mit", false, "funk")
         shot("0l-ruf") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, sound = io.github.veritasx1.lichat.ui.TonModus(
-            bar = { io.github.veritasx1.lichat.ui.RufLeiste(true, "Rundruf empfangen.", {}) }, ready = true, close = {},
-            glyph = io.github.veritasx1.lichat.ui.Glyph.Bluetooth, placeholder = "Rundruf an alle", label = "Rundruf an alle senden") { _, _ -> }) }
+            bar = { io.github.veritasx1.lichat.ui.RufLeiste("Rundruf empfangen.", {}, levels = List(60) { (it % 9) / 30f }, length = "Dauert etwa 38 Sekunden: Töne 3 s, Morsen 35 s, Bluetooth 30 s.", ways = listOf("ton", "morseton", "funk", "mesh"), way = "alle", onLight = {}) }, ready = true, close = {},
+            glyph = io.github.veritasx1.lichat.ui.Glyph.Megaphone, placeholder = "Rundruf an alle", label = "Rundruf an alle senden") { _, _ -> }) }
         compose.onNodeWithText("Rundruf per Bluetooth, unverschlüsselt · Absender nicht geprüft").assertExists()
+    }
+
+    @Test
+    fun callsWithoutBluetooth() {
+        val cid = erika.callsOpen()
+        shot("0l-ruf-ohne") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, sound = io.github.veritasx1.lichat.ui.TonModus(
+            bar = { io.github.veritasx1.lichat.ui.RufLeiste("Ruft mit Tönen, noch 2 s.", {}, ways = listOf("ton", "morseton"), way = "ton", without = mapOf("Bluetooth" to "Bluetooth ist ausgeschaltet."), onAbort = {}) }, ready = false, close = {},
+            glyph = io.github.veritasx1.lichat.ui.Glyph.Megaphone, placeholder = "Rundruf an alle", label = "Rundruf an alle senden") { _, _ -> }) }
+        compose.onNodeWithText("Ohne Bluetooth: Bluetooth ist ausgeschaltet.").assertExists()
+        compose.onNodeWithText("Rundruf abbrechen").assertExists()
+    }
+
+    /** 6a849621: how far the update is, and what went wrong with a second try. */
+    @Test
+    fun updateOnItsWay() {
+        var again = 0
+        val there = li.aktualisierung.LiUpdate.Stand("1.0.99", 99, "x.apk", "", 17_176_155, listOf("Ladebalken beim Update", "Rundruf auf allen Wegen"))
+        val now = androidx.compose.runtime.mutableStateOf(li.aktualisierung.LiUpdate.Zustand(there, phase = li.aktualisierung.LiUpdate.Phase.LAEDT, geladen = 7_200_000, gesamt = there.groesse))
+        shot("0m-update") { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+            ChatScreen(erika, erika.callsOpen(), 0, null, {}, {}, { _, _ -> })
+            io.github.veritasx1.lichat.ui.UpdateKarte(now.value, { again++ }, {})
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(top = 120.dp)) { for (z in listOf(now.value.copy(phase = li.aktualisierung.LiUpdate.Phase.RUHE), now.value.copy(phase = li.aktualisierung.LiUpdate.Phase.KEIN_NETZ), now.value.copy(phase = li.aktualisierung.LiUpdate.Phase.RUHE, bereit = true))) io.github.veritasx1.lichat.ui.UpdateZeile(z) {} }
+        } }
+        compose.onNodeWithContentDescription("Update wird geladen, 7 von 17 MB").assertExists()
+        compose.onNodeWithText("Noch einmal").assertDoesNotExist()
+        compose.onNodeWithText("Laden und installieren (17 MB)").assertExists(); compose.onNodeWithText("Installieren").assertExists()
+        now.value = li.aktualisierung.LiUpdate.Zustand(null, fehler = "Das Update konnte nicht geladen werden. Bitte versuche es noch einmal.")
+        compose.onNodeWithText("Noch einmal").performClick()
+        assertEquals(1, again)
     }
 
     @Test

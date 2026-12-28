@@ -641,11 +641,11 @@ class Rundruf(Base):
     """9794eef5: a call to everybody nearby."""
     spin, texts = Funk.spin, Funk.texts
 
-    def ruf(self, account, carrier):
+    def ruf(self, account, *carriers):
         account.calls_open()
-        said = []
-        ruf = rundruf.Ruf(account, carrier, said.append, lambda: None, lambda _on: None, said.append)
-        ruf.said = said
+        said, missing = [], []
+        ruf = rundruf.Ruf(account, carriers, said.append, lambda: None, lambda _on: None, said.append, missing.append)
+        ruf.said, ruf.missing = said, missing
         ruf.open()
         self.addCleanup(ruf.close)
         return ruf
@@ -661,8 +661,8 @@ class Rundruf(Base):
         for account in people:
             account.server.call = lambda *a, **k: self.fail(f"Server gefragt: {a}")
         text = "Wer kommt mit? 🙂 Größe egal"
-        self.assertTrue(rufe[0].send(text))
-        self.assertFalse(rufe[0].send("noch einer"), "erst der eine")
+        self.assertTrue(rufe[0].send(text, ["ton"]))
+        self.assertFalse(rufe[0].send("noch einer", ["ton"]), "erst der eine")
         self.spin(lambda: rufe[0].said[-1].startswith("Gerufen"))
         self.assertEqual([self.texts(a, CALLS) for a in people], [[text], [text], []])
         message = people[1].chats[CALLS]["messages"][0]
@@ -715,14 +715,15 @@ class Rundruf(Base):
         bus = CallBus({}, ["/org/bluez/hci0/dev_a", "/org/bluez/hci0/dev_b"])
         account = self.person("max")
         ruf = self.ruf(account, rundruf.Funk(bus, call_s=2.5))
-        ruf.send("Hallo Handys")
+        ruf.send("Hallo Handys", ["funk"])
         self.spin(lambda: ruf.said[-1].startswith("Gerufen"), 6000)
         self.assertEqual(ruf.said[-1], "Gerufen. In der Nähe haben es 2 Handys bekommen.")
         self.assertEqual([lichat_core.Rundruf(False).nehmen(p) for _, p in bus.got], [("ruf", "Hallo Handys")] * 2)
         bus.around.clear()
-        ruf.carrier.objects = {k: v for k, v in ruf.carrier.objects.items() if "dev_" not in k}
-        ruf.carrier.call_s = 0.1
-        ruf.send("Noch jemand?")
+        radio = ruf.carriers[0]
+        radio.objects = {k: v for k, v in radio.objects.items() if "dev_" not in k}
+        radio.call_s = 0.1
+        ruf.send("Noch jemand?", ["funk"])
         self.spin(lambda: ruf.said[-1] == "Kein Handy in der Nähe ist auf Empfang.")
 
     def test_a_strange_device_holds_nobody_up(self):
@@ -742,9 +743,96 @@ class Rundruf(Base):
         ruf = self.ruf(account, rundruf.Funk(CallBus()))
         for n in range(1, 30):
             event = ruf.core.nehmen(maker.senden(f"Werbung {n}", n))
-            ruf._heard([event])
+            ruf._heard("funk", [event])
         self.assertEqual(len(self.texts(account, CALLS)), 10)
         self.assertEqual(ruf.said[-1], rundruf.FLOOD)
+
+    def all_ways(self, *names):
+        """[Ruf] in one room: each with microphone, Bluetooth and a radio."""
+        hall, air, rufe = Hall(), [], []
+        for name in names:
+            side, radio = hall.side(), Radio(air)
+            self.addCleanup(radio.close)
+            ruf = self.ruf(self.person(name), rundruf.Toene(player=side, ear=side), rundruf.Funk(CallBus(), call_s=0.4), rundruf.Meshtastic(radio.where))
+            rufe.append(ruf)
+        self.addCleanup(GLib.source_remove, GLib.timeout_add(50, lambda: True))
+        self.spin(lambda: all(r.carriers[2].bound for r in rufe))
+        return rufe
+
+    def test_all_ways_at_once_and_the_same_call_once(self):
+        a, b = self.all_ways("max", "erika")
+        self.assertEqual(a.said[-1], "Hört auf Töne, Morsen, Bluetooth und Meshtastic.")
+        self.assertTrue(a.send("Hallo zusammen", a.ways))
+        self.assertRegex(a.said[-1], "Ruft mit Tönen, noch \\d+ s.|Morst, noch")
+        self.spin(lambda: a.sending is None, 8000)
+        self.assertTrue(a.said[-1].startswith("Gerufen. Wer in Hörweite zuhört, liest es. Gemorst. Kein Handy"), a.said[-1])
+        self.assertTrue(a.said[-1].endswith("Das Funkgerät hat es gesendet."), a.said[-1])
+        b.page.done()
+        got = [(m["text"].strip().lower(), m["rundruf"]) for m in b.account.chats[CALLS]["messages"]]
+        self.assertEqual(sorted(got, key=lambda g: g[1] == "morseton"), [("hallo zusammen", got[0][1]), ("hallo zusammen", "morseton")], "Töne und Funk nur einmal")
+        self.assertEqual([m["rundruf"] for m in a.account.chats[CALLS]["messages"]], ["alle"], "sich selbst nicht")
+
+    def test_one_way_missing_the_others_go_on_and_it_comes_back(self):
+        old, rundruf.AGAIN_S = rundruf.AGAIN_S, 1
+        self.addCleanup(setattr, rundruf, "AGAIN_S", old)
+        self.addCleanup(GLib.source_remove, GLib.timeout_add(50, lambda: True))
+        side, bus = Hall().side(), CallBus()
+        bus.on = False
+        real = bus.call
+
+        def call(name, path, interface, method, args, *rest):
+            if method != "GetManagedObjects":
+                return real(name, path, interface, method, args, *rest)
+            answer = GLib.Variant("(a{oa{sa{sv}}})", ({"/org/bluez/hci0": {bluetooth.ADAPTER: {"Powered": GLib.Variant("b", bus.on)}}},))
+            GLib.idle_add(lambda: rest[-1](bus, answer) and False)
+        bus.call = call
+        ruf = self.ruf(self.person("max"), rundruf.Toene(player=side, ear=side), rundruf.Funk(bus))
+        self.spin(lambda: ruf.ways == ["ton", "morseton"])
+        self.assertEqual(list(ruf.missing[-1]), ["Bluetooth"])
+        self.assertEqual(ruf.said[-1], "Hört auf Töne und Morsen.")
+        time.sleep(1.1)
+        self.spin(lambda: ruf.ways == ["ton", "morseton"])
+        self.assertTrue(ruf.missing[-1], "noch aus")
+        bus.on = True
+        self.spin(lambda: "funk" in ruf.ways, 6000)
+        self.assertEqual((ruf.missing[-1], ruf.said[-1]), ({}, "Hört auf Töne, Morsen und Bluetooth."))
+        for carrier in ruf.carriers:
+            ruf._lost(carrier, "weg")
+        self.assertIsNone(ruf.core, "erst ohne jeden Weg ist Schluss")
+        self.assertIsNone(side.ear)
+        self.assertFalse(bus.signals)
+
+    def test_breaking_off_a_call(self):
+        side = Hall().side()
+        side.play = lambda _pcm, _done: None
+        ruf = self.ruf(self.person("max"), rundruf.Toene(player=side, ear=side), rundruf.Funk(CallBus()))
+        self.spin(lambda: ruf.carriers[1].looking)
+        ruf.send("Hallo", ruf.ways)
+        side.stop = lambda: None
+        ruf.abort()
+        self.assertTrue(ruf.account.chats[CALLS]["messages"][-1]["abgebrochen"])
+        self.assertFalse(side.deaf or ruf.sending or ruf.carriers[1].packet or ruf.carriers[1].calling)
+        self.assertTrue(ruf.said[-1].startswith("Abgebrochen. Hört auf"))
+        self.assertTrue(ruf.send("Noch einmal", ["ton"]))
+        ruf.close()
+
+    def test_how_long_it_takes_and_what_does_not_fit(self):
+        look = rundruf.Ruf.outlook
+        self.assertRegex(look("Hallo", ["ton"])[1], r"^Dauert etwa \d+ Sekunden\.$")
+        self.assertRegex(look("Hallo", ["ton", "morseton", "funk"])[1], r"^Dauert etwa 30 Sekunden: Töne \d+ s, Morsen \d+ s, Bluetooth 30 s\.$")
+        self.assertEqual(look("x" * 100, ["ton", "morseton"])[1].split(". ")[-1], "Ohne Morsen, dafür ist der Text nicht geeignet.")
+        self.assertEqual(look("x" * 133, ["ton", "morseton"]), (False, "Zu lang: 133 von höchstens 132 Zeichen (Umlaute und Emojis zählen mehrfach)."))
+        self.assertEqual(look("x" * 81, ["morseton"]), (False, "Zu lang zum Morsen: 81 von höchstens 80 Zeichen."))
+
+    def test_noise_does_not_keep_the_microphone_open(self):
+        old, rundruf.REST_S = rundruf.REST_S, 1
+        self.addCleanup(setattr, rundruf, "REST_S", old)
+        side = Hall().side()
+        ruf = self.ruf(self.person("max"), rundruf.Toene(player=side, ear=side))
+        noise = GLib.timeout_add(100, lambda: ruf.core is None or ruf._heard("ton", [("licht", True), ("text", "E")]) or True)
+        self.addCleanup(GLib.source_remove, noise)
+        self.spin(lambda: ruf.core is None)
+        self.assertEqual(ruf.said[-1], "Zehn Minuten Ruhe – LiChat hört nicht mehr zu.")
 
 
 

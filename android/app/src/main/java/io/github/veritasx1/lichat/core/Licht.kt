@@ -168,6 +168,40 @@ class Morseton(private val level: (Float) -> Unit = {}) : LichtGeraet {
     override fun stop() { player.stop(); ear.stop() }
 }
 
+/** What is read of Morse grows in one bubble until it is quiet. [write]: the text so far and the bubble it is in → that bubble. */
+class Mitschrift(private val write: (String, String?) -> String, private val keep: () -> Unit, private val news: () -> Unit,
+                 private val ready: String, private val reads: String) {
+    private var mid: String? = null
+    private var read = ""
+
+    /** Something that could be read stands there. */
+    val worthy get() = mid != null
+
+    /** What to show, or null. */
+    fun seen(what: Gesehen): String? {
+        when (what) {
+            is Gesehen.Licht -> { done(); return if (what.an) reads else ready }
+            is Gesehen.Text -> {
+                read += what.text
+                val text = read.trim()
+                if (mid == null && !Morsen.worth(text)) return if (text.isEmpty()) null else "Liest: $text"
+                val fresh = mid == null
+                mid = write(text, mid)
+                if (fresh) keep()
+                news()
+                return if (fresh) reads else null
+            }
+            is Gesehen.Paket -> return null
+        }
+    }
+
+    fun done() {
+        // what could not be read at the very end was no sign any more
+        mid?.let { write(read.trim().trimEnd('□', ' '), it); keep() }
+        mid = null; read = ""
+    }
+}
+
 /** Real Morse in a conversation (Olaf 26.12.), readable by everybody. [show]: what is going on; [news]: the transcript has changed;
  *  [over]: it ended by itself. Nothing goes over the network. Everything on the main thread, only storing is not. */
 class Morsen(private val account: Account, private val cid: String, private val device: LichtGeraet, private val show: (String) -> Unit,
@@ -176,8 +210,6 @@ class Morsen(private val account: Account, private val cid: String, private val 
     private var open = false
     private var turn = 0
     private var active = 0
-    private var mid: String? = null
-    private var read = ""
     private var sending: String? = null
 
     fun open() { open = true; look() }
@@ -192,29 +224,11 @@ class Morsen(private val account: Account, private val cid: String, private val 
 
     private fun fail(reason: String) { close(); over(reason) }
 
-    private fun seen(what: Gesehen) {
-        rest()
-        when (what) {
-            is Gesehen.Licht -> { readDone(); show(if (what.an) reads else ready) }
-            is Gesehen.Text -> {
-                read += what.text
-                val text = read.trim()
-                if (mid != null || worth(text)) {
-                    val fresh = mid == null
-                    mid = account.morseNote(cid, text, false, mid)
-                    if (fresh) { keep(); show(reads) }
-                    news()
-                } else if (text.isNotEmpty()) show("Liest: $text")
-            }
-            is Gesehen.Paket -> {}
-        }
-    }
+    private val page = Mitschrift({ text, mid -> account.morseNote(cid, text, false, mid) }, ::keep, news, ready, reads)
 
-    private fun readDone() {
-        // what could not be read at the very end was no sign any more
-        mid?.let { account.morseNote(cid, read.trim().trimEnd('□', ' '), false, it); keep() }
-        mid = null; read = ""
-    }
+    private fun seen(what: Gesehen) { rest(); page.seen(what)?.let(show) }
+
+    private fun readDone() = page.done()
 
     private fun keep() { thread(name = "morsen") { account.keepMorse() } }
 

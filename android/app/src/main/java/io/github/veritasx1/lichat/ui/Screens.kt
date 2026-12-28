@@ -75,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
@@ -90,6 +91,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -425,7 +427,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onReact: (String, String) -> Unit = { _, _ -> }, onEdit: (String, String) -> Unit = { _, _ -> },
                onUnsend: (String) -> Unit = {}, onDelete: (String) -> Unit = {},
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
-               sound: TonModus? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
+               sound: TonModus? = null, onListen: ((String) -> Unit)? = null, onCall: (() -> Unit)? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
                decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {},
                replyAsked: String? = null, onReplyTaken: () -> Unit = {},
                onVote: (String, List<Int>) -> Unit = { _, _ -> }, onEndPoll: (String) -> Unit = {}) {         // „Antworten“ in the photo viewer (c9aeff7c)
@@ -565,7 +567,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     TypingBubble(group = isGroup, label = typingLabel(typing.map { account.display(it) }))
                 }
             }
-            if (calls && list.isEmpty()) item { BasicText("Unverschlüsselt: ${io.github.veritasx1.lichat.core.Ruf.WARNING} Wähle unter „+“, wie du rufen und empfangen willst.",
+            if (calls && list.isEmpty()) item { BasicText("Unverschlüsselt: ${io.github.veritasx1.lichat.core.Ruf.WARNING} Tippe auf „Zuhören“. Dann hört LiChat auf Töne, Morsezeichen und Bluetooth zugleich, und du kannst selbst rufen.",
                 style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) }
             removed.takeIf { it.isNotEmpty() && !calls }?.let { by ->
                 item { BasicText("$by hat dich aus der Unterhaltung entfernt.", style = style(11f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
@@ -599,7 +601,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 if (!mine && isGroup && !m.optBoolean("morse") && previous?.optString("from") != m.optString("from"))
                     BasicText(account.display(m.optString("from")), style = style(11f, 400, colors.secondary), modifier = Modifier.padding(start = 12.dp, top = 6.dp))
                 val by = if (m.optBoolean("ton")) "∿ Akustikkopplung" else if (m.optBoolean("funk")) "Per Bluetooth" else if (m.optBoolean("licht")) "Per Lichtkopplung" else if (m.optBoolean("mesh")) "Per Meshtastic"
-                    else if (m.optBoolean("morse")) (when (m.optString("rundruf")) { "ton" -> "Rundruf mit Tönen"; "funk" -> "Rundruf per Bluetooth"; else -> "Gemorst" }) + ", unverschlüsselt" + (if (m.optBoolean("abgebrochen")) ", abgebrochen" else if (mine) "" else " · Absender nicht geprüft") else null
+                    else if (m.optBoolean("morse")) (when (m.optString("rundruf")) { "ton" -> "Rundruf mit Tönen"; "funk" -> "Rundruf per Bluetooth"; "mesh" -> "Rundruf über Meshtastic"; "alle" -> "Rundruf auf allen Wegen"; else -> "Gemorst" }) + ", unverschlüsselt" + (if (m.optBoolean("abgebrochen")) ", abgebrochen" else if (mine) "" else " · Absender nicht geprüft") else null
                 if (by != null) BasicText(by, style = style(12f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                     textAlign = if (mine) TextAlign.End else TextAlign.Start), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp))
                 if (m.optBoolean("weitergeleitet")) BasicText("↪ Weitergeleitet", style = style(12f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
@@ -757,11 +759,13 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
         refused?.let { BasicText(it, style = style(12f, 400, colors.red), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
         question?.let { Geraetefrage(account, cid, it, decide, onWrite) }
         sound?.bar?.invoke()          // f0e9923d: this conversation sounds now
+        if (onListen != null && !fedi) AnsageKarte(account, cid, version, onListen)
         if (sound == null && offerSound != null) TonAngebot(account.title(cid), offerSound, offerRadio, group = account.members(cid).size > 2)
         LaunchedEffect(sound != null) { if (sound != null) { replyTo = null; editing = null } }
         LaunchedEffect(replyTo, editing) { if (replyTo != null || editing != null) sound?.close?.invoke() }      // those go over the network
         // „Rundruf“ without a way chosen: „Senden“ asks for it, the text stays
-        val choose = if (calls && sound == null) TonModus(bar = {}, ready = true, close = {}, glyph = Glyph.Megaphone, placeholder = "Rundruf", label = "Wählen, wie gerufen wird") { _, _ -> actions.plus?.invoke() } else null
+        val choose = if (calls && sound == null) TonModus(bar = {}, ready = true, close = {}, glyph = Glyph.Megaphone, placeholder = "Rundruf", label = "Zuhören und rufen") { _, _ -> onCall?.invoke() } else null
+        if (calls && sound == null && onCall != null) Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { TextButton("Zuhören", colors.accent, 600, onClick = onCall) }
         val closed = if (fedi) remember(version, cid) { account.fedi.whyNot(cid) } else null
         if (closed != null) BasicText(closed, style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
             modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 24.dp, vertical = 14.dp))
@@ -2265,10 +2269,8 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
                 }
             }
             if (calls) {
-                onRadio?.let { entry("Rundruf per Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), "Für alle in der Nähe", onClick = it) }
-                onSound?.let { entry("Rundruf mit Tönen", Glyph.Handset, Color(0xFF30B0C7), "Für alle hörbar", onClick = it) }
-                onMorse?.let { entry("Morsen mit Licht", Glyph.Morse, Color(0xFFFF9F0A), "Für alle sichtbar", onClick = it) }
-                onMorseTone?.let { entry("Morsen mit Ton", Glyph.Morse, Color(0xFF30B0C7), "Für alle hörbar", onClick = it) }
+                onSound?.let { entry("Zuhören und rufen", Glyph.Megaphone, Color(0xFF30B0C7), "Töne, Morsen und Bluetooth zugleich", onClick = it) }
+                onMorse?.let { entry("Morsen mit Licht", Glyph.Morse, Color(0xFFFF9F0A), "Für alle sichtbar, mit der Kamera", onClick = it) }
                 return@Column
             }
             onCamera?.let { entry("Kamera", Glyph.Camera, Color(0xFF8E8E93), onClick = it) }
@@ -2700,19 +2702,83 @@ private fun DeviceProblem(problem: String?) {
 
 const val UPDATE_SUCHT = "Suche nach Update …"
 
+/** The app's own update (04a000e4), as Compose sees it: the same words in the settings, over every other screen and in the notification. */
+object UpdateStand { var now by androidx.compose.runtime.mutableStateOf(li.aktualisierung.LiUpdate.Zustand()) }
+
+/** Under way: what it does, and how far it is. */
+@Composable
+fun UpdateBalken(now: li.aktualisierung.LiUpdate.Zustand) {
+    val colors = palette()
+    val said = li.aktualisierung.LiUpdate.worte(now)
+    val far = if (now.phase == li.aktualisierung.LiUpdate.Phase.INSTALLIERT || now.bereit) 1f else if (now.gesamt > 0) (now.geladen.toFloat() / now.gesamt).coerceIn(0f, 1f) else 0f
+    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = said; progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(far, 0f..1f) }) {
+        BasicText(said, style = style(15f, 400, colors.label))
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.separator)) {
+            Box(Modifier.fillMaxWidth(far).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.accent))
+        }
+    }
+}
+
+/** Over whatever is on the screen, e.g. after the tap on „LiChat 1.0.x ist da“. */
+@Composable
+fun UpdateKarte(now: li.aktualisierung.LiUpdate.Zustand, onAgain: () -> Unit, onClose: () -> Unit) {
+    val colors = palette()
+    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth().shadow(12.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(colors.cell).clickable(enabled = false) {}.padding(16.dp)) {
+            if (now.phase != li.aktualisierung.LiUpdate.Phase.RUHE) UpdateBalken(now)
+            else if (now.fehler != null) {
+                BasicText(now.fehler.orEmpty(), style = style(15f, 400, colors.label), modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton("Schließen", colors.accent, onClick = onClose)
+                    TextButton("Noch einmal", colors.accent, 600, onClick = onAgain)
+                }
+            }
+        }
+    }
+}
+
+/** In the settings: „Jetzt nach Update suchen“ with the answer right there (62d4acfe, like iOS „Softwareupdate“) – or the update itself. */
+@Composable
+fun UpdateSuche(status: String?, onLook: () -> Unit, onUpdate: () -> Unit) {
+    val colors = palette()
+    val now = UpdateStand.now
+    if (now.stand != null) return UpdateZeile(now, onUpdate)
+    val busy = status == UPDATE_SUCHT || now.phase != li.aktualisierung.LiUpdate.Phase.RUHE
+    Column(Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = onLook).padding(16.dp)) {
+        BasicText("Jetzt nach Update suchen", style = style(17f, 400, if (busy) colors.secondary else colors.accent))
+        (now.fehler ?: status)?.let { BasicText(it, style = style(13f, 400, colors.secondary), modifier = Modifier.padding(top = 4.dp)) }
+    }
+}
+
+/** In the settings: a newer version with what is new and the one button – or how far it is. */
+@Composable
+fun UpdateZeile(now: li.aktualisierung.LiUpdate.Zustand, onUpdate: () -> Unit) {
+    val colors = palette()
+    val there = now.stand ?: return
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        BasicText("LiChat ${there.version}", style = style(17f, 600, colors.label))
+        there.neu.forEach { BasicText("• $it", style = style(15f, 400, colors.secondary), modifier = Modifier.padding(top = 2.dp)) }
+        now.fehler?.let { BasicText(it, style = style(15f, 400, colors.red), modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
+        if (now.phase != li.aktualisierung.LiUpdate.Phase.RUHE) Box(Modifier.padding(top = 12.dp)) { UpdateBalken(now) }
+        else Box(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.accent).clickable(role = Role.Button, onClick = onUpdate).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            BasicText(if (now.fehler != null) "Noch einmal" else if (now.bereit || there.groesse <= 0) "Installieren" else "Laden und installieren (${li.aktualisierung.LiUpdate.mb(there.groesse)})", style = style(17f, 600, Color.White))
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, onPreview: (Boolean) -> Unit, onPicture: () -> Unit,
                    onUnrestrict: () -> Unit, onBack: () -> Unit, look: String = "Automatisch · Blau", onLook: () -> Unit = {}, notifying: Boolean = true, onNotifications: () -> Unit = {},
                    receipts: Boolean = false, onReceipts: (Boolean) -> Unit = {}, ownName: Pair<String, String>? = null, onName: (String, String) -> Unit = { _, _ -> },
                    voiceExpires: Boolean = false, onVoiceExpires: (Boolean) -> Unit = {},
-                   typing: Boolean = false, onTyping: (Boolean) -> Unit = {}, sound: Boolean = false, onSound: (Boolean) -> Unit = {},
+                   typing: Boolean = false, onTyping: (Boolean) -> Unit = {}, hints: Boolean = true, onHints: (Boolean) -> Unit = {}, sound: Boolean = false, onSound: (Boolean) -> Unit = {},
                    requests: Boolean? = null, onRequests: (Boolean) -> Unit = {}, blockedServers: List<String> = emptyList(), onAllowServer: (String) -> Unit = {},
                    radio: String = "", radioPossible: Boolean = true, onRadio: (String) -> Unit = {},
                    devices: List<Account.OwnDevice>? = null, linking: String? = null, deviceProblem: String? = null, onAddDevice: (String) -> Unit = {},
                    onRemoveDevice: (String) -> Unit = {}, onScanDevice: () -> Unit = {}, onHearDevice: () -> Unit = {},
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
-                   updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, version: String = "", updateStatus: String? = null,
+                   updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, onUpdate: () -> Unit = {}, version: String = "", updateStatus: String? = null,
                    lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {},
                    failed: String? = null, onFailedSeen: () -> Unit = {}, status: (@Composable () -> Unit)? = null, fediverse: (@Composable () -> Unit)? = null, mastodon: (@Composable () -> Unit)? = null,
                    own: (@Composable () -> Unit)? = null) {        // [own]: only for whoever runs the server
@@ -2795,6 +2861,9 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             SwitchRow("Tipp-Anzeige senden", typing, onTyping)
         }
+        Section("TÖNE, LICHT UND MORSEN", footer = "Die andere Person erfährt, dass du gleich sendest, und kann zuhören. Du siehst es ebenso.") {
+            SwitchRow("Hinweis vor dem Senden", hints, onHints)
+        }
         Section("SPRACHNACHRICHTEN", footer = "Gilt nur auf diesem Gerät und nur für empfangene Nachrichten, die du ganz angehört hast. „Behalten“ unter der Nachricht hebt sie auf.") {
             SwitchRow("2 Minuten nach dem Anhören löschen", voiceExpires, onVoiceExpires)
         }
@@ -2856,15 +2925,10 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
         }
         // 9f07ed48: like Signal's APK – a notification „Update verfügbar“, one tap installs (only the build from lisoftware.de)
         if (updates != null) Section("UPDATES", footer = "LiChat $version. Fragt nur lisoftware.de nach der neuesten Version, ohne Kennung oder " +
-            "Gerätedaten. Vor der Installation prüft LiChat Prüfsumme und Signatur.") {
+            "Gerätedaten. Installiert wird erst, wenn du es antippst.") {
             SwitchRow("Automatisch nach Updates suchen", updates, onUpdates)
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
-            // 62d4acfe: the answer shows right here (like iOS „Softwareupdate“), not later in a chat
-            val suchtGerade = updateStatus == UPDATE_SUCHT
-            Column(Modifier.fillMaxWidth().clickable(enabled = !suchtGerade, role = Role.Button, onClick = onUpdateNow).padding(16.dp)) {
-                BasicText("Jetzt nach Update suchen", style = style(17f, 400, if (suchtGerade) colors.secondary else colors.accent))
-                if (updateStatus != null) BasicText(updateStatus, style = style(13f, 400, colors.secondary), modifier = Modifier.padding(top = 4.dp))
-            }
+            UpdateSuche(updateStatus, onUpdateNow, onUpdate)
         }
         // Several devices per person (card da5cbfcb): the list, „Gerät hinzufügen“ with the new device's code, sign out others.
         var adding by remember { mutableStateOf(false) }

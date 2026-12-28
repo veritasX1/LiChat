@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.veritasx1.lichat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 67
-        versionName = "1.0.65"
+        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 68          // -P…: only for trying the update
+        versionName = "1.0.66"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf((project.findProperty("abi") as String?) ?: "arm64-v8a") }          // -Pabi=x86_64: the emulator
@@ -46,6 +46,8 @@ android {
             // -Pmessung: the same test app, but not debuggable – only so its CPU load counts (07ecc820: debug code is interpreted)
             isDebuggable = !project.hasProperty("messung")
             versionNameSuffix = "-test"
+            // … and it can update itself from a test server on the computer (6a849621, tools/update-probe.py); -Pprobefassung=69: a newer one
+            if (project.hasProperty("messung")) buildConfigField("String", "UPDATE_QUELLE", "\"http://127.0.0.1:8092/\"")
             manifestPlaceholders["appLabel"] = "Test LiChat"
             manifestPlaceholders["testVor"] = "Test: "
         }

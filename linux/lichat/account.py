@@ -532,10 +532,11 @@ from .anfragen import Requests  # noqa: E402
 from . import sprache, umfrage  # noqa: E402
 from .fedi import HERE as FEDI_HERE, OWN as FEDI_OWN, Fediverse, is_fedi_id, only_lichat  # noqa: E402
 from .status import OWN as STATUS_OWN, SHARED as STATUS_SHARED, STAYS_HERE as STATUS_HERE, Status  # noqa: E402
+from .hinweis import Hints  # noqa: E402
 
 
 @only_lichat
-class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
+class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hints):
     """An account in [folder]. Use Account.register(…) once, then Account(folder) to open it. [key]: the sealing key
     from the keyring (the app); without it the key file in the folder (lichat-cli)."""
 
@@ -580,6 +581,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
         self._cancelling = set()
         self.invited_by = None      # who invited this account – set right after register (Olaf 10.10.)
         self._typing = {}           # chat → {sender: when their „tippt“ came} – only in memory, never saved (884f7c8a)
+        self._hints_begin()
         self._typed = {}            # chat → when I last said „tippt“ there
         self._owe_delivered = {}    # chat → mids that arrived and still get their „zugestellt“
         self._asked = None          # the mark of the requests waiting at my server (anfragen.py), as it last said
@@ -970,7 +972,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             self.save()
 
     OWN_CHAT = ("stumm", "angeheftet", "lesebestaetigungen", "gelesen_mid")
-    OWN_SETTINGS = ("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an")
+    OWN_SETTINGS = ("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an", "kopplungshinweis")
 
     def _own_state(self):
         """What my other devices may lack, in parts: a picture each (under the lock)."""
@@ -2727,12 +2729,14 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             self.save()
         return CALLS
 
-    def call_note(self, text, mine, way):
-        """A call in the transcript, kept like Morse; nobody knows who calls. [way]: ton, funk"""
+    def call_note(self, text, mine, way, mid=None):
+        """A call in the transcript, kept like Morse; nobody knows who calls. [way]: ton, morseton, funk, mesh, alle. With [mid] the bubble
+        grows (Morse). → its mid"""
         with self.lock:
-            self.morse_note(CALLS, text, mine, save=False)
-            self.chats[CALLS]["messages"][-1]["rundruf"] = way
+            mid = self.morse_note(CALLS, text, mine, mid, save=False)
+            next(m for m in self.chats[CALLS]["messages"] if m.get("mid") == mid)["rundruf"] = way
             self.save()
+            return mid
 
     def morse_broken(self, cid, mid):
         """„Abbrechen“ while it was blinking: the bubble says so."""
@@ -3902,7 +3906,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                 self.profiles["verlauf_offen"] = {k: str(data.get(k, "")) for k in ("id", "schluessel", "sha256")}
                 return []            # fetch loads it before it goes on
             if data.get("t") == "einstellungen":
-                for key in ("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an"):
+                for key in self.OWN_SETTINGS:
                     if key in data:
                         self.profiles[key] = bool(data[key])
                 if data.get("status_an") is False:
@@ -3948,7 +3952,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                 self.profiles["me"] = data.get("bild") or None
                 return [{"chat": None, "settings": True}]
             return []
-        if sender in self.blocked and data.get("t") in ("text", "anhang", "reaktion", "tippt", "bearbeiten", "zurueckrufen", "profile", "name"):
+        if sender in self.blocked and data.get("t") in ("text", "anhang", "reaktion", "tippt", "kopplung", "bearbeiten", "zurueckrufen", "profile", "name"):
             return []          # blocked (1f800b4f): nothing from them, no receipt, no notification
         if data.get("t") in STATUS_SHARED:
             return self._heard_status(cid, sender, data)
@@ -4129,6 +4133,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                 return []
             self._typing.setdefault(cid, {})[sender] = time.time()
             return [{"chat": cid, "typing": sender}]
+        if data.get("t") == "kopplung":
+            return self._heard_hint(cid, sender, data, self.status_now() - self._arrived if self._arrived else 0)
         if data.get("t") == "quittung":
             kind = data.get("art")
             mids = {str(m) for m in (data.get("mids") or []) if isinstance(m, str)}

@@ -159,7 +159,7 @@ fun String.unhex(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteA
 /** What arrived for the user. [received]: when the server took it (Michelle Z5: server_ms). */
 data class News(val chat: String?, val kind: Kind, val from: String = "", val text: String = "", val at: Long = 0, val received: Double = 0.0,
                 val attachment: JSONObject? = null, val mention: Boolean = false, val silent: Boolean = false) {
-    enum class Kind { Text, Joined, Picture, Removed, System, Problem, Receipt, Reaction, Typing, Edited, Synced, Settings, Asked }
+    enum class Kind { Text, Joined, Picture, Removed, System, Problem, Receipt, Reaction, Typing, Edited, Synced, Settings, Asked, Hint }
 }
 
 /** One line for the list and notifications: the text, or what the attachment is (the same words as Ubuntu). */
@@ -466,6 +466,8 @@ class Account(val folder: File, private val key: ByteArray) {
     val status = Status(this)
     /** People in the Fediverse, not encrypted (Fedi.kt). */
     val fedi = Fediverse(this)
+    /** „… sendet mit Tönen“ (Hinweis.kt). */
+    val hints = Hints(this)
     private val owePicture = mutableSetOf<String>()
     /** Chat → mids that arrived and still get their „zugestellt“ (card db70d358). */
     private val oweDelivered = mutableMapOf<String, MutableList<String>>()
@@ -898,7 +900,7 @@ class Account(val folder: File, private val key: ByteArray) {
         synchronized(lock) { profiles.put("stand_gefragt", cid); profiles.remove("stand_schuldig"); save() }
     }
 
-    private val ownSettings = listOf("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an")
+    private val ownSettings = listOf("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an", "kopplungshinweis")
     private val ownChat = listOf("stumm", "angeheftet", "lesebestaetigungen", "gelesen_mid")
 
     /** What my other devices may lack, in parts: a picture each (under the lock). */
@@ -2544,8 +2546,10 @@ class Account(val folder: File, private val key: ByteArray) {
         CALLS
     }
 
-    /** A call in the transcript, kept like Morse; nobody knows who calls. [way]: ton, funk. keepMorse() stores it. */
-    fun callNote(text: String, mine: Boolean, way: String) { synchronized(lock) { findMessage(CALLS, morseNote(CALLS, text, mine))?.put("rundruf", way) } }
+    /** A call in the transcript, kept like Morse; nobody knows who calls. [way]: ton, morseton, funk, mesh, alle. keepMorse() stores it. → its mid */
+    fun callNote(text: String, mine: Boolean, way: String, mid: String? = null): String = synchronized(lock) {
+        morseNote(CALLS, text, mine, mid).also { findMessage(CALLS, it)?.put("rundruf", way) }
+    }
 
     /** „Abbrechen“ while it was blinking: the bubble says so. */
     fun morseBroken(cid: String, mid: String) { synchronized(lock) { findMessage(cid, mid)?.put("abgebrochen", true) } }
@@ -2577,14 +2581,19 @@ class Account(val folder: File, private val key: ByteArray) {
         val now = System.nanoTime() / 1_000_000
         if (!typingIndicator || chat(cid).optString("removed").isNotEmpty() || now - (typed[cid] ?: -TYPING_EVERY_MS) < TYPING_EVERY_MS) return false
         typed[cid] = now
+        return fleeting(cid, JSONObject().put("t", "tippt").put("at", System.currentTimeMillis() / 1000))
+    }
+
+    /** For what means nothing tomorrow: sent once or not at all, false when it cannot go right now. */
+    internal fun fleeting(cid: String, content: JSONObject): Boolean {
         val packet: ByteArray
         val targets: List<String>
         synchronized(lock) {
             targets = targets(cid)
             if (targets.isEmpty() || underway(cid) != null || lists.guarded(cid)) return false      // nobody to tell yet (just joined) – no 400 every 3 s from the server
-            // Their server is out of reach: nothing that is old tomorrow.
+            // Their server is out of reach.
             if (fern.isFar(cid) && chat(cid).getJSONArray("messages").let { it.length() > 0 && fern.waits(it.getJSONObject(it.length() - 1)) }) return false
-            packet = device.encrypt(cid.unhex(), payload(cid, JSONObject().put("t", "tippt").put("at", System.currentTimeMillis() / 1000)))
+            packet = device.encrypt(cid.unhex(), payload(cid, content))
             save()
         }
         post(targets, byteArrayOf(MLS) + packet)
@@ -3449,7 +3458,7 @@ class Account(val folder: File, private val key: ByteArray) {
                             return emptyList()        // fetch loads it before it goes on
                         }
                         "einstellungen" -> {
-                            for (k in listOf("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an")) if (data.has(k)) profiles.put(k, data.getBoolean(k))
+                            for (k in ownSettings) if (data.has(k)) profiles.put(k, data.getBoolean(k))
                             if (!status.wanted) profiles.remove("status_fremde")
                             return listOf(News(null, News.Kind.Settings))
                         }
@@ -3491,7 +3500,7 @@ class Account(val folder: File, private val key: ByteArray) {
                     return emptyList()
                 }
                 val kind = data.optString("t")
-                if (blocked.has(sender) && kind in setOf("text", "anhang", "reaktion", "tippt", "bearbeiten", "zurueckrufen", "profile", "name"))
+                if (blocked.has(sender) && kind in setOf("text", "anhang", "reaktion", "tippt", "kopplung", "bearbeiten", "zurueckrufen", "profile", "name"))
                     return emptyList()     // blocked (1f800b4f): nothing from them, no receipt, no notification
                 if (kind in STATUS_SHARED) return if (status.heard(cid, sender, data, arrived)) listOf(News(null, News.Kind.Settings)) else emptyList()
                 if (kind in setOf("text", "anhang")) data.optString("mid").takeIf { it.isNotEmpty() }?.let { findMessage(cid, it) }?.let { there ->
@@ -3662,6 +3671,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         typingSeen.getOrPut(cid) { mutableMapOf() }[sender] = System.currentTimeMillis()
                         return listOf(News(cid, News.Kind.Typing, from = sender, received = at))
                     }
+                    "kopplung" -> return hints.heard(cid, sender, data, if (arrived > 0) status.now() - arrived else 0.0)
                     "quittung" -> {
                         val kind = data.optString("art")
                         val mids = data.optJSONArray("mids")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()

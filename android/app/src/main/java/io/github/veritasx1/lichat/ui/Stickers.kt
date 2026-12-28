@@ -258,34 +258,65 @@ private fun WebmSticker(bytes: ByteArray, key: String, still: Boolean, modifier:
         val clip = io.github.veritasx1.lichat.core.Sticker.webm(bytes) ?: return@withContext
         if (shown == null) shown = webmFirst(clip)?.also { stillCache.put(name, it) } ?: return@withContext
         if (still || clip.frames.size < 2) return@withContext
-        life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { withContext(playing) { films.withPermit { playWebm(clip) { shown = it } } } }
+        life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { withContext(playing) { films.withPermit { playWebm(name, clip) { shown = it } } } }
     } }
     shown?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier) } ?: StickerPlaceholder(modifier)
 }
 
-private suspend fun playWebm(clip: io.github.veritasx1.lichat.core.WebmClip, show: (ImageBitmap) -> Unit) = try {
+/** Clips once unpacked ([io.github.veritasx1.lichat.core.WebmFilm]), only in memory; one alone may take a quarter of it. */
+private val FILMS_MOST = (Runtime.getRuntime().maxMemory() / 6).coerceAtMost(40L * 1024 * 1024).toInt()
+private val unpacked = object : android.util.LruCache<String, io.github.veritasx1.lichat.core.WebmFilm>(FILMS_MOST) {
+    override fun sizeOf(key: String, value: io.github.veritasx1.lichat.core.WebmFilm) = value.weight
+}
+
+/** Three in turn: one is on the screen, one may still be on its way there. */
+private class Sheets(wide: Int, high: Int) {
+    private val all = List(3) { android.graphics.Bitmap.createBitmap(wide, high, android.graphics.Bitmap.Config.ARGB_8888) }; private var turn = 0
+    fun with(pixels: IntArray): ImageBitmap = all[turn++ % 3].also { it.copyPixelsFromBuffer(java.nio.IntBuffer.wrap(pixels)) }.asImageBitmap()
+}
+
+private suspend fun playWebm(name: String, clip: io.github.veritasx1.lichat.core.WebmClip, show: (ImageBitmap) -> Unit) = try {
+    val film = unpacked.get(name) ?: unpack(clip, show).also { unpacked.put(name, it) }
+    val sheets = Sheets(film.wide, film.high); val pixels = IntArray(film.wide * film.high); var began = System.nanoTime() / 1_000_000
+    while (true) {
+        for (i in 0 until film.size) {
+            film.draw(i, pixels); val sheet = sheets.with(pixels); val now = System.nanoTime() / 1_000_000
+            if (now - began - film.at(i) > 100) began = now - film.at(i)
+            kotlinx.coroutines.delay(maxOf(1, began + film.at(i) - now)); show(sheet)
+        }
+        began += film.lasts
+    }
+} catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { } catch (_: OutOfMemoryError) { }
+
+/** Plays from the decoder and takes it down meanwhile; ends after the first time through. What is too large to be kept plays on like this. */
+private suspend fun unpack(clip: io.github.veritasx1.lichat.core.WebmClip, show: (ImageBitmap) -> Unit): io.github.veritasx1.lichat.core.WebmFilm =
     io.github.veritasx1.lichat.core.WebmPlayer(clip, 512).use { player ->
-        // three in turn: one is on the screen, one may still be on its way there
-        val sheets = List(3) { android.graphics.Bitmap.createBitmap(player.wide, player.high, android.graphics.Bitmap.Config.ARGB_8888) }; val pixels = IntArray(player.wide * player.high)
-        var turn = 0; var began = System.nanoTime() / 1_000_000; var passed = 0
-        while (true) {
+        val sheets = Sheets(player.wide, player.high); val pixels = IntArray(player.wide * player.high)
+        var recorder: io.github.veritasx1.lichat.core.WebmFilm.Recorder? = io.github.veritasx1.lichat.core.WebmFilm.Recorder(player.wide, player.high, clip.lasts, FILMS_MOST / 4)
+        var began = System.nanoTime() / 1_000_000; var passed = 0; var film: io.github.veritasx1.lichat.core.WebmFilm? = null
+        while (film == null) {
             currentCoroutineContext().ensureActive()
             // A device that does not keep up shows fewer pictures and in the end plays more slowly – it never stands still (Michelle 28.12.).
+            // While it is taken down none is left out.
             var late = false
             val at = player.next { at ->
                 val behind = System.nanoTime() / 1_000_000 - began - at
-                late = behind > 100 && passed < 2
+                late = behind > 100 && passed < 2 && recorder == null
                 if (late) passed++ else { passed = 0; if (behind > 100) began += behind }
                 pixels.takeIf { !late }
             }
-            if (at == null) { began = maxOf(began + clip.lasts, System.nanoTime() / 1_000_000 - 50); player.again(); kotlinx.coroutines.yield(); continue }
+            if (at == null) {
+                film = recorder?.film(); recorder = null; if (film != null) break
+                began = maxOf(began + clip.lasts, System.nanoTime() / 1_000_000 - 50); player.again(); kotlinx.coroutines.yield(); continue
+            }
             if (late) { kotlinx.coroutines.yield(); continue }
-            val sheet = sheets[turn++ % 3]; sheet.copyPixelsFromBuffer(java.nio.IntBuffer.wrap(pixels))
+            if (recorder?.add(at, pixels) == false) recorder = null
+            val sheet = sheets.with(pixels)
             kotlinx.coroutines.delay(began + at - System.nanoTime() / 1_000_000)
-            show(sheet.asImageBitmap())
+            show(sheet)
         }
+        film!!
     }
-} catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { } catch (_: OutOfMemoryError) { }
 
 /** The last stickers of the transcript, so the one lifted above the menu is there at once instead of its placeholder. */
 private val stickerBytes = object : android.util.LruCache<String, ByteArray>(4 * 1024 * 1024) {

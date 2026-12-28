@@ -1,0 +1,191 @@
+package io.github.veritasx1.lichat
+
+import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
+import androidx.test.core.app.ApplicationProvider
+import li.aktualisierung.LiUpdate
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/** The app's own update (LiMaterial kern, LiUpdate): two at once, a slow server, a download that breaks off. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class UpdateTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val apk = ByteArray(400_000) { (it * 31 + it / 997).toByte() }
+    private val asked = AtomicInteger()
+    private lateinit var server: ServerSocket
+    /** How much of it comes before the server hangs up. */
+    @Volatile private var most = apk.size
+    @Volatile private var ranges = true
+    /** Says no with this instead. */
+    @Volatile private var refuses = 0
+    private val cm get() = context.getSystemService(android.net.ConnectivityManager::class.java)
+    private val net by lazy { cm.activeNetwork!! }
+    private fun leads(out: Boolean, wifi: Boolean = true) = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance().also { c ->
+        if (out) for (one in listOf(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET, android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) shadowOf(c).addCapability(one)
+        if (wifi) shadowOf(c).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+    private fun network(out: Boolean, wifi: Boolean = true) { shadowOf(cm).setNetworkCapabilities(net, leads(out, wifi)) }
+    private val begins = java.util.Collections.synchronizedList(mutableListOf<Int>())
+    private val source get() = "http://127.0.0.1:${server.localPort}/"
+    private val sha = MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }
+    private val stand get() = LiUpdate.Stand("9.9.9", 9999, "LiChat-9.9.9.apk", sha, apk.size.toLong(), emptyList())
+    private val folder get() = File(context.cacheDir, "aktualisierung")
+
+    @Suppress("DEPRECATION")
+    @Before
+    fun setUp() {
+        folder.deleteRecursively(); LiUpdate.pausen = longArrayOf(20, 20, 20); network(true)
+        server = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) { runCatching { while (true) server.accept().let { s -> thread(isDaemon = true) { runCatching { s.use {
+            asked.incrementAndGet()
+            val read = s.getInputStream().bufferedReader(); var from = 0; var asksVersion = false
+            while (true) { val line = read.readLine(); if (line != null && "version.json" in line) asksVersion = true; if (line.isNullOrEmpty()) break; if (ranges && line.startsWith("Range: bytes=")) from = line.removePrefix("Range: bytes=").trimEnd('-').toInt() }
+            begins.add(from)
+            if (refuses != 0) { s.getOutputStream().write("HTTP/1.1 $refuses No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); return@use }
+            if (asksVersion) { val json = """{"version":"9.9.9","code":9999,"datei":"LiChat-9.9.9.apk","sha256":"$sha","groesse":${apk.size}}""".toByteArray()
+                s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${json.size}\r\nConnection: close\r\n\r\n".toByteArray() + json); return@use }
+            val out = s.getOutputStream(); val end = minOf(apk.size, from + most)
+            out.write(((if (from > 0) "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes $from-${apk.size - 1}/${apk.size}" else "HTTP/1.1 200 OK") + "\r\nContent-Length: ${apk.size - from}\r\nConnection: close\r\n\r\n").toByteArray())
+            for (at in from until end step 20_000) { out.write(apk, at, minOf(20_000, end - at)); out.flush(); Thread.sleep(30) }
+        } } } } } }
+        // the same certificate on both sides, and newer
+        val sign = arrayOf(Signature("30820122"))
+        fun info(code: Long) = PackageInfo().apply { packageName = context.packageName; longVersionCode = code; signatures = sign
+            signingInfo = org.robolectric.shadow.api.Shadow.newInstanceOf(android.content.pm.SigningInfo::class.java).also { shadowOf(it).setSignatures(sign); shadowOf(it).setPastSigningCertificates(sign) } }
+        shadowOf(context.packageManager).installPackage(info(1))
+        shadowOf(context.packageManager).setPackageArchiveInfo(File(folder, stand.datei).path, info(9999))
+    }
+
+    @After
+    fun tearDown() { server.close(); folder.deleteRecursively() }
+
+    private fun load(progress: (LiUpdate.Weit) -> Unit = {}, patience: Int = Int.MAX_VALUE) = runCatching { LiUpdate.laden(context, source, stand, patience, fortschritt = progress) }
+
+    /** Olaf 28.12., under way: a second tap while it loads – „Prüfsumme stimmt nicht“, then a path. */
+    @Test
+    fun twoAtOnceAreOne() {
+        val got = arrayOfNulls<Result<File>>(3)
+        val seen = java.util.Collections.synchronizedList(mutableListOf<LiUpdate.Weit>())
+        val all = (0..2).map { i -> thread { Thread.sleep(i * 150L); got[i] = load({ if (i == 1) seen.add(it) }) } }
+        all.forEach { it.join() }
+        for (one in got) assertArrayEquals(apk, one!!.getOrThrow().readBytes())
+        assertEquals("nur einmal geladen", 1, asked.get())
+        assertTrue("auch der zweite sieht, wie weit es ist", seen.isNotEmpty() && seen.last().geladen == apk.size.toLong())
+        assertEquals("nichts bleibt liegen", listOf(stand.datei), folder.list()!!.toList())
+        load().getOrThrow(); assertEquals("schon da", 1, asked.get())
+    }
+
+    /** The network goes away again and again: on from where it was, nothing twice. */
+    @Test
+    fun onFromWhereItWas() {
+        most = 150_000; val waited = AtomicInteger()
+        assertArrayEquals(apk, load({ if (it.wartet) waited.incrementAndGet() }).getOrThrow().readBytes())
+        assertEquals(listOf(0, 150_000, 300_000), begins.toList()); assertEquals(2, waited.get())
+    }
+
+    /** The server cannot begin in the middle: from the start, and still whole. */
+    @Test
+    fun serverWithoutPieces() {
+        most = 150_000; load(patience = 0); most = apk.size; ranges = false
+        assertArrayEquals(apk, load().getOrThrow().readBytes())
+    }
+
+    /** What lies there from before is broken: once more in one piece. */
+    @Test
+    fun brokenPieceIsFetchedAnew() {
+        folder.mkdirs(); File(folder, "$sha.teil").writeBytes(ByteArray(100_000))
+        assertArrayEquals(apk, load().getOrThrow().readBytes()); assertEquals(listOf(100_000, 0), begins.toList())
+    }
+
+    @Test
+    fun givenUpIsSaidInWordsAndGoesOnLater() {
+        most = 0
+        val why = load().exceptionOrNull()!!.message!!
+        assertEquals("Das Update konnte nicht geladen werden. Bitte versuche es noch einmal.", why); assertEquals("mit Geduld", 4, asked.get())
+        most = 100_000; load(patience = 0); most = apk.size; begins.clear()
+        assertArrayEquals(apk, load().getOrThrow().readBytes()); assertEquals("auch später weiter", listOf(100_000), begins.toList())
+    }
+
+    /** Fetched beforehand with little patience, and then the tap: that one does not give up with it. */
+    @Test
+    fun theTapHasMorePatience() {
+        most = 60_000; var early: Result<File>? = null
+        val before = thread { most = 0; early = load(patience = 0) }; Thread.sleep(5)
+        val tap = arrayOfNulls<Result<File>>(1); val second = thread { tap[0] = load() }
+        before.join(); most = apk.size; second.join()
+        assertTrue(early!!.isFailure); assertArrayEquals(apk, tap[0]!!.getOrThrow().readBytes())
+    }
+
+    /** Michelle 28.12.: a short 503 threw away what was there, and it said „Wartet auf das Netz“. */
+    @Test
+    fun aServerThatIsAwayForAMoment() {
+        most = 150_000; load(patience = 0); most = apk.size; begins.clear(); refuses = 503
+        val said = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
+        assertArrayEquals(apk, load({ if (it.wartet) { said.add(it.server); refuses = 0 } }).getOrThrow().readBytes())
+        assertEquals(listOf(150_000, 150_000), begins.toList()); assertEquals("der Server, nicht das Netz", listOf(true), said.toList())
+    }
+
+    /** Michelle 28.12.: without a network it gave up after nine minutes, and slept on for up to two when it was back. */
+    @Test
+    fun waitsForTheNetworkAndGoesOnAtOnce() {
+        most = 0; network(false); var got: Result<File>? = null
+        val said = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
+        val it = thread { got = load({ w -> if (w.wartet) said.add(w.server) }) }
+        while (asked.get() < 8) Thread.sleep(10)
+        assertTrue("wartet weiter", it.isAlive); assertTrue("das Netz, nicht der Server", said.none { s -> s })
+        LiUpdate.pausen = longArrayOf(60_000); val before = asked.get()
+        while (asked.get() == before) Thread.sleep(5)
+        while (shadowOf(cm).networkCallbacks.isEmpty()) Thread.sleep(5)
+        Thread.sleep(100); most = apk.size; network(true); val since = System.nanoTime()
+        shadowOf(cm).networkCallbacks.forEach { c -> c.onCapabilitiesChanged(net, leads(true)) }
+        it.join(10_000); assertTrue("sofort", System.nanoTime() - since < 8_000_000_000)
+        assertArrayEquals(apk, got!!.getOrThrow().readBytes()); assertTrue("hört nicht weiter zu", shadowOf(cm).networkCallbacks.isEmpty())
+    }
+
+    /** Fetched beforehand: when the Wi-Fi goes away in the middle, not one byte over mobile data. */
+    @Test
+    fun beforehandOnlyOverWifi() {
+        most = 150_000
+        val r = runCatching { LiUpdate.laden(context, source, stand, 2, nurWlan = true) { if (it.wartet) network(true, wifi = false) } }
+        assertTrue(r.isFailure); assertEquals(1, asked.get())
+        most = apk.size; assertArrayEquals("nach dem Tipp weiter", apk, load().getOrThrow().readBytes()); assertEquals(listOf(0, 150_000), begins.toList())
+    }
+
+    /** Michelle 28.12.: started without a network, the service looked again only an hour later. */
+    @Test
+    fun looksAsSoonAsThereIsANetwork() {
+        LiUpdate.einrichten(context, source, "LiChat", android.R.drawable.ic_menu_add, android.content.Intent(), { false }, { false })
+        network(false); refuses = 503; LiUpdate.imHintergrund(); assertEquals(null, LiUpdate.zustand.stand)
+        val it = thread { LiUpdate.warten(60_000) }
+        while (shadowOf(cm).networkCallbacks.isEmpty()) Thread.sleep(5)
+        refuses = 0; network(true); shadowOf(cm).networkCallbacks.forEach { c -> c.onCapabilitiesChanged(net, leads(true)) }
+        it.join(5_000); assertTrue("wartet nicht weiter", !it.isAlive)
+        LiUpdate.imHintergrund(); assertTrue(LiUpdate.zustand.bereit)
+    }
+
+    @Test
+    fun anotherFileIsRefused() {
+        val other = LiUpdate.Stand("9.9.9", 9999, "LiChat-9.9.9.apk", "00".repeat(32), apk.size.toLong(), emptyList())
+        val why = runCatching { LiUpdate.laden(context, source, other) }.exceptionOrNull()!!.message!!
+        assertEquals("Das Update ist beschädigt angekommen. Es wurde nichts verändert.", why)
+        assertEquals(0, folder.list()!!.size); assertEquals(1, asked.get())
+    }
+}

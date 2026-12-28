@@ -10,6 +10,8 @@ import io.github.veritasx1.lichat.core.StatusChoice
 import io.github.veritasx1.lichat.ui.*
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -91,6 +93,62 @@ httpd.serve_forever()
     }
     private fun there(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) { content() } }
+
+    /** „… sendet mit Tönen“ (d013c546), who listens: an offer, a tap opens the same way, × puts it away, and it goes when it is over. */
+    @Test
+    fun somebodyAnnouncesSounds() {
+        val cid = erika.others(max.username, max); val version = androidx.compose.runtime.mutableStateOf(0); val asked = mutableListOf<String>()
+        show { io.github.veritasx1.lichat.ui.ChatScreen(erika, cid, version.value, null, {}, {}, { _, _ -> }, onListen = { asked += it }) }
+        val said = "Max Mustermann sendet mit Tönen"; until { there("Hallo") }; assertFalse(there(said))
+        val first = max.hints.begin(cid, "ton", 60.0)!!; erika.fetch(); version.value++; until { there(said) }; shot("hinweis-1-karte")
+        compose.onNodeWithText("Zuhören").performClick(); assertEquals(listOf("ton"), asked); assertNull("only when the microphone is open", max.also { it.fetch() }.hints.heard(cid, first))
+        max.hints.end(cid, first); erika.fetch(); version.value++; until { !there(said) }
+        max.hints.begin(cid, "morselicht", 60.0); erika.fetch(); version.value++; until { there("Max Mustermann morst mit Licht") }
+        compose.onNodeWithText("Zusehen").performClick(); assertEquals(listOf("ton", "morselicht"), asked)
+        // Michelle 28.12.: once the microphone is open, the offer goes at once – no news comes for what I did myself
+        max.hints.end(cid, max.hints.mine[cid]!!.id); erika.fetch(); version.value++; until { !there("Max Mustermann morst mit Licht") }
+        erika.onChange = { version.value++ }
+        val heard = max.hints.begin(cid, "ton", 60.0)!!; erika.fetch(); version.value++; until { there(said) }
+        assertTrue(erika.hints.ready(cid, heard)); until { !there(said) }; erika.onChange = {}
+        max.hints.end(cid, heard); erika.fetch(); max.hints.begin(cid, "morselicht", 60.0); erika.fetch(); version.value++; until { there("Max Mustermann morst mit Licht") }
+        compose.onNodeWithContentDescription("Ausblenden").performClick(); until { !there("Max Mustermann morst mit Licht") }; version.value++; compose.waitForIdle(); assertFalse(there("Max Mustermann morst mit Licht"))
+    }
+
+    /** … and who sends: it waits for the other side, begins as soon as they listen, and says when it is over. */
+    @Test
+    fun announcedBeforeItBegins() {
+        val cid = erika.others(max.username, max); var ends: ((String?) -> Unit)? = null; var blinks = 0; var taken = 0
+        val tone = object : io.github.veritasx1.lichat.core.LichtGeraet {
+            override val ton = true
+            override fun look(morse: Boolean, seen: (uniffi.lichat_core.Gesehen) -> Unit, failed: (String) -> Unit) {}
+            override fun blink(times: List<UShort>, done: (String?) -> Unit) { blinks++; ends = done }
+            override fun dark() {}
+            override fun stop() {}
+        }
+        lateinit var mode: io.github.veritasx1.lichat.ui.TonModus
+        fun waitFor(what: () -> Boolean) { val end = System.currentTimeMillis() + 15_000
+            while (!what()) { assertTrue("zu lange gewartet", System.currentTimeMillis() < end); Thread.sleep(10); Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); compose.mainClock.advanceTimeByFrame() } }
+        try {
+            Hub.connected.value = true
+            show { mode = io.github.veritasx1.lichat.ui.morseModus(erika, cid, {}, {}, ton = true, device = tone); androidx.compose.foundation.layout.Column { mode.bar() } }
+            compose.waitForIdle(); mode.typed("Hallo"); compose.waitForIdle(); assertTrue(mode.ready)
+            mode.send("Hallo") { taken++ }; waitFor { there("Wartet, bis Max Mustermann zuhört …") }; assertEquals(0 to 0, blinks to taken); assertFalse(mode.ready); shot("hinweis-2-wartet")
+            waitFor { max.fetch(); max.hints.now(cid) != null }; assertEquals("morseton", max.hints.now(cid)!!.way)
+            max.hints.ready(cid, max.hints.now(cid)!!.id); erika.fetch(); waitFor { blinks == 1 }; assertEquals(1, taken); waitFor { there("Max Mustermann hört zu") }; shot("hinweis-3-hoert-zu")
+            val id = erika.hints.mine[cid]!!.id; compose.runOnUiThread { ends!!(null) }; waitFor { erika.hints.mine[cid]?.id != id }; waitFor { !there("Max Mustermann hört zu") }
+            // nobody listens: „Jetzt senden“
+            compose.waitForIdle(); mode.send("Hallo") { taken++ }; waitFor { there("Jetzt senden") }; compose.onNodeWithText("Jetzt senden").performClick(); waitFor { blinks == 2 }
+            waitFor { max.fetch(); max.hints.now(cid) != null }; compose.runOnUiThread { ends!!(null) }; waitFor { max.fetch(); max.hints.now(cid) == null }
+            // Max sends already: first theirs, then mine, by itself
+            waitFor { mode.ready }; val theirs = max.hints.begin(cid, "morseton", 60.0)!!; erika.fetch(); mode.send("Hallo") { taken++ }
+            waitFor { there("Max Mustermann sendet gerade. Danach bist du dran.") }; shot("hinweis-4-danach"); waitFor { max.fetch(); max.hints.heard(cid, theirs) != null }; Thread.sleep(300); assertEquals(2, blinks)
+            max.hints.end(cid, theirs); erika.fetch(); waitFor { there("Wartet, bis Max Mustermann zuhört …") }; waitFor { max.fetch(); max.hints.now(cid) != null }
+            max.hints.ready(cid, max.hints.now(cid)!!.id); erika.fetch(); waitFor { blinks == 3 }; compose.runOnUiThread { ends!!(null) }; waitFor { max.fetch(); !max.hints.taken(cid, "morseton") }
+            // without a network nobody can be told: at once
+            waitFor { mode.ready }; Hub.connected.value = false; mode.send("Hallo") { taken++ }; assertEquals(4 to 4, blinks to taken)
+        } finally { Hub.connected.value = false }
+    }
+    private fun Account.others(name: String, them: Account) = visibleChats().first { cid -> cid in them.visibleChats() && name in others(cid) }
 
     /** A picture that comes later from another device of mine is beside the bubbles of the open group at once (2b67751e). */
     @Test

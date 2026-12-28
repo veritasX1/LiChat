@@ -589,7 +589,7 @@ fun MastoSection(masto: Masto?, version: Int, busy: Boolean, onSignIn: () -> Uni
 /** The settings while there is no LiChat account: only what there is something of. */
 @Composable
 fun MastoOnlySettings(masto: Masto, version: Int, busy: Boolean, failed: String?, onFailedSeen: () -> Unit, onBack: () -> Unit, look: String, onLook: () -> Unit, preview: Boolean, onPreview: (Boolean) -> Unit,
-                      lock: Boolean, lockPossible: Boolean, onLock: (Boolean) -> Unit, updates: Boolean?, onUpdates: (Boolean) -> Unit, appVersion: String,
+                      lock: Boolean, lockPossible: Boolean, onLock: (Boolean) -> Unit, updates: Boolean?, onUpdates: (Boolean) -> Unit, updateRow: @Composable () -> Unit = {}, appVersion: String,
                       onSignIn: () -> Unit, onLeave: () -> Unit, onUnblock: (String) -> Unit, onJoin: () -> Unit) {
     val colors = palette()
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
@@ -613,7 +613,11 @@ fun MastoOnlySettings(masto: Masto, version: Int, busy: Boolean, failed: String?
             }
             Section("MITTEILUNGEN", footer = "Aus: Die Mitteilung sagt nur „Neue Nachricht“. An: Absender und Text stehen auch auf dem Sperrbildschirm.") { SwitchRow("Absender und Text zeigen", preview, onPreview) }
             if (lockPossible) Section("APP-SPERRE", footer = "LiChat öffnet sich dann nur mit der Displaysperre des Handys. Mitteilungen zeigen keinen Inhalt.") { SwitchRow("LiChat sperren", lock, onLock) }
-            if (updates != null) Section("UPDATES", footer = "LiChat $appVersion. Fragt nur lisoftware.de nach der neuesten Version, ohne Kennung.") { SwitchRow("Automatisch nach Updates suchen", updates, onUpdates) }
+            if (updates != null) Section("UPDATES", footer = "LiChat $appVersion. Fragt nur lisoftware.de nach der neuesten Version, ohne Kennung.") {
+                SwitchRow("Automatisch nach Updates suchen", updates, onUpdates)
+                Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+                updateRow()
+            }
             Spacer(Modifier.height(24.dp))
         }
     }

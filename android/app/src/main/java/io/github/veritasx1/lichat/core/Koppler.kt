@@ -81,6 +81,8 @@ class TonGespraech(
     private val present = mutableSetOf<String>()     // a group: who was heard since it was opened
     private val timers = mutableMapOf<String, () -> Unit>()
 
+    /** The other side has been heard since this was opened. */
+    val met get() = partner != null
     val busy get() = core == null || playing || preparing || sending != null || coming != null || incoming || turn != null
 
     fun open() {

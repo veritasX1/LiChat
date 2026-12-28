@@ -28,6 +28,7 @@ def main():
     for _ in range(2):
         erika.fetch(), max_.fetch()
     erika.set_sound_on(True)
+    max_.set_coupling_hints(False)            # nobody is waited for here: test_gui_hinweis.py
     licht.PAUSE_MS = 300
     sight = Sight()
     talk = funk.Talk(erika, cid, lambda t, busy: None, lambda news: None, lambda why: None, lambda job: job(), licht.Licht(sight.device(), lambda t: None, lambda on: None))

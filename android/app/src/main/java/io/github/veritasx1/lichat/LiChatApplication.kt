@@ -10,6 +10,13 @@ class LiChatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         sweepPlain(this)
+        if (BuildConfig.UPDATE_QUELLE.isNotEmpty()) li.aktualisierung.LiUpdate.apply {
+            einrichten(this@LiChatApplication, BuildConfig.UPDATE_QUELLE, Notifications.appName(this@LiChatApplication), R.drawable.ic_stat_lichat,
+                android.content.Intent(this@LiChatApplication, MainActivity::class.java), sichtbar = { Hub.visible },
+                belegt = { Hub.busy || Hub.account?.uploads?.isNotEmpty() == true }, vorher = { Settings.keepPlace(this@LiChatApplication, Hub.openChat) })
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            beobachter = { main.post { io.github.veritasx1.lichat.ui.UpdateStand.now = zustand } }
+        }
     }
 
     companion object {

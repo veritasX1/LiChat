@@ -1,0 +1,68 @@
+{
+  "was": "Hinweis „… sendet mit Tönen“ (d013c546). Jeder Schritt: Sekunden vergehen (nach), ein Paket trifft ein (von, paket, alter = Sekunden seit dem Eintreffen am Server). Danach: neu = Art der Neuigkeit oder null, melden, jetzt = gültiger Hinweis oder null. eigen = mein eigener laufender Hinweis, gehoert = wer ihm zuhört. bereit = ich will diesem Hinweis „bereit“ antworten, geht = ob das hinausgeht; beginnt = mein eigener tönt ab jetzt; wartet = wen mein eigener vorlässt, oder null.",
+  "faelle": [
+    {"name": "Beginn und Ende", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 12}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "ton", "rest": 12}},
+      {"nach": 5, "von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "an": false}, "neu": "ende", "jetzt": null}]},
+    {"name": "Das Ende kommt nie an", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "licht", "an": true, "sek": 12}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "licht", "rest": 12}},
+      {"nach": 11, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "licht", "rest": 1}},
+      {"nach": 1, "jetzt": null}]},
+    {"name": "Ein verspätetes Ende löscht nicht den nächsten Hinweis", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 30}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "ton", "rest": 30}},
+      {"nach": 3, "von": "max", "paket": {"id": "bbbbbbbbbbbbbbbb", "weg": "morseton", "an": true, "sek": 20}, "neu": "beginn", "melden": false, "jetzt": {"id": "bbbbbbbbbbbbbbbb", "way": "morseton", "rest": 20}},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "an": false}, "neu": null, "jetzt": {"id": "bbbbbbbbbbbbbbbb", "way": "morseton", "rest": 20}}]},
+    {"name": "Nach 10 Sekunden darf wieder gemeldet werden", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 5}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "ton", "rest": 5}},
+      {"nach": 10, "von": "max", "paket": {"id": "bbbbbbbbbbbbbbbb", "weg": "ton", "an": true, "sek": 5}, "neu": "beginn", "melden": true, "jetzt": {"id": "bbbbbbbbbbbbbbbb", "way": "ton", "rest": 5}}]},
+    {"name": "Zu spät abgeholt", "schritte": [
+      {"von": "max", "alter": 40, "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 40}, "neu": null, "jetzt": null},
+      {"von": "max", "alter": 25, "paket": {"id": "bbbbbbbbbbbbbbbb", "weg": "ton", "an": true, "sek": 40}, "neu": "beginn", "melden": true, "jetzt": {"id": "bbbbbbbbbbbbbbbb", "way": "ton", "rest": 15}}]},
+    {"name": "Ende vor dem Beginn", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "an": false}, "neu": null, "jetzt": null},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 12}, "neu": null, "jetzt": null}]},
+    {"name": "Länger als zwei Minuten: höchstens 120 Sekunden, dann erneuert", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "morselicht", "an": true, "sek": 900}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "morselicht", "rest": 120}},
+      {"nach": 90, "von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "morselicht", "an": true, "sek": 60}, "neu": "weiter", "melden": false, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "morselicht", "rest": 60}}]},
+    {"name": "Ein anderes Gerät von mir hört zu", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 60}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "ton", "rest": 60}},
+      {"von": "ich", "paket": {"id": "aaaaaaaaaaaaaaaa", "bereit": true}, "neu": "ende", "jetzt": null},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 60}, "neu": null, "jetzt": null}]},
+    {"name": "Mein eigener Hinweis: jemand hört zu", "eigen": "cccccccccccccccc", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "bereit": true}, "neu": null, "jetzt": null, "gehoert": null},
+      {"von": "max", "paket": {"id": "cccccccccccccccc", "bereit": true}, "neu": "bereit", "jetzt": null, "gehoert": "max"},
+      {"von": "max", "paket": {"id": "cccccccccccccccc", "bereit": true}, "neu": null, "jetzt": null, "gehoert": "max"}]},
+    {"name": "Der Hinweis meines anderen Geräts", "schritte": [
+      {"von": "ich", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 12}, "neu": null, "jetzt": null}]},
+    {"name": "Beide zugleich: die kleinere Kennung zuerst, ich höre zu und bin danach dran", "eigen": "cccccccccccccccc", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 12}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "ton", "rest": 12}, "wartet": "max"},
+      {"bereit": "aaaaaaaaaaaaaaaa", "geht": true, "jetzt": null, "wartet": "max"},
+      {"nach": 10, "von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 20}, "neu": null, "jetzt": null, "wartet": "max"},
+      {"nach": 15, "jetzt": null, "wartet": "max"},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "an": false}, "neu": null, "jetzt": null, "wartet": null}]},
+    {"name": "Beide zugleich: das Ende des anderen kommt nie an", "eigen": "cccccccccccccccc", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 12}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "ton", "rest": 12}, "wartet": "max"},
+      {"bereit": "aaaaaaaaaaaaaaaa", "geht": true, "jetzt": null, "wartet": "max"},
+      {"nach": 12, "jetzt": null, "wartet": null}]},
+    {"name": "Beide zugleich: meine Kennung ist kleiner, kein „bereit“ von mir", "eigen": "cccccccccccccccc", "schritte": [
+      {"von": "max", "paket": {"id": "ffffffffffffffff", "weg": "ton", "an": true, "sek": 12}, "neu": "beginn", "melden": true, "jetzt": {"id": "ffffffffffffffff", "way": "ton", "rest": 12}, "wartet": null},
+      {"bereit": "ffffffffffffffff", "geht": false, "jetzt": {"id": "ffffffffffffffff", "way": "ton", "rest": 12}, "wartet": null}]},
+    {"name": "Meiner tönt schon: kein „bereit“ und kein Vortritt", "eigen": "cccccccccccccccc", "schritte": [
+      {"beginnt": true, "jetzt": null, "wartet": null},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": 12}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "ton", "rest": 12}, "wartet": null},
+      {"bereit": "aaaaaaaaaaaaaaaa", "geht": false, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "ton", "rest": 12}, "wartet": null}]},
+    {"name": "Verschiedene Wege stören sich nicht", "eigen": "cccccccccccccccc", "schritte": [
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "licht", "an": true, "sek": 12}, "neu": "beginn", "melden": true, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "licht", "rest": 12}, "wartet": null},
+      {"bereit": "aaaaaaaaaaaaaaaa", "geht": false, "jetzt": {"id": "aaaaaaaaaaaaaaaa", "way": "licht", "rest": 12}, "wartet": null}]},
+    {"name": "Unbrauchbares", "schritte": [
+      {"von": "max", "paket": {}, "neu": null, "jetzt": null},
+      {"von": "max", "paket": {"id": "AAAA", "weg": "ton", "an": true, "sek": 12}, "neu": null, "jetzt": null},
+      {"von": "max", "paket": {"id": 5, "weg": "ton", "an": true, "sek": 12}, "neu": null, "jetzt": null},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "rauch", "an": true, "sek": 12}, "neu": null, "jetzt": null},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": ["ton"], "an": true, "sek": 12}, "neu": null, "jetzt": null},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": 1, "sek": 12}, "neu": null, "jetzt": null},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": "12"}, "neu": null, "jetzt": null},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true, "sek": -3}, "neu": null, "jetzt": null},
+      {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "weg": "ton", "an": true}, "neu": null, "jetzt": null}]}
+  ]
+}

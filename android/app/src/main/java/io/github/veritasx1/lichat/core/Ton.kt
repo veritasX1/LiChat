@@ -114,9 +114,10 @@ class TonListener {
     fun start(core: uniffi.lichat_core.Koppler, heard: (List<uniffi.lichat_core.Gehoert>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) =
         listen({ AutoCloseable { } }, { _, pcm -> core.hoeren(pcm).ifEmpty { null } }, heard, over, level, Int.MAX_VALUE)
 
-    /** For „Rundruf“ (rundruf.rs): until stop(). */
-    fun start(core: uniffi.lichat_core.Rundruf, heard: (List<uniffi.lichat_core.Gerufen>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) =
-        listen({ core }, { ear, pcm -> ear.hoeren(pcm).ifEmpty { null } }, heard, over, level, Int.MAX_VALUE)
+    /** For „Rundruf“ (rundruf.rs), tones and Morse out of the same sound: until stop(). [core] stays open, others use it too. */
+    fun start(core: uniffi.lichat_core.Rundruf, heard: (List<uniffi.lichat_core.Gerufen>, List<uniffi.lichat_core.Gesehen>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) =
+        listen({ uniffi.lichat_core.MorseOhr() }, { morse, pcm -> (core.hoeren(pcm) to morse.hoeren(pcm)).takeIf { it.first.isNotEmpty() || it.second.isNotEmpty() } },
+            { heard(it.first, it.second) }, over, level, Int.MAX_VALUE)
 
     /** For real Morse (morseton.rs): until stop(). */
     fun start(core: uniffi.lichat_core.MorseOhr, heard: (List<uniffi.lichat_core.Gesehen>) -> Unit, over: (String?) -> Unit, level: (Float) -> Unit) =

@@ -142,6 +142,34 @@ def worth(text):
     return any(len(word.replace("□", "")) > 1 for word in text.split())
 
 
+class Mitschrift:
+    """Morse that comes in, sign by sign, as one bubble that grows. write(text, mid or None, last) → mid; [ready], [reads]: what to show."""
+
+    def __init__(self, write, news, ready, reads):
+        self.write, self.news, self.ready, self.reads = write, news, ready, reads
+        self.mid, self.read = None, ""
+
+    def seen(self, event):
+        """→ what to show, or None."""
+        what, value = event
+        if what == "licht":
+            self.done()
+            return self.reads if value else self.ready
+        self.read += value
+        text = self.read.strip()
+        if not self.mid and not worth(text):
+            return f"Liest: {text}" if text else None
+        fresh = self.mid is None
+        self.mid = self.write(text, self.mid, fresh)
+        self.news()
+        return self.reads if fresh else None
+
+    def done(self):
+        if self.mid:
+            self.write(self.read.strip().rstrip("□ "), self.mid, True)          # nothing readable at the very end: no sign any more
+        self.mid, self.read = None, ""
+
+
 class Morsen:
     """Real Morse in a conversation (Olaf 26.12.), readable by everybody. [device] as above, or ton.MorseTon: a beeping tone. show(text): what is going on;
     news(): the transcript has changed; blinking(on); over(reason): it ended by itself. Nothing goes over the network."""
@@ -155,8 +183,9 @@ class Morsen:
         self.core = None             # not None: open, as in funk.Talk
         self.tone = getattr(device, "tone", False)
         self.ready = self.HEARS if self.tone else self.READY
-        self.reads = "Morsezeichen erkannt, liest …" if self.tone else "Licht erkannt, liest …"
-        self.turn, self.mid, self.read, self.sending, self.quiet = 0, None, "", None, 0
+        self.page = Mitschrift(lambda text, mid, last: account.morse_note(cid, text, False, mid, save=last), news, self.ready,
+                               "Morsezeichen erkannt, liest …" if self.tone else "Licht erkannt, liest …")
+        self.turn, self.sending, self.quiet = 0, None, 0
 
     def times(self, text):
         from . import lichat_core
@@ -195,30 +224,15 @@ class Morsen:
 
     def _seen(self, event):
         self.rest()
-        if event[0] == "licht":
-            self._read_done()
-            self.show(self.reads if event[1] else self.ready)
-        elif event[0] == "text":
-            self.read += event[1]
-            text = self.read.strip()
-            if self.mid or worth(text):
-                if not self.mid:
-                    self.show(self.reads)
-                self.mid = self.account.morse_note(self.cid, text, False, self.mid, save=self.mid is None)
-                self.news()
-            elif text:
-                self.show(f"Liest: {text}")
-
-    def _read_done(self):
-        if self.mid:
-            self.account.morse_note(self.cid, self.read.strip().rstrip("□ "), False, self.mid)          # nothing readable at the very end: no sign any more
-        self.mid, self.read = None, ""
+        said = self.page.seen(event)
+        if said is not None:
+            self.show(said)
 
     def send(self, text):
         times = self.times(text)
         if self.sending or not times:
             return
-        self._read_done()
+        self.page.done()
         self.turn += 1
         turn, ends = self.turn, time.monotonic() + sum(times) / 1000 + 0.5
         self.sending = self.account.morse_note(self.cid, text, True)
@@ -266,7 +280,7 @@ class Morsen:
         self.core = None
         self.rest()
         self.device.stop()
-        self._read_done()
+        self.page.done()
         self._broken()
 
 
