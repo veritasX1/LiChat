@@ -247,7 +247,7 @@ class UpdateUI:
         """Like in_the_middle; „Softwareupdate“ itself does not count, what goes up by itself does."""
         account = getattr(self.account, "lichat", self.account)
         dialog = self.get_visible_dialog()
-        return bool(getattr(account, "uploads", None)) or (self.busy_with_something() or dialog is not None and dialog is not self.update_dialog)
+        return bool(getattr(account, "uploads", None) or self.backup_doing) or (self.busy_with_something() or dialog is not None and dialog is not self.update_dialog)
 
     def update_restart(self, offer):
         """Everything is in place. What is typed and where one was stays; main() starts the new version."""

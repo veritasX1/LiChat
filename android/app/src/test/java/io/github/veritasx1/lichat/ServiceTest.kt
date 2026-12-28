@@ -72,6 +72,37 @@ httpd.serve_forever()
         } finally { service.destroy() }
     }
 
+    /** Every tone has a channel of its own, with its vibration (c7726964, ed4e0eea). */
+    @Test
+    fun tones() {
+        val (erika, max, cid) = two(); val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val manager = context.getSystemService(android.app.NotificationManager::class.java); val seen = org.robolectric.Shadows.shadowOf(manager)
+        fun ids() = manager.notificationChannels.map { it.id }.filter { it.startsWith("nachrichten") && it != Notifications.QUIET }.toSet()
+        // the old channel, made quieter by its owner: the new ones are the same, the old one goes once it is known that nobody uses it
+        manager.createNotificationChannel(android.app.NotificationChannel("nachrichten", "Nachrichten", android.app.NotificationManager.IMPORTANCE_LOW))
+        Notifications.channels(context); assertEquals(setOf("nachrichten", "nachrichten-ton-zweiklang"), ids())
+        Hub.account = erika; Notifications.channels(context); assertEquals(setOf("nachrichten-ton-zweiklang"), ids())
+        val channel = manager.getNotificationChannel("nachrichten-ton-zweiklang")
+        assertEquals(android.app.NotificationManager.IMPORTANCE_LOW, channel.importance); assertEquals("android.resource://${context.packageName}/raw/ton_zweiklang", channel.sound.toString())
+        assertEquals(listOf(5L, 45L, 75L, 70L), channel.vibrationPattern.toList())
+        assertEquals(24, Toene.all(context).size)
+        for (t in Toene.all(context)) assertTrue(t.file, context.resources.getIdentifier(t.file, "raw", context.packageName) != 0)
+        fun comes(group: String? = null): String { max.send(cid, "Hallo"); erika.fetch().filter { it.kind == News.Kind.Text }.forEach { Notifications.message(context, it, "Max Mustermann", group, tone = erika.tone(cid)) }; return seen.allNotifications.last().channelId }
+        assertEquals("nachrichten-ton-zweiklang", comes()); Settings.setTone(context, true, "glocke"); assertEquals("nachrichten-ton-glocke", comes("Kegeln")); assertEquals("nachrichten-ton-zweiklang", comes())
+        erika.setTone(cid, "keiner"); assertEquals("nachrichten-ton-keiner", comes()); assertEquals(null, manager.getNotificationChannel("nachrichten-ton-keiner").sound); assertTrue(manager.getNotificationChannel("nachrichten-ton-keiner").shouldVibrate())
+        erika.setTone(cid, "gibtesnicht"); assertEquals("nachrichten-ton-zweiklang", comes()); assertEquals("Standard (Zweiklang)", Toene.said(context, "gibtesnicht", false))
+        erika.setTone(cid, "android"); assertEquals("nachrichten", comes()); Toene.tidy(context); assertTrue("nachrichten" in ids())
+        erika.setTone(cid, null); Settings.setTone(context, true, "zweiklang"); Notifications.cancel(context, cid); Toene.tidy(context); assertEquals(setOf("nachrichten-ton-zweiklang"), ids())
+    }
+
+    /** Who had chosen a tone for LiChat in Android's settings keeps it. */
+    @Test
+    fun aToneOfTheirOwnStays() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>(); val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.createNotificationChannel(android.app.NotificationChannel("nachrichten", "Nachrichten", 4).apply { setSound(android.net.Uri.parse("content://media/internal/audio/media/7"), null) })
+        Notifications.channels(context); assertEquals("android", Toene.general(context, false)); assertEquals("android", Toene.general(context, true)); assertEquals(null, manager.getNotificationChannel("nachrichten-ton-zweiklang"))
+    }
+
     /** „Antworten“ and „Gelesen“ in the notification (f133, f134). */
     @Test
     fun answeredInTheNotification() {

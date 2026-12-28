@@ -1274,6 +1274,7 @@ dependencies = [
  "cc",
  "ctr",
  "ghash",
+ "hmac 0.12.1",
  "openmls",
  "openmls_basic_credential",
  "openmls_rust_crypto",

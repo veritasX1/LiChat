@@ -172,6 +172,8 @@ class MastoFlow(private val context: Context, private val vault: KeyVault) {
         "gelesen" -> work { m.read(cid) }
         "stumm" -> work { m.mute(cid, true) }
         "laut" -> work { m.mute(cid, false) }
+        "archivieren" -> { work { m.archive(cid, true) }; Notifications.cancel(context, cid) }
+        "ausarchiv" -> work { m.archive(cid, false) }
         else -> card = "loeschen:$cid"
     }
 
@@ -216,7 +218,7 @@ class MastoFlow(private val context: Context, private val vault: KeyVault) {
         val cid = (page as? Page.Chat)?.cid ?: (page as Page.Info).cid
         LaunchedEffect(version, cid) { if (!m.has(cid) || m.chat(cid).has("geloescht")) go(Page.List) }
         if (page is Page.Info) {
-            MastoDetails(m, cid, version, problem, { problem = null }, onBack = { go(Page.Chat(cid)) }, onMute = { on -> work { m.mute(cid, on) } },
+            MastoDetails(m, cid, version, problem, { problem = null }, onBack = { go(Page.Chat(cid)) }, onMute = { on -> work { m.mute(cid, on) } }, onTone = { group -> go(Page.Tone(cid, group)) }, onArchive = { on -> work { m.archive(cid, on) } },
                 onBlock = { who, on -> if (on) card = "blockieren:$who" else work { m.block(who, false) } }, onDelete = { card = "loeschen:$cid" })
             return
         }

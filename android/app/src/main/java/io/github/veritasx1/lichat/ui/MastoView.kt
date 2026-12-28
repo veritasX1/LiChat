@@ -89,7 +89,7 @@ internal fun BigButton(text: String, enabled: Boolean = true, modifier: Modifier
 
 /** A page of the beginning: „Zurück“, a title, and everything can be scrolled. */
 @Composable
-private fun BeginPage(title: String, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+internal fun BeginPage(title: String, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
     val colors = palette()
     if (onBack != null) BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
@@ -107,7 +107,7 @@ private fun BeginPage(title: String, onBack: (() -> Unit)?, content: @Composable
 
 // ---------------------------------------------------------------------------------------------- the beginning
 
-enum class Beginning { Start, Invitation, Linking, Mastodon, Server }
+enum class Beginning { Start, Invitation, Linking, Mastodon, Server, Backup }
 
 @Composable
 fun StartScreen(onWay: (Beginning) -> Unit) = BeginPage("Willkommen bei LiChat", null) {
@@ -131,6 +131,8 @@ fun StartScreen(onWay: (Beginning) -> Unit) = BeginPage("Willkommen bei LiChat",
     }
     BasicText("Ich nutze LiChat schon auf einem anderen Gerät", style = style(17f, 600, colors.accent).copy(textAlign = TextAlign.Center),
         modifier = Modifier.padding(top = 12.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { onWay(Beginning.Linking) }.padding(horizontal = 24.dp, vertical = 12.dp))
+    BasicText("Aus einer Sicherung wiederherstellen", style = style(17f, 600, colors.accent).copy(textAlign = TextAlign.Center),
+        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { onWay(Beginning.Backup) }.padding(horizontal = 24.dp, vertical = 12.dp))
     Small("Nichts davon? Frag jemanden mit einem LiChat-Server nach einer Einladung.", Modifier.padding(horizontal = 32.dp, vertical = 14.dp))
 }
 
@@ -521,7 +523,7 @@ private fun MastoInfo(m: JSONObject, onClose: () -> Unit) {
 
 /** Behind the name of the conversation. */
 @Composable
-fun MastoDetails(masto: Masto, cid: String, version: Int, failed: String?, onFailedSeen: () -> Unit, onBack: () -> Unit, onMute: (Boolean) -> Unit, onBlock: (String, Boolean) -> Unit, onDelete: () -> Unit) = FediColors {
+fun MastoDetails(masto: Masto, cid: String, version: Int, failed: String?, onFailedSeen: () -> Unit, onBack: () -> Unit, onMute: (Boolean) -> Unit, onBlock: (String, Boolean) -> Unit, onDelete: () -> Unit, onTone: (Boolean) -> Unit = {}, onArchive: (Boolean) -> Unit = {}) = FediColors {
     val colors = palette()
     val people = remember(version, cid) { masto.people(cid) }
     val blocked = remember(version) { masto.blocked.keys }
@@ -540,6 +542,10 @@ fun MastoDetails(masto: Masto, cid: String, version: Int, failed: String?, onFai
             }
             Section(null, modifier = Modifier.padding(bottom = 24.dp)) {
                 SwitchRow("Mitteilungen stummschalten", remember(version, cid) { masto.muted(cid) }, onMute)
+                Line()
+                ToneRow("Mitteilungston", io.github.veritasx1.lichat.Toene.said(androidx.compose.ui.platform.LocalContext.current, remember(version, cid) { masto.tone(cid) }, people.size > 1)) { onTone(people.size > 1) }
+                Line()
+                SwitchRow("Archivieren", remember(version, cid) { masto.archived(cid) }, onArchive)
                 for (p in people) {
                     Line()
                     BasicText(p.address + if (p.address in blocked) " nicht mehr blockieren" else " blockieren", style = style(17f, 400, colors.red),
@@ -590,7 +596,7 @@ fun MastoSection(masto: Masto?, version: Int, busy: Boolean, onSignIn: () -> Uni
 @Composable
 fun MastoOnlySettings(masto: Masto, version: Int, busy: Boolean, failed: String?, onFailedSeen: () -> Unit, onBack: () -> Unit, look: String, onLook: () -> Unit, preview: Boolean, onPreview: (Boolean) -> Unit,
                       lock: Boolean, lockPossible: Boolean, onLock: (Boolean) -> Unit, updates: Boolean?, onUpdates: (Boolean) -> Unit, updateRow: @Composable () -> Unit = {}, appVersion: String,
-                      onSignIn: () -> Unit, onLeave: () -> Unit, onUnblock: (String) -> Unit, onJoin: () -> Unit) {
+                      onSignIn: () -> Unit, onLeave: () -> Unit, onUnblock: (String) -> Unit, onJoin: () -> Unit, onTone: (group: Boolean) -> Unit = {}) {
     val colors = palette()
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
         Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
@@ -611,7 +617,7 @@ fun MastoOnlySettings(masto: Masto, version: Int, busy: Boolean, failed: String?
                     GlyphIcon(Glyph.Chevron, colors.tertiary, 14.dp)
                 }
             }
-            Section("MITTEILUNGEN", footer = "Aus: Die Mitteilung sagt nur „Neue Nachricht“. An: Absender und Text stehen auch auf dem Sperrbildschirm.") { SwitchRow("Absender und Text zeigen", preview, onPreview) }
+            Section("MITTEILUNGEN", footer = "Aus: Die Mitteilung sagt nur „Neue Nachricht“. An: Absender und Text stehen auch auf dem Sperrbildschirm.") { SwitchRow("Absender und Text zeigen", preview, onPreview); GeneralToneRows(onTone) }
             if (lockPossible) Section("APP-SPERRE", footer = "LiChat öffnet sich dann nur mit der Displaysperre des Handys. Mitteilungen zeigen keinen Inhalt.") { SwitchRow("LiChat sperren", lock, onLock) }
             if (updates != null) Section("UPDATES", footer = "LiChat $appVersion. Fragt nur lisoftware.de nach der neuesten Version, ohne Kennung.") {
                 SwitchRow("Automatisch nach Updates suchen", updates, onUpdates)

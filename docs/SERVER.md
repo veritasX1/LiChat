@@ -2,7 +2,10 @@
 
 Zwischen euren Geräten sitzt ein Server, der die verschlüsselten Nachrichten weiterreicht. Lesen kann er sie
 nicht: Er sieht nur Pakete, die auf den Geräten verschlüsselt wurden. Diese Anleitung richtet ihn auf einem Raspberry Pi
-oder einem anderen Rechner mit Debian, Ubuntu oder Raspberry Pi OS ein. Rechne mit einer halben Stunde, beim ersten Mal vielleicht etwas mehr.
+oder einem anderen Rechner mit Debian, Ubuntu oder Raspberry Pi OS ein.
+
+Es gibt zwei Wege: den einfachen mit einem einzigen Befehl und den von Hand, wenn auf dem Rechner schon Webseiten laufen oder du alles selbst
+festlegen willst.
 
 ## Was du brauchst
 
@@ -10,8 +13,73 @@ oder einem anderen Rechner mit Debian, Ubuntu oder Raspberry Pi OS ein. Rechne m
   Die Daten sollen nicht auf der SD-Karte liegen.
 - Eine eigene Adresse im Internet, z. B. `chat.example.org`, die auf deinen Anschluss zeigt.
   Bei wechselnder IP hilft ein DynDNS-Dienst (deSEC, DuckDNS, der eigene Router).
-- Im Router die Ports **80** und **443** auf diesen Rechner weitergeleitet.
+- Im Router die Ports **80** und **443** auf diesen Rechner weitergeleitet, für Anrufe unterwegs auch **3478** (UDP und TCP).
 - Zugang per Terminal mit `sudo`.
+
+## Der einfache Weg
+
+Eine Zeile im Terminal:
+
+```
+sudo apt install -y git && git clone https://github.com/veritasX1/LiChat.git && sudo LiChat/lichat-server einrichten
+```
+
+Der Befehl fragt nach deiner Adresse, prüft den Rechner und sagt, was er vorhat. Erst nach deinem Ja ändert er etwas: Er installiert Docker, startet
+LiChat, holt das Zertifikat für HTTPS und richtet eine tägliche Sicherung ein. Fehlt etwas, sagt er, was zu tun ist. Danach startest du ihn einfach
+noch einmal.
+
+Am Ende zeigt er einen QR-Code. Scanne ihn mit LiChat auf deinem Handy und gib deinen Namen ein: Damit bist du Betreiber deines Servers.
+
+Diese Befehle brauchst du später:
+
+| Befehl | Was er tut |
+|---|---|
+| `sudo lichat-server status` | zeigt, ob alles läuft, und sonst, was zu tun ist |
+| `sudo lichat-server einladen` | macht eine Einladung mit Link und QR-Code |
+| `sudo lichat-server aktualisieren` | holt die neue Fassung. Startet sie nicht, läuft die alte weiter |
+| `sudo lichat-server aktualisieren --zurueck` | geht zur vorigen Fassung zurück |
+| `sudo lichat-server sichern --nach /media/…` | sichert auf einen USB-Stick, mit Kennwort verschlossen |
+| `sudo lichat-server zurueckspielen` | holt eine Sicherung zurück |
+| `sudo lichat-server anrufe an` | hilft bei Anrufen, wenn die Geräte sich unterwegs nicht direkt erreichen |
+| `sudo lichat-server fediverse an` | erlaubt Gespräche mit Mastodon und ähnlichen Diensten |
+
+**Anrufe unterwegs.** Im selben WLAN sprechen die Geräte direkt miteinander. Unterwegs klappt das oft nur, wenn dein Server den Ton weitergibt. Der
+Befehl fragt beim Einrichten danach und stellt alles selbst ein. Du gibst nur im Router zusätzlich 3478 frei. Mithören kann dein Server nicht. Er sieht
+aber, von welchen Internetadressen wann und wie lange gesprochen wird, und zeichnet das nicht auf. Ausschalten: `sudo lichat-server anrufe aus`
+
+Alle Anrufe zusammen nehmen sich höchstens 20 MBit/s, das reicht für etwa fünf zugleich. Lädt dein Anschluss langsamer als 40 MBit/s hoch, sag es dem
+Server. Die Zahl steht in deinem Vertrag, zum Beispiel 10: `sudo lichat-server anrufe an --hochladen 10`. Er nimmt sich davon die Hälfte, mindestens aber 4 MBit/s, weil
+ein Anruf so viel braucht. Unter 8 MBit/s ist das mehr als die Hälfte, dann kann während eines Anrufs anderes langsamer werden.
+
+**IPv6:** Zeigt deine Adresse auch oder nur auf IPv6, gib 3478 im Router dort ebenso frei. Sonst versucht es ein Handy unter Umständen über IPv6 und kommt
+nicht durch. Docker nimmt IPv6 ab Werk an und reicht es an die Weiterleitung weiter. Hast du in Docker `userland-proxy` ausgeschaltet, geht das nicht,
+dann trag für die Adresse nur IPv4 ein.
+
+**Große Anhänge** gehen ohne weitere Einstellung: bis 2 GB je Datei und zusammen 10 GB je Gerät. Ist weniger als ein Zehntel der Platte frei, nimmt der
+Server keine großen Anhänge mehr an. `sudo lichat-server status` sagt es dir.
+
+**Die Sicherung** läuft jeden Tag um 3 Uhr, sieben werden aufgehoben. Darin sind Konten, Geräte, Einstellungen und die Schlüssel des Servers, aber keine
+Nachrichten oder Anhänge, die noch auf Abholung warten. Sie liegt auf derselben Platte wie der Server. Sichere deshalb ab und zu auch auf einen USB-Stick.
+
+Beim Zurückspielen auf demselben Rechner bleiben entfernte Geräte entfernt, benutzte Einladungen gelten nicht noch einmal, und Betreiber bleibt, wer es
+zuletzt war.
+
+**Neuer Rechner?** Steck den USB-Stick an und starte `sudo LiChat/lichat-server einrichten --aus /media/…/lichat-sicherung-…`, mit dem Datum aus dem Dateinamen.
+
+**Läuft schon ein Webserver**, ändert der Befehl daran nichts. Er legt die passende Einstellung für nginx bereit und sagt dir, wo sie liegt.
+
+**Daten auf einer USB-Platte?** Beim Raspberry Pi sollen sie nicht auf der SD-Karte liegen. Schließ die Platte an und nenn ihren Ordner:
+`sudo LiChat/lichat-server einrichten --ordner /mnt/platte/lichat`
+
+`aktualisieren` holt auch Sicherheitskorrekturen für die Programme, auf denen LiChat läuft, selbst wenn es keine neue Fassung von LiChat gibt. Starte es am
+besten einmal im Monat, `status` erinnert dich daran. Startet etwas danach nicht, läuft das Vorige weiter.
+
+Aktualisiert wird nur, wenn du es startest. Verbindungen baut der Befehl nur zu den Stellen auf, von denen er etwas holt: GitHub, Docker Hub, PyPI, die
+Paketquellen deines Systems und Let’s Encrypt für das Zertifikat. Außerdem ruft er deine eigene Adresse auf, um zu prüfen, ob sie erreichbar ist.
+
+# Von Hand einrichten
+
+Diesen Teil brauchst du nur, wenn du den einfachen Weg nicht nimmst. Rechne mit einer halben Stunde, beim ersten Mal vielleicht etwas mehr.
 
 ## 1 · Programme installieren
 
@@ -113,8 +181,11 @@ sudo docker exec lichat-server python3 -m lichat_server.admin invite "für Bernd
 ```
 
 Ausgegeben werden der Code und ein Link wie `https://chat.example.org/e/…`. Die Seite hinter dem Link zeigt einen
-QR-Code. Wer LiChat installiert hat, scannt ihn beim Einrichten, gibt nur noch einen Namen ein und ist drin. Ohne Kamera
+QR-Code und für alle, die LiChat noch nicht haben, einen Link zum Herunterladen. Wer LiChat installiert hat, scannt ihn beim Einrichten, gibt nur noch einen Namen ein und ist drin. Ohne Kamera
 gehen auch Serveradresse und Code von Hand.
+
+Unter `/g` liegt die Seite für Einladungslinks in Gruppen. Betreibst du einen eigenen Proxy mit einzeln eingetragenen Pfaden, muss er auch `/g` an LiChat weitergeben,
+so wie `/e/`. In den mitgelieferten Vorlagen steht das schon.
 
 In der App sind pro Person höchstens fünf offene Einladungen möglich, jede gilt sieben Tage. Per Ton gesendete gelten nur zehn Minuten.
 
@@ -268,6 +339,8 @@ Server den anderen Bescheid und versucht es einen Tag lang.
 
 Ab Werk aus. Im selben WLAN sprechen zwei Geräte direkt miteinander, dafür braucht ihr nichts. Unterwegs lassen viele Netze keine direkte
 Verbindung zu. Dann hilft eine Weiterleitung: ein eigener kleiner Dienst (coturn) neben dem LiChat-Server, über den Ton und Bild laufen.
+
+Hast du den einfachen Weg genommen, genügt `sudo lichat-server anrufe an`. Von Hand geht es so:
 
 **Das solltest du vorher wissen:** Ton und Bild sind Ende-zu-Ende verschlüsselt, die Weiterleitung kann nichts mithören. Sie sieht aber, von
 welchen Internetadressen gesprochen wird, wann und wie lange. Aufgezeichnet wird davon nichts. Ein Sprachanruf belastet

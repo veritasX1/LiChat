@@ -222,10 +222,11 @@ class VoiceUI:
             return
         data, seconds, bars = recorded
         account, once = self.account, self.record_once.get_active()
+        answer = self.take_reply(cid)
 
         def job():
             account.send_attachment(cid, data, "Sprachnachricht.m4a", "audio/mp4", "sprache", duration=seconds, wave=bars, once=once,
-                                    changed=self.upload_moved)
+                                    changed=self.upload_moved, **answer)
             return cid
 
         def done(_cid, error):

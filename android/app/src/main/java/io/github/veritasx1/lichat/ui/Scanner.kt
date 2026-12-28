@@ -104,10 +104,11 @@ fun QrScanner(onResult: (String?) -> Unit) {
 
 /** A QR code drawn black on white (ZXing), for a new device to be scanned by the phone (Olaf: „per QR-Code koppeln“). */
 @Composable
-fun QrCode(text: String, modifier: Modifier = Modifier) {
+/** [dense]: much text on a screen – bigger squares are worth more than what may be missing. */
+fun QrCode(text: String, modifier: Modifier = Modifier, dense: Boolean = false) {
     val matrix = remember(text) {
         com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0,
-            mapOf(com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M,
+            mapOf(com.google.zxing.EncodeHintType.ERROR_CORRECTION to if (dense) com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.L else com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M,
                 com.google.zxing.EncodeHintType.MARGIN to 4))
     }
     androidx.compose.foundation.Canvas(modifier.background(Color.White, RoundedCornerShape(12.dp))) {

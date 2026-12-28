@@ -381,11 +381,11 @@ class Elsewhere internal constructor(private val a: Account) {
     /** Key packages with my whole address, for people elsewhere. */
     internal fun keepSupply() {
         val home = a.addresses.home
-        if (!connected || a.profiles.optString("vorrat_ganz") == home) return
+        if (!connected || a.profiles.optString("vorrat_ganz") == home && a.profiles.optInt("ganz_kann") == ABLE) return
         val (packages, reserve) = synchronized(a.lock) { (a.device.keyPackagesForOthers(SUPPLY.toUInt()) to a.device.lastResortKeyPackageForOthers()).also { a.save() } }
         a.server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })).put("ersetzen", true).put("ganz", true))
         a.server.call("PUT", "/v1/key-packages/last-resort", JSONObject().put("key_package", b64(reserve)).put("ganz", true))
-        synchronized(a.lock) { a.profiles.put("vorrat_ganz", home); a.save() }
+        synchronized(a.lock) { a.profiles.put("vorrat_ganz", home).put("ganz_kann", ABLE); a.save() }
     }
 
     private fun newKey() = JSONObject().put("schluessel", Account.random64()).put("seit", System.currentTimeMillis() / 1000)
@@ -472,7 +472,7 @@ class Elsewhere internal constructor(private val a: Account) {
     /** By their request (Anfragen.kt): checked the same, but nobody saw their code. */
     internal fun addAsked(asked: Request) = take(asked.name, asked.key) { a.addContact(asked.name, asked.fp, false, "zur Anfrage", asked.konto) }
 
-    private fun take(name: String, key: String, add: () -> Unit) {
+    internal fun take(name: String, key: String, add: () -> Unit) {
         val before = synchronized(a.lock) { (keys.opt(name) as? String).also { keys.put(name, key) } }
         try { add() } catch (e: Exception) {
             synchronized(a.lock) { if (before != null) keys.put(name, before) else keys.remove(name) }

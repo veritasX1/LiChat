@@ -11,6 +11,7 @@ import urllib.parse
 from functools import lru_cache
 
 PAIRS = (("||", "spoiler"), ("__", "unter"), ("**", "fett"), ("*", "fett"), ("_", "kursiv"), ("~", "durch"))
+INVITED = re.compile(r"(?:https?://[^/\s]+/g#|lichat://gruppe/?\?d=)[A-Za-z0-9_-]+")
 TITLED = re.compile(r"\[([^\[\]\n]+)\]\((https?://[^\s()]+|mailto:[^\s()]+)\)")
 
 
@@ -23,10 +24,27 @@ def contact_name(text):
     return name if re.fullmatch(r"[a-z0-9._-]{2,32}", name) else None
 
 
+@lru_cache(256)
+def group_invited(text):
+    """A message that is nothing but a link into a group (34cf8ab6): the name of the group, "" for one without, or None."""
+    text = str(text or "").strip()
+    if not re.match(r"https?://[^/\s]+/g#|lichat://gruppe\b", text):
+        return None
+    from .account import Account
+    link = Account.parse_link(text)
+    return link["gruppe"] if link and link["art"] == "gruppe" else None
+
+
+def invited_words(name):
+    return f"Einladung in die Gruppe „{name}“" if name else "Einladung in eine Gruppe"
+
+
 def preview_text(text):
     """One line for the list and notifications: without the signs, a spoiler as „•••“ – it never shows there."""
     if contact_name(text):
         return "Kontakt: " + contact_name(text)
+    if group_invited(text) is not None:
+        return invited_words(group_invited(text))
     plain, spans = formatted(text)
     for start, end, _kind, _target in sorted((s for s in spans if s[2] == "spoiler"), reverse=True):
         plain = plain[:start] + "•••" + plain[end:]
@@ -51,7 +69,7 @@ def formatted(text):
 
 @lru_cache(maxsize=4096)
 def _formatted(text):
-    if SIGNS.isdisjoint(text) and not any(line.startswith(LINE_SIGNS) for line in text.split("\n")):
+    if SIGNS.isdisjoint(text) and not INVITED.search(text) and not any(line.startswith(LINE_SIGNS) for line in text.split("\n")):
         return text, ()
     plain, spans = _format(text)
     return plain, tuple(spans)
@@ -96,6 +114,19 @@ def _format(text):
             chars[k][1].discard("roh")
             chars[k][2] = match.group(2)
             out.append(chars[k])
+        at = match.end()
+    out.extend(chars[at:])
+    chars = out
+
+    # a link into a group is five lines of signs: what it is shows, the address is the link (34cf8ab6)
+    joined = "".join(c[0] for c in chars)
+    out, at = [], 0
+    for match in INVITED.finditer(joined):
+        name = group_invited(match.group())
+        if name is None or any("code" in chars[k][1] or chars[k][2] for k in range(match.start(), match.end())):
+            continue
+        out.extend(chars[at:match.start()])
+        out.extend([c, {"roh"}, match.group()] for c in invited_words(name))
         at = match.end()
     out.extend(chars[at:])
     chars = out

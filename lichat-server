@@ -1,0 +1,1603 @@
+#!/usr/bin/env python3
+"""Den eigenen LiChat-Server einrichten und pflegen:  sudo lichat-server <Befehl>
+
+  einrichten        Einen neuen Server einrichten  (--ordner <Ordner>: Daten auf einer anderen Platte, --aus <Datei>: aus einer verschlossenen Sicherung)
+  status            Läuft alles?  (--kurz: eine Zeile, für andere Programme)
+  sichern           Jetzt sichern, sonst geschieht das jeden Tag  (--nach <Ordner>: eine verschlossene Datei, z. B. auf einen USB-Stick)
+  zurueckspielen    Eine Sicherung zurückholen
+  aktualisieren     Die neueste Fassung holen  (--zurueck: wieder die vorige)
+  einladen          Jemanden einladen  (--betreiber: wer den Server verwaltet)
+  anrufe an|aus     Ob dein Server bei Anrufen hilft, wenn die Geräte sich unterwegs nicht direkt erreichen
+                    (an --hochladen 10: dein Anschluss lädt mit 10 MBit/s hoch, der Server nimmt sich davon die Hälfte, mindestens 4)
+  fediverse an|aus  Ob deine Leute mit Mastodon und ähnlichen Diensten schreiben können
+  starten           Den Server starten, wenn er aus ist
+  pruefen <Adresse> Ist dieser Rechner bereit für einen LiChat-Server? Ändert nichts"""
+# Only the standard library: this runs before anything else is installed. How the server runs (containers, HTTPS) is one class, see
+# Runtime – everything here works without knowing it.
+
+import dataclasses
+import datetime
+import errno
+import getpass
+import hashlib
+import http.client
+import importlib.util
+import io
+import ipaddress
+import os
+import platform
+import re
+import secrets
+import shutil
+import socket
+import sqlite3
+import ssl
+import stat
+import struct
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+HOME = Path("/srv/lichat")
+REPO = "https://github.com/veritasX1/LiChat.git"
+SERVER, HTTPS, RELAY = "lichat-server", "lichat-https", "lichat-weiterleitung"      # the containers
+CADDY = "caddy:2.10-alpine"
+PORT = 8440
+RELAY_PORT, RELAY_MBIT = 3478, 20             # MBit/s each way, for all calls together: about five at once
+NET, GATEWAY = "172.30.0.0/24", "172.30.0.1"
+DAYS_KEPT = 7
+WHOLE_KEPT_S = 24 * 3600            # a backup with waiting messages in it, whatever came of the update it was made for
+ROOM_GB, LITTLE_GB = 5, 1
+LOOK_AGAIN_DAYS = 35
+KEYS = ("serverschluessel", "fediverseschluessel")
+STAMP = "%Y-%m-%d_%H%M%S"
+
+# Not in the daily backup. Waiting: the server promises to forget what was fetched, a backup would keep it for a week, and brought back
+# it would arrive twice. One-time keys: the ones given out since would be given out again, and nobody can open what they lock – without
+# them the reserve (last_resort, ganze_reserve) serves until the apps send new ones. Codes of ten minutes. And whose invitation makes the
+# one who runs the server: it is used once, too.
+WAITING = {"messages", "attachments", "teile", "befristet", "once", "ausgang"}
+USED_ONCE = {"key_packages", "ganze_pakete", "pins", "links", "betreiber_einladung"}
+# Every other table the server has. A new one must be put here or above: test_lichat_server.py compares with the server's own.
+KEPT = {"invites", "invite_used", "accounts", "devices", "last_resort", "ordnung", "geraeteliste", "zustellschluessel", "ganze_reserve", "andere_server",
+        "anfrageschluessel", "anfragen_gesperrt", "anfragen", "angekommen", "fedi_personen", "fedi_geraete", "fedi_gesperrt", "fedi_kontakte",
+        "fedi_gesehen", "fedi_eigene", "betreiber", "einstellungen", "beitritte", "beitritte_offen"}
+
+
+class Problem(Exception):
+    """What went wrong and what to do now, in plain words."""
+
+
+# ------------------------------------------------------------------------------------------------ the address
+
+LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def address(typed):
+    """What people type or paste as an address, as chat.example.org."""
+    text = re.sub(r"^[a-z]+://", "", typed.strip().lower()).split("/")[0].rstrip(".")
+    try:
+        text = text.encode("idna").decode() if text else ""
+    except UnicodeError:
+        text = ""
+    parts = text.split(".")
+    if len(parts) < 2 or len(text) > 253 or not all(LABEL.fullmatch(p) for p in parts) or parts[-1].isdigit():
+        raise Problem(f"„{typed.strip()}“ ist keine Adresse. Erwartet wird ein Name wie chat.example.org.")
+    return text
+
+
+# ------------------------------------------------------------------------------------------------ is this computer ready?
+
+@dataclasses.dataclass
+class Check:
+    good: bool
+    line: str
+    help: str = ""
+    ports: bool = False        # somebody else serves the web here: no obstacle, only another way
+
+
+def check_system(release, bits, machine):
+    names = {release.get("ID", ""), *release.get("ID_LIKE", "").split()}
+    if not names & {"debian", "ubuntu", "raspbian"}:
+        return Check(False, "Dieses System kenne ich nicht", "LiChat ist für Debian, Ubuntu und Raspberry Pi OS gemacht.")
+    if bits != 64 or machine not in ("x86_64", "aarch64"):
+        return Check(False, "Dein System passt nicht zu LiChat", "LiChat braucht ein System mit 64 Bit. Beim Raspberry Pi: „Raspberry Pi OS (64-bit)“ neu aufspielen.")
+    return Check(True, "Rechner und System passen")
+
+
+def check_room(free):
+    gb = free / 1e9
+    if gb < ROOM_GB:
+        return Check(False, f"Zu wenig Platz ({gb:.1f} GB frei)".replace(".", ","), f"LiChat braucht mindestens {ROOM_GB} GB. Mach etwas Platz oder nimm eine andere Platte: sudo LiChat/lichat-server einrichten --ordner /mnt/platte/lichat")
+    return Check(True, f"Genug Platz ({gb:.0f} GB frei)")
+
+
+def check_disk(device, kind="ext4"):
+    if re.search(r"/mmcblk\d", device):
+        return Check(False, "Die Daten würden auf der SD-Karte landen",
+                     "SD-Karten gehen bei Dauerbetrieb oft kaputt. Schließ eine USB-Platte an und nenn ihren Ordner, zum Beispiel: sudo LiChat/lichat-server einrichten --ordner /mnt/platte/lichat")
+    if kind in ("vfat", "exfat", "ntfs", "ntfs3", "fuseblk"):
+        return Check(False, "Die Platte ist für Windows formatiert", "Darauf kann LiChat die Daten nicht vor anderen Programmen schützen. Nimm eine, die mit „ext4“ formatiert ist.")
+    return None
+
+
+def check_name(name, found):
+    """[found]: the internet addresses behind it, as text."""
+    if not found:
+        return Check(False, f"{name} gibt es im Internet noch nicht", "Leg die Adresse bei deinem Anbieter an. Manchmal dauert es danach bis zu einer Stunde.")
+    inside = [ip for ip in found if not ipaddress.ip_address(ip).is_global]
+    if inside:
+        return Check(False, f"{name} zeigt auf {inside[0]}", "Diese Adresse gibt es nur in deinem Heimnetz oder bei deinem Internetanbieter, von außen findet dich so niemand. "
+                     "Trag beim Anbieter der Adresse die deines Internetanschlusses ein.")
+    return Check(True, f"{name} zeigt auf einen Internetanschluss")
+
+
+def check_ports(taken):
+    busy = sorted(taken & {80, 443})
+    if busy:
+        which = "Die Anschlüsse 80 und 443 sind" if len(busy) == 2 else f"Der Anschluss {busy[0]} ist"
+        return Check(False, f"{which} schon belegt", "Auf diesem Rechner läuft schon ein Webserver. Ich lasse ihn, wie er ist. Du bekommst am Ende eine Einstellung, die du dort übernimmst.", ports=True)
+    return Check(True, "Die Anschlüsse 80 und 443 sind frei")
+
+
+def listening(*tables):
+    """The ports somebody listens on, from /proc/net/tcp and tcp6."""
+    ports = set()
+    for table in tables:
+        for line in table.splitlines()[1:]:
+            fields = line.split()
+            if len(fields) > 3 and fields[3] == "0A":
+                ports.add(int(fields[1].rsplit(":", 1)[1], 16))
+    return ports
+
+
+def relay_port_free():
+    """3478, over TCP and UDP."""
+    taken = listening(read("/proc/net/tcp"), read("/proc/net/tcp6"))
+    for table in ("udp", "udp6"):
+        taken |= {int(line.split()[1].rsplit(":", 1)[1], 16) for line in read(f"/proc/net/{table}").splitlines()[1:]}
+    return RELAY_PORT not in taken
+
+
+def look_up(name):
+    try:
+        return sorted({info[4][0].split("%")[0] for info in socket.getaddrinfo(name, 443, type=socket.SOCK_STREAM)})
+    except OSError:
+        return []
+
+
+def nearest(folder):
+    folder = Path(folder)
+    while not folder.exists():
+        folder = folder.parent
+    return folder
+
+
+def disk_of(folder, mounts):
+    """The device a folder is on and how it is formatted, from /proc/self/mounts."""
+    folder, best = str(Path(folder).resolve()), ("", "", "")
+    for line in mounts.splitlines():
+        device, place, kind = line.split()[:3]
+        place = place.replace("\\040", " ")
+        if (folder == place or folder.startswith(place.rstrip("/") + "/")) and len(place) >= len(best[0]):
+            best = place, device, kind
+    return best[1:]
+
+
+def read(path):
+    try:
+        return Path(path).read_text()
+    except OSError:
+        return ""
+
+
+def ready_for(name, folder=HOME, ours=False):
+    """All checks at once, so one learns everything in one go. Changes nothing. [ours]: our own web server holds the ports already."""
+    release = dict(line.replace('"', "").split("=", 1) for line in read("/etc/os-release").splitlines() if "=" in line)
+    place = nearest(folder)
+    checks = [check_system(release, struct.calcsize("P") * 8, platform.machine()), check_room(shutil.disk_usage(place).free), check_disk(*disk_of(place, read("/proc/self/mounts")))]
+    if look_up("github.com"):
+        checks.append(check_name(name, look_up(name)))
+    else:
+        checks.append(Check(False, "Der Rechner hat gerade keine Internetverbindung", "Prüf das Kabel oder WLAN und starte noch einmal."))
+    if not ours:
+        checks.append(check_ports(listening(read("/proc/net/tcp"), read("/proc/net/tcp6"))))
+    return [c for c in checks if c]
+
+
+# ------------------------------------------------------------------------------------------------ files the server's own user could swap
+
+def own_file(path):
+    """The server's folder belongs to a user with few rights, this runs as root: a link there must not lead anywhere else."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return False
+
+
+def small_file(path):
+    if not own_file(path):
+        return None
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as file:
+        return file.read(65536)
+
+
+def put_file(path, content, like=None):
+    """Whole or not at all. [content]: bytes or an open file. [like]: whose it shall be."""
+    fresh = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
+    try:
+        with os.fdopen(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as file:
+            file.write(content) if isinstance(content, bytes) else shutil.copyfileobj(content, file)
+            if like is not None and os.geteuid() == 0:
+                os.fchown(file.fileno(), like.st_uid, like.st_gid)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(fresh, path)
+    finally:
+        fresh.unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------------------------------------ backups
+
+@dataclasses.dataclass
+class Backup:
+    folder: Path
+    when: datetime.datetime
+    whole: bool
+
+    @property
+    def keys(self):
+        return self.folder.parent.parent / "schluessel" / self.folder.name
+
+
+class Backups:
+    """<home>/sicherung: „taeglich“ without anything waiting, „ganz“ with everything, for a day. The keys lie in a folder of their own:
+    database and keys together tell who writes with whom in the Fediverse."""
+
+    def __init__(self, home, clock=None):
+        self.data, self.place, self.clock = Path(home) / "daten", Path(home) / "sicherung", clock or time.time
+
+    def all(self):
+        found = []
+        for kind in ("taeglich", "ganz"):
+            for folder in (self.place / kind).glob("[0-9]*"):
+                try:
+                    found.append(Backup(folder, datetime.datetime.strptime(folder.name, STAMP), kind == "ganz"))
+                except ValueError:
+                    pass
+        return sorted(found, key=lambda b: b.when, reverse=True)
+
+    def make(self, whole=False):
+        """While the server runs. Only a checked copy counts as a backup."""
+        source = self.data / "lichat.db"
+        if not own_file(source):
+            raise Problem(f"Ich finde keine Daten in {self.data}. Ist der Server schon eingerichtet?")
+        now = datetime.datetime.fromtimestamp(self.clock())
+        while (self.place / ("ganz" if whole else "taeglich") / now.strftime(STAMP)).exists() or (self.place / "schluessel" / now.strftime(STAMP)).exists():
+            now += datetime.timedelta(seconds=1)
+        done = Backup(self.place / ("ganz" if whole else "taeglich") / now.strftime(STAMP), now, whole)
+        for folder in (self.place, done.folder.parent, done.keys.parent):
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fresh = done.folder.with_name(f".neu-{secrets.token_hex(4)}")
+        fresh.mkdir(mode=0o700)
+        try:
+            old_mask = os.umask(0o077)
+            try:
+                (copy_all if whole else copy_kept)(source, fresh / "lichat.db")
+            finally:
+                os.umask(old_mask)
+            if whole:
+                self.link_attachments(self.data / "anhaenge", fresh / "anhaenge")
+            name = small_file(self.data / "adresse")
+            if name:
+                put_file(fresh / "adresse", name)
+            settings = small_file(self.data.parent / "einstellungen")
+            if settings:
+                put_file(fresh / "einstellungen", settings)
+            for key in KEYS:
+                content = small_file(self.data / key)
+                if content:
+                    done.keys.mkdir(mode=0o700, exist_ok=True)
+                    put_file(done.keys / key, content)
+            os.rename(fresh, done.folder)
+        except (sqlite3.Error, OSError) as error:
+            shutil.rmtree(done.keys, ignore_errors=True)
+            raise Problem("Die Sicherung hat nicht geklappt. " + ("Der Platz reicht nicht." if getattr(error, "errno", 0) == 28 else f"({type(error).__name__}: {error})")) from error
+        finally:
+            shutil.rmtree(fresh, ignore_errors=True)
+        self.tidy(done)
+        return done
+
+    @staticmethod
+    def link_attachments(source, target):
+        """Written once and never changed; a large one under way only grows, and its row says how far it is good. So a second name is enough – no second copy on the disk."""
+        target.mkdir(mode=0o700)
+        if not source.is_dir() or source.is_symlink():
+            return
+        for file in os.scandir(source):
+            if file.is_file(follow_symlinks=False):
+                try:
+                    os.link(file.path, target / file.name, follow_symlinks=False)
+                except FileNotFoundError:
+                    pass                        # fetched this moment
+                except OSError:
+                    shutil.copyfile(file.path, target / file.name, follow_symlinks=False)
+
+    def tidy(self, fresh=None):
+        """One a day for a week; whole ones for a day, whatever happened since. Nothing half done, no keys without their backup."""
+        days = {fresh.when.date()} if fresh and not fresh.whole else set()
+        for backup in self.all():
+            if fresh and backup.folder == fresh.folder:
+                continue
+            if backup.whole:
+                gone = not 0 <= self.clock() - backup.when.timestamp() < WHOLE_KEPT_S
+            else:
+                gone = backup.when.date() in days or len(days) >= DAYS_KEPT
+                days.add(backup.when.date())
+            if gone:
+                shutil.rmtree(backup.folder, ignore_errors=True)
+        for left in self.place.glob("*/.neu-*"):
+            if self.clock() - left.stat().st_mtime > 6 * 3600:
+                shutil.rmtree(left, ignore_errors=True)
+        names = {b.folder.name for b in self.all()}
+        for keys in (self.place / "schluessel").glob("[0-9]*"):
+            if keys.name not in names:
+                shutil.rmtree(keys, ignore_errors=True)
+
+    def daily(self):
+        """From the timer, every hour: whole ones go on time, and a computer that was off at three catches up."""
+        self.tidy()
+        now = datetime.datetime.fromtimestamp(self.clock())
+        due = now.replace(hour=3, minute=0, second=0, microsecond=0) - datetime.timedelta(days=now.hour < 3)
+        return None if any(not b.whole and b.when >= due for b in self.all()) else self.make()
+
+    def put_back(self, backup, database=None):
+        """The server stands still. Its files are replaced one by one, each whole or not at all. [database]: instead of the one in there."""
+        owner = os.stat(self.data)
+        for rest in ("lichat.db-wal", "lichat.db-shm"):
+            (self.data / rest).unlink(missing_ok=True)
+        with open(database or backup.folder / "lichat.db", "rb") as file:
+            put_file(self.data / "lichat.db", file, owner)
+        for folder, names in ((backup.folder, ("adresse",)), (backup.keys, KEYS)):
+            for name in names:
+                if (folder / name).exists():
+                    put_file(self.data / name, (folder / name).read_bytes(), owner)
+        held = backup.folder / "anhaenge"
+        target = self.data / "anhaenge"
+        if held.is_dir() and not target.is_symlink():
+            if not target.exists():
+                target.mkdir(mode=0o700)
+                if os.geteuid() == 0:
+                    os.chown(target, owner.st_uid, owner.st_gid)
+            for file in held.iterdir():
+                if not (target / file.name).exists():
+                    with open(file, "rb") as content:
+                        put_file(target / file.name, content, owner)
+
+    def restore(self, backup, runtime):
+        """Back to [backup]; says how many devices stay removed. What is there now is kept whole for a day – and taken again if the server does not start with the other."""
+        before = self.make(whole=True) if own_file(self.data / "lichat.db") else None
+        self.data.mkdir(mode=0o700, parents=True, exist_ok=True)
+        runtime.stop()
+        merged = self.place / f".neu-{secrets.token_hex(4)}"
+        try:
+            database, gone = with_what_still_counts(backup.folder / "lichat.db", before.folder / "lichat.db", merged) if before else (backup.folder / "lichat.db", 0)
+            expected = census(database)
+            self.put_back(backup, database)
+            runtime.start()
+            if not runtime.answers() or census(self.data / "lichat.db") != expected:
+                raise OSError("answers not")
+        except (OSError, sqlite3.Error) as error:
+            if before is None:
+                raise Problem("Mit dieser Sicherung startet der Server nicht. Versuch es mit einer älteren.") from error
+            runtime.stop()
+            self.put_back(before)
+            runtime.start()
+            if runtime.answers():
+                raise Problem("Mit dieser Sicherung startet der Server nicht. Ich habe den Stand von eben wiederhergestellt, dein Server läuft. Versuch es mit einer älteren.") from error
+            raise Problem(f"Der Server startet nicht mehr. Der Stand von eben liegt bis morgen in {before.folder}.") from error
+        finally:
+            merged.unlink(missing_ok=True)
+        return gone
+
+
+def reading(source):
+    db = sqlite3.connect(f"{Path(source).absolute().as_uri()}?mode=ro", uri=True, timeout=30, isolation_level=None)
+    return db
+
+
+def sound(path):
+    db = sqlite3.connect(path)
+    try:
+        if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise sqlite3.DatabaseError("quick_check")
+    finally:
+        db.close()
+
+
+def copy_all(source, target):
+    old, new = reading(source), sqlite3.connect(target)
+    try:
+        old.backup(new)
+        new.execute("PRAGMA journal_mode=DELETE")
+    finally:
+        old.close(), new.close()
+    sound(target)
+
+
+def copy_kept(source, target):
+    """Table by table into a new file: what does not belong into it was never in it. One read transaction, so it all fits together."""
+    old, new = reading(source), sqlite3.connect(target, isolation_level=None)
+    try:
+        old.execute("BEGIN")
+        new.execute("BEGIN")
+        for kind, name, table, sql in old.execute("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type = 'table' DESC").fetchall():
+            new.execute(sql)
+            if kind != "table" or table in WAITING | USED_ONCE:
+                continue
+            rows = old.execute(f'SELECT * FROM "{name}"')
+            new.executemany(f'INSERT INTO "{name}" VALUES ({", ".join("?" * len(rows.description))})', rows)
+        version = old.execute("PRAGMA user_version").fetchone()[0]
+        new.execute("COMMIT")
+        new.execute(f"PRAGMA user_version = {int(version)}")
+    finally:
+        old.close(), new.close()
+    sound(target)
+
+
+def with_what_still_counts(kept, now, target):
+    """(database, devices that stay removed): [kept] with what must not go back, from [now]:
+    – devices and accounts removed since, such as a lost phone: they stay removed. And everybody's access of now, not an older one.
+    – the order of group changes: a device that missed one since the backup would otherwise be allowed to make another in its place,
+      and the group splits for good.
+    – who runs the server and who may invite; and an invitation used or ended since does not count again.
+    [now] unreadable or empty – that may be why somebody wants the backup – : as it was kept."""
+    shutil.copyfile(kept, target)
+    os.chmod(target, 0o600)
+    new = sqlite3.connect(target, isolation_level=None)
+    try:
+        old = reading(now)
+        try:
+            rows = old.execute("SELECT liste, epoche, zugang, aenderung, erstellt FROM ordnung").fetchall()
+            people, devices = {row[0] for row in old.execute("SELECT username FROM accounts")}, dict(old.execute("SELECT id, token FROM devices").fetchall())
+            invites = {row[0] for row in old.execute("SELECT code FROM invites")}
+            decided = [(name, sql, old.execute(f"SELECT * FROM {name}").fetchall()) for name, sql in
+                       old.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('betreiber', 'einstellungen')").fetchall()]       # an older server has none
+        finally:
+            old.close()
+        if not devices:
+            return kept, 0
+        new.execute("PRAGMA foreign_keys=ON")
+        new.execute("PRAGMA secure_delete=ON")
+        new.execute("BEGIN")
+        gone = [row[0] for row in new.execute("SELECT id FROM devices") if row[0] not in devices]
+        new.executemany("DELETE FROM devices WHERE id = ?", [(i,) for i in gone])
+        new.executemany("DELETE FROM accounts WHERE username = ?", [row for row in new.execute("SELECT username FROM accounts").fetchall() if row[0] not in people])
+        new.executemany("UPDATE devices SET token = ? WHERE id = ?", [(token, i) for i, token in devices.items()])
+        new.executemany("INSERT OR REPLACE INTO ordnung (liste, epoche, zugang, aenderung, erstellt) VALUES (?, ?, ?, ?, ?)", rows)
+        new.executemany("DELETE FROM invites WHERE code = ?", [row for row in new.execute("SELECT code FROM invites").fetchall() if row[0] not in invites])
+        there = {row[0] for row in new.execute("SELECT username FROM accounts")}
+        for name, sql, now_ in decided:
+            new.execute(f"DROP TABLE IF EXISTS {name}")
+            new.execute(sql)
+            for row in now_:
+                if name != "betreiber" or row[0] in there:
+                    new.execute(f"INSERT INTO {name} VALUES ({', '.join('?' * len(row))})", row)
+        new.execute("COMMIT")
+    except sqlite3.Error:
+        return kept, 0
+    finally:
+        new.close()
+    return target, len(gone)
+
+
+def census(path):
+    """How many people and devices."""
+    db = reading(path)
+    try:
+        return tuple(db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("accounts", "devices"))
+    finally:
+        db.close()
+
+
+# One file to take away, closed with a password: database and keys are together in it.
+MAGIC = b"LiChat-Sicherung 1\n"
+
+
+def _closed_with(password, salt):
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:
+        raise Problem("Zum Verschließen fehlt ein Baustein. Installier ihn mit: sudo apt install python3-cryptography") from None
+    return AESGCM(hashlib.scrypt(password.encode(), salt=salt, n=2 ** 16, r=8, p=1, maxmem=2 ** 27, dklen=32))
+
+
+def pack(backup, password):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        for folder, names in ((backup.folder, ("lichat.db", "adresse", "einstellungen")), (backup.keys, KEYS)):
+            for name in names:
+                if (folder / name).exists():
+                    info = tarfile.TarInfo(name)
+                    content = (folder / name).read_bytes()
+                    info.size = len(content)
+                    tar.addfile(info, io.BytesIO(content))
+    salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
+    return MAGIC + salt + nonce + _closed_with(password, salt).encrypt(nonce, out.getvalue(), MAGIC)
+
+
+def unpack(blob, password):
+    """{name: content} – only the names a backup has, whatever else is in there."""
+    if not blob.startswith(MAGIC):
+        raise Problem("Das ist keine LiChat-Sicherung.")
+    at = len(MAGIC)
+    closed = _closed_with(password, blob[at:at + 16])
+    try:
+        inner = closed.decrypt(blob[at + 16:at + 28], blob[at + 28:], MAGIC)
+    except Exception:
+        raise Problem("Das Kennwort stimmt nicht, oder die Datei ist beschädigt.") from None
+    with tarfile.open(fileobj=io.BytesIO(inner), mode="r:gz") as tar:
+        return {m.name: tar.extractfile(m).read() for m in tar if m.isfile() and m.name in ("lichat.db", "adresse", "einstellungen", *KEYS)}
+
+
+# ------------------------------------------------------------------------------------------------ does it all run?
+
+class Computer:
+    """What is changed on the computer goes through here – the tests put another one in its place."""
+
+    def __init__(self, root="/"):
+        self.root = Path(root)
+
+    def run(self, *command, stdin=None, secret=False):
+        """(went well?, what it said). What went wrong is kept in the log – [secret]: without its output."""
+        try:
+            done = subprocess.run(command, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"})
+            good, said, wrong = done.returncode == 0, done.stdout, done.stderr
+        except FileNotFoundError:
+            good, said, wrong = False, b"", b"gibt es nicht"
+        if not good:
+            self.log(" ".join(map(str, command[:6])) + ("" if secret else "\n" + (said + wrong).decode(errors="replace")[-4000:]))
+        return good, said
+
+    def log(self, text):
+        path = self.root / "var/log/lichat-server.log"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists() and path.stat().st_size > 1e6:
+                os.replace(path, path.with_suffix(".log.1"))
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600), "a") as file:
+                file.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {text}\n")
+        except OSError:
+            pass
+
+    def has(self, command):
+        return shutil.which(command) is not None
+
+
+class Runtime:
+    """The server in a container of its own, and – where nothing else serves the web – Caddy for HTTPS. Plain „docker run“: „docker compose“
+    is another package on every system. Caddy uses the computer's own network: through Docker's, everybody coming over IPv6 would look
+    like one address, and the limits per address would hit all of them together."""
+
+    WAIT = 60
+
+    def __init__(self, home, computer):
+        self.home, self.computer = Path(home), computer
+        self.docker = lambda *a, **k: computer.run("docker", *a, **k)
+
+    # settings: KEY=value, one per line, also read by docker (--env-file)
+
+    @property
+    def settings(self):
+        text = (small_file(self.home / "einstellungen") or b"").decode()
+        return dict(line.split("=", 1) for line in text.splitlines() if "=" in line and not line.startswith("#"))
+
+    def set(self, **changes):
+        now = {**self.settings, **changes}
+        put_file(self.home / "einstellungen", "".join(f"{k}={v}\n" for k, v in now.items()).encode())
+
+    def image(self, version):
+        return f"lichat-server:{version}"
+
+    def exists(self, name=SERVER):
+        return self.docker("container", "ls", "-aq", "--filter", f"name=^{name}$")[1].strip() != b""
+
+    def state(self, name=SERVER):
+        """„laeuft“, „aus“ or „neustart“ (starts and falls over again and again)."""
+        if not self.exists(name):
+            return "aus"
+        said, again, since = (self.docker("inspect", "-f", "{{.State.Status}} {{.RestartCount}} {{.State.StartedAt}}", name)[1].decode().split() + ["", "0", ""])[:3]
+        if said == "running" and again != "0":          # what falls over is „running“ for a moment after every start
+            try:
+                up = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(since[:19] + "+00:00")
+                if up < datetime.timedelta(minutes=1):
+                    return "neustart"
+            except ValueError:
+                pass
+        return {"running": "laeuft", "restarting": "neustart"}.get(said, "aus")
+
+    def stays_up(self, name):
+        """A container just made: runs for eight seconds without Docker having to start it again. One look is luck (Michelle, 28.12.2026)."""
+        for _ in range(16):
+            time.sleep(0.5)
+            if self.docker("inspect", "-f", "{{.State.Status}} {{.RestartCount}}", name)[1].decode().split() != ["running", "0"]:
+                return False
+        return True
+
+    def basis(self, version):
+        """What the server's image stands on (Python and its system), fetched again: corrections come under the same name. None: not reachable."""
+        good, text = self.computer.run("git", "-C", str(self.home / "quelle"), "show", f"v{version}:deploy/Dockerfile")
+        found = re.search(r"^FROM (\S+)", text.decode(), re.M) if good else None
+        return self.id_of(found[1]) if found and self.docker("pull", "-q", found[1])[0] else None
+
+    def id_of(self, image):
+        good, said = self.docker("image", "inspect", "-f", "{{.Id}}", image)
+        return said.decode().strip() if good else ""
+
+    def runs(self, name):
+        """The very image a container was made from, whatever has its name by now."""
+        return self.docker("inspect", "-f", "{{.Image}}", name)[1].decode().strip() if self.exists(name) else ""
+
+    def hold(self, name):
+        """Gives the image a container runs from a name of its own, before another one takes its old name: Docker 29 deletes an image without
+        a name even while its container runs (Michelle, 28.12.2026). → that name, or "" where there is no container."""
+        old = self.runs(name)
+        return f"{name}:vorher" if old and self.docker("tag", old, f"{name}:vorher")[0] else ""
+
+    def let_go(self, held):
+        if held:
+            self.docker("image", "rm", held)
+
+    def stands_on(self, version):
+        return self.docker("image", "inspect", "-f", '{{index .Config.Labels "lichat.basis"}}', self.image(version))[1].decode().strip()
+
+    def build(self, version):
+        basis = self.basis(version)
+        if not basis:
+            return False
+        good, source = self.computer.run("git", "-C", str(self.home / "quelle"), "archive", f"v{version}")
+        return good and self.docker("build", "-q", "-t", self.image(version), "--label", f"lichat.basis={basis}", "-f", "deploy/Dockerfile", "-", stdin=source)[0]
+
+    def create(self, version):
+        """The container anew, with the settings of now."""
+        if not self.docker("network", "ls", "-q", "--filter", "name=^lichat$")[1].strip():
+            self.docker("network", "create", "--subnet", NET, "--gateway", GATEWAY, "lichat")
+        if self.exists():
+            self.docker("rm", "-f", SERVER)
+        return self.docker("run", "-d", "--name", SERVER, "--restart", "unless-stopped", "--network", "lichat", "-p", f"127.0.0.1:{PORT}:8000",
+                           "--env-file", str(self.home / "einstellungen"), "-e", f"LICHAT_TRUSTED_PROXIES={GATEWAY}", "-v", f"{(self.home / 'daten').resolve()}:/daten",
+                           "--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+                           "--log-opt", "max-size=1m", "--log-opt", "max-file=2", self.image(version))[0]
+
+    def create_https(self, image=CADDY):
+        if self.exists(HTTPS):
+            self.docker("rm", "-f", HTTPS)
+        folder = self.home.resolve()
+        return self.docker("run", "-d", "--name", HTTPS, "--restart", "unless-stopped", "--network", "host", "-e", f"LICHAT_DOMAIN={self.settings['LICHAT_ADRESSE']}",
+                           "-v", f"{folder / 'Caddyfile'}:/etc/caddy/Caddyfile:ro", "-v", f"{folder / 'https'}:/data", "--read-only", "--tmpfs", "/config", "--tmpfs", "/tmp",
+                           "--cap-drop", "ALL", "--cap-add", "NET_BIND_SERVICE", "--security-opt", "no-new-privileges:true",
+                           "--log-opt", "max-size=1m", "--log-opt", "max-file=2", image)[0]
+
+    # The relay for calls: a container and a network of its own, from there no way leads to the server. It only gets the secret.
+
+    @property
+    def relays(self):
+        return bool(self.settings.get("LICHAT_WEITERLEITUNG"))
+
+    def build_relay(self, version):
+        """Always anew, not from Docker's memory: with it come the corrections for the program inside. False: nothing has changed."""
+        good, source = self.computer.run("git", "-C", str(self.home / "quelle"), "archive", f"v{version}:deploy/weiterleitung")
+        return good and self.docker("build", "-q", "--pull", "--no-cache", "-t", f"{RELAY}:{version}", "-", stdin=source)[0]
+
+    def programs(self, image):
+        """Every package in there with its version."""
+        good, said = self.docker("run", "--rm", "--network", "none", "--entrypoint", "dpkg-query", image, "-W")
+        return said if good else None
+
+    def create_relay(self, image, secret):
+        put_file(self.home / "weiterleitung", f"LICHAT_WEITERLEITUNG_GEHEIMNIS={secret}\nLICHAT_WEITERLEITUNG_MBIT={self.settings.get('LICHAT_WEITERLEITUNG_MBIT') or RELAY_MBIT}\n".encode())
+        if not self.docker("network", "ls", "-q", "--filter", f"name=^{RELAY}$")[1].strip():
+            self.docker("network", "create", RELAY)
+        if self.exists(RELAY):
+            self.docker("rm", "-f", RELAY)
+        if not self.docker("run", "-d", "--name", RELAY, "--restart", "unless-stopped", "--network", RELAY, "-p", f"{RELAY_PORT}:{RELAY_PORT}/udp", "-p", f"{RELAY_PORT}:{RELAY_PORT}/tcp",
+                           "--env-file", str(self.home / "weiterleitung"), "--read-only", "--tmpfs", "/tmp:size=1m,mode=1777", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+                           "--memory", "256m", "--pids-limit", "64", "--log-opt", "max-size=1m", "--log-opt", "max-file=2", image)[0]:
+            return False
+        return self.stays_up(RELAY) and relay_answers(socket.AF_INET, ("127.0.0.1", RELAY_PORT)) is True
+
+    def drop_relay(self):
+        if self.exists(RELAY):
+            self.docker("rm", "-f", RELAY)
+        self.docker("network", "rm", RELAY)
+        (self.home / "weiterleitung").unlink(missing_ok=True)
+        self.forget_images(RELAY)
+
+    def forget_images(self, name, *keep):
+        for image in self.docker("image", "ls", "--format", "{{.Repository}}:{{.Tag}}", name)[1].decode().split():
+            if image not in keep:
+                self.docker("image", "rm", image)
+
+    def stop(self):
+        self.docker("stop", SERVER)
+
+    def start(self):
+        if not self.docker("start", SERVER)[0]:
+            self.create(self.settings["LICHAT_FASSUNG"])
+        for name in (HTTPS, RELAY):
+            if self.exists(name):
+                self.docker("start", name)
+
+    def answers(self):
+        until = time.monotonic() + self.WAIT
+        while True:
+            try:
+                line = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
+                line.request("GET", "/v1/health")
+                if line.getresponse().status == 200:
+                    return True
+            except (OSError, http.client.HTTPException):
+                pass
+            if time.monotonic() > until:
+                self.computer.log("Der Server antwortet nicht:\n" + self.docker("logs", "--tail", "40", SERVER)[1].decode(errors="replace"))
+                return False
+            time.sleep(1)
+
+    def admin(self, *words):
+        return self.docker("exec", SERVER, "python3", "-m", "lichat_server.admin", *words, secret=True)
+
+    # versions: only published ones (tags like v1.0.59)
+
+    def newest(self):
+        git = ("git", "-C", str(self.home / "quelle"))
+        if not self.computer.run(*git, "fetch", "-q", "--tags", "origin")[0]:
+            raise Problem("Ich konnte nicht nach neuen Fassungen sehen. Prüf die Internetverbindung und versuch es später noch einmal.")
+        found = [v for v in map(number, self.computer.run(*git, "tag", "-l")[1].decode().split()) if v]
+        if not found:
+            raise Problem("Ich finde keine veröffentlichte Fassung. Versuch es später noch einmal.")
+        return ".".join(map(str, max(found)))
+
+    def use_source(self, version):
+        """The command itself belongs to the version too."""
+        self.computer.run("git", "-C", str(self.home / "quelle"), "checkout", "-q", "--force", f"v{version}")
+
+
+def number(tag):
+    return tuple(map(int, tag[1:].split("."))) if re.fullmatch(r"v\d+\.\d+\.\d+", tag) else None
+
+
+@dataclasses.dataclass
+class Facts:
+    address: str = ""
+    version: str = ""
+    state: str = "laeuft"
+    reached: bool = True               # under its address, from this computer
+    certificate_days: int | None = None
+    free: int = 0
+    kept_free: int = 0                 # below that much the server takes no large attachments
+    looked: datetime.date | None = None          # for corrections
+    calls: bool = False                # the relay is switched on
+    relay: str = "laeuft"
+    relay_reached: bool = True
+    backup: datetime.datetime | None = None
+    now: datetime.datetime | None = None
+
+
+def day(when, now):
+    days = (now.date() - when.date()).days
+    return ("heute" if days == 0 else "gestern" if days == 1 else f"am {when:%d.%m.%Y}") + f", {when.hour}:{when:%M} Uhr"
+
+
+def report(facts):
+    """(all well?, lines): the most important thing first, with what to do about it."""
+    wrong = []
+    if facts.state == "aus":
+        wrong.append(("Dein LiChat-Server läuft nicht.", "Starte ihn mit: sudo lichat-server starten"))
+    elif facts.state == "neustart":
+        wrong.append(("Dein LiChat-Server startet, geht aber gleich wieder aus.", "Hol die vorige Fassung zurück: sudo lichat-server aktualisieren --zurueck"))
+    elif not facts.reached:
+        wrong.append(("Dein Server läuft, aber von hier aus erreiche ich ihn unter seiner Adresse nicht.",
+                      f"Öffne auf dem Handy ohne WLAN: https://{facts.address}/v1/health\nErscheint dort „ok“, ist alles gut, und nur dein Router lässt den Weg von innen nicht zu.\n"
+                      "Erscheint nichts: Prüf die Adresse bei deinem Anbieter und die Freigabe von 80 und 443 im Router."))
+    if facts.certificate_days is not None and facts.certificate_days < 14:
+        wrong.append((f"Das Zertifikat gilt nur noch {facts.certificate_days} {'Tag' if facts.certificate_days == 1 else 'Tage'} und hat sich nicht erneuert." if facts.certificate_days > 0 else "Das Zertifikat ist abgelaufen.",
+                      "Prüf, ob 80 und 443 im Router noch freigegeben sind."))
+    if facts.free < LITTLE_GB * 1e9:
+        wrong.append((f"Es ist fast kein Platz mehr frei ({facts.free / 1e6:.0f} MB).", "Mach Platz auf der Platte."))
+    elif facts.free < facts.kept_free:
+        wrong.append((f"Große Anhänge nimmt dein Server gerade nicht an, es sind nur noch {facts.free / 1e9:.0f} GB frei.", "Nachrichten und Fotos gehen weiter. Mach Platz auf der Platte."))
+    if facts.calls and facts.relay != "laeuft":
+        wrong.append(("Anrufe unterwegs klappen gerade oft nicht: Die Weiterleitung dafür läuft nicht.", "Schalte sie neu ein: sudo lichat-server anrufe an"))
+    elif facts.calls and not facts.relay_reached:
+        wrong.append(("Anrufe unterwegs klappen oft nicht: Die Weiterleitung ist von außen nicht zu erreichen.", ROUTER_CALLS))
+    if facts.backup is None:
+        wrong.append(("Es gibt noch keine Sicherung.", "Starte eine: sudo lichat-server sichern"))
+    elif facts.now - facts.backup > datetime.timedelta(days=2):
+        wrong.append((f"Die letzte Sicherung ist {(facts.now - facts.backup).days} Tage alt.", "Starte eine: sudo lichat-server sichern"))
+    if facts.looked and (days := (facts.now.date() - facts.looked).days) > LOOK_AGAIN_DAYS:
+        wrong.append((f"Seit {days} Tagen hast du nicht nach neuen Fassungen und Sicherheitskorrekturen gesehen.", "Starte: sudo lichat-server aktualisieren"))
+    lines = [line for what, now_do in wrong for line in (what, *("  " + part for part in now_do.split("\n")), "")] or ["Dein LiChat-Server läuft. Alles in Ordnung.", ""]
+    table = [("Adresse", f"https://{facts.address}" if facts.address else "noch keine"), ("Platz", f"{facts.free / 1e9:.0f} GB frei"),
+             ("Sicherung", day(facts.backup, facts.now) if facts.backup else "keine")]
+    table.insert(1, ("Anrufe", "auch unterwegs" if facts.calls else "ohne Hilfe des Servers, unterwegs klappen sie oft nicht"))
+    if facts.version:
+        table.insert(1, ("Fassung", facts.version))
+    if facts.certificate_days is not None and facts.certificate_days >= 14:
+        table.insert(-2, ("Zertifikat", f"gültig, erneuert sich von selbst (noch {facts.certificate_days} Tage)"))
+    return not wrong, lines + [f"  {name:<12}{value}" for name, value in table]
+
+
+class Straight(http.client.HTTPSConnection):
+    """To the web server on this very computer, under its public name: many routers do not let the way round through."""
+    def connect(self):
+        self.sock = self._context.wrap_socket(socket.create_connection(("127.0.0.1", self.port), self.timeout), server_hostname=self.host)
+
+
+def reach(name, kind=http.client.HTTPSConnection, port=443, context=None):
+    """(answers under its address?, days the certificate is still good)."""
+    try:
+        line = kind(name, port, timeout=10, context=context or ssl.create_default_context())
+        line.connect()
+        until = ssl.cert_time_to_seconds(line.sock.getpeercert()["notAfter"])
+        line.request("GET", "/v1/health")
+        return line.getresponse().status == 200, max(1, int((until - time.time()) // 86400))          # 0 is: over
+    except ssl.SSLCertVerificationError as error:
+        return False, 0 if error.verify_code == 10 else None          # 10: over
+    except (OSError, http.client.HTTPException, KeyError):
+        return False, None
+
+
+# ------------------------------------------------------------------------------------------------ the commands
+
+ROUTER_CALLS = f"Gib im Router auch {RELAY_PORT} frei, UDP und TCP, auf diesen Rechner. Hat deine Adresse auch IPv6, dann dafür ebenso."
+
+
+def relay_reached(name, port=RELAY_PORT):
+    """Asked over UDP and TCP at every address behind its public name, as a phone would: one that takes the IPv6 address must get through
+    as well. Says nothing where the router does not let the way round through."""
+    try:
+        found = {(family, place) for family, _t, _p, _c, place in socket.getaddrinfo(name, port, type=socket.SOCK_STREAM)}
+    except OSError:
+        return False
+    answers = [relay_answers(family, place) for family, place in found]
+    return True in answers and False not in answers
+
+
+def relay_answers(family, place):
+    """None: this computer has no way to such addresses, so it cannot tell."""
+    asked = struct.pack("!HHI", 1, 0, 0x2112A442) + secrets.token_bytes(12)          # STUN: „which address do you see?“
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as line:
+            line.settimeout(5)
+            line.connect(place)
+        with socket.socket(family, socket.SOCK_DGRAM) as line:
+            line.settimeout(2)
+            line.connect(place)
+            for _ in range(3):
+                line.send(asked)
+                try:
+                    said = line.recv(2048)
+                except TimeoutError:
+                    continue
+                if said[:2] == b"\x01\x01" and said[8:20] == asked[8:20]:
+                    return True
+    except OSError as error:
+        return None if error.errno in (errno.ENETUNREACH, errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL) else False
+    return False
+
+
+def tick(text):
+    print(f"  ✓ {text}")
+
+
+def ask(question, answers=("j", "n"), usual=None):
+    """[usual]: what Enter means. No terminal: nothing is agreed to."""
+    while True:
+        try:
+            said = input(question + " ").strip().lower()[:1]
+        except EOFError:
+            print()
+            return "n"
+        if said in answers or not said and usual:
+            return said or usual
+
+
+def size(path):
+    count = path.stat().st_size
+    return f"{count / 1e6:.1f} MB".replace(".", ",") if count >= 1e5 else f"{max(1, count // 1000)} KB"
+
+
+def show_checks(checks):
+    for check in checks:
+        print(f"  {'✓' if check.good else '✗'} {check.line}")
+    for check in checks:
+        if check.help:
+            print(f"\n{check.line}:\n  {check.help}")
+
+
+def do_check(name):
+    print("Ich prüfe, ob alles bereit ist. Dabei ändere ich nichts.")
+    checks = ready_for(address(name))
+    show_checks(checks)
+    return 0 if all(c.good for c in checks) else 1
+
+
+def do_backup(backups, to=None):
+    done = backups.make()
+    tick(f"Gesichert: {done.when:%d.%m.%Y}, {done.when.hour}:{done.when:%M} Uhr ({size(done.folder / 'lichat.db')})")
+    if to is None:
+        print("\nDie Sicherung liegt auf derselben Platte wie dein Server. Geht die kaputt, ist beides weg.\n"
+              "Steck einen USB-Stick an und starte: sudo lichat-server sichern --nach /media/…")
+        return 0
+    folder = Path(to)
+    if not folder.is_dir():
+        raise Problem(f"Den Ordner {folder} gibt es nicht. Ist der Stick angesteckt?")
+    print("\nDie Datei wird mit einem Kennwort verschlossen. Schreib es auf: Ohne das Kennwort kommt niemand mehr an die Sicherung, auch du nicht.")
+    password = getpass.getpass("Kennwort (mindestens 10 Zeichen): ")
+    if len(password) < 10:
+        raise Problem("Das Kennwort ist zu kurz. Starte noch einmal und nimm mindestens 10 Zeichen, zum Beispiel vier Wörter.")
+    if getpass.getpass("Noch einmal: ") != password:
+        raise Problem("Die beiden Kennwörter sind verschieden. Starte noch einmal.")
+    file = folder / f"lichat-sicherung-{done.when:%Y-%m-%d}"
+    put_file(file, pack(done, password))
+    tick(f"Verschlossen gespeichert: {file}")
+    return 0
+
+
+AFTERWARDS = """Sag deinen Leuten bitte Bescheid:
+  • In der App unter „Meine Geräte“ nachsehen: Ist ein entferntes wieder da, zum Beispiel ein verlorenes Handy, sofort noch einmal entfernen.
+  • Fehlt dort ein Gerät, neu koppeln.
+  • Kommen in einer Gruppe nicht mehr alle Nachrichten bei allen an, die Gruppe neu anlegen."""
+
+
+def do_restore(backups, runtime):
+    found = backups.all()
+    if not found:
+        raise Problem("Es gibt noch keine Sicherung.")
+    now = datetime.datetime.fromtimestamp(backups.clock())
+    print("Welche Sicherung?")
+    for number, backup in enumerate(found, 1):
+        print(f"  {number}  {day(backup.when, now)}" + ("  (vor einer Änderung, mit wartenden Nachrichten)" if backup.whole else ""))
+    try:
+        said = input("Nummer: ").strip()
+    except EOFError:
+        said = ""
+    if not said.isdigit() or not 1 <= int(said) <= len(found):
+        print("Nichts geändert.")
+        return 1
+    chosen = found[int(said) - 1]
+    print(f"\nDein Server wird auf den Stand von {day(chosen.when, now)} zurückgesetzt.\n"
+          "  • Wer sich danach angemeldet oder ein Gerät hinzugefügt hat, muss das noch einmal tun.\n"
+          "  • Was danach entfernt wurde, zum Beispiel ein verlorenes Handy, bleibt entfernt.\n"
+          "  • Nachrichten, die noch nicht abgeholt sind, gehen verloren und müssen noch einmal gesendet werden.\n"
+          "Der jetzige Stand bleibt einen Tag lang gesichert.")
+    if ask("Weiter? [j/N]", usual="n") != "j":
+        print("Nichts geändert.")
+        return 1
+    gone = backups.restore(chosen, runtime)
+    tick(f"Zurückgesetzt auf {day(chosen.when, now)}")
+    tick("Geprüft: läuft, alle Konten und Geräte der Sicherung sind da" + (", außer den seitdem entfernten" if gone else ""))
+    print("\n" + AFTERWARDS)
+    return 0
+
+
+def kept_free(total, percent):
+    """As in the server (stuecke.py)."""
+    percent = percent.strip().rstrip("%").strip()
+    return total * (int(percent) if percent.isdigit() else 10) // 100
+
+
+def do_status(backups, runtime, short=False):
+    name = (small_file(backups.data / "adresse") or b"").decode().strip()
+    facts = Facts(address=name, version=runtime.settings.get("LICHAT_FASSUNG", ""), state=runtime.state(), free=shutil.disk_usage(nearest(backups.data)).free, now=datetime.datetime.fromtimestamp(backups.clock()))
+    facts.kept_free = kept_free(shutil.disk_usage(nearest(backups.data)).total, runtime.settings.get("LICHAT_PLATTE_FREI", ""))
+    try:
+        facts.looked = datetime.date.fromisoformat(runtime.settings.get("LICHAT_NACHGESEHEN", ""))
+    except ValueError:
+        pass
+    facts.calls = bool(runtime.settings.get("LICHAT_WEITERLEITUNG"))
+    if facts.calls:
+        facts.relay = runtime.state(RELAY)
+    facts.backup = next((b.when for b in backups.all() if not b.whole), None)
+    if name and facts.state == "laeuft":
+        facts.reached, facts.certificate_days = reach(name)
+        if facts.calls and facts.reached and facts.relay == "laeuft":         # not reached at all: then this says nothing about the relay
+            facts.relay_reached = relay_reached(name)
+        if facts.certificate_days is None:
+            facts.certificate_days = reach(name, Straight)[1]
+    good, lines = report(facts)
+    print(("ok" if good else lines[0]) if short else "\n".join(lines))
+    return 0 if good else 1
+
+
+# ------------------------------------------------------------------------------------------------ setting up
+
+UNIT = """[Unit]
+Description=LiChat: Sicherung und Aufräumen
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lichat-server taeglich
+"""
+TIMER = """[Unit]
+Description=LiChat: Sicherung und Aufräumen
+[Timer]
+OnCalendar=*-*-* *:00:30
+Persistent=true
+[Install]
+WantedBy=timers.target
+"""
+CERTIFICATE_WAIT = 120
+
+
+def ask_address():
+    print("Willkommen! Hier entsteht dein eigener LiChat-Server.\n\nUnter welcher Adresse soll er im Internet erreichbar sein?\n"
+          "Zum Beispiel chat.example.org. Du brauchst sie vorher, die Anleitung zeigt, wie du eine bekommst.")
+    while True:
+        try:
+            name = address(input("Adresse: "))
+        except EOFError:
+            raise Problem("Ohne Adresse geht es nicht weiter. Starte den Befehl direkt im Terminal.") from None
+        except Problem as problem:
+            print(f"  ✗ {problem}")
+            continue
+        print(f"\nDeine Leute heißen dann zum Beispiel erika@{name}.\nDas lässt sich später nicht mehr ändern, weil die Adresse in allen Gesprächen steht.")
+        if ask("Passt das so? [J/n]", usual="j") == "j":
+            return name
+
+
+def read_closed(file, computer):
+    """What is in a closed backup, for a new computer."""
+    try:
+        blob = Path(file).read_bytes()
+    except OSError:
+        raise Problem(f"Ich kann die Datei {file} nicht lesen. Ist der Stick angesteckt?") from None
+    if importlib.util.find_spec("cryptography") is None:
+        if ask("Zum Öffnen der Sicherung fehlt ein Baustein (python3-cryptography). Installieren? [J/n]", usual="j") != "j":
+            raise Problem("Ohne den Baustein kann ich die Sicherung nicht öffnen.")
+        install(computer, "python3-cryptography")
+    inside = unpack(blob, getpass.getpass("Kennwort der Sicherung: "))
+    if "lichat.db" not in inside or "adresse" not in inside:
+        raise Problem("In dieser Sicherung fehlen Daten. Nimm eine andere.")
+    return inside
+
+
+def install(computer, *packages):
+    computer.run("apt-get", "update", "-q")
+    if not computer.run("apt-get", "install", "-y", "-q", *packages)[0]:
+        raise Problem("Das Installieren hat nicht geklappt. Prüf die Internetverbindung und starte noch einmal. Genaueres steht in /var/log/lichat-server.log")
+
+
+def put_in_place(inside, home, name):
+    """The files of a closed backup, before the first start. Its settings only where they are ours."""
+    for part in ("lichat.db", "adresse", *KEYS):
+        if part in inside:
+            put_file(home / "daten" / part, inside[part])
+    sound(home / "daten" / "lichat.db")
+    kept = dict(line.split("=", 1) for line in inside.get("einstellungen", b"").decode().splitlines() if re.fullmatch(r"LICHAT_((VERBUND|FEDIVERSE)(_SERVER|_GESPERRT)?|ANHANG_GROESSE|ANHANG_JE_GERAET|PLATTE_FREI|WEITERLEITUNG_MBIT)=[^\r\n]*", line))
+    return {**kept, "LICHAT_ADRESSE": name}
+
+
+def ask_calls():
+    """Whether the server helps with calls. None: not possible now, so not decided either."""
+    if not relay_port_free():
+        print(f"\nAnrufe: Den Anschluss {RELAY_PORT} benutzt schon ein anderes Programm. Dein Server kann bei Anrufen unterwegs deshalb nicht helfen, alles andere geht.\n"
+              "Ist er später frei: sudo lichat-server anrufe an")
+        return None
+    print(f"""
+Anrufe: Im selben WLAN sprechen die Geräte direkt miteinander. Unterwegs klappt das oft nur, wenn dein Server den Ton weitergibt.
+Mithören kann er nicht. Er sieht aber, von welchen Internetadressen wann und wie lange gesprochen wird, und zeichnet das nicht auf.
+Dafür gibst du im Router neben 80 und 443 auch {RELAY_PORT} frei.""")
+    return ask("Soll dein Server bei Anrufen helfen? [J/n]", usual="j") == "j"
+
+
+def relay_on(runtime, name):
+    """Builds and starts it; → the settings the server needs, or None. With a new secret each time: the apps get theirs from the server for every call."""
+    secret = secrets.token_hex(32)
+    version = runtime.settings["LICHAT_FASSUNG"]
+    if not runtime.build_relay(version):
+        return None
+    if not runtime.create_relay(f"{RELAY}:{version}", secret):
+        runtime.drop_relay()
+        return None
+    return {"LICHAT_WEITERLEITUNG": f"{name}:{RELAY_PORT}", "LICHAT_WEITERLEITUNG_GEHEIMNIS": secret}
+
+
+def show_calls(name):
+    if relay_reached(name):
+        tick("Anrufe klappen auch unterwegs")
+    else:
+        print(f"  • Für Anrufe unterwegs: {ROUTER_CALLS}\n    Hast du das schon getan, ruf zur Probe jemanden an, ein Handy dabei ohne WLAN.")
+
+
+def show_https_help(name, computer, calls=False):
+    here = local_address()
+    print(f"""  ✗ Dein Server ist von außen noch nicht zu erreichen.
+
+LiChat läuft schon, es fehlt nur der Weg dorthin. Meist liegt es am Router:
+  1. Öffne die Einstellungen deines Routers, zum Beispiel http://fritz.box
+  2. Such nach „Portfreigabe“ oder „Portweiterleitung“
+  3. Leite 80 und 443 (TCP) auf diesen Rechner weiter{": " + here if here else ""}""" + (f"\n  4. Für Anrufe unterwegs ebenso {RELAY_PORT} (UDP und TCP)" if calls else ""))
+    if "ENABLED=yes" in read(computer.root / "etc/ufw/ufw.conf"):
+        print("Auf diesem Rechner ist außerdem eine Firewall an. Öffne sie für LiChat mit: sudo ufw allow 80,443/tcp")
+    print(f"""Danach: sudo lichat-server einrichten
+
+Hilft das nicht, hat dein Anschluss vielleicht keine eigene IPv4-Adresse. Frag deinen
+Internetanbieter nach „einer öffentlichen IPv4-Adresse“.""")
+
+
+def local_address():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))              # sends nothing, only asks which way it would go
+            return s.getsockname()[0]
+    except OSError:
+        return ""
+
+
+def do_setup(home, runtime, computer, folder=None, closed=None):
+    # The address is written last: with it, an interrupted setup goes on where it was.
+    begun = runtime.settings.get("LICHAT_ADRESSE")
+    if not begun and computer.has("docker") and runtime.exists():
+        raise Problem("Auf diesem Rechner läuft schon ein LiChat-Server, den dieser Befehl nicht eingerichtet hat. Ich ändere nichts daran.")
+    if begun and closed:
+        raise Problem("Hier ist schon ein Server eingerichtet. Eine Sicherung holst du zurück mit: sudo lichat-server zurueckspielen")
+    inside = read_closed(closed, computer) if closed else None
+    if begun:
+        name = begun
+    elif inside:
+        name = address(inside["adresse"].decode())
+        print(f"Das ist die Sicherung von {name}.")
+    else:
+        name = ask_address()
+    if folder and home.exists():
+        raise Problem(f"{home} gibt es schon. Lass „--ordner“ weg, oder benenne den Ordner vorher um.")
+    if not begun and (home / "daten" / "lichat.db").exists():
+        raise Problem(f"In {home / 'daten'} liegen schon Daten eines LiChat-Servers. Ich ändere nichts daran.")
+
+    print("\nIch prüfe, ob alles bereit ist. Dabei ändere ich nichts.")
+    checks = ready_for(name, folder or home, ours=begun is not None and computer.has("docker") and runtime.exists(HTTPS))
+    show_checks(checks)
+    other_web = any(c.ports for c in checks if not c.good)
+    if any(not c.good and not c.ports for c in checks):
+        return 1
+    calls = None
+    if inside and (found := re.search(rb"^LICHAT_WEITERLEITUNG=(.*)$", inside.get("einstellungen", b""), re.M)):
+        calls = bool(found[1].strip()) and (relay_port_free() or ask_calls())           # decided on the old computer
+    elif "LICHAT_WEITERLEITUNG" not in runtime.settings:
+        calls = ask_calls()
+    if not begun:
+        print("\nAlles bereit. Ich richte jetzt ein:")
+        if not computer.has("docker"):
+            print("  • Docker installieren (darin läuft LiChat getrennt vom Rest deines Rechners)")
+        print(f"  • LiChat nach {folder or home}\n  • eine Sicherung jeden Tag um 3 Uhr" + ("\n  • die Hilfe bei Anrufen" if calls else ""))
+        if ask("Weiter? [J/n]", usual="j") != "j":
+            print("Nichts geändert.")
+            return 1
+    print()
+    if not computer.has("docker"):
+        install(computer, "docker.io", "python3-cryptography")
+        tick("Docker ist installiert")
+
+    if folder:
+        Path(folder).mkdir(mode=0o755, parents=True, exist_ok=True)
+        home.parent.mkdir(parents=True, exist_ok=True)
+        home.symlink_to(Path(folder).resolve())
+    for part, mode in (("", 0o755), ("daten", 0o700), ("https", 0o700)):
+        (home / part).mkdir(mode=mode, parents=True, exist_ok=True)
+    if not (home / "quelle" / ".git").exists():
+        shutil.rmtree(home / "quelle", ignore_errors=True)       # ours, a download that broke off
+        if not computer.run("git", "clone", "-q", REPO, str(home / "quelle"))[0]:
+            raise Problem("LiChat ließ sich nicht herunterladen. Prüf die Internetverbindung und starte noch einmal.")
+    version = runtime.settings.get("LICHAT_FASSUNG") or runtime.newest()
+    runtime.use_source(version)
+    extra = put_in_place(inside, home, name) if inside else {"LICHAT_ADRESSE": name}
+    if os.geteuid() == 0:
+        for path in (home / "daten", *(home / "daten").iterdir()):
+            os.chown(path, 1000, 1000, follow_symlinks=False)          # the user in deploy/Dockerfile
+    print("  … LiChat wird gebaut, das dauert ein paar Minuten")
+    if not runtime.build(version):
+        raise Problem("LiChat ließ sich nicht bauen. Starte noch einmal. Genaueres steht in /var/log/lichat-server.log")
+    if not begun:
+        runtime.set(**extra, LICHAT_OEFFENTLICH=f"https://{name}", LICHAT_FASSUNG=version, LICHAT_NACHGESEHEN=f"{datetime.datetime.now():%Y-%m-%d}")
+    if calls is False:
+        runtime.set(LICHAT_WEITERLEITUNG="")
+    elif calls or runtime.relays and runtime.state(RELAY) != "laeuft":
+        relay = relay_on(runtime, name)
+        if relay:
+            runtime.set(**relay)
+            tick("Die Hilfe bei Anrufen läuft")
+        else:
+            runtime.set(LICHAT_WEITERLEITUNG="")
+            print("  ✗ Die Hilfe bei Anrufen ließ sich nicht starten. Alles andere geht weiter. Versuch es später noch einmal: sudo lichat-server anrufe an")
+    if not runtime.create(version) or not runtime.answers():
+        raise Problem("LiChat startet nicht. Starte noch einmal. Genaueres steht in /var/log/lichat-server.log")
+    tick("LiChat läuft")
+    if inside:
+        people, devices = census(home / "daten" / "lichat.db")
+        tick(f"Die Sicherung ist zurück: {people} Konten, {devices} Geräte")
+
+    for file, text in (("lichat-server.service", UNIT), ("lichat-server.timer", TIMER)):
+        path = computer.root / "etc/systemd/system" / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    command = computer.root / "usr/local/sbin/lichat-server"
+    command.parent.mkdir(parents=True, exist_ok=True)
+    if not os.path.lexists(command):
+        command.symlink_to(home / "quelle" / "lichat-server")
+    if computer.run("systemctl", "daemon-reload")[0] and computer.run("systemctl", "enable", "--now", "lichat-server.timer")[0]:
+        tick("Gesichert wird jeden Tag um 3 Uhr")
+    else:
+        print("  ✗ Die tägliche Sicherung ließ sich nicht einschalten. Sichere bis dahin von Hand: sudo lichat-server sichern")
+
+    if other_web:
+        if not reach(name, Straight)[0]:
+            write_nginx(home, name)
+            return 1
+    else:
+        shutil.copyfile(home / "quelle/deploy/einfach/Caddyfile", home / "Caddyfile")
+        runtime.docker("pull", "-q", CADDY)
+        if not runtime.create_https() or not runtime.stays_up(HTTPS):
+            raise Problem("Das Programm für die sichere Verbindung (Caddy) startet nicht. Starte noch einmal. Genaueres steht in /var/log/lichat-server.log")
+        # Let's Encrypt gives a certificate only after reaching us from outside: having it proves the way in is open.
+        until = time.monotonic() + CERTIFICATE_WAIT
+        while not reach(name, Straight)[0]:
+            if time.monotonic() > until:
+                show_https_help(name, computer, runtime.relays)
+                return 1
+            time.sleep(3)
+    tick(f"Zertifikat für {name} ist da")
+    tick(f"Erreichbar unter https://{name}")
+    if runtime.relays:
+        show_calls(name)
+    print("\nFertig! Dein LiChat-Server läuft.")
+    if inside:
+        print(f"Deine Leute können ohne neue Anmeldung weiterschreiben, sobald {name} auf diesen Anschluss zeigt.\n" + AFTERWARDS)
+    else:
+        invite(runtime, operator=True)
+    print("\nGut zu wissen:\n  sudo lichat-server status         Läuft alles?\n  sudo lichat-server einladen       Jemanden einladen\n"
+          "  sudo lichat-server aktualisieren  Neue Fassung holen")
+    return 0
+
+
+def write_nginx(home, name):
+    text = (home / "quelle/deploy/nginx-lichat.conf").read_text().replace("DEINE-DOMAIN", name)
+    file = home / "nginx-lichat.conf"
+    file.write_text(f"""# So übernimmst du diese Einstellung in nginx:
+#   sudo apt install certbot python3-certbot-nginx
+#   sudo ln -s {file} /etc/nginx/sites-enabled/lichat.conf
+#   sudo nginx -t && sudo systemctl reload nginx
+#   sudo certbot --nginx -d {name}
+""" + text)
+    print(f"""
+Auf diesem Rechner läuft schon ein Webserver. Ich ändere daran nichts.
+Die passende Einstellung für LiChat liegt hier, gemacht für nginx:
+  {file}
+Darin stehen oben die vier Befehle, mit denen du sie übernimmst. Danach: sudo lichat-server einrichten""")
+
+
+def draw_qr(home, text):
+    """Black on white whatever colours the terminal has, two rows in one line."""
+    sys.path.insert(0, str(home / "quelle/server/lichat_server"))
+    try:
+        from qrcodegen import QrCode
+    except ImportError:
+        return
+    finally:
+        sys.path.pop(0)
+    code, edge = QrCode.encode_text(text, QrCode.Ecc.MEDIUM), 3
+    for y in range(-edge, code.get_size() + edge, 2):
+        line = "".join(" ▀▄█"[code.get_module(x, y) + 2 * code.get_module(x, y + 1)] for x in range(-edge, code.get_size() + edge))
+        print(f"    \033[30;107m{line}\033[0m")
+
+
+def invite(runtime, operator=False):
+    good, said = runtime.admin("betreiber-einladung" if operator else "invite")
+    code = said.decode().split()[0] if good and said.split() else ""
+    if not re.fullmatch(r"[A-Z0-9-]{8,40}", code):
+        raise Problem("Ich konnte keine Einladung machen. Läuft der Server? sudo lichat-server status")
+    link = f"{runtime.settings['LICHAT_OEFFENTLICH']}/e/{code}"
+    if operator:
+        print("\nScanne diesen Code mit LiChat auf deinem Handy, gib deinen Namen ein, und du bist dabei:\n")
+    else:
+        print("Schick diesen Link oder zeig den Code. Er gilt einmal und 14 Tage:\n")
+    draw_qr(runtime.home, link)
+    if operator:
+        print(f"\nAm Rechner: Kopiere diesen Link und füge ihn in LiChat ein:\n    {link}\n\nDer Code gilt einmal und 24 Stunden. Du wirst damit Betreiber dieses Servers.\n"
+              "Einen neuen bekommst du mit: sudo lichat-server einladen --betreiber")
+    else:
+        print(f"\n    {link}")
+
+
+def change(runtime, **settings):
+    """The server anew with other settings – or with those of before."""
+    before = {name: runtime.settings.get(name, "") for name in settings}
+    runtime.set(**settings)
+    if not runtime.create(runtime.settings["LICHAT_FASSUNG"]) or not runtime.answers():
+        runtime.set(**before)
+        runtime.create(runtime.settings["LICHAT_FASSUNG"])
+        raise Problem("Das hat nicht geklappt, es bleibt wie vorher." if runtime.answers() else "Der Server startet nicht mehr. Sieh nach mit: sudo lichat-server status")
+
+
+def share_of(upload):
+    """Half of what the line sends, so that everything else goes on – but always enough for one call."""
+    if not re.fullmatch(r"\d{1,5}([.,]\d+)?", upload):
+        raise Problem(f"„{upload}“ ist keine Geschwindigkeit. Gib sie in MBit/s an, zum Beispiel: sudo lichat-server anrufe an --hochladen 10")
+    return max(4, min(1000, int(float(upload.replace(",", ".")) / 2)))
+
+
+def do_calls(runtime, on, upload=None):
+    name = runtime.settings["LICHAT_ADRESSE"]
+    share = share_of(upload) if upload else None
+    if not on:
+        change(runtime, LICHAT_WEITERLEITUNG="", LICHAT_WEITERLEITUNG_GEHEIMNIS="")
+        runtime.drop_relay()
+        print(f"Ausgeschaltet. Anrufe gehen weiter, wenn die Geräte sich direkt erreichen. Die Freigabe von {RELAY_PORT} im Router kannst du entfernen.")
+        return 0
+    if not runtime.exists(RELAY) and not ask_calls():
+        print("Nichts geändert.")
+        return 1
+    before = runtime.settings.get("LICHAT_WEITERLEITUNG_MBIT", "")
+    if share:
+        runtime.set(LICHAT_WEITERLEITUNG_MBIT=share)
+    print("  … Das dauert ein bis zwei Minuten")
+    relay = relay_on(runtime, name)
+    if not relay:
+        runtime.set(LICHAT_WEITERLEITUNG_MBIT=before)
+        if runtime.state(RELAY) == "laeuft":
+            raise Problem("Das hat nicht geklappt, es bleibt wie vorher. Prüf die Internetverbindung.")
+        if runtime.relays:
+            change(runtime, LICHAT_WEITERLEITUNG="", LICHAT_WEITERLEITUNG_GEHEIMNIS="")
+        raise Problem("Die Hilfe bei Anrufen ließ sich nicht starten, dein Server läuft ohne sie weiter. Genaueres steht in /var/log/lichat-server.log")
+    try:
+        change(runtime, **relay)
+    except Problem:
+        runtime.drop_relay()
+        raise
+    tick("Die Hilfe bei Anrufen läuft" + (f" und nimmt sich höchstens {share} MBit/s" if share else ""))
+    if share and float(upload.replace(",", ".")) < 8:
+        print("    Das ist mehr als die Hälfte deines Anschlusses, weniger reicht für einen Anruf nicht. Dabei kann anderes langsamer werden.")
+    show_calls(name)
+    return 0
+
+
+def do_fediverse(runtime, on):
+    if on:
+        print("Damit können deine Leute mit Personen auf Mastodon und ähnlichen Diensten schreiben.\n\n"
+              "Wichtig: Diese Nachrichten sind unverschlüsselt. Dein Server und der andere Server können sie\n"
+              "lesen, du als Betreiber also auch. Sag das bitte allen, die deinen Server nutzen.")
+        if ask("Jede Person schaltet es in der App selbst ein. Einschalten? [j/N]", usual="n") != "j":
+            print("Nichts geändert.")
+            return 1
+    change(runtime, LICHAT_FEDIVERSE="alle" if on else "aus")
+    print("Eingeschaltet." if on else "Ausgeschaltet. Nachrichten an Personen dort kommen nicht mehr an, auch nicht in bestehenden Gesprächen.\n"
+          "Die Profile bleiben gespeichert. Wer seines ganz löschen will, muss das vorher in der App tun. Schalte dafür noch einmal ein.")
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ updating
+
+def switch(backups, runtime, version):
+    """To another version: only that it stands still, then runs with everybody still there. The data stay (older versions run on them)."""
+    runtime.stop()
+    before = census(backups.data / "lichat.db")
+    if not runtime.create(version) or not runtime.answers():
+        return False
+    return all(now >= then for now, then in zip(census(backups.data / "lichat.db"), before))
+
+
+def do_update(backups, runtime, back=False):
+    old = runtime.settings["LICHAT_FASSUNG"]
+    new = runtime.settings.get("LICHAT_VORHER", "") if back else runtime.newest()
+    if back:
+        if not new:
+            raise Problem("Es gibt keine vorige Fassung.")
+        print(f"Dein Server hat {old}. Die vorige Fassung ist {new}.")
+        if ask("Zurück zu ihr? Die Daten bleiben, wie sie sind. [J/n]", usual="j") != "j":
+            print("Nichts geändert.")
+            return 1
+    else:
+        if number(f"v{new}") <= number(f"v{old}"):
+            return renew_beneath(backups, runtime, old)
+        print(f"Es gibt eine neue Fassung: {new} (du hast {old}).\nWas neu ist: https://github.com/veritasX1/LiChat/releases/tag/v{new}")
+        if ask("Jetzt aktualisieren? LiChat ist dabei kurz nicht erreichbar, wartende Nachrichten bleiben erhalten. [J/n]", usual="j") != "j":
+            print("Nichts geändert.")
+            return 1
+    print()
+    room_to_update(backups)
+    saved = backups.make(whole=True)
+    tick("Gesichert")
+    if not runtime.docker("image", "inspect", runtime.image(new))[0] and not runtime.build(new):
+        raise Problem(f"{new} ließ sich nicht holen. Dein Server läuft unverändert mit {old}. Versuch es später noch einmal.")
+    tick(f"{new} geholt")
+    if switch(backups, runtime, new):
+        runtime.set(LICHAT_FASSUNG=new, LICHAT_VORHER=old)
+        runtime.use_source(new)
+        runtime.forget_images(SERVER, runtime.image(new), runtime.image(old))
+        tick("Geprüft: läuft, alle Konten und Geräte sind da")
+        if not back:
+            renew_around(runtime, new)
+        print(f"\nFertig, dein Server hat jetzt {new}.")
+        if "LICHAT_WEITERLEITUNG" not in runtime.settings and (runtime.home / "quelle/deploy/weiterleitung").is_dir():
+            print("Neu: Dein Server kann helfen, wenn Anrufe unterwegs nicht zustande kommen. Einschalten: sudo lichat-server anrufe an")
+        return 0
+    print(f"  ✗ {new} startet nicht richtig.")
+    if switch(backups, runtime, old):
+        tick(f"Zurück auf {old}, dein Server läuft wieder")
+        tick("Geprüft: alle Konten und Geräte sind noch da")
+        print("\nDu musst nichts tun. Versuch es in ein paar Tagen noch einmal.\nWenn du uns helfen magst: Was schiefging, steht in /var/log/lichat-server.log")
+        return 1
+    print(f"  ✗ Auch {old} startet nicht mehr.\nHol den Stand von {saved.when.hour}:{saved.when:%M} Uhr zurück: sudo lichat-server zurueckspielen")
+    return 1
+
+
+def renew_relay(runtime, version):
+    """Built anew every time, taken only when something in it is different: changing it ends the calls going on. → went well?"""
+    old, secret = runtime.hold(RELAY), runtime.settings["LICHAT_WEITERLEITUNG_GEHEIMNIS"]
+    if not runtime.build_relay(version):
+        return False                       # „vorher“ stays: it may be the only name of what runs
+    new = f"{RELAY}:{version}"
+    if old and runtime.state(RELAY) == "laeuft" and same_relay(runtime, old, new):
+        runtime.docker("tag", old, new)          # what runs is the one with the name, the new one was only for comparing
+        runtime.let_go(old)
+        return True
+    if runtime.create_relay(new, secret):
+        runtime.forget_images(RELAY, new)
+        return True
+    if not old or not runtime.create_relay(old, secret):
+        print("  ✗ Die Hilfe bei Anrufen startet nicht mehr. Schalte sie neu ein: sudo lichat-server anrufe an")
+    return False
+
+
+def same_relay(runtime, old, new):
+    """The packages, and our own two files."""
+    look = lambda image: (runtime.programs(image), runtime.docker("run", "--rm", "--network", "none", "--entrypoint", "cat", image, "/weiter/start.sh", "/weiter/turnserver.conf"))
+    before, now = look(old), look(new)
+    return before[0] is not None and before == now
+
+
+def caddy_of(runtime, version):
+    """Which Caddy that version of LiChat wants – not the one this older program knows."""
+    good, text = runtime.computer.run("git", "-C", str(runtime.home / "quelle"), "show", f"v{version}:lichat-server")
+    found = re.search(r'^CADDY = "(caddy:[\w.-]+)"$', text.decode(errors="replace"), re.M) if good else None
+    return found[1] if found else CADDY
+
+
+def renew_https(runtime, version):
+    """Caddy with its corrections and the settings of that version. Does it not run with them, everything stays as it was. → went well?"""
+    image, file = caddy_of(runtime, version), runtime.home / "Caddyfile"
+    old, before = runtime.hold(HTTPS), file.read_bytes()
+    good, text = runtime.computer.run("git", "-C", str(runtime.home / "quelle"), "show", f"v{version}:deploy/einfach/Caddyfile")
+    if not runtime.docker("pull", "-q", image)[0]:
+        return False
+    text = text if good else before
+    if old and runtime.id_of(image) == runtime.runs(HTTPS) and text == before:
+        runtime.let_go(old)
+        return True
+    check = ("run", "--rm", "-i", "-e", f"LICHAT_DOMAIN={runtime.settings['LICHAT_ADRESSE']}", image, "caddy", "validate", "--adapter", "caddyfile", "--config", "-")
+    if not runtime.docker(*check, stdin=text)[0]:
+        return False
+    name = runtime.settings["LICHAT_ADRESSE"]
+    reached = reach(name, Straight)[0]
+    file.write_bytes(text)
+    if runtime.create_https(image) and runtime.stays_up(HTTPS) and https_runs(runtime, name, reached):
+        runtime.let_go(old)
+        return True
+    file.write_bytes(before)
+    if not old or not runtime.create_https(old) or not runtime.stays_up(HTTPS):
+        print("  ✗ Die sichere Verbindung (Caddy) startet nicht mehr. Starte: sudo lichat-server einrichten")
+    return False
+
+
+def https_runs(runtime, name, reached):
+    """[reached]: whether it was before – only then it has to be now."""
+    until = time.monotonic() + runtime.WAIT
+    while True:
+        time.sleep(2)
+        if runtime.state(HTTPS) == "laeuft" and (not reached or reach(name, Straight)[0]):
+            return True
+        if time.monotonic() > until:
+            return False
+
+
+def renew_around(runtime, version):
+    """What runs beside the server, after an update of it or for its own sake. → went all well?"""
+    good = True
+    if (runtime.home / "Caddyfile").exists():
+        good = renew_https(runtime, version)
+    if runtime.relays:
+        good = renew_relay(runtime, version) and good
+    if good:
+        runtime.set(LICHAT_NACHGESEHEN=f"{datetime.datetime.now():%Y-%m-%d}")
+    else:
+        print("  ✗ Einen Teil der Korrekturen konnte ich nicht holen, er läuft wie bisher weiter. Versuch es in ein paar Tagen noch einmal: sudo lichat-server aktualisieren")
+    return good
+
+
+def renew_beneath(backups, runtime, version):
+    """No newer LiChat, but Python, Caddy or the relay's system may have corrections: they come under the same name and nobody says so."""
+    print(f"Du hast schon die neueste Fassung ({version}). Ich sehe noch nach Korrekturen für die Programme, auf denen sie läuft.")
+    basis = runtime.basis(version)
+    if not basis:
+        raise Problem("Das hat nicht geklappt. Prüf die Internetverbindung und versuch es später noch einmal.")
+    if basis != runtime.stands_on(version):
+        if ask("Es gibt welche für den Server. Jetzt übernehmen? LiChat ist dabei kurz nicht erreichbar, wartende Nachrichten bleiben erhalten. [J/n]", usual="j") != "j":
+            print("Nichts geändert.")
+            return 1
+        room_to_update(backups)
+        backups.make(whole=True)
+        old = runtime.hold(SERVER)
+        if not runtime.build(version):
+            raise Problem("Die Korrekturen ließen sich nicht holen. Dein Server läuft unverändert weiter. Versuch es später noch einmal.")
+        if not switch(backups, runtime, version):
+            if old:
+                runtime.docker("tag", old, runtime.image(version))
+            if not switch(backups, runtime, version):
+                raise Problem("Der Server startet nicht mehr. Sieh nach mit: sudo lichat-server status")
+            raise Problem("Damit startet der Server nicht richtig. Ich habe den vorigen Stand zurückgeholt, dein Server läuft wieder.")
+        runtime.let_go(old)
+        tick("Server erneuert und geprüft: läuft, alle Konten und Geräte sind da")
+    if not renew_around(runtime, version):
+        return 1
+    tick("Alles ist auf dem neuesten Stand")
+    return 0
+
+
+def room_to_update(backups):
+    if shutil.disk_usage(backups.data).free < 2e9:
+        raise Problem("Zum Aktualisieren müssen 2 GB frei sein. Mach etwas Platz und starte noch einmal.")
+
+
+def main(argv, home=HOME, runtime=None, root=None, computer=None):
+    computer = computer or Computer()
+    backups, runtime = Backups(home), runtime or Runtime(home, computer)
+    try:
+        if argv[:1] == ["pruefen"] and len(argv) == 2:
+            return do_check(argv[1])
+        options = {argv[i]: argv[i + 1] for i in range(1, len(argv) - 1, 2)} if len(argv) % 2 else {}
+        setup = argv[:1] == ["einrichten"] and len(argv) % 2 and set(options) <= {"--ordner", "--aus"}
+        known = setup or argv in (["status"], ["status", "--kurz"], ["sichern"], ["zurueckspielen"], ["taeglich"], ["aktualisieren"], ["aktualisieren", "--zurueck"], ["einladen"],
+                                  ["einladen", "--betreiber"], ["fediverse", "an"], ["fediverse", "aus"], ["anrufe", "an"], ["anrufe", "aus"], ["starten"]) or argv[:2] == ["sichern", "--nach"] and len(argv) == 3 or argv[:3] == ["anrufe", "an", "--hochladen"] and len(argv) == 4
+        if not known:
+            print(__doc__)
+            return 0 if not argv else 2
+        if not (os.geteuid() == 0 if root is None else root):
+            raise Problem(f"Bitte mit „sudo“ davor starten: sudo {'LiChat/' if setup else ''}lichat-server {' '.join(argv)}")
+        if setup:
+            return do_setup(Path(home), runtime, computer, options.get("--ordner"), options.get("--aus"))
+        if not runtime.settings.get("LICHAT_ADRESSE"):
+            raise Problem("Hier ist noch kein Server eingerichtet. Starte: sudo LiChat/lichat-server einrichten")
+        if argv[0] == "aktualisieren":
+            return do_update(backups, runtime, len(argv) == 2)
+        if argv[0] == "einladen":
+            invite(runtime, len(argv) == 2)
+            return 0
+        if argv[0] == "fediverse":
+            return do_fediverse(runtime, argv[1] == "an")
+        if argv[0] == "anrufe":
+            return do_calls(runtime, argv[1] == "an", argv[3] if len(argv) == 4 else None)
+        if argv[0] == "starten":
+            runtime.start()
+            if not runtime.answers():
+                raise Problem("Der Server startet nicht. Hol die vorige Fassung zurück: sudo lichat-server aktualisieren --zurueck")
+            tick("LiChat läuft")
+            return 0
+        if argv[0] == "status":
+            return do_status(backups, runtime, len(argv) == 2)
+        if argv[0] == "sichern":
+            return do_backup(backups, argv[2] if len(argv) == 3 else None)
+        if argv[0] == "zurueckspielen":
+            return do_restore(backups, runtime)
+        backups.daily()
+        return 0
+    except Problem as problem:
+        print(f"  ✗ {problem}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nAbgebrochen.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

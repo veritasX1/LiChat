@@ -182,7 +182,7 @@ internal fun FediRequestRows(waiting: List<FediRequest>, busy: Boolean, onAnswer
 /** Behind the name of the conversation. */
 @Composable
 internal fun FediDetails(account: Account, cid: String, version: Int, onBack: () -> Unit, onMute: (Boolean) -> Unit, onBlock: (whom: String, on: Boolean, who: String) -> Unit,
-                         failed: String?, onFailedSeen: () -> Unit) {
+                         failed: String?, onFailedSeen: () -> Unit, onTone: (Boolean) -> Unit = {}, onArchive: (Boolean) -> Unit = {}) {
     val colors = palette()
     val chat = account.chat(cid)
     val (address, who) = chat.getString("adresse") to chat.getString("wer")
@@ -203,6 +203,10 @@ internal fun FediDetails(account: Account, cid: String, version: Int, onBack: ()
             }
             Section(null, modifier = Modifier.padding(bottom = 24.dp)) {
                 SwitchRow("Mitteilungen stummschalten", account.muted(cid), onMute)
+                Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+                ToneRow("Mitteilungston", io.github.veritasx1.lichat.Toene.said(androidx.compose.ui.platform.LocalContext.current, account.tone(cid), false)) { onTone(false) }
+                Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+                SwitchRow("Archivieren", account.archived(cid), onArchive)
                 if (account.fedi.ready) for (whom in listOf(address) + sortedSetOf(where.substringBefore(':'), address.substringAfter('@'))) {
                     Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
                     BasicText((if (whom == address) whom else "Alle von $whom") + if (whom in blocked) " nicht mehr blockieren" else " blockieren", style = style(17f, 400, colors.red),

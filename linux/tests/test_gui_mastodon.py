@@ -193,6 +193,18 @@ def main():
         until(lambda: win.last_notification is not None)
         settle(0.5)
         assert me.unread(trio), "gilt als gelesen, obwohl niemand hinsieht"
+    # The archive and the tone of a conversation there (c7726964): no notification from it, and it is out of the list
+    win.account.set_tone(trio, "vogel")
+    assert win.tone_for(trio) == "vogel" and win.many_in(trio)
+    win.account.set_tone(trio, None)
+    win.account.archive(trio, True)
+    assert win.account.archived(trio) and trio not in win.account.filtered("alle") and trio in win.account.filtered("archiviert")
+    win.last_notification = None
+    provider.write("22", ["1", "9"], "Und jetzt?", group, at=time.time() + 1)
+    until(lambda: me.chats[trio]["messages"][-1]["text"] == "Und jetzt?")
+    settle(0.3)
+    assert win.last_notification is None
+    win.account.archive(trio, False)
     win.present()
     win.is_active = lambda: True             # the invisible session gives a window shown again no focus
     win.seen_now()

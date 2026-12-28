@@ -206,7 +206,7 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
              onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onUnrestrict: () -> Unit,
              notifying: Boolean = true, onNotifications: () -> Unit = {}, onAction: (String, String) -> Unit = { _, _ -> },
              onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, failed: String? = null, onFailedSeen: () -> Unit = {},
-             onRequests: () -> Unit = {}, onStatus: (String) -> Unit = {}, onNewStatus: () -> Unit = {}, onHideStatus: (String) -> Unit = {},
+             onRequests: () -> Unit = {}, onJoining: () -> Unit = {}, onStatus: (String) -> Unit = {}, onNewStatus: () -> Unit = {}, onHideStatus: (String) -> Unit = {},
              masto: Masto? = null) {
     val colors = palette()
     var query by remember { mutableStateOf("") }
@@ -216,6 +216,7 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
     var shareMenu by remember { mutableStateOf(false) }      // long press on „Neue Nachricht“: my own contact (47363330)
     var rowMenu by remember { mutableStateOf<String?>(null) }
     var typingClock by remember { mutableStateOf(0L) }     // „schreibt …“ in the list ends 6 s after the last sign
+    androidx.activity.compose.BackHandler(filter == "archiviert") { filter = "alle" }
     val pinned = remember(version, filter) { if (filter == "alle") (account?.let { a -> synchronized(a.lock) { a.pinned() } }.orEmpty() + masto?.pinned().orEmpty()) else emptyList() }
     fun over(cid: String) = masto?.takeIf { isMastoId(cid) }
     fun titleOf(cid: String) = over(cid)?.title(cid) ?: account?.title(cid).orEmpty()
@@ -223,7 +224,7 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
     fun pictureOf(cid: String) = if (over(cid) != null || account == null) null else account.others(cid).let { others -> if (others.size == 1) account.picture(others[0]) else account.groupPicture(cid) }
     fun openLine(cid: String) = over(cid) != null || account?.fedi?.isFedi(cid) == true
     val all = remember(version, filter) {
-        val there = masto?.visible.orEmpty().filter { it !in pinned && (filter in setOf("alle", "bekannt") || filter == "ungelesen" && masto!!.unread(it) > 0) }
+        val there = masto?.visible.orEmpty().filter { it !in pinned && masto!!.archived(it) == (filter == "archiviert") && (filter in setOf("alle", "bekannt", "archiviert") || filter == "ungelesen" && masto.unread(it) > 0) }
             .map { cid -> masto!!.copied(cid).let { Triple(cid, it.lastOrNull(), it.size) } }
         if (account == null) there else synchronized(account.lock) {
             account.filtered(filter).filter { it !in pinned }.asSequence().map { cid ->   // without my devices' own group and the pinned
@@ -233,14 +234,23 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
             }.plus(there).sortedByDescending { it.second?.optLong("at") ?: 0 }.toList()
         }
     }
-    // Search: by name and in the texts, on the phone only (nothing is asked of the server).
-    val rows = if (query.isBlank()) all else all.filter { (cid, _, _) ->
+    val archive = remember(version) { (account?.let { a -> synchronized(a.lock) { a.filtered("archiviert") } }.orEmpty() + masto?.let { m -> m.visible.filter { m.archived(it) } }.orEmpty()) }
+    // Search: by name and in the texts, on the phone only (nothing is asked of the server). In „Alle“ it finds the pinned and the archived, too.
+    val rows = if (query.isBlank()) all else (all + (if (filter == "alle") pinned + archive else emptyList()).map { cid ->
+        val list = over(cid)?.copied(cid) ?: synchronized(account!!.lock) { messages(account.chat(cid)) }
+        Triple(cid, list.lastOrNull(), list.size)
+    }).sortedByDescending { it.second?.optLong("at") ?: 0 }.filter { (cid, _, _) ->
         val q = query.trim().lowercase()
         titleOf(cid).lowercase().contains(q) || (over(cid)?.copied(cid) ?: messages(account!!.chat(cid))).any { io.github.veritasx1.lichat.core.describe(it).lowercase().contains(q) }
     }
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.statusBars)) {
         Row(Modifier.fillMaxWidth().height(barHeight(44.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton("Einstellungen", colors.accent, onClick = onSettings)
+            // the archive is one step further in, as on the iPhone: the way back is where it always is
+            if (filter == "archiviert") Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { filter = "alle" }.padding(end = 8.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                GlyphIcon(Glyph.Back, colors.accent, 24.dp)
+                BasicText("Nachrichten", style = style(17f, 400, colors.accent))
+            } else TextButton("Einstellungen", colors.accent, onClick = onSettings)
             Spacer(Modifier.weight(1f))
             if (account != null) TextButton("Filter", colors.accent) { choosingFilter = true }
             IconButton(Glyph.Compose, "Neue Nachricht", colors.accent, onLongClick = { shareMenu = account != null }, onClick = onNew)
@@ -265,8 +275,10 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
                 if (problem != null) BasicText(problem, style = style(13f, 400, colors.red), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             if (account != null && filter == "alle" && query.isBlank() && account.status.shown) item { StatusRow(account, version, onStatus, onNewStatus, onHideStatus) }
-            val asking = if (filter == "alle" && query.isBlank()) (account?.let { it.requests.list.size + it.fedi.requests.size } ?: 0) + (masto?.requests?.size ?: 0) else 0
+            val asking = if (filter == "alle" && query.isBlank()) (account?.let { it.requests.list.size + it.links.joins.size + it.fedi.requests.size } ?: 0) + (masto?.requests?.size ?: 0) else 0
             if (asking > 0) item { RequestsRow(asking, onRequests) }
+            val joining = if (filter == "alle" && query.isBlank()) account?.links?.joining.orEmpty() else emptyList()
+            if (joining.isNotEmpty()) item { JoiningRow(joining, onJoining) }
             if (pinned.isNotEmpty() && query.isBlank()) item {
                 // Pinned as big round pictures, three in a row (206118bf).
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -292,8 +304,13 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
                     }
                 }
             }
-            if (rows.isEmpty() && pinned.isEmpty()) item {
-                BasicText("Noch keine Unterhaltungen", style = style(17f, 600, colors.secondary).copy(textAlign = TextAlign.Center),
+            if (filter == "alle" && query.isBlank() && archive.isNotEmpty()) item { ArchiveRow(archive.count { unreadOf(it) > 0 }) { filter = "archiviert" } }
+            if (filter == "archiviert") item {
+                BasicText("Hier bleiben Gespräche, auch wenn jemand schreibt. Eine Mitteilung kommt nur, wenn dich jemand in einer Gruppe erwähnt. Anrufe klingeln wie sonst.",
+                    style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+            if (rows.isEmpty() && pinned.isEmpty() && (archive.isEmpty() || filter != "alle" || query.isNotBlank())) item {
+                BasicText(if (query.isNotBlank()) "Nichts gefunden" else if (filter == "archiviert") "Nichts archiviert" else "Noch keine Unterhaltungen", style = style(17f, 600, colors.secondary).copy(textAlign = TextAlign.Center),
                     modifier = Modifier.fillMaxWidth().padding(top = 120.dp))
             }
             items(rows, key = { it.first }) { (cid, last, count) ->
@@ -359,8 +376,8 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
     li.material.LiErscheinen(choosingFilter) { ChoiceSheet(FILTERS.map { it.second }, FILTERS.indexOfFirst { it.first == filter },
         onChoose = { filter = FILTERS[it].first; choosingFilter = false }, onCancel = { choosingFilter = false }) }
     rowMenu?.let { cid -> over(cid)?.let { m ->
-        val actions = listOfNotNull(if (cid in pinned) "loesen" to "Nicht mehr anheften" else "anheften" to "Anheften", ("gelesen" to "Als gelesen markieren").takeIf { m.unread(cid) > 0 },
-            if (m.muted(cid)) "laut" to "Hinweise einblenden" else "stumm" to "Hinweise ausblenden", "loeschen" to "Löschen")
+        val actions = listOfNotNull((if (m.chat(cid).has("angeheftet")) "loesen" to "Nicht mehr anheften" else "anheften" to "Anheften").takeIf { !m.archived(cid) }, ("gelesen" to "Als gelesen markieren").takeIf { m.unread(cid) > 0 },
+            if (m.muted(cid)) "laut" to "Hinweise einblenden" else "stumm" to "Hinweise ausblenden", if (m.archived(cid)) "ausarchiv" to UNARCHIVE else "archivieren" to "Archivieren", "loeschen" to "Löschen")
         ChoiceSheet(title = titleOf(cid), choices = actions.map { it.second }, chosen = -1, destructive = actions.lastIndex, onChoose = { rowMenu = null; onAction(cid, actions[it].first) }, onCancel = { rowMenu = null })
     } }
     if (account != null) rowMenu?.takeIf { over(it) == null }?.let { cid ->
@@ -368,9 +385,10 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
         val chat = account.chat(cid)
         val person = account.personOf(cid)
         val actions = if (filter == "geloescht") listOf("wiederherstellen" to "Wiederherstellen", "endgueltig" to "Endgültig löschen")
-            else listOfNotNull((if (chat.has("angeheftet")) "loesen" to "Nicht mehr anheften" else "anheften" to "Anheften"),
+            else listOfNotNull((if (chat.has("angeheftet")) "loesen" to "Nicht mehr anheften" else "anheften" to "Anheften").takeIf { !account.archived(cid) },
                 (if (account.unread(cid) > 0) "gelesen" to "Als gelesen markieren" else "ungelesen" to "Als ungelesen markieren"),
                 (if (chat.optBoolean("stumm")) "laut" to "Hinweise einblenden" else "stumm" to "Hinweise ausblenden"),
+                (if (account.archived(cid)) "ausarchiv" to UNARCHIVE else "archivieren" to "Archivieren"),
                 ("akustisch" to SHARE_SOUND).takeIf { person != null }, ("teilen" to SHARE_WAYS).takeIf { person != null },
                 "loeschen" to "Löschen")
         ChoiceSheet(title = account.title(cid), choices = actions.map { it.second }, chosen = -1, destructive = actions.indexOfFirst { it.first in setOf("loeschen", "endgueltig") },
@@ -383,6 +401,20 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
     if (shareMenu) ShareMenu("Mein Kontakt", { shareMenu = false }) { onShare(null, it) }
 }
 
+private const val UNARCHIVE = "Aus dem Archiv holen"
+
+/** The way to what is archived, above the conversations; the number: in how many there is something new. */
+@Composable
+private fun ArchiveRow(unread: Int, onClick: () -> Unit) {
+    val colors = palette()
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicText("Archiviert", style = style(17f, 400, colors.label), modifier = Modifier.weight(1f))
+        if (unread > 0) BasicText("$unread", style = style(15f, 400, colors.secondary), modifier = Modifier.semantics { contentDescription = "$unread mit neuen Nachrichten" })
+        GlyphIcon(Glyph.Chevron, colors.tertiary, 14.dp, Modifier.padding(start = 6.dp))
+    }
+    Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+}
+
 private const val SHARE_SOUND = "Kontakt akustisch teilen"
 private const val SHARE_WAYS = "Kontakt teilen …"
 
@@ -392,7 +424,7 @@ private fun ShareMenu(name: String, onClose: () -> Unit, onShare: (sound: Boolea
     ChoiceSheet(listOf(SHARE_SOUND, SHARE_WAYS), -1, onChoose = { onClose(); onShare(it == 0) }, onCancel = onClose, title = name)
 
 val FILTERS = listOf("alle" to "Alle Nachrichten", "bekannt" to "Bekannte Absender", "unbekannt" to "Unbekannte Absender",
-    "ungelesen" to "Ungelesene Nachrichten", "geloescht" to "Zuletzt gelöscht")
+    "ungelesen" to "Ungelesene Nachrichten", "archiviert" to "Archiviert", "geloescht" to "Zuletzt gelöscht")
 
 /** An iOS action sheet: choices from the bottom, „Abbrechen“ apart; the chosen one with a check. */
 @Composable
@@ -428,7 +460,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onUnsend: (String) -> Unit = {}, onDelete: (String) -> Unit = {},
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
                sound: TonModus? = null, onListen: ((String) -> Unit)? = null, onCall: (() -> Unit)? = null, onPhone: (() -> Unit)? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
-               decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {},
+               decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {}, onAnew: (String) -> Unit = {},
                replyAsked: String? = null, onReplyTaken: () -> Unit = {},
                onVote: (String, List<Int>) -> Unit = { _, _ -> }, onEndPoll: (String) -> Unit = {}) {         // „Antworten“ in the photo viewer (c9aeff7c)
     // The Fediverse (a18c028c): its own colour, only text, and always said that it is not encrypted.
@@ -473,6 +505,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     // A group: more than two, or a chat with a name (Michelle: „Gruppentest“ of two had no suggestions, no sender line).
     val isGroup = !fedi && (others.size > 1 || chat.optString("title").isNotEmpty())
     val question = remember(version, cid) { account.lists.question(cid) }
+    val waits = remember(version, cid) { account.backups.waitingText(cid) }
     val list = messages(chat).filter { question == null || !it.optBoolean("frage") }          // the bar says it: not a second time as a grey line
     // Newest at the bottom and the list anchored there (reverseLayout): the keyboard, a growing input line and a long
     // last bubble never hide the end (card 0c01f599). Item 0 is the newest message.
@@ -786,6 +819,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 24.dp, vertical = 14.dp))
         else if (fedi) androidx.compose.runtime.key(cid) { InputBar({ text -> onSend(text, null) }, onlyText, draft = account.draft(cid), onDraft = { text -> runCatching { account.setDraft(cid, text) } },
             fedi = true, takes = { text -> refused = fediTooLong(text); refused == null }) }
+        else if (waits != null) Waits(account, cid, waits) { onAnew(cid) }
         else if (removed.isEmpty() || calls) androidx.compose.runtime.key(cid) { InputBar({ text ->
             val edited = editing
             if (edited != null) { onEdit(edited.optString("mid"), text); editing = null }
@@ -1086,6 +1120,8 @@ fun Bubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modifier, interact
         ContactCard(name, mine, modifier.then(interact), known?.first?.takeIf { it != short } ?: name, known?.second,
             if (mine || actions == null || known?.third == true) null else ({ actions.contact(m.optString("text").trim()) }))
     }
+    else if (io.github.veritasx1.lichat.core.groupInvited(m.optString("text")) != null)
+        GroupCard(io.github.veritasx1.lichat.core.groupInvited(m.optString("text"))!!, mine, modifier.then(interact), !mine && actions?.groupAsked?.invoke(m.optString("text").trim()) == true, if (mine || actions == null) null else ({ actions.group(m.optString("text").trim()) }))
     else if (io.github.veritasx1.lichat.core.emojiOnly(m.optString("text")) in 1..3) {
         // f015, like Messages: one to three emoji alone – big, without a bubble
         val size = when (io.github.veritasx1.lichat.core.emojiOnly(m.optString("text"))) { 1 -> 52f; 2 -> 44f; else -> 38f }
@@ -1410,7 +1446,7 @@ fun ForwardSheet(account: Account, from: String, onPick: (String) -> Unit, onCan
                  without: String? = null) {      // a contact is not offered to the person it is
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
-    val chats = remember { account.visibleChats().filter { it != from && !account.fedi.isFedi(it) && (without == null || account.personOf(it) != without) && !account.chat(it).has("geloescht") && account.chat(it).optString("removed").isEmpty() } }
+    val chats = remember { account.visibleChats().filter { it != from && !account.fedi.isFedi(it) && (without == null || account.personOf(it) != without) && !account.chat(it).has("geloescht") && account.chat(it).optString("removed").isEmpty() && !account.chat(it).has("wartet") } }
     Column(Modifier.fillMaxSize().nothingBehind().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
         Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText(title, style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
@@ -1588,6 +1624,10 @@ fun Modifier.stickerReceiver(take: (android.net.Uri) -> Unit): Modifier = conten
 }
 
 class AttachmentActions(
+    /** „Ansehen“ on a link into a group (34cf8ab6). */
+    val group: (String) -> Unit = {},
+    /** … where I asked already and wait. */
+    val groupAsked: (String) -> Boolean = { false },
     val plus: (() -> Unit)? = null,
     val micStart: (() -> Unit)? = null,
     val micStop: (send: Boolean) -> Unit = {},
@@ -2315,7 +2355,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
 fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String, String>> = emptyList(), onScan: () -> Unit = {},
                onMyCode: () -> Unit = {}, onPin: (String) -> Unit = {}, onPick: (String) -> Unit = {}, onInvite: () -> Unit = {}, onHear: () -> Unit = {}, whoInvites: String? = null,      // [whoInvites]: not I, but …
                onShare: (user: String?, sound: Boolean) -> Unit = { _, _ -> }, onLink: (String) -> Unit = {}, onCalls: (() -> Unit)? = null, onGroup: (() -> Unit)? = null,
-               note: String? = null, onAddress: (String) -> Unit = {}, onFedi: ((address: String, text: String) -> Unit)? = null, fediBusy: Boolean = false, onMasto: (() -> Unit)? = null,       // [onFedi]: only while mine is on
+               note: String? = null, onAddress: (String) -> Unit = {}, onGroupLink: (String) -> Unit = {}, onFedi: ((address: String, text: String) -> Unit)? = null, fediBusy: Boolean = false, onMasto: (() -> Unit)? = null,       // [onFedi]: only while mine is on
                onSend: (List<String>, String) -> Unit) {
     val colors = palette()
     var to by remember { mutableStateOf("") }
@@ -2327,6 +2367,7 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
     var pin by remember { mutableStateOf("") }
     var shareMenu by remember { mutableStateOf<Pair<String, String>?>(null) }      // long press on a person: user, name
     val pasted = if (fedi) null else io.github.veritasx1.lichat.core.contactName(to)
+    val invited = if (fedi) null else io.github.veritasx1.lichat.core.groupInvited(to)
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.statusBars)) {
         Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
             BasicText("Neue Nachricht", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
@@ -2377,7 +2418,8 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
                 Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(colors.separator))
             }
             // a contact link pasted into „An:“
-            if (pasted != null) TextButton("Kontakt $pasted hinzufügen …", colors.accent) { onLink(to.trim()); to = "" }
+            if (invited != null) TextButton(if (invited.isEmpty()) "Einladung in eine Gruppe ansehen …" else "Einladung in die Gruppe „$invited“ ansehen …", colors.accent) { onGroupLink(to.trim()); to = "" }
+            else if (pasted != null) TextButton("Kontakt $pasted hinzufügen …", colors.accent) { onLink(to.trim()); to = "" }
             // 8cfc426b: somebody by their whole address; who I do not know yet can be asked
             if (pasted == null && ',' !in to && Regex("@?[a-z0-9._-]{2,32}@[a-z0-9-]+(\\.[a-z0-9-]+)+(:[0-9]{1,5})?").matches(typed) && matches.none { it.first == typed })
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onAddress(typed) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -2418,7 +2460,7 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
 @Composable
 fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onRemove: (String) -> Unit,
             group: GroupActions = GroupActions(), failed: String? = null, onFailedSeen: () -> Unit = {}) {
-    if (account.fedi.isFedi(cid)) { FediDetails(account, cid, version, onBack, group.mute, group.fediBlock, failed, onFailedSeen); return }
+    if (account.fedi.isFedi(cid)) { FediDetails(account, cid, version, onBack, group.mute, group.fediBlock, failed, onFailedSeen, onTone = group.tone, onArchive = group.archive); return }
     val colors = palette()
     val members = remember(version, cid) { runCatching { account.members(cid) }.getOrDefault(emptyList()) }
     val code = remember(version, cid) { runCatching { account.safetyCode(cid) }.getOrDefault("") }
@@ -2426,7 +2468,12 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
     val others = account.others(cid)
     val chat = account.chat(cid)
     val isGroup = members.size > 2 || chat.optString("title").isNotEmpty()
-    val active = chat.optString("removed").isEmpty()
+    val active = chat.optString("removed").isEmpty() && !chat.has("wartet")
+    // 34cf8ab6: who administers this group; null: everybody may do everything
+    val roles = remember(version, cid) { if (isGroup && active) runCatching { account.roles.of(cid) }.getOrNull() else null }
+    val administers = roles != null && account.username in roles.admins
+    val mayAdd = roles == null || administers || roles.everybodyAdds
+    val mayName = roles == null || administers || roles.everybodyNames
     var name by remember(cid, chat.optString("title")) { mutableStateOf(chat.optString("title")) }     // not by version: a message coming in must not undo the typing
     // 4da136eb (Olaf 10.10.: „ich brauche eine art auswahlmenü mit meinen kontakten“): pick people like in Messages
     var picking by remember(cid) { mutableStateOf(false) }
@@ -2438,6 +2485,9 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
     // ccc6a90d: neither is undone alone, so both ask first
     var removing by remember(cid) { mutableStateOf<String?>(null) }
     var leaving by remember(cid) { mutableStateOf(false) }
+    var about by remember(cid) { mutableStateOf<String?>(null) }           // the person whose office is about to change
+    var beginning by remember(cid) { mutableStateOf(false) }
+    var ending by remember(cid) { mutableStateOf(false) }
     val person = others.singleOrNull()?.takeIf { !isGroup }
     val picture = if (person != null) account.picture(person) else account.groupPicture(cid)
     // Olaf zu 8534fe11: a tap on the picture shows it big and whole
@@ -2455,17 +2505,17 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
       Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.clip(CircleShape).semantics { contentDescription = "Bild" }
-                .clickable(enabled = picture != null || (isGroup && active)) { if (picture != null) big = true else group.picture() }) {
+                .clickable(enabled = picture != null || (isGroup && active && mayName)) { if (picture != null) big = true else group.picture() }) {
                 Avatar(title, picture, 88.dp)
             }
-            if (isGroup && active) BasicText("Bild ändern", style = style(15f, 400, colors.accent), modifier = Modifier.padding(top = 6.dp).clickable(onClick = group.picture))
+            if (isGroup && active && mayName) BasicText("Bild ändern", style = style(15f, 400, colors.accent), modifier = Modifier.padding(top = 6.dp).clickable(onClick = group.picture))
             // Like Apple Contacts: my own picture of this person, only for me – „Zurücksetzen“ brings their shared one back
             if (person != null) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 BasicText("Bild ändern", style = style(15f, 400, colors.accent), modifier = Modifier.clickable { group.contactPicture(person) })
                 if (account.hasContactPicture(person))
                     BasicText("Zurücksetzen", style = style(15f, 400, colors.accent), modifier = Modifier.clickable { group.resetContactPicture(person) })
             }
-            if (!isGroup || !active) BasicText(title, style = style(22f, 600, colors.label), modifier = Modifier.padding(top = 10.dp, bottom = if (person != null) 2.dp else 20.dp))
+            if (!isGroup || !active || !mayName) BasicText(title, style = style(22f, 600, colors.label), modifier = Modifier.padding(top = 10.dp, bottom = if (person != null) 2.dp else 20.dp))
             // 8cfc426b: what to tell somebody who asks how to reach this person – to select and copy
             val full = person?.let { account.addresses.full(it) }?.takeIf { it != title }
             if (person != null && full == null) Spacer(Modifier.height(18.dp))
@@ -2473,7 +2523,7 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
                 BasicText(full, style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 20.dp))
             }
         }
-        if (isGroup && active) {
+        if (isGroup && active && mayName) {
           val focus = androidx.compose.ui.platform.LocalFocusManager.current
           val saveName = saveOnLeave({ name.trim() }, chat.optString("title").trim()) { group.rename(it) }
           Section("GRUPPENNAME", modifier = saveName.modifier, footer = "Name und Bild sehen nur die Mitglieder – sie stehen nie im Klartext auf dem Server.") {
@@ -2488,24 +2538,34 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
         // Members only in a group – a single chat shows the person on top, like Messages (Michelle zu 8534fe11)
         if (isGroup) Section("${members.size} Personen") {
             members.forEachIndexed { i, member ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // an administrator taps somebody to give or take the office; my own only when somebody else has it too
+                val tap = administers && (member != account.username || roles!!.admins.size > 1)
+                Row(Modifier.fillMaxWidth().then(if (tap) Modifier.clickable(role = Role.Button) { about = member } else Modifier).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(account.display(member), account.picture(member), 32.dp)     // the same initials as everywhere else
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         val shown = if (member == account.username) "Ich" else account.display(member)
                         BasicText(shown, style = style(17f, 400, colors.label))
                         account.addresses.full(member).takeIf { account.addresses.home != null && it != shown }?.let { BasicText(it, style = style(13f, 400, colors.secondary)) }
+                        if (roles != null && member in roles.admins) BasicText("Verwalter", style = style(13f, 400, colors.secondary))
                     }
                     // In a group someone can be taken out (test plan S2).
-                    if (members.size > 2 && member != account.username && active) TextButton("Entfernen", colors.red) { removing = member }
+                    if (members.size > 2 && member != account.username && active && (roles == null || administers)) TextButton("Entfernen", colors.red) { removing = member }
                 }
                 Box(Modifier.padding(start = 60.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             }
-            if (active) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { picking = true }.padding(horizontal = 16.dp, vertical = 10.dp)
+            if (active && mayAdd) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { picking = true }.padding(horizontal = 16.dp, vertical = 10.dp)
                 .semantics(mergeDescendants = true) { contentDescription = "Personen hinzufügen" }, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(32.dp).clip(CircleShape).background(colors.fill), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Plus, colors.accent, 18.dp) }
                 BasicText("Personen hinzufügen", style = style(17f, 400, colors.accent), modifier = Modifier.padding(start = 12.dp))
             }
         }
+        if (isGroup && active && mayAdd) { Spacer(Modifier.height(20.dp)); Section(null) {
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = group.link).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Einladungslink …", style = style(17f, 400, colors.accent), modifier = Modifier.weight(1f))
+                GlyphIcon(Glyph.Chevron, colors.tertiary, 14.dp)
+            }
+        } }
+        if (isGroup && active) RolesSection(roles, administers, group, onBegin = { beginning = true }, onEnd = { ending = true })
         if (isGroup) Spacer(Modifier.height(20.dp))
         if (person != null) Section(null) {
             BasicText("Kontakt teilen …", style = style(17f, 400, colors.accent),
@@ -2515,6 +2575,10 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
         if (active) Section(null) {
             // In a group a muted chat still notifies when someone writes @me or @alle (iOS, card d54175ed).
             SwitchRow(if (isGroup) "Nur bei Erwähnung benachrichtigen" else "Mitteilungen stummschalten", account.muted(cid), group.mute)
+            Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+            ToneRow("Mitteilungston", io.github.veritasx1.lichat.Toene.said(androidx.compose.ui.platform.LocalContext.current, account.tone(cid), isGroup)) { group.tone(isGroup) }
+            Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+            SwitchRow("Archivieren", account.archived(cid), group.archive)
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             // Read receipts for this conversation (3c0400ad) – otherwise the general setting applies.
             SwitchRow("Lesebestätigungen senden", account.receiptsFor(cid), group.receipts)
@@ -2540,8 +2604,77 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
       }
     li.material.LiErscheinen(removing, li.material.LiAuftrittArt.DIALOG) { who ->
         SureCard("${account.display(who)} entfernen?", "Neue Nachrichten kommen dort nicht mehr an, frühere bleiben lesbar.", "Entfernen", { removing = null }) { removing = null; onRemove(who) } }
-    li.material.LiErscheinen(leaving, li.material.LiAuftrittArt.DIALOG) {
-        SureCard("Unterhaltung verlassen?", "Zurück kommst du nur, wenn dich jemand wieder hinzufügt. Der Verlauf bleibt hier lesbar.", "Verlassen", { leaving = false }) { leaving = false; group.leave() } }
+    val handing = remember(leaving, version, cid) { if (leaving) account.roles.successor(cid) else null }
+    li.material.LiErscheinen(leaving && handing == null, li.material.LiAuftrittArt.DIALOG) {
+        SureCard("Unterhaltung verlassen?", "Zurück kommst du nur, wenn dich jemand wieder hinzufügt. Der Verlauf bleibt hier lesbar.", "Verlassen", { leaving = false }) { leaving = false; group.leave(null) } }
+    li.material.LiErscheinen(handing, li.material.LiAuftrittArt.DIALOG) { first ->
+        HandOverCard(account, members.filter { it != account.username }, first, { leaving = false }) { next -> leaving = false; group.leave(next) } }
+    li.material.LiErscheinen(about, li.material.LiAuftrittArt.DIALOG) { who ->
+        val has = roles != null && who in roles.admins
+        AdminCard(if (who == account.username) null else account.display(who), has, { about = null }) { about = null; group.admin(who, !has) } }
+    li.material.LiErscheinen(beginning, li.material.LiAuftrittArt.DIALOG) {
+        SureCard("Verwalter einsetzen?", "Du wirst Verwalter. Danach können nur noch Verwalter Personen entfernen. Mach am besten noch jemanden zum Verwalter: " +
+            "Verlierst du dein Handy, kann sonst niemand mehr die Gruppe verwalten.", "Einsetzen", { beginning = false }, colors.accent) { beginning = false; group.rules(null, null) } }
+    li.material.LiErscheinen(ending, li.material.LiAuftrittArt.DIALOG) {
+        SureCard("Verwaltung aufheben?", "Dann dürfen wieder alle Personen hinzufügen und entfernen und die Gruppe ändern.", "Aufheben", { ending = false }) { ending = false; group.endRoles() } }
+}
+
+/** 34cf8ab6: the rules of a group, for administrators to change, for everybody else to read. */
+@Composable
+private fun RolesSection(roles: io.github.veritasx1.lichat.core.GroupRoles?, administers: Boolean, group: GroupActions, onBegin: () -> Unit, onEnd: () -> Unit) {
+    val colors = palette()
+    if (roles == null) {
+        Section("VERWALTUNG", footer = "In dieser Gruppe dürfen alle Personen hinzufügen und entfernen.") {
+            BasicText("Verwalter einsetzen …", style = style(17f, 400, colors.accent), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onBegin).padding(16.dp))
+        }
+        return
+    }
+    // moves at once, the group follows; what the group says then counts
+    var adds by remember(roles) { mutableStateOf(roles.everybodyAdds) }
+    var names by remember(roles) { mutableStateOf(roles.everybodyNames) }
+    Section("VERWALTUNG", footer = if (administers) "Personen entfernen können nur Verwalter. Tippe oben auf eine Person, um ihr die Verwaltung zu geben oder zu nehmen." else "Personen entfernen können nur Verwalter.") {
+        if (administers) {
+            SwitchRow("Alle dürfen Personen hinzufügen", adds) { adds = it; group.rules(it, null) }
+            Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+            SwitchRow("Alle dürfen Name und Bild ändern", names) { names = it; group.rules(null, it) }
+            Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+            BasicText("Verwaltung aufheben …", style = style(17f, 400, colors.red), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onEnd).padding(16.dp))
+        } else for ((i, rule) in listOf("Personen hinzufügen" to adds, "Name und Bild ändern" to names).withIndex()) {
+            if (i > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+            Row(Modifier.fillMaxWidth().padding(16.dp).semantics(mergeDescendants = true) {}) {
+                BasicText(rule.first, style = style(17f, 400, colors.label), modifier = Modifier.weight(1f))
+                BasicText(if (rule.second) "Alle" else "Nur Verwalter", style = style(17f, 400, colors.secondary), modifier = Modifier.padding(start = 12.dp))
+            }
+        }
+    }
+}
+
+/** [name]: null is me. */
+@Composable
+private fun AdminCard(name: String?, has: Boolean, onClose: () -> Unit, onYes: () -> Unit) =
+    if (has) SureCard(if (name == null) "Verwaltung abgeben?" else "$name die Verwaltung nehmen?",
+        (if (name == null) "Du bleibst" else "$name bleibt") + " in der Gruppe, kann sie aber nicht mehr verwalten.", if (name == null) "Abgeben" else "Nehmen", onClose, onYes = onYes)
+    else SureCard("$name zum Verwalter machen?", "Verwalter können Personen entfernen, die Regeln der Gruppe ändern und anderen die Verwaltung geben oder nehmen.", "Ernennen", onClose, palette().accent, onYes)
+
+/** Leaving as the only administrator: who takes over. [first] is chosen already. */
+@Composable
+private fun HandOverCard(account: Account, people: List<String>, first: String, onClose: () -> Unit, onLeave: (String) -> Unit) {
+    val colors = palette()
+    var next by remember(first) { mutableStateOf(first) }
+    TonCard("Unterhaltung verlassen?", onClose) {
+        BasicText("Du bist der einzige Verwalter. Wer übernimmt die Gruppe?", style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp))
+        Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+            for (who in people) Row(Modifier.fillMaxWidth().selectable(selected = who == next, role = Role.RadioButton) { next = who }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(account.display(who), account.picture(who), 32.dp)
+                BasicText(account.display(who), style = style(17f, 400, colors.label), modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                if (who == next) GlyphIcon(Glyph.Check, colors.accent, 18.dp)
+            }
+        }
+        Choices(Modifier.padding(top = 8.dp)) {
+            TextButton("Abbrechen", colors.accent, onClick = onClose)
+            TextButton("Verlassen", colors.red, 600) { onLeave(next) }
+        }
+    }
 }
 
 /** Add people to a group like Messages (4da136eb): search, my contacts with check marks, who is already in greyed out,
@@ -2650,7 +2783,13 @@ class GroupActions(
     val picture: () -> Unit = {},
     val add: (List<String>) -> Unit = {},
     val mute: (Boolean) -> Unit = {},
-    val leave: () -> Unit = {},
+    val archive: (Boolean) -> Unit = {},
+    val tone: (group: Boolean) -> Unit = {},
+    val link: () -> Unit = {},
+    val leave: (String?) -> Unit = {},
+    val admin: (String, Boolean) -> Unit = { _, _ -> },
+    val rules: (Boolean?, Boolean?) -> Unit = { _, _ -> },       // who may add, who may change name and picture; null: as it is
+    val endRoles: () -> Unit = {},
     val receipts: (Boolean) -> Unit = {},
     val block: ((String, Boolean) -> Unit)? = null,
     val contactPicture: (String) -> Unit = {},
@@ -2833,7 +2972,7 @@ fun UpdateZeile(now: li.aktualisierung.LiUpdate.Zustand, onUpdate: () -> Unit) {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, onPreview: (Boolean) -> Unit, onPicture: () -> Unit,
-                   onUnrestrict: () -> Unit, onBack: () -> Unit, look: String = "Automatisch · Blau", onLook: () -> Unit = {}, notifying: Boolean = true, onNotifications: () -> Unit = {},
+                   onUnrestrict: () -> Unit, onBack: () -> Unit, look: String = "Automatisch · Blau", onLook: () -> Unit = {}, onTone: (group: Boolean) -> Unit = {}, notifying: Boolean = true, onNotifications: () -> Unit = {},
                    receipts: Boolean = false, onReceipts: (Boolean) -> Unit = {}, ownName: Pair<String, String>? = null, onName: (String, String) -> Unit = { _, _ -> },
                    voiceExpires: Boolean = false, onVoiceExpires: (Boolean) -> Unit = {},
                    typing: Boolean = false, onTyping: (Boolean) -> Unit = {}, hints: Boolean = true, onHints: (Boolean) -> Unit = {}, sound: Boolean = false, onSound: (Boolean) -> Unit = {},
@@ -2845,7 +2984,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, onUpdate: () -> Unit = {}, version: String = "", updateStatus: String? = null,
                    lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {},
                    failed: String? = null, onFailedSeen: () -> Unit = {}, status: (@Composable () -> Unit)? = null, fediverse: (@Composable () -> Unit)? = null, mastodon: (@Composable () -> Unit)? = null,
-                   own: (@Composable () -> Unit)? = null) {        // [own]: only for whoever runs the server
+                   own: (@Composable () -> Unit)? = null, backup: (@Composable () -> Unit)? = null, blocked: List<String> = emptyList(), onUnblock: (String) -> Unit = {}) {        // [own]: only for whoever runs the server
     val colors = palette()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var choosingLock by remember { mutableStateOf(false) }
@@ -2901,6 +3040,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             }
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             SwitchRow("Absender und Text zeigen", preview, onPreview)
+            GeneralToneRows(onTone)
         }
         // 99eea3f7 (Olaf): off by default; unlocked with the phone's own screen lock, no password of its own
         Section("APP-SPERRE", footer = if (!lockPossible) "Dafür braucht das Handy eine Displaysperre (PIN, Muster oder Passwort) – in den Android-Einstellungen einrichten."
@@ -2924,6 +3064,22 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             SwitchRow("Lesebestätigungen senden", receipts, onReceipts)
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             SwitchRow("Tipp-Anzeige senden", typing, onTyping)
+        }
+        // 1f800b4f: also whoever has no conversation here any more
+        if (blocked.isNotEmpty()) Section("BLOCKIERTE PERSONEN", footer = "Von ihnen kommt nichts mehr bei dir an. Sie erfahren es nicht.") {
+            blocked.forEachIndexed { i, name ->
+                if (i > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+                // a long name keeps its line, the button goes below it
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.Center) {
+                    Column(Modifier.align(Alignment.CenterVertically).padding(vertical = 6.dp)) {
+                        BasicText(account.display(name), style = style(17f, 400, colors.label))
+                        if (account.display(name) != name) BasicText(name, style = style(13f, 400, colors.secondary))
+                    }
+                    TextButton("Nicht mehr blockieren", colors.accent) { onUnblock(name) }
+                }
+            }
         }
         Section("TÖNE, LICHT UND MORSEN", footer = "Die andere Person erfährt, dass du gleich sendest, und kann zuhören. Du siehst es ebenso.") {
             SwitchRow("Hinweis vor dem Senden", hints, onHints)
@@ -3060,6 +3216,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                     modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { adding = true }.padding(horizontal = 16.dp, vertical = 12.dp))
             }
         }
+        backup?.invoke()
         Section("VERBINDUNG", footer = "LiChat hält selbst eine Verbindung zu deinem Server – kein anderer Dienst erfährt, wann du Nachrichten bekommst. " +
             "Solange Android LiChat beim Akku einschränkt, können Nachrichten verspätet kommen.") {
             Row(Modifier.fillMaxWidth().clickable(enabled = !unrestricted, onClick = onUnrestrict).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -3427,11 +3584,11 @@ private fun LineField(value: String, set: (String) -> Unit, singleLine: Boolean,
 
 /** For what cannot be undone alone. */
 @Composable
-internal fun SureCard(title: String, text: String, yes: String, onClose: () -> Unit, onYes: () -> Unit) = TonCard(title, onClose) {
+internal fun SureCard(title: String, text: String, yes: String, onClose: () -> Unit, tint: Color? = null, onYes: () -> Unit) = TonCard(title, onClose) {
     val colors = palette()
     BasicText(text, style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
     Choices(Modifier.padding(top = 8.dp)) {
         TextButton("Abbrechen", colors.accent, onClick = onClose)
-        TextButton(yes, colors.red, 600, onClick = onYes)
+        TextButton(yes, tint ?: colors.red, 600, onClick = onYes)
     }
 }

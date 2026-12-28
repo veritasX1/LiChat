@@ -124,6 +124,25 @@ class Two(unittest.TestCase):
         return by["host"].call("POST", f"/v1/fern/{what}", {"name": about["name"], "schluessel": about["key"], **more}, by["token"])
 
 
+    def test_joins(self):
+        """May I join, from another server: the same answer whether there is such a person, a link that holds, or neither."""
+        packet = b64(b"p" * app_module.REQUEST_BYTES)
+        ask = lambda name, once: self.a.call("POST", "/v1/fern/beitritt", {"name": f"{name}@b.example", "paket": packet, "zu": once}, self.erika["token"])  # noqa: E731
+        mine = lambda: self.b.call("GET", "/v1/beitritte", token=self.max["token"])[1]["bitten"]          # noqa: E731
+        self.assertEqual([ask(n, "0" * 16) for n in ("max", "niemand")], [(200, {"ok": True})] * 2)
+        time.sleep(0.2)
+        self.assertEqual(mine(), [])
+        self.b.call("PUT", "/v1/beitritte", {"offen": True}, self.max["token"])
+        for once in ("0" * 16, "0" * 16, "1" * 16):
+            self.assertEqual(ask("max", once), (200, {"ok": True}))
+        for _ in range(100):
+            if len(mine()) == 2:
+                break
+            time.sleep(0.02)
+        time.sleep(0.05)
+        self.assertEqual([b["server"] for b in mine()], ["a.example"] * 2)
+        self.assertFalse([raw for path, raw, _ in self.b.seen if path.startswith("/v1/verbund/") and b"erika" in raw])
+
     def test_requests(self):
         """May I write to somebody whose code I do not have? From outside nobody sees whether there is such a person, or whether they want that."""
         key, packet = b64(b"k" * 32), b64(b"p" * app_module.REQUEST_BYTES)

@@ -51,9 +51,12 @@ def packed(message):
     a voice message to be heard once never goes out as an ordinary one."""
     info, head = message["anhang"], {"at": message["at"], "mid": message["mid"]}
     if info.get("einmal") and info.get("art") == "sprache":
-        return {"t": "text", **head, "text": ONCE_TEXT, "einmal_ton": {k: info[k] for k in (*FIELDS, "welle") if k in info}}
-    out = {"t": "anhang", **head, **info}
-    out.update({k: message[k] for k in ("text", "album") if message.get(k)})
+        out = {"t": "text", **head, "text": ONCE_TEXT, "einmal_ton": {k: info[k] for k in (*FIELDS, "welle") if k in info}}
+    else:
+        out = {"t": "anhang", **head, **info}
+        out.update({k: message[k] for k in ("text", "album") if message.get(k)})
+    if message.get("antwort"):
+        out["antwort"] = message["antwort"]
     return out
 
 

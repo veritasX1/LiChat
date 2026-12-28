@@ -674,12 +674,30 @@ class Masto(Pictures):
     def muted(self, cid):
         return bool(self.chats[cid].get("stumm"))
 
+    def archive(self, cid, on):
+        if on:
+            self._setting(cid, "angeheftet", None)
+        self._setting(cid, "archiviert", int(time.time()) if on else None)
+
+    def archived(self, cid):
+        return bool((self.chats.get(cid) or {}).get("archiviert"))
+
+    def quiet(self, cid):
+        return self.muted(cid) or self.archived(cid)
+
+    def tone(self, cid):
+        value = (self.chats.get(cid) or {}).get("ton")
+        return value if isinstance(value, str) and value else None
+
+    def set_tone(self, cid, tone):
+        self._setting(cid, "ton", tone or None)
+
     def pin(self, cid, on):
         self._setting(cid, "angeheftet", int(time.time()) if on else None)
 
     def pinned(self):
         chats = self.visible_chats()
-        return sorted((c for c, chat in chats.items() if chat.get("angeheftet")), key=lambda c: chats[c]["angeheftet"])
+        return sorted((c for c, chat in chats.items() if chat.get("angeheftet") and not chat.get("archiviert")), key=lambda c: chats[c]["angeheftet"])
 
     def mark_unread(self, cid):
         self._setting(cid, "ungelesen", True)

@@ -256,6 +256,8 @@ class FediUI:
         mute = Gtk.CheckButton(label="Mitteilungen stummschalten", active=bool(chat.get("stumm")))
         mute.connect("toggled", lambda c: account.mute(cid, c.get_active()))
         box.append(mute)
+        box.append(self.tone_choice(cid, button.popdown))
+        box.append(self.date_button(button.popdown))
         if is_masto(cid):
             self.masto_people(box, button, cid)
             button.set_popover(Gtk.Popover(child=box))

@@ -61,12 +61,17 @@ them once fetched. Endpoints (all JSON, blobs base64):
     GET    /v1/fern/anhaenge/<id>?adresse=…      an attachment kept there, passed through; POST …/gesehen?adresse=…
     POST   /v1/messages             … "fern": [{adresse, schluessel, to}] -> also {wartet: [address, …], abgelehnt: [id@address, …]}
     POST   /v1/verbund/…            from other servers only, signed: zustellen, geraete, schluesselpakete, geraeteliste, ordnung, nachholen, anhang, gesehen,
-           anfrageschluessel, anfrage
+           anfrageschluessel, anfrage, beitritt
     POST   /v1/fern/anfrageschluessel {name}  → {schluessel}; POST /v1/fern/anfrage {name, paket} → {ok}, whatever comes of it: may I write
            to somebody whose code I do not have? The packet is sealed for them (core/src/anfrage.rs)
     PUT    /v1/anfragen {schluessel, offen, ersetzen?}; GET → {schluessel, offen, anfragen: [{id, server, paket, eingang}]};
            DELETE …/<id>: answered, whatever the answer was; POST /v1/anfragen/server {adresse, sperren?}: all from there are answered,
            true: none from there any more, false: again
+    (GET /v1/messages?warten=s&beitritte=…&anfragen=…, the marks last heard, or empty: no wait when another one holds by now)
+    PUT    /v1/beitritte {offen}   I have a link into a group that holds; GET → {offen, bitten: [{id, server, paket, eingang}]}; DELETE …/<id>
+    POST   /v1/beitritte/an {name, paket, zu} may I join? sealed with the key out of the link. zu: 16 hex digits, others for each time one asks,
+           the same when it is sent again. 429: 50 wait there. POST /v1/fern/beitritt the same to name@address, always {ok}
+    GET    /g                      the page of such a link: what is behind „#“ is not sent here
 
     /v1/fediverse…          the bridge into the Fediverse (fediverse.py, docs/FEDIVERSE-SCHNITTSTELLE.md); from there: /.well-known/webfinger, /fedi/…
 
@@ -78,6 +83,7 @@ open, like Signal without Google. No push service, no third party learns when so
 
 import base64
 import binascii
+import functools
 import hashlib
 import hmac
 import json
@@ -236,6 +242,8 @@ class App:
         self.loading_limit = Limiter(1200, 3600, clock)     # attachments from elsewhere, per device
         self.my_requests = Limiter(20, 86400, clock)         # asking strangers, per person here …
         self.their_requests = Limiter(200, 86400, clock)     # … and all of another server
+        self.my_joins = Limiter(60, 86400, clock)            # asking to be let into a group, sent again included
+        self.joins_to = Limiter(200, 86400, clock)           # from one other server to one name, whether there is such a person or not
         self.asking_limit = Limiter(120, 3600, clock)       # my people asking elsewhere, per device
         # The relay for calls (deploy/weiterleitung): „name:port“ and the secret it shares with this server; both or nothing.
         self.relay, self.relay_secret = (os.environ.get(n, "").strip() for n in ("LICHAT_WEITERLEITUNG", "LICHAT_WEITERLEITUNG_GEHEIMNIS")) if relay is None else relay
@@ -285,7 +293,12 @@ class App:
             ("GET", r"/v1/anfragen", self.requests, True),
             ("POST", r"/v1/anfragen/server", self.requests_of_server, True),
             ("DELETE", r"/v1/anfragen/(?P<request>[0-9a-f]{16})", self.answer_request, True),
-            ("POST", r"/v1/verbund/(?P<what>anfrageschluessel|anfrage|zustellen|geraete|schluesselpakete|geraeteliste|ordnung|nachholen|anhang|gesehen)", self.from_elsewhere, False),
+            ("PUT", r"/v1/beitritte", self.set_joins, True),
+            ("GET", r"/v1/beitritte", self.joins, True),
+            ("POST", r"/v1/beitritte/an", self.join_here, True),
+            ("DELETE", r"/v1/beitritte/(?P<request>[0-9a-f]{16})", self.answer_join, True),
+            ("POST", r"/v1/fern/beitritt", self.join_elsewhere, True),
+            ("POST", r"/v1/verbund/(?P<what>beitritt|anfrageschluessel|anfrage|zustellen|geraete|schluesselpakete|geraeteliste|ordnung|nachholen|anhang|gesehen)", self.from_elsewhere, False),
             ("GET", r"/v1/fern/anhaenge/(?P<attachment>[0-9a-f]{32})(?P<seen>)", self.attachment_elsewhere, True),
             ("POST", r"/v1/fern/anhaenge/(?P<attachment>[0-9a-f]{32})(?P<seen>/gesehen)", self.attachment_elsewhere, True),
             ("GET", r"/v1/fediverse", self.my_bridge(lambda b, me, body: b.state(me)), True),
@@ -304,6 +317,7 @@ class App:
             ("GET", r"/v1/einladungen/(?P<code>[A-Za-z0-9-]{4,40})", self.invite_state, True),
             ("POST", r"/v1/pins/einloesen", self.redeem_pin, True),
             ("GET", r"/e/(?P<code>[A-Za-z0-9-]{4,40})", self.invite_page, False),
+            ("GET", r"/g", self.group_page, False),
             ("POST", r"/v1/anhaenge/teile", self.begin_pieces, True),
             ("PUT", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})/teil", self.put_piece, True),
             ("GET", r"/v1/anhaenge/(?P<attachment>[0-9a-f]{32})/teil", self.how_far, True),
@@ -351,7 +365,8 @@ class App:
             data = payload.html.encode()
             start_response("200 OK", [("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(data))),
                                       ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
-                                      ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")])
+                                      ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:" + (
+                                          f"; script-src 'sha256-{b64(hashlib.sha256(payload.script.encode()).digest())}'" if payload.script else ""))])
             return [data]
         if isinstance(payload, (Raw, verbund.Passing)):
             part = [("Content-Range", payload.range)] if payload.range else []
@@ -796,6 +811,70 @@ class App:
             raise HttpError(404, "Anfrage nicht mehr da")
         return {"ok": True}
 
+    # Joining a group by its link (docs/GRUPPEN.md, 34cf8ab6)
+
+    @functools.cached_property
+    def joining_secret(self):
+        return hmac.new(self.store.server_key(), b"beitritte", hashlib.sha256).digest()
+
+    def set_joins(self, environ, body, me):
+        if not isinstance(body.get("offen"), bool):
+            raise HttpError(400, "offen fehlt")
+        if not self.list_limit.hit(me[1]):
+            raise HttpError(429, "zu viele Änderungen")
+        self.store.set_joins(me[1], body["offen"])
+        return {"ok": True}
+
+    def joins(self, environ, body, me):
+        return {"offen": self.store.joins_wanted(me[1]), "bitten": [{**r, "paket": b64(r["paket"])} for r in self.store.joins(me[1])]}
+
+    def answer_join(self, environ, body, me, request):
+        if not self.store.answer_join(me[1], request):
+            raise HttpError(404, "Bitte nicht mehr da")
+        return {"ok": True}
+
+    def join_from_here(self, body, me, whom):
+        """→ (packet, who asks): apart for each time somebody asks, and nobody sees from it who wants into the same group."""
+        packet, once = self.request_packet(body), str(body.get("zu", ""))
+        if not re.fullmatch(r"[0-9a-f]{16}", once):
+            raise HttpError(400, "zu fehlt")
+        if not self.my_joins.hit(me[1]):
+            raise HttpError(429, "Heute sind keine weiteren Bitten um Aufnahme möglich")
+        return packet, hmac.new(self.joining_secret, f"{whom}\n{once}\n{me[1]}".encode(), hashlib.sha256).hexdigest()
+
+    def join_here(self, environ, body, me):
+        name = str(body.get("name", ""))
+        if not USERNAME.fullmatch(name):
+            raise HttpError(400, "Name fehlt")
+        packet, who = self.join_from_here(body, me, name)
+        kept = self.store.keep_join(name, "", who, unb64(packet, REQUEST_BYTES))
+        if kept == "voll":               # that there is somebody of that name everybody signed in here can see anyway
+            raise HttpError(429, "Dort warten gerade zu viele auf eine Antwort. Versuch es morgen noch einmal")
+        self.ring_for_join(name, kept)
+        return {"ok": True}
+
+    def join_elsewhere(self, environ, body, me):
+        name, address = self.whole_name(body)
+        self.need_others(address)
+        packet, who = self.join_from_here(body, me, f"{name}@{address}")
+        return self.ask(me, address, "beitritt", {"name": name, "paket": packet, "wer": who})
+
+    def join_from(self, address, body):
+        """The same answer, and as quick, whether there is such a person, a link that holds, or a free place."""
+        name = str(body.get("name", ""))
+        if not USERNAME.fullmatch(name):
+            raise HttpError(400, "Name fehlt")
+        packet, who = unb64(self.request_packet(body), REQUEST_BYTES), self.hex64(body, "wer")
+        if not self.joins_to.hit((address, name)):
+            raise HttpError(429, "zu viele Bitten")
+        threading.Thread(target=lambda: self.ring_for_join(name, self.store.keep_join(name, address, who, packet)), daemon=True).start()
+        return {"ok": True}
+
+    def ring_for_join(self, name, kept):
+        """Whoever waits for messages hears of it at once."""
+        if kept == "neu":
+            self.doorbell.ring([d["device"] for d in self.store.devices(name)])
+
     def attachment_elsewhere(self, environ, body, me, attachment, seen):
         """An attachment stays on the server of whoever sent it; this one passes it through when it is opened and keeps nothing.
         ?adresse=…; /gesehen: somebody here opened a one-time picture."""
@@ -904,6 +983,8 @@ class App:
             return self.attachment_for_others(address, body, what == "gesehen")
         if what in ("anfrageschluessel", "anfrage"):
             return self.request_from(address, body, what)
+        if what == "beitritt":
+            return self.join_from(address, body)
         name = str(body.get("name", ""))
         if self.store.opened_by(self.hex64(body, "schluessel")) != name or not name:
             raise HttpError(404, "unbekannt")
@@ -945,17 +1026,20 @@ class App:
         return self.turn_taken(None, body, me, name) if again else self.take_turn(None, body, me, name)
 
     def mailbox(self, environ, body, me):
-        query = urllib.parse.parse_qs(environ.get("QUERY_STRING", ""))
+        query = urllib.parse.parse_qs(environ.get("QUERY_STRING", ""), keep_blank_values=True)
         try:
             wait = min(max(int(query.get("warten", ["0"])[0]), 0), MAX_WAIT)
         except ValueError:
             raise HttpError(400, "warten: Sekunden")
+        marks = {"anfragen": lambda: self.store.requests_mark(me[1]) if self.others else None, "beitritte": lambda: self.store.joins_mark(me[1])}
         seen = self.doorbell.count(me[0])      # before looking: a delivery in between is not missed
         found = self.store.fetch(me[0])
+        if wait and any(k in query and query[k][0] != (mark() or "") for k, mark in marks.items()):
+            wait = 0                           # came between two waits: its ring is counted in [seen] already
         if not found and wait and self.doorbell.wait(me[0], seen, wait):
             found = self.store.fetch(me[0])
-        asked = self.store.requests_mark(me[1]) if self.others else None
-        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"], **({"art": m["art"]} if m["art"] else {})} for m in found], "zeit": int(self.store.clock()), **({"anfragen": asked} if asked else {})}
+        asked, joining = (mark() for mark in marks.values())
+        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"], **({"art": m["art"]} if m["art"] else {})} for m in found], "zeit": int(self.store.clock()), **({"anfragen": asked} if asked else {}), **({"beitritte": joining} if joining else {})}
 
     def put_attachment(self, environ, body, me):
         try:
@@ -1114,14 +1198,17 @@ class App:
                f'<rect width="100%" height="100%" fill="#fff"/><g fill="#000">{cells}</g></svg>')
         import base64 as b
         image = "data:image/svg+xml;base64," + b.b64encode(svg.encode()).decode()
-        return Page(f"""<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Einladung zu LiChat</title><style>body{{font:17px -apple-system,Inter,sans-serif;text-align:center;margin:40px 16px;color:#1d1d1f}}
-a.b{{display:inline-block;background:#0a7aff;color:#fff;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:600}}
-code{{font-size:22px;letter-spacing:2px}} p{{color:#6e6e73}}</style></head><body>
-<h1>Einladung zu LiChat</h1><p>Ende-zu-Ende verschlüsselt, ohne Telefonnummer.</p>
+        return Page(f"""{HEAD.format(title="Einladung zu LiChat")}<h1>Einladung zu LiChat</h1><p>Ende-zu-Ende verschlüsselt, ohne Telefonnummer.</p>
 <p><a class="b" href="{html.escape(app)}">In LiChat öffnen</a></p>
-<p>Oder mit LiChat scannen:</p><img alt="QR-Code der Einladung" src="{image}">
-<p>Zum Abtippen: <code>{html.escape(code)}</code><br>Server: {html.escape(self.public)}</p></body></html>""")
+{GET_IT}<p>Oder mit LiChat scannen:</p><img alt="QR-Code der Einladung" src="{image}">
+<p>Zum Abtippen: <code>{html.escape(code)}</code>Server: {html.escape(self.public)}</p></body></html>""")
+
+    def group_page(self, environ, body, me):
+        """A link into a group: the same page for all – the browser does not send what is behind „#“."""
+        return Page(HEAD.format(title="Einladung in eine Gruppe") + f"""<h1>Einladung in eine Gruppe</h1><p id="was">In LiChat siehst du, welche Gruppe es ist und wer einlädt.</p>
+<p><a class="b" id="auf" href="lichat://gruppe">In LiChat öffnen</a></p>
+{GET_IT}<noscript><p>Kopiere den ganzen Link und füge ihn in LiChat unter „Neue Nachricht“ ein.</p></noscript>
+<script>{GROUP_SCRIPT}</script></body></html>""", GROUP_SCRIPT)
 
     def ack(self, environ, body, me):
         ids = body.get("ids")
@@ -1132,8 +1219,27 @@ code{{font-size:22px;letter-spacing:2px}} p{{color:#6e6e73}}</style></head><body
 
 
 class Page:
-    def __init__(self, html):
-        self.html = html
+    def __init__(self, html, script=""):
+        """[script]: the only one that runs there."""
+        self.html, self.script = html, script
+
+
+HEAD = """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>{title}</title><style>
+:root{{color-scheme:light dark;--text:#1d1d1f;--leise:#6e6e73;--grund:#fff;--link:#0066cc}}
+@media (prefers-color-scheme:dark){{:root{{--text:#f5f5f7;--leise:#a1a1a6;--grund:#1c1c1e;--link:#4da3ff}}}}
+body{{font:17px/1.4 -apple-system,Inter,system-ui,sans-serif;text-align:center;max-width:34em;margin:40px auto;padding:0 16px;color:var(--text);background:var(--grund)}}
+a{{color:var(--link)}} img{{border-radius:12px}}
+a.b{{display:inline-block;background:#0071e3;color:#fff;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:600}}
+code{{display:block;font-size:22px;letter-spacing:2px;white-space:nowrap;color:var(--text);margin:4px 0 12px}} p{{color:var(--leise)}}</style></head><body>
+"""
+GET_IT = """<p>Noch kein LiChat? <a href="https://lisoftware.de/lichat/" target="_blank" rel="noopener noreferrer">Hier herunterladen</a><br>
+Danach kommst du auf diese Seite zurück und tippst auf „In LiChat öffnen“.</p>
+"""
+# What is behind „#“ stays in the browser: only this script reads it, and hands it to LiChat.
+GROUP_SCRIPT = """const d=location.hash.slice(1),a=document.getElementById("auf");
+if(/^[A-Za-z0-9_-]{100,3000}$/.test(d))a.href="lichat://gruppe?d="+d;
+else{a.remove();document.getElementById("was").textContent="Der Link ist nicht vollständig. Lass ihn dir noch einmal schicken."}"""
 
 
 def megabytes(size):

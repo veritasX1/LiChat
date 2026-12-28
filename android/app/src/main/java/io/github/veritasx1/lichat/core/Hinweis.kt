@@ -160,7 +160,7 @@ class Hints(private val a: Account) {
         if (rest <= 0) return emptyList()
         val again = s != null && s.id == id && s.until > now
         shown[cid] = Shown(id, sender, way, now + rest)
-        val note = !again && !a.chat(cid).optBoolean("stumm") && now - (noted[sender] ?: Double.NEGATIVE_INFINITY) >= COUPLING_NOTE_EVERY
+        val note = !again && !a.quiet(cid) && now - (noted[sender] ?: Double.NEGATIVE_INFINITY) >= COUPLING_NOTE_EVERY
         if (note) noted[sender] = now
         return news(if (again) "weiter" else "beginn", sender, way, !note)
     }

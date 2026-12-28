@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Only our own server – no push service, no third party (Olaf 09.10.). -->
+    <!-- to try a tone in the settings with its vibration -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Olaf 12.11.2026: an APK sent in LiChat (LiDio for Erika) opens Android's installer – without this, Android refuses. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -67,6 +69,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="lichat" android:host="einladung" />
                 <data android:scheme="lichat" android:host="kontakt" />
+                <data android:scheme="lichat" android:host="gruppe" />
                 <!-- the browser comes back from the sign-in at the own Mastodon server (3f187e40) -->
                 <data android:scheme="lichat" android:host="mastodon" />
             </intent-filter>

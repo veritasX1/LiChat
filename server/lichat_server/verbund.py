@@ -112,6 +112,7 @@ SHAPES = {
     "ordnung": lambda a: a.get("dran") is True or a.get("dran") is False and _text64(a.get("aenderung")),
     "gesehen": lambda a: True,
     "anfrage": lambda a: a.get("ok") is True,
+    "beitritt": lambda a: a.get("ok") is True,
     "anfrageschluessel": lambda a: _text64(a.get("schluessel")) and len(base64.b64decode(a["schluessel"])) == 32,
     "nachholen": lambda a: "aenderung" in a and (a["aenderung"] is None or _text64(a["aenderung"])),
 }

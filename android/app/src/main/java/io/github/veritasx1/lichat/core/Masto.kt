@@ -310,8 +310,13 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
     fun setDraftReply(cid: String, mid: String?) { if (draftReply(cid) != mid?.ifEmpty { null }) setting(cid, "entwurf_antwort", mid?.ifEmpty { null }) }
     fun muted(cid: String) = chats.optJSONObject(cid)?.optBoolean("stumm") ?: false
     fun mute(cid: String, on: Boolean) = setting(cid, "stumm", on)
+    fun archive(cid: String, on: Boolean) { if (on) setting(cid, "angeheftet", null); setting(cid, "archiviert", if (on) nowS() else null) }
+    fun archived(cid: String) = chats.optJSONObject(cid)?.has("archiviert") ?: false
+    fun quiet(cid: String) = muted(cid) || archived(cid)
+    fun tone(cid: String): String? = (chats.optJSONObject(cid)?.opt("ton") as? String)?.ifEmpty { null }
+    fun setTone(cid: String, tone: String?) = setting(cid, "ton", tone?.ifEmpty { null })
     fun pin(cid: String, on: Boolean) = setting(cid, "angeheftet", if (on) nowS() else null)
-    fun pinned(): List<String> = synchronized(lock) { visible.filter { chat(it).has("angeheftet") }.sortedBy { chat(it).optLong("angeheftet") } }
+    fun pinned(): List<String> = synchronized(lock) { visible.filter { chat(it).has("angeheftet") && !archived(it) }.sortedBy { chat(it).optLong("angeheftet") } }
     /** Only here: at my provider and for the others it stays. Something newer brings it back, without what was before. */
     fun deleteChat(cid: String) = synchronized(lock) {
         val chat = chat(cid)

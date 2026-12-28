@@ -72,7 +72,7 @@ def line_text(call, mine):
         return f"{name}, keine Verbindung"
     if mine:
         return f"{name}, " + {"ab": "abgelehnt", "besetzt": "besetzt"}.get(how, "keine Antwort")
-    return "Unbekannter Anrufer" if how == "fremd" else f"Abgelehnter {name}" if how == "ab" else f"Verpasster {name}"
+    return "Anruf hat nicht geklingelt, du hast hier noch nie geschrieben" if how == "fremd" else f"Abgelehnter {name}" if how == "ab" else f"Verpasster {name}"
 
 
 def missed(message, me):

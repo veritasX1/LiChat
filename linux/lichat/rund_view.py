@@ -145,13 +145,14 @@ class RoundMaker:
 
     def send(self):
         window, cid, (data, seconds, still), account = self.window, self.cid, self.made, self.window.account
+        answer = window.take_reply(cid)
 
         def done(_result, error):
             window.show_notice(error)
             window.fill_list()
             window.show_conversation()
         window.uploader.do(lambda: account.send_attachment(cid, data, "Videonachricht.mp4", "video/mp4", "video", duration=seconds, preview=still, round_=True,
-                                                           changed=window.upload_moved) and None, done)
+                                                           changed=window.upload_moved, **answer) and None, done)
         self.dialog.close()
 
     def forget(self):

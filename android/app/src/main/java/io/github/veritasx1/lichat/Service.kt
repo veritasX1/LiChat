@@ -102,8 +102,16 @@ object Settings {
     fun notifying(context: Context): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java)
         return manager.areNotificationsEnabled() &&
-            (manager.getNotificationChannel(Notifications.MESSAGES)?.importance ?: NotificationManager.IMPORTANCE_DEFAULT) != NotificationManager.IMPORTANCE_NONE
+            (manager.getNotificationChannel(Toene.channel(context, Toene.general(context, false)))?.importance ?: NotificationManager.IMPORTANCE_DEFAULT) != NotificationManager.IMPORTANCE_NONE
     }
+
+    /** The general tones, only on this phone (Toene.kt); null = LiChat's own standard. */
+    fun tone(context: Context, group: Boolean) = prefs(context).getString(if (group) "gruppenton" else "nachrichtenton", null)
+    fun setTone(context: Context, group: Boolean, id: String) = prefs(context).edit().putString(if (group) "gruppenton" else "nachrichtenton", id).apply()
+    fun toneImportance(context: Context) = prefs(context).getInt("ton_wichtigkeit", NotificationManager.IMPORTANCE_HIGH)
+    fun tonesBegun(context: Context) = prefs(context).contains("ton_wichtigkeit")
+    fun beginTones(context: Context, id: String?, importance: Int) = prefs(context).edit().putInt("ton_wichtigkeit", importance)
+        .apply { if (id != null) { putString("nachrichtenton", id); putString("gruppenton", id) } }.apply()
 
     /** App lock (99eea3f7, Olaf: can be switched on, off by default): unlocked with the phone's own screen lock. */
     fun lock(context: Context) = prefs(context).getBoolean("sperre", false)
@@ -144,9 +152,9 @@ object Notifications {
     fun channels(context: Context) {
         AnrufDienst.channel(context)
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(MESSAGES, "Nachrichten", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Neue Nachrichten in deinen Gesprächen"
-        })
+        Toene.begin(context)
+        for (group in listOf(false, true)) Toene.channel(context, Toene.general(context, group))
+        Toene.tidy(context)
         manager.createNotificationChannel(NotificationChannel(QUIET, "Lautlos gesendete Nachrichten", NotificationManager.IMPORTANCE_LOW).apply {
             description = "Nachrichten, die jemand ausdrücklich lautlos geschickt hat – ohne Ton und Vibration"
             setSound(null, null)
@@ -176,13 +184,13 @@ object Notifications {
 
     /** One notification per conversation (Olaf 2e35e6a3): sender (or group) as the title – no „LiChat“ twice – and gone
      *  as soon as the conversation is read here or on another of my devices. */
-    fun message(context: Context, news: News, who: String = news.from, group: String? = null, net: String? = null) {          // [net]: not LiChat's own (a18c028c)
+    fun message(context: Context, news: News, who: String = news.from, group: String? = null, net: String? = null, tone: String? = null) {          // [net]: not LiChat's own (a18c028c)
         val chat = news.chat ?: return
         val preview = Settings.preview(context) && !Settings.lock(context)     // locked app: notifications without content
         val shown = if (net != null) news.text else io.github.veritasx1.lichat.core.previewText(news.text)      // no signs, a spoiler stays covered (f009)
         val text = if (preview) (if (news.mention) "hat dich erwähnt: $shown" else shown) else if (news.mention) "Neue Erwähnung" else "Neue Nachricht"
         val list = synchronized(lines) { lines.getOrPut(chat) { mutableListOf() }.also { it.add(Triple(if (preview) who else "", text, System.currentTimeMillis())); while (it.size > 6) it.removeAt(0) }.toList() }
-        val builder = Notification.Builder(context, if (news.silent && !news.mention) QUIET else MESSAGES)
+        val builder = Notification.Builder(context, if (news.silent && !news.mention) QUIET else Toene.channel(context, Toene.of(context, tone, group != null)))
             .setSmallIcon(R.drawable.ic_stat_lichat)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
@@ -233,7 +241,7 @@ object Notifications {
     /** „Max sendet mit Tönen“ (d013c546): beside the messages of that conversation; it goes by itself when it would no longer be true. */
     fun hint(context: Context, chat: String, who: String, way: String, seconds: Double) {
         val preview = Settings.preview(context) && !Settings.lock(context)
-        context.getSystemService(NotificationManager::class.java).notify("hinweis", chat.hashCode(), Notification.Builder(context, MESSAGES)
+        context.getSystemService(NotificationManager::class.java).notify("hinweis", chat.hashCode(), Notification.Builder(context, Toene.channel(context, Toene.general(context, false)))
             .setSmallIcon(R.drawable.ic_stat_lichat).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setContentIntent(open(context, chat))
             .setTimeoutAfter((seconds * 1000).toLong().coerceAtLeast(1000))
             .setContentTitle(if (preview) who else appName(context)).setContentText(io.github.veritasx1.lichat.ui.ansageText(if (preview) who else "Jemand", way)).build())
@@ -282,6 +290,7 @@ class LiChatService : Service() {
             watchNetwork()
             Thread(::planned, "LiChat-Geplant").start()
             Thread(::updates, "LiChat-Update").start()
+            Thread(::backups, "LiChat-Sicherung").start()
         }
         // Either account can come later than the service.
         if (!listening && Hub.open(this) != null) { listening = true; Thread(::listen, "LiChat-Verbindung").start() }
@@ -296,6 +305,14 @@ class LiChatService : Service() {
                 li.aktualisierung.LiUpdate.imHintergrund()
             }
             try { li.aktualisierung.LiUpdate.warten(3600_000) } catch (_: InterruptedException) { return }
+        }
+    }
+
+    /** f164: whether a backup is due, and whether none worked for too long. */
+    private fun backups() {
+        while (running) {
+            Hub.account?.let { account -> runCatching { Sicherungen.look(this, account) } }
+            try { Thread.sleep(60_000) } catch (_: InterruptedException) { return }
         }
     }
 
@@ -381,11 +398,11 @@ class LiChatService : Service() {
         for (cid in m.visible) if (m.unread(cid) == 0) Notifications.cancel(this, cid)
         for (item in news) {
             val cid = item.chat ?: continue
-            if (item.kind != News.Kind.Text || Hub.visible && Hub.openChat == cid || m.muted(cid) || !Settings.notifying(this)) continue
+            if (item.kind != News.Kind.Text || Hub.visible && Hub.openChat == cid || m.quiet(cid) || !Settings.notifying(this)) continue
             val people = m.people(cid)
             // the name was chosen over there: never without the whole address
             val from = item.from.removePrefix("masto:"); val name = m.display(item.from)
-            Notifications.message(this, item, if (name == from) from else "$name ($from)", if (people.size > 1) m.title(cid) else null, net = io.github.veritasx1.lichat.ui.OPEN_LINE)
+            Notifications.message(this, item, if (name == from) from else "$name ($from)", if (people.size > 1) m.title(cid) else null, net = io.github.veritasx1.lichat.ui.OPEN_LINE, tone = m.tone(cid))
         }
     }
 
@@ -407,17 +424,18 @@ class LiChatService : Service() {
                 if (now == null) Notifications.cancelHint(this, item.chat)
                 else if (!item.silent && account.soundOn && !(Hub.visible && Hub.openChat == item.chat) && Settings.notifying(this)) Notifications.hint(this, item.chat, account.display(now.from), now.way, now.rest)
             }
+            if (item.kind == News.Kind.CameBack) Sicherungen.otherCameBack(this)
             if (item.kind == News.Kind.Call && item.chat != null) {          // 1ce3a760
                 if (item.text == "verpasst") { if (!item.silent) AnrufDienst.missed(this, item.chat, account.display(item.from)) } else Telefon.heard(this, account, item)
             }
             if (item.kind != News.Kind.Text || item.from == account.username) continue
             if (Hub.visible && Hub.openChat == item.chat) continue
-            if (item.chat != null && account.muted(item.chat) && !item.mention) continue   // muted – but a mention comes through (d54175ed)
+            if (item.chat != null && account.quiet(item.chat) && !item.mention) continue   // muted or archived – but a mention comes through (d54175ed)
             val shown = Settings.notifying(this)
             // the name was chosen over there: never without the whole address
-            if (shown && account.fedi.isFedi(item.chat)) Notifications.message(this, item, "${account.title(item.chat!!)} (${account.display(item.chat)})", net = io.github.veritasx1.lichat.ui.OPEN_LINE)
+            if (shown && account.fedi.isFedi(item.chat)) Notifications.message(this, item, "${account.title(item.chat!!)} (${account.display(item.chat)})", net = io.github.veritasx1.lichat.ui.OPEN_LINE, tone = account.tone(item.chat))
             else if (shown) Notifications.message(this, item, account.display(item.from),
-                item.chat?.let { c -> if (account.others(c).size > 1 || account.chat(c).optString("title").isNotEmpty()) account.title(c) else null })
+                item.chat?.let { c -> if (account.others(c).size > 1 || account.chat(c).optString("title").isNotEmpty()) account.title(c) else null }, tone = item.chat?.let { account.tone(it) })
             if (debuggable) {
                 // Michelle Z5 a: one line per message, without content and names – only to measure the way. When Android
                 // does not let LiChat notify, it says so instead of a time (24e8f89c).

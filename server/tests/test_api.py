@@ -3,6 +3,7 @@ Run:  cd server && python3 -m unittest discover -s tests -v"""
 
 import base64
 import contextlib
+import hashlib
 import io
 import json
 import logging
@@ -18,7 +19,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from lichat_server.app import create_app  # noqa: E402
+from lichat_server.app import REQUEST_BYTES, create_app  # noqa: E402
 from lichat_server.store import KEEP_UNFETCHED  # noqa: E402
 
 
@@ -452,7 +453,8 @@ class ApiTest(unittest.TestCase):
             self.assertIn(told, err.getvalue())
             self.assertRegex(out.getvalue(), r"^[A-Z0-9-]+\n$")
         for path in ("server/lichat_server/app.py", "server/lichat_server/admin.py"):
-            self.assertNotIn("lisoftware", (pathlib.Path(__file__).resolve().parents[2] / path).read_text())
+            text = (pathlib.Path(__file__).resolve().parents[2] / path).read_text()
+            self.assertEqual(text.count("lisoftware"), text.count('"https://lisoftware.de/lichat/"'))          # only where LiChat itself is to be had
 
     def admin(self, *argv):
         from lichat_server import admin
@@ -556,6 +558,85 @@ class ApiTest(unittest.TestCase):
         self.assertIn("data:image/svg+xml", page)
         self.assertIn("default-src 'none'", result["headers"]["Content-Security-Policy"])
         self.assertNotIn("<script", page)
+        self.assertIn('href="https://lisoftware.de/lichat/"', page)          # most who get a link have no LiChat yet
+        self.assertIn("prefers-color-scheme:dark", page)
+        self.assertEqual(result["headers"]["Referrer-Policy"], "no-referrer")          # the code stays out of what the other page is told
+
+    def test_group_page(self):
+        result = {}
+        page = b"".join(self.app({"REQUEST_METHOD": "GET", "PATH_INFO": "/g", "CONTENT_LENGTH": "0", "wsgi.input": io.BytesIO(b""), "REMOTE_ADDR": "198.51.100.1",
+                                  "QUERY_STRING": ""}, lambda status, headers: result.update(status=status, headers=dict(headers)))).decode()
+        self.assertTrue(result["status"].startswith("200"))
+        script = page[page.index("<script>") + 8:page.index("</script>")]
+        allowed = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+        self.assertTrue(result["headers"]["Content-Security-Policy"].endswith(f"; script-src 'sha256-{allowed}'"), "only this one, and nothing is loaded or sent")
+        self.assertEqual((page.count("<script"), "fetch" in script, "{" + "{" in page), (1, False, False))
+
+    def test_joins(self):
+        """May I join a group? (docs/GRUPPEN.md)"""
+        erika, max_, lena = [self.account(n)[1] for n in ("erika", "max", "lena")]
+        packet = b64(b"p" * REQUEST_BYTES)
+        ask = lambda who, once, to="max", paket=packet: self.call("POST", "/v1/beitritte/an", {"name": to, "paket": paket, "zu": once}, who)          # noqa: E731
+        mine = lambda: self.call("GET", "/v1/beitritte", token=max_)[1]                                                                               # noqa: E731
+        mark = lambda who=max_: self.call("GET", "/v1/messages", token=who)[1].get("beitritte")                                                      # noqa: E731
+        self.assertEqual(mine(), {"offen": False, "bitten": []})
+        for to in ("max", "niemand"):
+            self.assertEqual(ask(erika, "0" * 16, to), (200, {"ok": True}))
+        self.assertEqual(mine()["bitten"], [], "no link holds")
+        for wrong in ({"offen": 1}, {}):
+            self.assertEqual(self.call("PUT", "/v1/beitritte", wrong, max_)[0], 400)
+        self.assertEqual(self.call("PUT", "/v1/beitritte", {"offen": True}, max_)[0], 200)
+        self.assertIsNone(mark())
+        # sent again: one; asked for another group, or anew: two; from somebody else with the same number: three
+        ask(erika, "0" * 16), ask(erika, "0" * 16)
+        self.assertEqual(len(mine()["bitten"]), 1)
+        first = mark()
+        self.assertRegex(first, "^[0-9a-f]{16}$")
+        ask(erika, "1" * 16), ask(lena, "0" * 16)
+        self.assertEqual(len(mine()["bitten"]), 3)
+        self.assertNotEqual(mark(), first)
+        self.assertIsNone(mark(erika))
+        found = mine()["bitten"][0]
+        self.assertEqual((sorted(found), found["server"], found["paket"]), (["eingang", "id", "paket", "server"], "", packet))
+        self.assertNotIn("erika", json.dumps(mine()))
+        # answered: gone, and sent again it does not come back; only by the person it is for
+        self.assertEqual(self.call("DELETE", f"/v1/beitritte/{found['id']}", token=lena)[0], 404)
+        self.assertEqual([self.call("DELETE", f"/v1/beitritte/{found['id']}", token=max_)[0] for _ in range(2)], [200, 404])
+        ask(erika, "0" * 16)
+        self.assertEqual(len(mine()["bitten"]), 2)
+        for wrong in (ask(erika, "x" * 16), ask(erika, "0" * 15), ask(erika, "2" * 16, paket=b64(b"kurz")), ask(erika, "2" * 16, to="No Name")):
+            self.assertEqual(wrong[0], 400)
+        # full: whoever asks hears it
+        for n in range(48):
+            self.assertEqual(ask(lena, f"{n + 100:016x}")[0], 200)
+        said = ask(erika, "3" * 16)
+        self.assertEqual(said[0], 429)
+        self.assertIn("warten gerade zu viele", said[1]["error"])
+        # nobody ever fetches: gone after 30 days all the same, with whatever else anybody asks
+        now = self.app.store.clock
+        self.app.store.clock = lambda: now() + 31 * 86400
+        self.app.last_purge = 0
+        self.call("GET", "/v1/users/lena", token=lena)
+        for _ in range(200):
+            if not self.app.store.db.execute("SELECT 1 FROM beitritte").fetchone():
+                break
+            time.sleep(0.02)
+        self.assertEqual(self.app.store.db.execute("SELECT COUNT(*) FROM beitritte").fetchone()[0], 0)
+        self.app.store.clock = now
+        ask(erika, "4" * 16)
+        self.assertEqual(len(mine()["bitten"]), 1)
+        # the last link is gone: so is all that waits
+        self.call("PUT", "/v1/beitritte", {"offen": False}, max_)
+        self.assertEqual(mine(), {"offen": False, "bitten": []})
+        self.assertIsNone(mark())
+        # the account is gone: so is what waited for it
+        self.call("PUT", "/v1/beitritte", {"offen": True}, max_)
+        ask(erika, "5" * 16)
+        self.assertEqual(len(mine()["bitten"]), 1)
+        with self.app.store.db:
+            self.app.store.db.execute("DELETE FROM accounts WHERE username = 'max'")
+        for table in ("beitritte", "beitritte_offen"):
+            self.assertEqual(self.app.store.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table)
 
     def test_no_push_service_is_ever_stored(self):
         """Olaf 09.10.: no ntfy, no Google – a push address sent along is ignored, not kept."""

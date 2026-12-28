@@ -201,7 +201,7 @@ class Hints:
             return []
         again = bool(shown and shown["id"] == id and shown["until"] > now)
         self._hints[cid] = {"id": id, "from": sender, "way": way, "until": now + rest}
-        note = not again and not self.chats[cid].get("stumm") and now - self._hint_noted.get(sender, -HINT_NOTE_EVERY) >= HINT_NOTE_EVERY
+        note = not again and not self.quiet(cid) and now - self._hint_noted.get(sender, -HINT_NOTE_EVERY) >= HINT_NOTE_EVERY
         if note:
             self._hint_noted[sender] = now
         return [{**news, "hint": "weiter" if again else "beginn", "way": way, "melden": note}]

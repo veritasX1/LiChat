@@ -1,0 +1,447 @@
+{
+ "hinweis": "Link in eine Gruppe (34cf8ab6, docs/GRUPPEN.md), beide Systeme lesen diese Datei. links: steht_drin ist, was LiChat daraus liest, null heißt: kein Link. bitten: der Inhalt der verschlossenen Bitte, gelesen: null heißt, LiChat übergeht sie. Längen in Zeichen (Codepoints): Gruppenname 80, Anzeigename 40. Erzeugt mit tools/gruppenlink-faelle.py.",
+ "links": [
+  {
+   "name": "ganz",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifQ",
+   "steht_drin": {
+    "id": "0123456789abcdef",
+    "gruppe": "Kegeln",
+    "von": "erika@a.example",
+    "server": "https://a.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "aus dem QR-Code",
+   "link": "lichat://gruppe?d=eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifQ",
+   "steht_drin": {
+    "id": "0123456789abcdef",
+    "gruppe": "Kegeln",
+    "von": "erika@a.example",
+    "server": "https://a.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "Server ohne Verbund",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYSIsInNlcnZlciI6Imh0dHBzOi8vYS5leGFtcGxlIiwiZnAiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImtleSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHhBUkVoTVVGUllYR0JrYUd4d2RIaDg9Iiwid2VydCI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHc9PSJ9",
+   "steht_drin": {
+    "id": "0123456789abcdef",
+    "gruppe": "Kegeln",
+    "von": "erika",
+    "server": "https://a.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "wert": "AAECAwQFBgcICQoLDA0ODw=="
+   }
+  },
+  {
+   "name": "Unbekanntes bleibt weg",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0iLCJuZXUiOjF9",
+   "steht_drin": {
+    "id": "0123456789abcdef",
+    "gruppe": "Kegeln",
+    "von": "erika@a.example",
+    "server": "https://a.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "Gruppenname in einer Zeile, ohne Zeichen, die die Schrift umdrehen",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG5cbuKArmFiZW5kICBoZXV0ZSIsInZvbiI6ImVyaWthQGEuZXhhbXBsZSIsInNlcnZlciI6Imh0dHBzOi8vYS5leGFtcGxlIiwiZnAiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImtvbnRvIjoiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIiLCJ6dXN0ZWxsIjoiY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYyIsImtleSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHhBUkVoTVVGUllYR0JrYUd4d2RIaDg9Iiwid2VydCI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHc9PSJ9",
+   "steht_drin": {
+    "id": "0123456789abcdef",
+    "gruppe": "Kegeln abend heute",
+    "von": "erika@a.example",
+    "server": "https://a.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "Gruppenname zu lang",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnIiwidm9uIjoiZXJpa2FAYS5leGFtcGxlIiwic2VydmVyIjoiaHR0cHM6Ly9hLmV4YW1wbGUiLCJmcCI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwia29udG8iOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYiIsInp1c3RlbGwiOiJjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjIiwia2V5IjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EeEFSRWhNVUZSWVhHQmthR3h3ZEhoOD0iLCJ3ZXJ0IjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9Edz09In0",
+   "steht_drin": {
+    "id": "0123456789abcdef",
+    "gruppe": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+    "von": "erika@a.example",
+    "server": "https://a.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "ohne Gruppennamen",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiIiLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifQ",
+   "steht_drin": {
+    "id": "0123456789abcdef",
+    "gruppe": "",
+    "von": "erika@a.example",
+    "server": "https://a.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "Leerzeichen außen",
+   "link": "  https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifQ\n",
+   "steht_drin": {
+    "id": "0123456789abcdef",
+    "gruppe": "Kegeln",
+    "von": "erika@a.example",
+    "server": "https://a.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "neuere Fassung",
+   "link": "https://a.example/g#eyJ2IjoyLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifQ",
+   "steht_drin": null
+  },
+  {
+   "name": "Fassung ist ein Wahrheitswert",
+   "link": "https://a.example/g#eyJ2Ijp0cnVlLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifQ",
+   "steht_drin": null
+  },
+  {
+   "name": "abgeschnitten",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT",
+   "steht_drin": null
+  },
+  {
+   "name": "ohne Schlüssel",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJ3ZXJ0IjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9Edz09In0",
+   "steht_drin": null
+  },
+  {
+   "name": "Schlüssel zu kurz",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0iLCJ3ZXJ0IjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9Edz09In0",
+   "steht_drin": null
+  },
+  {
+   "name": "Wert zu lang",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSJ9",
+   "steht_drin": null
+  },
+  {
+   "name": "Fingerabdruck groß geschrieben",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifQ",
+   "steht_drin": null
+  },
+  {
+   "name": "Konto kaputt",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6IngiLCJ6dXN0ZWxsIjoiY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYyIsImtleSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHhBUkVoTVVGUllYR0JrYUd4d2RIaDg9Iiwid2VydCI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHc9PSJ9",
+   "steht_drin": null
+  },
+  {
+   "name": "Name mit Leerzeichen",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYSBtIiwic2VydmVyIjoiaHR0cHM6Ly9hLmV4YW1wbGUiLCJmcCI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwia29udG8iOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYiIsInp1c3RlbGwiOiJjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjIiwia2V5IjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EeEFSRWhNVUZSWVhHQmthR3h3ZEhoOD0iLCJ3ZXJ0IjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9Edz09In0",
+   "steht_drin": null
+  },
+  {
+   "name": "Server ohne http",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJmaWxlOi8vL2V0YyIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifQ",
+   "steht_drin": null
+  },
+  {
+   "name": "Gruppenname ist eine Zahl",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOjUsInZvbiI6ImVyaWthQGEuZXhhbXBsZSIsInNlcnZlciI6Imh0dHBzOi8vYS5leGFtcGxlIiwiZnAiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsImtvbnRvIjoiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIiLCJ6dXN0ZWxsIjoiY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYyIsImtleSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHhBUkVoTVVGUllYR0JrYUd4d2RIaDg9Iiwid2VydCI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHc9PSJ9",
+   "steht_drin": null
+  },
+  {
+   "name": "eine Liste",
+   "link": "https://a.example/g#W3sidiI6MSwiaWQiOiIwMTIzNDU2Nzg5YWJjZGVmIiwiZ3J1cHBlIjoiS2VnZWxuIiwidm9uIjoiZXJpa2FAYS5leGFtcGxlIiwic2VydmVyIjoiaHR0cHM6Ly9hLmV4YW1wbGUiLCJmcCI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwia29udG8iOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYiIsInp1c3RlbGwiOiJjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjIiwia2V5IjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EeEFSRWhNVUZSWVhHQmthR3h3ZEhoOD0iLCJ3ZXJ0IjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9Edz09In0seyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifV0",
+   "steht_drin": null
+  },
+  {
+   "name": "fremdes Zeichen",
+   "link": "https://a.example/g#eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJncnVwcGUiOiJLZWdlbG4iLCJ2b24iOiJlcmlrYUBhLmV4YW1wbGUiLCJzZXJ2ZXIiOiJodHRwczovL2EuZXhhbXBsZSIsImZwIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJrb250byI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwienVzdGVsbCI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJrZXkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4PSIsIndlcnQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3PT0ifQ%20",
+   "steht_drin": null
+  },
+  {
+   "name": "leer",
+   "link": "https://a.example/g#",
+   "steht_drin": null
+  }
+ ],
+ "bitten": [
+  {
+   "name": "ganz",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "anzeige": "Lena Mustermann",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": {
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "anzeige": "Lena Mustermann",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "Server ohne Verbund",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena",
+    "anzeige": "Lena Mustermann",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": {
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "anzeige": "Lena Mustermann"
+   }
+  },
+  {
+   "name": "ohne Anzeigenamen",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": {
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "anzeige": "",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "Anzeigename mit @ und Zeilenende",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "anzeige": "max@b.example\nLena",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": {
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "anzeige": "max b.example Lena",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "Anzeigename zu lang, kein Emoji zerschnitten",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "anzeige": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": {
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "anzeige": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "Anzeigename ist eine Zahl",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "anzeige": 5,
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": {
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "anzeige": "",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "Unbekanntes bleibt weg",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "anzeige": "Lena Mustermann",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "neu": 1
+   },
+   "gelesen": {
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "anzeige": "Lena Mustermann",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "name": "ohne Unterschrift",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "anzeige": "Lena Mustermann",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   },
+   "gelesen": null
+  },
+  {
+   "name": "ohne Wert",
+   "bitte": {
+    "t": "beitritt",
+    "name": "lena@b.example",
+    "anzeige": "Lena Mustermann",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": null
+  },
+  {
+   "name": "andere Art",
+   "bitte": {
+    "t": "anfrage",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "anzeige": "Lena Mustermann",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": null
+  },
+  {
+   "name": "Name groß geschrieben",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "Lena",
+    "anzeige": "Lena Mustermann",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": null
+  },
+  {
+   "name": "Zustellschlüssel groß geschrieben",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "anzeige": "Lena Mustermann",
+    "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": null
+  },
+  {
+   "name": "ohne Fingerabdruck",
+   "bitte": {
+    "t": "beitritt",
+    "wert": "AAECAwQFBgcICQoLDA0ODw==",
+    "name": "lena@b.example",
+    "anzeige": "Lena Mustermann",
+    "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "gelesen": null
+  },
+  {
+   "name": "eine Liste",
+   "bitte": [
+    {
+     "t": "beitritt",
+     "wert": "AAECAwQFBgcICQoLDA0ODw==",
+     "name": "lena@b.example",
+     "anzeige": "Lena Mustermann",
+     "fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "konto": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "zustell": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "siegel": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    }
+   ],
+   "gelesen": null
+  },
+  {
+   "name": "null",
+   "bitte": null,
+   "gelesen": null
+  }
+ ]
+}

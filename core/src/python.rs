@@ -6,10 +6,14 @@ use pyo3::types::PyBytes;
 
 use crate::{Device as Core, Error, Received};
 
+// Whose: a change the roles in that group do not allow (rollen.rs).
+pyo3::create_exception!(lichat_core, NotAllowed, pyo3::exceptions::PyPermissionError);
+
 /// PermissionError(whose, or ""): a change that is not taken over (lib.rs, Rejected).
 fn err(e: Error) -> PyErr {
     match e {
         Error::Rejected(by) => pyo3::exceptions::PyPermissionError::new_err(by),
+        Error::NotAllowed(by) => NotAllowed::new_err(by),
         Error::Contradiction => pyo3::exceptions::PyLookupError::new_err("widerspruch"),
         Error::Unvouched => pyo3::exceptions::PyLookupError::new_err("unverbuergt"),
         e => PyValueError::new_err(e.to_string()),
@@ -118,6 +122,63 @@ impl Device {
     /// The next entry of my list of devices, signed: exactly [devices] from now on.
     fn sign_devices<'py>(&self, py: Python<'py>, bekannt: Option<Known>, devices: Vec<Vec<u8>>) -> PyResult<Bound<'py, PyBytes>> {
         Ok(PyBytes::new(py, &self.inner.sign_devices(known(bekannt)?.as_ref(), &devices).map_err(err)?))
+    }
+
+    /// The same device without its conversations, for the backup (sicherung.rs).
+    fn bare(&self) -> PyResult<Self> {
+        Ok(Self { inner: self.inner.bare().map_err(err)? })
+    }
+
+    /// This device, out of a backup, hands over to [neu] (sicherung.rs): the signed packet.
+    fn hand_over<'py>(&self, py: Python<'py>, neu: PyRef<'_, Device>, time: u64) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.hand_over(&neu.inner, time).map_err(err)?))
+    }
+
+    /// -> (commit, welcome): the device that came back in place of the old one.
+    fn replace_device<'py>(&mut self, py: Python<'py>, conversation: &[u8], old: &[u8], package: &[u8], packet: &[u8]) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+        let s = self.inner.replace_device(conversation, old, package, packet).map_err(err)?;
+        Ok((PyBytes::new(py, &s.conversation), PyBytes::new(py, &s.welcome)))
+    }
+
+    /// rollen.rs -> (administrators, everybody adds, everybody changes name and picture), or None: everybody may do everything.
+    fn roles(&self, conversation: &[u8]) -> PyResult<Option<(Vec<String>, bool, bool)>> {
+        Ok(self.inner.roles(conversation).map_err(err)?.map(|r| (r.admins, r.everybody_adds, r.everybody_names)))
+    }
+
+    fn knowing_roles<'py>(&self, py: Python<'py>, conversation: &[u8]) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+        Ok(self.inner.knowing_roles(conversation).map_err(err)?.iter().map(|k| PyBytes::new(py, k)).collect())
+    }
+
+    fn key_package_knows_roles(&self, package: &[u8]) -> PyResult<bool> {
+        self.inner.key_package_knows_roles(package).map_err(err)
+    }
+
+    fn renew_leaf<'py>(&mut self, py: Python<'py>, conversation: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.renew_leaf(conversation).map_err(err)?))
+    }
+
+    fn set_roles<'py>(&mut self, py: Python<'py>, conversation: &[u8], admins: Vec<String>, everybody_adds: bool, everybody_names: bool) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.set_roles(conversation, &admins, everybody_adds, everybody_names).map_err(err)?))
+    }
+
+    fn end_roles<'py>(&mut self, py: Python<'py>, conversation: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.end_roles(conversation).map_err(err)?))
+    }
+
+    fn goodbye<'py>(&self, py: Python<'py>, conversation: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.goodbye(conversation).map_err(err)?))
+    }
+
+    fn goodbye_of(&self, conversation: &[u8], goodbye: &[u8]) -> PyResult<Option<String>> {
+        self.inner.goodbye_of(conversation, goodbye).map_err(err)
+    }
+
+    fn take_out<'py>(&mut self, py: Python<'py>, conversation: &[u8], goodbye: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.take_out(conversation, goodbye).map_err(err)?))
+    }
+
+    fn join_request<'py>(&self, py: Python<'py>, key: &[u8], value: &[u8], name: &str) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.inner.join_request(key, value, name).map_err(err)?))
     }
 
     /// The conversation a packet belongs to, without decrypting it (to show „konnte nicht entschlüsselt werden“ there).
@@ -555,6 +616,103 @@ fn known(k: Option<Known>) -> PyResult<Option<crate::geraete::Known>> {
     }).transpose()
 }
 
+/// The backup (sicherung.rs). ValueError: not one, altered or the wrong code. OSError: the storage.
+fn kept(e: crate::datei::FileError) -> PyErr {
+    match e {
+        crate::datei::FileError::Altered => PyValueError::new_err("Sicherung verändert oder falscher Code"),
+        crate::datei::FileError::Storage(why) => pyo3::exceptions::PyOSError::new_err(why),
+    }
+}
+
+fn salt(bytes: &[u8]) -> PyResult<[u8; 16]> {
+    bytes.try_into().map_err(|_| PyValueError::new_err("Salz muss 16 Bytes haben"))
+}
+
+#[pyclass]
+struct SicherungSchreiben {
+    inner: Option<crate::sicherung::Writer>,
+}
+
+#[pymethods]
+impl SicherungSchreiben {
+    #[new]
+    fn new(ziel: &str, schluessel: &[u8], salz: &[u8]) -> PyResult<Self> {
+        let out = std::fs::File::create(ziel)?;
+        Ok(Self { inner: Some(crate::sicherung::Writer::new(out, &key(schluessel)?, &salt(salz)?).map_err(kept)?) })
+    }
+
+    fn dazu(&mut self, py: Python<'_>, kopf: &str, daten: &[u8]) -> PyResult<()> {
+        let inner = self.inner.as_mut().ok_or_else(|| PyValueError::new_err("fertig"))?;
+        py.detach(|| inner.add(kopf, daten)).map_err(kept)
+    }
+
+    fn datei(&mut self, py: Python<'_>, kopf: &str, quelle: &str) -> PyResult<()> {
+        let inner = self.inner.as_mut().ok_or_else(|| PyValueError::new_err("fertig"))?;
+        py.detach(|| inner.add_file(kopf, quelle.as_ref())).map_err(kept)
+    }
+
+    fn fertig(&mut self, py: Python<'_>) -> PyResult<()> {
+        let inner = self.inner.take().ok_or_else(|| PyValueError::new_err("fertig"))?;
+        py.detach(|| inner.finish()).map_err(kept)
+    }
+}
+
+#[pyclass]
+struct SicherungLesen {
+    inner: crate::sicherung::Reader,
+}
+
+#[pymethods]
+impl SicherungLesen {
+    /// Checks the whole file.
+    #[new]
+    fn new(py: Python<'_>, quelle: &str, schluessel: &[u8]) -> PyResult<Self> {
+        let (input, key) = (std::fs::File::open(quelle)?, key(schluessel)?);
+        Ok(Self { inner: py.detach(|| crate::sicherung::Reader::new(input, &key)).map_err(kept)? })
+    }
+
+    /// -> [(head, size)]
+    fn teile(&self) -> Vec<(String, u64)> {
+        self.inner.parts()
+    }
+
+    fn lies<'py>(&mut self, py: Python<'py>, teil: usize) -> PyResult<Bound<'py, PyBytes>> {
+        let data = py.detach(|| self.inner.read(teil)).map_err(kept)?;
+        Ok(PyBytes::new(py, &data))
+    }
+
+    fn lies_in(&mut self, py: Python<'_>, teil: usize, ziel: &str) -> PyResult<()> {
+        py.detach(|| self.inner.read_into(teil, ziel.as_ref())).map_err(kept)
+    }
+}
+
+#[pyfunction]
+fn sicherung_code() -> PyResult<String> {
+    crate::sicherung::new_code().map_err(kept)
+}
+
+#[pyfunction]
+fn sicherung_salz<'py>(py: Python<'py>, quelle: Option<&str>) -> PyResult<Bound<'py, PyBytes>> {
+    let salt = match quelle {
+        Some(path) => crate::sicherung::salt_of(&mut std::fs::File::open(path)?),
+        None => crate::sicherung::new_salt(),
+    };
+    Ok(PyBytes::new(py, &salt.map_err(kept)?))
+}
+
+#[pyfunction]
+fn sicherung_schluessel<'py>(py: Python<'py>, code: &str, salz: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+    let salz = salt(salz)?;
+    Ok(PyBytes::new(py, &py.detach(|| crate::sicherung::key_of(code, &salz)).map_err(kept)?))
+}
+
+/// -> (old key, new key, time, key packages)
+#[pyfunction]
+fn rueckkehr_pruefen<'py>(py: Python<'py>, paket: &[u8]) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>, u64, Vec<Bound<'py, PyBytes>>)> {
+    let r = crate::sicherung::check_return(paket).map_err(err)?;
+    Ok((PyBytes::new(py, &r.old), PyBytes::new(py, &r.new), r.time, r.packages.iter().map(|p| PyBytes::new(py, p)).collect()))
+}
+
 /// Entries of a person's list, checked: what is known then. ValueError: not a list of hers. LookupError: „widerspruch“, „unverbuergt“.
 #[pyfunction]
 fn geraete_pruefen<'py>(py: Python<'py>, name: &str, bekannt: Option<Known>, eintraege: Vec<Vec<u8>>, getroffen: Vec<Vec<u8>>)
@@ -580,21 +738,35 @@ fn anfrage_oeffnen<'py>(py: Python<'py>, private: &[u8], to: &str, sealed: &[u8]
     Ok(PyBytes::new(py, &crate::anfrage::open(private, to, sealed).map_err(err)?))
 }
 
+/// rollen.rs -> the device that asks
+#[pyfunction]
+fn join_request_by<'py>(py: Python<'py>, request: &[u8], key: &[u8], value: &[u8], name: &str) -> PyResult<Bound<'py, PyBytes>> {
+    Ok(PyBytes::new(py, &crate::rollen::join_request_by(request, key, value, name).map_err(err)?))
+}
+
 #[pymodule]
 fn lichat_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Device>()?;
+    m.add_function(wrap_pyfunction!(join_request_by, m)?)?;
+    m.add("NotAllowed", m.py().get_type::<NotAllowed>())?;
     m.add_class::<TonEmpfaenger>()?;
     m.add_class::<Koppler>()?;
     m.add_class::<Auge>()?;
     m.add_class::<MorseOhr>()?;
     m.add_class::<Funkgeraet>()?;
     m.add_class::<Rundruf>()?;
+    m.add_class::<SicherungSchreiben>()?;
+    m.add_class::<SicherungLesen>()?;
     m.add_function(wrap_pyfunction!(morse_zeiten, m)?)?;
     m.add_function(wrap_pyfunction!(morse_klang, m)?)?;
     m.add_function(wrap_pyfunction!(blitze, m)?)?;
     m.add_function(wrap_pyfunction!(morse, m)?)?;
     m.add_function(wrap_pyfunction!(ton_senden, m)?)?;
     m.add_function(wrap_pyfunction!(geraete_pruefen, m)?)?;
+    m.add_function(wrap_pyfunction!(sicherung_code, m)?)?;
+    m.add_function(wrap_pyfunction!(sicherung_salz, m)?)?;
+    m.add_function(wrap_pyfunction!(sicherung_schluessel, m)?)?;
+    m.add_function(wrap_pyfunction!(rueckkehr_pruefen, m)?)?;
     m.add_function(wrap_pyfunction!(anfrage_schluessel, m)?)?;
     m.add_function(wrap_pyfunction!(anfrage_verschliessen, m)?)?;
     m.add_function(wrap_pyfunction!(anfrage_oeffnen, m)?)?;

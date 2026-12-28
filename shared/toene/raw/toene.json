@@ -1,0 +1,385 @@
+{
+ "standard": "zweiklang",
+ "toene": [
+  {
+   "id": "pling",
+   "name": "Pling",
+   "beschreibung": "Ein einzelner heller Ton, sehr kurz.",
+   "gruppe": "Synthetisch · Dezent",
+   "datei": "ton_pling",
+   "dauer_ms": 240,
+   "muster": [
+    5,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "kiesel",
+   "name": "Kiesel",
+   "beschreibung": "Zwei kleine Klicks, wie Steinchen.",
+   "gruppe": "Synthetisch · Dezent",
+   "datei": "ton_kiesel",
+   "dauer_ms": 190,
+   "muster": [
+    5,
+    45,
+    40,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "zweiklang",
+   "name": "Zweiklang",
+   "beschreibung": "Zwei Töne aufwärts, freundlich.",
+   "gruppe": "Synthetisch · Hell",
+   "datei": "ton_zweiklang",
+   "dauer_ms": 440,
+   "muster": [
+    5,
+    45,
+    75,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "funke",
+   "name": "Funke",
+   "beschreibung": "Schneller Lauf aus drei Tönen nach oben.",
+   "gruppe": "Synthetisch · Hell",
+   "datei": "ton_funke",
+   "dauer_ms": 390,
+   "muster": [
+    5,
+    45,
+    40,
+    45,
+    40,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "kristall",
+   "name": "Kristall",
+   "beschreibung": "Hoher, glitzernder Klang.",
+   "gruppe": "Synthetisch · Hell",
+   "datei": "ton_kristall",
+   "dauer_ms": 520,
+   "muster": [
+    5,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "vogel",
+   "name": "Vogel",
+   "beschreibung": "Kurzes Zwitschern.",
+   "gruppe": "Synthetisch · Hell",
+   "datei": "ton_vogel",
+   "dauer_ms": 220,
+   "muster": [
+    5,
+    45,
+    55,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "marimba",
+   "name": "Marimba",
+   "beschreibung": "Holzstab auf Klangplatte, zwei Schläge.",
+   "gruppe": "Synthetisch · Warm",
+   "datei": "ton_marimba",
+   "dauer_ms": 550,
+   "muster": [
+    5,
+    45,
+    85,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "harfe",
+   "name": "Harfe",
+   "beschreibung": "Vier gezupfte Saiten nacheinander.",
+   "gruppe": "Synthetisch · Warm",
+   "datei": "ton_harfe",
+   "dauer_ms": 830,
+   "muster": [
+    5,
+    45,
+    40,
+    45,
+    40,
+    45,
+    40,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "aurora",
+   "name": "Aurora",
+   "beschreibung": "Weicher Akkord, schwillt an und ab.",
+   "gruppe": "Synthetisch · Warm",
+   "datei": "ton_aurora",
+   "dauer_ms": 820,
+   "muster": [
+    0,
+    60,
+    60,
+    90,
+    60,
+    140
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "glas",
+   "name": "Glas",
+   "beschreibung": "Anstoßen mit zwei Gläsern.",
+   "gruppe": "Synthetisch · Deutlich",
+   "datei": "ton_glas",
+   "dauer_ms": 680,
+   "muster": [
+    5,
+    45,
+    115,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "glocke",
+   "name": "Glocke",
+   "beschreibung": "Kleine Tischglocke.",
+   "gruppe": "Synthetisch · Deutlich",
+   "datei": "ton_glocke",
+   "dauer_ms": 920,
+   "muster": [
+    5,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "morse",
+   "name": "Morse",
+   "beschreibung": "Drei kurze Piepser.",
+   "gruppe": "Synthetisch · Deutlich",
+   "datei": "ton_morse",
+   "dauer_ms": 280,
+   "muster": [
+    5,
+    45,
+    55,
+    45,
+    55,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-murmel",
+   "name": "Glasmurmel",
+   "beschreibung": "Eine Murmel springt auf einer Glasplatte.",
+   "gruppe": "Natürlich · Alltag",
+   "datei": "ton_n_murmel",
+   "dauer_ms": 600,
+   "muster": [
+    0,
+    45,
+    85,
+    45,
+    45,
+    45,
+    40,
+    45,
+    40,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-holzblock",
+   "name": "Holzblock",
+   "beschreibung": "Zweimal auf einen Holzblock geklopft.",
+   "gruppe": "Natürlich · Alltag",
+   "datei": "ton_n_holzblock",
+   "dauer_ms": 350,
+   "muster": [
+    0,
+    45,
+    85,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-vibraphon",
+   "name": "Vibraphon",
+   "beschreibung": "Ding-dong mit leichtem Beben.",
+   "gruppe": "Natürlich · Instrumente",
+   "datei": "ton_n_vibraphon",
+   "dauer_ms": 1100,
+   "muster": [
+    0,
+    45,
+    175,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-harfe",
+   "name": "Harfe gezupft",
+   "beschreibung": "Vier helle Saiten aufwärts.",
+   "gruppe": "Natürlich · Instrumente",
+   "datei": "ton_n_harfe",
+   "dauer_ms": 1000,
+   "muster": [
+    0,
+    45,
+    40,
+    45,
+    40,
+    45,
+    40,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-kalimba",
+   "name": "Kalimba",
+   "beschreibung": "Zwei Zungen eines Daumenklaviers.",
+   "gruppe": "Natürlich · Instrumente",
+   "datei": "ton_n_kalimba",
+   "dauer_ms": 800,
+   "muster": [
+    0,
+    45,
+    80,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-spieluhr",
+   "name": "Spieluhr",
+   "beschreibung": "Drei Töne einer Spieluhr.",
+   "gruppe": "Natürlich · Instrumente",
+   "datei": "ton_n_spieluhr",
+   "dauer_ms": 900,
+   "muster": [
+    0,
+    45,
+    100,
+    45,
+    100,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-klangschale",
+   "name": "Klangschale",
+   "beschreibung": "Angeschlagene Messingschale, schwebt nach.",
+   "gruppe": "Natürlich · Instrumente",
+   "datei": "ton_n_klangschale",
+   "dauer_ms": 1400,
+   "muster": [
+    0,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-grille",
+   "name": "Grille",
+   "beschreibung": "Eine Grille zirpt zweimal.",
+   "gruppe": "Natürlich · Natur",
+   "datei": "ton_n_grille",
+   "dauer_ms": 500,
+   "muster": [
+    5,
+    45,
+    40,
+    45,
+    120,
+    45,
+    40,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-rotkehlchen",
+   "name": "Rotkehlchen",
+   "beschreibung": "Kurzer, perlender Vogelruf.",
+   "gruppe": "Natürlich · Natur",
+   "datei": "ton_n_rotkehlchen",
+   "dauer_ms": 550,
+   "muster": [
+    0,
+    45,
+    40,
+    45,
+    50,
+    45,
+    40,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-blase",
+   "name": "Luftblase",
+   "beschreibung": "Eine Blase steigt im Wasser auf.",
+   "gruppe": "Natürlich · Natur",
+   "datei": "ton_n_blase",
+   "dauer_ms": 250,
+   "muster": [
+    0,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-regen",
+   "name": "Regen auf Blatt",
+   "beschreibung": "Drei Tropfen fallen auf ein Blatt.",
+   "gruppe": "Natürlich · Natur",
+   "datei": "ton_n_regen",
+   "dauer_ms": 450,
+   "muster": [
+    0,
+    45,
+    65,
+    45,
+    40,
+    70
+   ],
+   "spitze_db": -6.0
+  },
+  {
+   "id": "n-tropfen",
+   "name": "Wassertropfen",
+   "beschreibung": "Ein Tropfen fällt in eine Schale Wasser.",
+   "gruppe": "Natürlich · Natur",
+   "datei": "ton_n_tropfen",
+   "dauer_ms": 350,
+   "muster": [
+    0,
+    70
+   ],
+   "spitze_db": -6.0
+  }
+ ]
+}

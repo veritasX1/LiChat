@@ -1760,6 +1760,7 @@ a.react("$cid", asked["mid"], "👍")
         fun mail(hex: String) = max.server.call("POST", "/v1/messages", JSONObject().put("to", org.json.JSONArray().put(erika.deviceId)).put("blob", wire(hex)))
         val told = "moritz wollte hier einen anderen Namen annehmen. LiChat hat das nicht übernommen. Weitere Nachrichten von diesem Gerät sind hier nicht lesbar."
         mail(data.getString("von_aussen"))
+        erika.roles.pause()                  // this device is from before the roles; what it is sent here is of the epoch it has
         erika.fetch()
         assertEquals(listOf(io.github.veritasx1.lichat.core.FROM_OUTSIDE), lines(erika, cid))
         // the place on the server's list is taken by it, too

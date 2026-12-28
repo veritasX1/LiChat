@@ -318,6 +318,7 @@ class DeviceLists:
                 self.profiles["listen_fragen"].remove(name)
                 self.save()
         self._tell_list()
+        self._say_devices_out()
         for cid, chat in list(self.chats.items()):
             if chat.get("ungefragt"):
                 self._ask_again(cid)
@@ -392,6 +393,31 @@ class DeviceLists:
             except LiChatError:           # no answer: kept, and asked again before anything is sent (_ask_again)
                 chat["ungefragt"] = (chat.get("ungefragt") or []) + [[u, b64(k), by, b64(by_key) if by_key else None] for u, k in came if u == user]
         self._note(cid, came, by, by_key)
+
+    def _note_device_out(self, cid, received):
+        """52532800: somebody took out a device of another member who stays – nobody would see why nothing arrives there any more. Under the
+        lock; said after the fetch, when their list is known as it is now (_say_devices_out)."""
+        now, by = {(u, bytes(k)) for u, k in self.device.identities(bytes.fromhex(cid))}, received["sender"]
+        lost, came = received["wer"] - now, {u for u, _ in now - received["wer"]}
+        gone = [[cid, u, b64(k), by] for u, k in sorted(lost) if u in {n for n, _ in now} - came - {by} and b64(k) not in (self.chats[cid].get("fremd") or {})]
+        if gone and not self.chats[cid].get("intern"):
+            self.profiles["geraete_weg"] = [*(self.profiles.get("geraete_weg") or []), *gone][-100:]
+
+    def _say_devices_out(self):
+        """Only of a device that is on their list: what they signed out themselves, or never confirmed, is taken out by whoever sees it first."""
+        for entry in list(self.profiles.get("geraete_weg") or []):
+            cid, user, key, by = entry
+            try:
+                self.own_list() if user == self.username else self._refresh_list(user)
+            except LiChatError:
+                continue              # no answer about this one: asked again with the next fetch, the others are said
+            with self.lock:
+                known = self._known_list(user)
+                if known and unb64(key) in {bytes(d) for d in known[4]} and cid in self._groups() and not self.chats[cid].get("removed"):
+                    line = self._system(self.chats[cid], f"{self.display(by)} hat ein Gerät von {'dir' if user == self.username else self.display(user)} aus der Unterhaltung entfernt.")
+                    self._aside.append({"chat": cid, "system": line["text"]})
+                self.profiles["geraete_weg"].remove(entry)
+                self.save()
 
     def _doubted(self, name):
         return {unb64(k) for k in (self.profiles.get("fraglich") or {}).get(name, [])}

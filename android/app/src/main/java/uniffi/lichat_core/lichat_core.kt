@@ -677,11 +677,23 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_lichat_core_checksum_func_about(
     ): Int
+    external fun uniffi_lichat_core_checksum_func_backup_code(
+    ): Int
+    external fun uniffi_lichat_core_checksum_func_backup_key(
+    ): Int
+    external fun uniffi_lichat_core_checksum_func_backup_salt(
+    ): Int
+    external fun uniffi_lichat_core_checksum_func_backup_salt_of(
+    ): Int
     external fun uniffi_lichat_core_checksum_func_blitze(
+    ): Int
+    external fun uniffi_lichat_core_checksum_func_check_return(
     ): Int
     external fun uniffi_lichat_core_checksum_func_conversation_of(
     ): Int
     external fun uniffi_lichat_core_checksum_func_geraete_pruefen(
+    ): Int
+    external fun uniffi_lichat_core_checksum_func_join_request_by(
     ): Int
     external fun uniffi_lichat_core_checksum_func_key_package_knows_addresses(
     ): Int
@@ -713,6 +725,18 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_auge_notizen(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_backupreader_parts(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_backupreader_read(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_backupreader_read_into(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_backupwriter_add(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_backupwriter_add_file(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_backupwriter_finish(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_accept(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_add_members(
@@ -724,6 +748,14 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_lichat_core_checksum_method_device_device_keys(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_encrypt(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_end_roles(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_goodbye(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_goodbye_of(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_hand_over(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_home(
     ): Int
@@ -737,11 +769,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_join(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_join_request(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_key_package_knows_roles(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_key_packages(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_key_packages_for_others(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_knowing_addresses(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_knowing_roles(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_last_resort_key_package(
     ): Int
@@ -755,11 +793,21 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_remove_members(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_renew_leaf(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_replace_device(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_roles(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_safety_code(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_save(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_save_bare(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_set_home(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_set_roles(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_sign_devices(
     ): Int
@@ -774,6 +822,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_lichat_core_checksum_method_device_take_address(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_take_in_again(
+    ): Int
+    external fun uniffi_lichat_core_checksum_method_device_take_out(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_turn(
     ): Int
@@ -827,6 +877,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_constructor_auge_new(
     ): Int
+    external fun uniffi_lichat_core_checksum_constructor_backupreader_new(
+    ): Int
+    external fun uniffi_lichat_core_checksum_constructor_backupwriter_new(
+    ): Int
     external fun uniffi_lichat_core_checksum_constructor_device_load(
     ): Int
     external fun uniffi_lichat_core_checksum_constructor_device_new(
@@ -873,6 +927,30 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_auge_notizen(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_clone_backupreader(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_lichat_core_fn_free_backupreader(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_lichat_core_fn_constructor_backupreader_new(`fd`: Int,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_lichat_core_fn_method_backupreader_parts(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_backupreader_read(`ptr`: Long,`part`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_backupreader_read_into(`ptr`: Long,`part`: Int,`target`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_lichat_core_fn_clone_backupwriter(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_lichat_core_fn_free_backupwriter(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_lichat_core_fn_constructor_backupwriter_new(`fd`: Int,`key`: RustBuffer.ByValue,`salt`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_lichat_core_fn_method_backupwriter_add(`ptr`: Long,`head`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_lichat_core_fn_method_backupwriter_add_file(`ptr`: Long,`head`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_lichat_core_fn_method_backupwriter_finish(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_lichat_core_fn_clone_device(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_lichat_core_fn_free_device(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -893,6 +971,14 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_encrypt(`ptr`: Long,`conversation`: RustBuffer.ByValue,`payload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_end_roles(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_goodbye(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_goodbye_of(`ptr`: Long,`conversation`: RustBuffer.ByValue,`goodbye`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_hand_over(`ptr`: Long,`new`: Long,`time`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_home(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_identities(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -905,11 +991,17 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_join(`ptr`: Long,`welcome`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_join_request(`ptr`: Long,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_key_package_knows_roles(`ptr`: Long,`keyPackage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_lichat_core_fn_method_device_key_packages(`ptr`: Long,`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_key_packages_for_others(`ptr`: Long,`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_knowing_addresses(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_knowing_roles(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_last_resort_key_package(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -923,12 +1015,22 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_remove_members(`ptr`: Long,`conversation`: RustBuffer.ByValue,`identities`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_renew_leaf(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_replace_device(`ptr`: Long,`conversation`: RustBuffer.ByValue,`old`: RustBuffer.ByValue,`keyPackage`: RustBuffer.ByValue,`packet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_roles(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_safety_code(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_save(`ptr`: Long,`keyBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_save_bare(`ptr`: Long,`keyBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_set_home(`ptr`: Long,`address`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_lichat_core_fn_method_device_set_roles(`ptr`: Long,`conversation`: RustBuffer.ByValue,`roles`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_sign_devices(`ptr`: Long,`bekannt`: RustBuffer.ByValue,`devices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_sound_key(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -942,6 +1044,8 @@ internal object UniffiLib {
     external fun uniffi_lichat_core_fn_method_device_take_address(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_take_in_again(`ptr`: Long,`conversation`: RustBuffer.ByValue,`signatureKeys`: RustBuffer.ByValue,`keyPackages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_take_out(`ptr`: Long,`conversation`: RustBuffer.ByValue,`goodbye`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_turn(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1027,11 +1131,23 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_about(`packet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_backup_code(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_backup_key(`code`: RustBuffer.ByValue,`salt`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_backup_salt(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_backup_salt_of(`fd`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_blitze(`packet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_check_return(`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_conversation_of(`packet`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_geraete_pruefen(`name`: RustBuffer.ByValue,`bekannt`: RustBuffer.ByValue,`eintraege`: RustBuffer.ByValue,`getroffen`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_func_join_request_by(`request`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_func_key_package_knows_addresses(`keyPackage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1181,7 +1297,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_func_about() and 0xFFFF) != 56931) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_func_backup_code() and 0xFFFF) != 59199) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_func_backup_key() and 0xFFFF) != 27906) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_func_backup_salt() and 0xFFFF) != 9406) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_func_backup_salt_of() and 0xFFFF) != 17790) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_func_blitze() and 0xFFFF) != 4576) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_func_check_return() and 0xFFFF) != 47781) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_func_conversation_of() and 0xFFFF) != 59548) {
@@ -1190,7 +1321,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_func_geraete_pruefen() and 0xFFFF) != 38152) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_lichat_core_checksum_func_key_package_knows_addresses() and 0xFFFF) != 21428) {
+    if ((lib.uniffi_lichat_core_checksum_func_join_request_by() and 0xFFFF) != 21975) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_func_key_package_knows_addresses() and 0xFFFF) != 32041) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_func_key_package_owner() and 0xFFFF) != 34297) {
@@ -1235,6 +1369,24 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_auge_notizen() and 0xFFFF) != 61853) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_backupreader_parts() and 0xFFFF) != 26567) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_backupreader_read() and 0xFFFF) != 12028) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_backupreader_read_into() and 0xFFFF) != 55605) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_backupwriter_add() and 0xFFFF) != 31310) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_backupwriter_add_file() and 0xFFFF) != 65225) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_backupwriter_finish() and 0xFFFF) != 24355) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_accept() and 0xFFFF) != 3528) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1251,6 +1403,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_encrypt() and 0xFFFF) != 39191) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_end_roles() and 0xFFFF) != 63405) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_goodbye() and 0xFFFF) != 47503) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_goodbye_of() and 0xFFFF) != 2937) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_hand_over() and 0xFFFF) != 6565) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_home() and 0xFFFF) != 23485) {
@@ -1271,6 +1435,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_device_join() and 0xFFFF) != 41043) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_device_join_request() and 0xFFFF) != 53695) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_key_package_knows_roles() and 0xFFFF) != 1866) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_key_packages() and 0xFFFF) != 13587) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1278,6 +1448,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_knowing_addresses() and 0xFFFF) != 59003) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_knowing_roles() and 0xFFFF) != 45006) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_last_resort_key_package() and 0xFFFF) != 15896) {
@@ -1298,13 +1471,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_lichat_core_checksum_method_device_remove_members() and 0xFFFF) != 47547) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_device_renew_leaf() and 0xFFFF) != 5182) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_replace_device() and 0xFFFF) != 3702) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_roles() and 0xFFFF) != 40462) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_safety_code() and 0xFFFF) != 2509) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_save() and 0xFFFF) != 58865) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_lichat_core_checksum_method_device_save_bare() and 0xFFFF) != 15142) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_lichat_core_checksum_method_device_set_home() and 0xFFFF) != 62813) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_set_roles() and 0xFFFF) != 41385) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_sign_devices() and 0xFFFF) != 34855) {
@@ -1326,6 +1514,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_take_in_again() and 0xFFFF) != 14083) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_take_out() and 0xFFFF) != 48046) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_turn() and 0xFFFF) != 23257) {
@@ -1404,6 +1595,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_constructor_auge_new() and 0xFFFF) != 61206) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_constructor_backupreader_new() and 0xFFFF) != 39360) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_constructor_backupwriter_new() and 0xFFFF) != 11357) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_constructor_device_load() and 0xFFFF) != 2110) {
@@ -1661,6 +1858,29 @@ public object FfiConverterUInt: FfiConverter<UInt, Int> {
 
     override fun write(value: UInt, buf: ByteBuffer) {
         buf.putInt(value.toInt())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterInt: FfiConverter<Int, Int> {
+    override fun lift(value: Int): Int {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Int {
+        return buf.getInt()
+    }
+
+    override fun lower(value: Int): Int {
+        return value
+    }
+
+    override fun allocationSize(value: Int) = 4UL
+
+    override fun write(value: Int, buf: ByteBuffer) {
+        buf.putInt(value)
     }
 }
 
@@ -2184,6 +2404,608 @@ public object FfiConverterTypeAuge: FfiConverter<Auge, Long> {
 //
 
 
+public interface BackupReaderInterface {
+    
+    fun `parts`(): List<BackupPart>
+    
+    fun `read`(`part`: kotlin.UInt): kotlin.ByteArray
+    
+    fun `readInto`(`part`: kotlin.UInt, `target`: kotlin.String)
+    
+    companion object
+}
+
+open class BackupReader: Disposable, AutoCloseable, BackupReaderInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * Checks the whole file. Altered: not a backup, changed, or the wrong code.
+     */
+    constructor(`fd`: kotlin.Int, `key`: kotlin.ByteArray) :
+        this(UniffiWithHandle, 
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_constructor_backupreader_new(
+    
+        
+        FfiConverterInt.lower(`fd`),
+        FfiConverterByteArray.lower(`key`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_lichat_core_fn_free_backupreader(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_lichat_core_fn_clone_backupreader(handle, status)
+        }
+    }
+
+    override fun `parts`(): List<BackupPart> {
+            return FfiConverterSequenceTypeBackupPart.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_backupreader_parts(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(DateiException::class)override fun `read`(`part`: kotlin.UInt): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_backupreader_read(
+        it,
+        
+        FfiConverterUInt.lower(`part`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(DateiException::class)override fun `readInto`(`part`: kotlin.UInt, `target`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_backupreader_read_into(
+        it,
+        
+        FfiConverterUInt.lower(`part`),
+        FfiConverterString.lower(`target`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBackupReader: FfiConverter<BackupReader, Long> {
+    override fun lower(value: BackupReader): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): BackupReader {
+        return BackupReader(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): BackupReader {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: BackupReader) = 8UL
+
+    override fun write(value: BackupReader, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface BackupWriterInterface {
+    
+    fun `add`(`head`: kotlin.String, `data`: kotlin.ByteArray)
+    
+    fun `addFile`(`head`: kotlin.String, `source`: kotlin.String)
+    
+    fun `finish`()
+    
+    companion object
+}
+
+open class BackupWriter: Disposable, AutoCloseable, BackupWriterInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor(`fd`: kotlin.Int, `key`: kotlin.ByteArray, `salt`: kotlin.ByteArray) :
+        this(UniffiWithHandle, 
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_constructor_backupwriter_new(
+    
+        
+        FfiConverterInt.lower(`fd`),
+        FfiConverterByteArray.lower(`key`),
+        FfiConverterByteArray.lower(`salt`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_lichat_core_fn_free_backupwriter(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_lichat_core_fn_clone_backupwriter(handle, status)
+        }
+    }
+
+    
+    @Throws(DateiException::class)override fun `add`(`head`: kotlin.String, `data`: kotlin.ByteArray)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_backupwriter_add(
+        it,
+        
+        FfiConverterString.lower(`head`),
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(DateiException::class)override fun `addFile`(`head`: kotlin.String, `source`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_backupwriter_add_file(
+        it,
+        
+        FfiConverterString.lower(`head`),
+        FfiConverterString.lower(`source`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(DateiException::class)override fun `finish`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_backupwriter_finish(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBackupWriter: FfiConverter<BackupWriter, Long> {
+    override fun lower(value: BackupWriter): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): BackupWriter {
+        return BackupWriter(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): BackupWriter {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: BackupWriter) = 8UL
+
+    override fun write(value: BackupWriter, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface DeviceInterface {
     
     fun `accept`(`conversation`: kotlin.ByteArray)
@@ -2201,6 +3023,17 @@ public interface DeviceInterface {
     
     fun `encrypt`(`conversation`: kotlin.ByteArray, `payload`: kotlin.ByteArray): kotlin.ByteArray
     
+    fun `endRoles`(`conversation`: kotlin.ByteArray): kotlin.ByteArray
+    
+    fun `goodbye`(`conversation`: kotlin.ByteArray): kotlin.ByteArray
+    
+    fun `goodbyeOf`(`conversation`: kotlin.ByteArray, `goodbye`: kotlin.ByteArray): kotlin.String?
+    
+    /**
+     * This device, out of a backup, hands over to [new] (sicherung.rs): the signed packet.
+     */
+    fun `handOver`(`new`: Device, `time`: kotlin.ULong): kotlin.ByteArray
+    
     fun `home`(): kotlin.String?
     
     /**
@@ -2216,6 +3049,10 @@ public interface DeviceInterface {
     
     fun `join`(`welcome`: kotlin.ByteArray): kotlin.ByteArray
     
+    fun `joinRequest`(`key`: kotlin.ByteArray, `value`: kotlin.ByteArray, `name`: kotlin.String): kotlin.ByteArray
+    
+    fun `keyPackageKnowsRoles`(`keyPackage`: kotlin.ByteArray): kotlin.Boolean
+    
     fun `keyPackages`(`count`: kotlin.UInt): List<kotlin.ByteArray>
     
     /**
@@ -2224,6 +3061,8 @@ public interface DeviceInterface {
     fun `keyPackagesForOthers`(`count`: kotlin.UInt): List<kotlin.ByteArray>
     
     fun `knowingAddresses`(`conversation`: kotlin.ByteArray): List<kotlin.ByteArray>
+    
+    fun `knowingRoles`(`conversation`: kotlin.ByteArray): List<kotlin.ByteArray>
     
     fun `lastResortKeyPackage`(): kotlin.ByteArray
     
@@ -2237,14 +3076,33 @@ public interface DeviceInterface {
     
     fun `removeMembers`(`conversation`: kotlin.ByteArray, `identities`: List<kotlin.String>): kotlin.ByteArray
     
+    fun `renewLeaf`(`conversation`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * The device that came back in place of the old one.
+     */
+    fun `replaceDevice`(`conversation`: kotlin.ByteArray, `old`: kotlin.ByteArray, `keyPackage`: kotlin.ByteArray, `packet`: kotlin.ByteArray): Started
+    
+    /**
+     * None: everybody may do everything (rollen.rs).
+     */
+    fun `roles`(`conversation`: kotlin.ByteArray): Roles?
+    
     fun `safetyCode`(`conversation`: kotlin.ByteArray): kotlin.ByteArray
     
     fun `save`(`keyBytes`: kotlin.ByteArray): kotlin.ByteArray
     
     /**
+     * The same device without its conversations, saved with [key_bytes] – for the backup (sicherung.rs).
+     */
+    fun `saveBare`(`keyBytes`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
      * lib.rs, set_home: my server's address, fixed once set. Malformed for another one.
      */
     fun `setHome`(`address`: kotlin.String)
+    
+    fun `setRoles`(`conversation`: kotlin.ByteArray, `roles`: Roles): kotlin.ByteArray
     
     /**
      * The next entry of my list of devices, signed: exactly [devices] from now on.
@@ -2277,6 +3135,8 @@ public interface DeviceInterface {
      * -> Started { conversation: the commit for everyone else, welcome: for those devices }
      */
     fun `takeInAgain`(`conversation`: kotlin.ByteArray, `signatureKeys`: List<kotlin.ByteArray>, `keyPackages`: List<kotlin.ByteArray>): Started
+    
+    fun `takeOut`(`conversation`: kotlin.ByteArray, `goodbye`: kotlin.ByteArray): kotlin.ByteArray
     
     fun `turn`(`conversation`: kotlin.ByteArray): Turn
     
@@ -2496,6 +3356,71 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
     }
     
 
+    
+    @Throws(CoreException::class)override fun `endRoles`(`conversation`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_end_roles(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `goodbye`(`conversation`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_goodbye(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `goodbyeOf`(`conversation`: kotlin.ByteArray, `goodbye`: kotlin.ByteArray): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_goodbye_of(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),
+        FfiConverterByteArray.lower(`goodbye`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * This device, out of a backup, hands over to [new] (sicherung.rs): the signed packet.
+     */
+    @Throws(CoreException::class)override fun `handOver`(`new`: Device, `time`: kotlin.ULong): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_hand_over(
+        it,
+        
+        FfiConverterTypeDevice.lower(`new`),
+        FfiConverterULong.lower(`time`),_status)
+}
+    }
+    )
+    }
+    
+
     override fun `home`(): kotlin.String? {
             return FfiConverterOptionalString.lift(
     callWithHandle {
@@ -2582,6 +3507,38 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
     
 
     
+    @Throws(CoreException::class)override fun `joinRequest`(`key`: kotlin.ByteArray, `value`: kotlin.ByteArray, `name`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_join_request(
+        it,
+        
+        FfiConverterByteArray.lower(`key`),
+        FfiConverterByteArray.lower(`value`),
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `keyPackageKnowsRoles`(`keyPackage`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_key_package_knows_roles(
+        it,
+        
+        FfiConverterByteArray.lower(`keyPackage`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(CoreException::class)override fun `keyPackages`(`count`: kotlin.UInt): List<kotlin.ByteArray> {
             return FfiConverterSequenceByteArray.lift(
     callWithHandle {
@@ -2620,6 +3577,21 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
     callWithHandle {
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.uniffi_lichat_core_fn_method_device_knowing_addresses(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `knowingRoles`(`conversation`: kotlin.ByteArray): List<kotlin.ByteArray> {
+            return FfiConverterSequenceByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_knowing_roles(
         it,
         
         FfiConverterByteArray.lower(`conversation`),_status)
@@ -2720,6 +3692,60 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
     
 
     
+    @Throws(CoreException::class)override fun `renewLeaf`(`conversation`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_renew_leaf(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The device that came back in place of the old one.
+     */
+    @Throws(CoreException::class)override fun `replaceDevice`(`conversation`: kotlin.ByteArray, `old`: kotlin.ByteArray, `keyPackage`: kotlin.ByteArray, `packet`: kotlin.ByteArray): Started {
+            return FfiConverterTypeStarted.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_replace_device(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),
+        FfiConverterByteArray.lower(`old`),
+        FfiConverterByteArray.lower(`keyPackage`),
+        FfiConverterByteArray.lower(`packet`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * None: everybody may do everything (rollen.rs).
+     */
+    @Throws(CoreException::class)override fun `roles`(`conversation`: kotlin.ByteArray): Roles? {
+            return FfiConverterOptionalTypeRoles.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_roles(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(CoreException::class)override fun `safetyCode`(`conversation`: kotlin.ByteArray): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
@@ -2751,6 +3777,24 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
 
     
     /**
+     * The same device without its conversations, saved with [key_bytes] – for the backup (sicherung.rs).
+     */
+    @Throws(CoreException::class)override fun `saveBare`(`keyBytes`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_save_bare(
+        it,
+        
+        FfiConverterByteArray.lower(`keyBytes`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * lib.rs, set_home: my server's address, fixed once set. Malformed for another one.
      */
     @Throws(CoreException::class)override fun `setHome`(`address`: kotlin.String)
@@ -2764,6 +3808,22 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
 }
     }
     
+    
+
+    
+    @Throws(CoreException::class)override fun `setRoles`(`conversation`: kotlin.ByteArray, `roles`: Roles): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_set_roles(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),
+        FfiConverterTypeRoles.lower(`roles`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -2889,6 +3949,22 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
         FfiConverterByteArray.lower(`conversation`),
         FfiConverterSequenceByteArray.lower(`signatureKeys`),
         FfiConverterSequenceByteArray.lower(`keyPackages`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `takeOut`(`conversation`: kotlin.ByteArray, `goodbye`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_take_out(
+        it,
+        
+        FfiConverterByteArray.lower(`conversation`),
+        FfiConverterByteArray.lower(`goodbye`),_status)
 }
     }
     )
@@ -4745,9 +5821,6 @@ public object FfiConverterTypeAbout: FfiConverterRustBuffer<About> {
 
 
 
-/**
- * A key package and whom it was asked for, „name@server“.
- */
 data class AskedPackage (
     var `asked`: kotlin.String
     , 
@@ -4781,6 +5854,44 @@ public object FfiConverterTypeAskedPackage: FfiConverterRustBuffer<AskedPackage>
     override fun write(value: AskedPackage, buf: ByteBuffer) {
             FfiConverterString.write(value.`asked`, buf)
             FfiConverterByteArray.write(value.`keyPackage`, buf)
+    }
+}
+
+
+
+data class BackupPart (
+    var `head`: kotlin.String
+    , 
+    var `size`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBackupPart: FfiConverterRustBuffer<BackupPart> {
+    override fun read(buf: ByteBuffer): BackupPart {
+        return BackupPart(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BackupPart) = (
+            FfiConverterString.allocationSize(value.`head`) +
+            FfiConverterULong.allocationSize(value.`size`)
+    )
+
+    override fun write(value: BackupPart, buf: ByteBuffer) {
+            FfiConverterString.write(value.`head`, buf)
+            FfiConverterULong.write(value.`size`, buf)
     }
 }
 
@@ -4954,6 +6065,104 @@ public object FfiConverterTypeRequestKey: FfiConverterRustBuffer<RequestKey> {
     override fun write(value: RequestKey, buf: ByteBuffer) {
             FfiConverterByteArray.write(value.`privateKey`, buf)
             FfiConverterByteArray.write(value.`publicKey`, buf)
+    }
+}
+
+
+
+/**
+ * A device that came back out of a backup (sicherung.rs), its signature checked.
+ */
+data class Returned (
+    var `old`: kotlin.ByteArray
+    , 
+    var `newKey`: kotlin.ByteArray
+    , 
+    var `time`: kotlin.ULong
+    , 
+    var `keyPackages`: List<kotlin.ByteArray>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReturned: FfiConverterRustBuffer<Returned> {
+    override fun read(buf: ByteBuffer): Returned {
+        return Returned(
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Returned) = (
+            FfiConverterByteArray.allocationSize(value.`old`) +
+            FfiConverterByteArray.allocationSize(value.`newKey`) +
+            FfiConverterULong.allocationSize(value.`time`) +
+            FfiConverterSequenceByteArray.allocationSize(value.`keyPackages`)
+    )
+
+    override fun write(value: Returned, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`old`, buf)
+            FfiConverterByteArray.write(value.`newKey`, buf)
+            FfiConverterULong.write(value.`time`, buf)
+            FfiConverterSequenceByteArray.write(value.`keyPackages`, buf)
+    }
+}
+
+
+
+/**
+ * A key package and whom it was asked for, „name@server“.
+ * Who may change a group (rollen.rs).
+ */
+data class Roles (
+    var `admins`: List<kotlin.String>
+    , 
+    var `everybodyAdds`: kotlin.Boolean
+    , 
+    var `everybodyNames`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRoles: FfiConverterRustBuffer<Roles> {
+    override fun read(buf: ByteBuffer): Roles {
+        return Roles(
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Roles) = (
+            FfiConverterSequenceString.allocationSize(value.`admins`) +
+            FfiConverterBoolean.allocationSize(value.`everybodyAdds`) +
+            FfiConverterBoolean.allocationSize(value.`everybodyNames`)
+    )
+
+    override fun write(value: Roles, buf: ByteBuffer) {
+            FfiConverterSequenceString.write(value.`admins`, buf)
+            FfiConverterBoolean.write(value.`everybodyAdds`, buf)
+            FfiConverterBoolean.write(value.`everybodyNames`, buf)
     }
 }
 
@@ -5243,6 +6452,17 @@ sealed class CoreException: kotlin.Exception() {
     }
     
     /**
+     * The roles in that group do not allow it (rollen.rs): whose change.
+     */
+    class NotAllowed(
+        
+        val `by`: kotlin.String
+        ) : CoreException() {
+        override val message
+            get() = "by=${ `by` }"
+    }
+    
+    /**
      * Lists of devices, see lib.rs.
      */
     class Contradiction(
@@ -5289,8 +6509,11 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             5 -> CoreException.Rejected(
                 FfiConverterString.read(buf),
                 )
-            6 -> CoreException.Contradiction()
-            7 -> CoreException.Unvouched()
+            6 -> CoreException.NotAllowed(
+                FfiConverterString.read(buf),
+                )
+            7 -> CoreException.Contradiction()
+            8 -> CoreException.Unvouched()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -5317,6 +6540,11 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 + FfiConverterString.allocationSize(value.`reason`)
             )
             is CoreException.Rejected -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`by`)
+            )
+            is CoreException.NotAllowed -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
                 + FfiConverterString.allocationSize(value.`by`)
@@ -5358,12 +6586,17 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 FfiConverterString.write(value.`by`, buf)
                 Unit
             }
-            is CoreException.Contradiction -> {
+            is CoreException.NotAllowed -> {
                 buf.putInt(6)
+                FfiConverterString.write(value.`by`, buf)
+                Unit
+            }
+            is CoreException.Contradiction -> {
+                buf.putInt(7)
                 Unit
             }
             is CoreException.Unvouched -> {
-                buf.putInt(7)
+                buf.putInt(8)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -6272,6 +7505,38 @@ public object FfiConverterOptionalTypeGeraeteStand: FfiConverterRustBuffer<Gerae
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeRoles: FfiConverterRustBuffer<Roles?> {
+    override fun read(buf: ByteBuffer): Roles? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeRoles.read(buf)
+    }
+
+    override fun allocationSize(value: Roles?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeRoles.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Roles?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeRoles.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeTonLink: FfiConverterRustBuffer<TonLink?> {
     override fun read(buf: ByteBuffer): TonLink? {
         if (buf.get().toInt() == 0) {
@@ -6540,6 +7805,34 @@ public object FfiConverterSequenceTypeAskedPackage: FfiConverterRustBuffer<List<
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeBackupPart: FfiConverterRustBuffer<List<BackupPart>> {
+    override fun read(buf: ByteBuffer): List<BackupPart> {
+        val len = buf.getInt()
+        return List<BackupPart>(len) {
+            FfiConverterTypeBackupPart.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<BackupPart>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeBackupPart.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<BackupPart>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeBackupPart.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeIdentity: FfiConverterRustBuffer<List<Identity>> {
     override fun read(buf: ByteBuffer): List<Identity> {
         val len = buf.getInt()
@@ -6741,6 +8034,53 @@ public object FfiConverterSequenceTypeGesehen: FfiConverterRustBuffer<List<Geseh
     }
     
 
+    @Throws(DateiException::class) fun `backupCode`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_backup_code(
+    
+        _status)
+}
+    )
+    }
+    
+
+    @Throws(DateiException::class) fun `backupKey`(`code`: kotlin.String, `salt`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_backup_key(
+    
+        
+        FfiConverterString.lower(`code`),
+        FfiConverterByteArray.lower(`salt`),_status)
+}
+    )
+    }
+    
+
+    @Throws(DateiException::class) fun `backupSalt`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_backup_salt(
+    
+        _status)
+}
+    )
+    }
+    
+
+    @Throws(DateiException::class) fun `backupSaltOf`(`fd`: kotlin.Int): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(DateiException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_backup_salt_of(
+    
+        
+        FfiConverterInt.lower(`fd`),_status)
+}
+    )
+    }
+    
+
         /**
          * Light (licht.rs): milliseconds of light and dark in turns, light first.
          */ fun `blitze`(`packet`: kotlin.ByteArray): List<kotlin.UShort> {
@@ -6750,6 +8090,18 @@ public object FfiConverterSequenceTypeGesehen: FfiConverterRustBuffer<List<Geseh
     
         
         FfiConverterByteArray.lower(`packet`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `checkReturn`(`bytes`: kotlin.ByteArray): Returned {
+            return FfiConverterTypeReturned.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_check_return(
+    
+        
+        FfiConverterByteArray.lower(`bytes`),_status)
 }
     )
     }
@@ -6790,7 +8142,23 @@ public object FfiConverterSequenceTypeGesehen: FfiConverterRustBuffer<List<Geseh
 
         /**
          * Whether the device a claimed key package belongs to can come into a conversation with addresses, see lib.rs.
+         * „Take me in“ over a group's link (rollen.rs) → the device that asks.
          */
+    @Throws(CoreException::class) fun `joinRequestBy`(`request`: kotlin.ByteArray, `key`: kotlin.ByteArray, `value`: kotlin.ByteArray, `name`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_lichat_core_fn_func_join_request_by(
+    
+        
+        FfiConverterByteArray.lower(`request`),
+        FfiConverterByteArray.lower(`key`),
+        FfiConverterByteArray.lower(`value`),
+        FfiConverterString.lower(`name`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `keyPackageKnowsAddresses`(`keyPackage`: kotlin.ByteArray): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     uniffiRustCallWithError(CoreException) { _status ->

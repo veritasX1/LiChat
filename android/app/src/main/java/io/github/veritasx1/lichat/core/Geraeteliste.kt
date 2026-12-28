@@ -3,6 +3,7 @@ package io.github.veritasx1.lichat.core
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.lichat_core.CoreException
+import uniffi.lichat_core.Device
 import uniffi.lichat_core.GeraeteStand
 import uniffi.lichat_core.geraetePruefen
 import java.net.URLEncoder
@@ -223,7 +224,7 @@ class DeviceLists internal constructor(private val a: Account) {
     }
 
     /** The keys (base64) that may come in under [name], or null: no list, as before. */
-    private fun allowed(name: String): Set<String>? {
+    internal fun allowed(name: String): Set<String>? {
         val devices = known(name)?.devices?.map { b64(it) }?.toSet() ?: return null
         return if (name != a.username) devices else if (b64(a.device.identityKey()) in devices) a.myKeys() else null
     }
@@ -238,6 +239,9 @@ class DeviceLists internal constructor(private val a: Account) {
     }
 
     // ------------------------------------------------------------------------------------------ my own list
+
+    /** Does the server keep lists at all? */
+    internal fun served(name: String) = ask(name, 1).second != null
 
     /** My list says which devices are mine: begun by the first device with this version, carried on by whichever lets one in or
      *  signs one out. Only the server's order decides between two at the same moment – without it there is no list. [without]: a
@@ -290,6 +294,38 @@ class DeviceLists internal constructor(private val a: Account) {
         false
     }
 
+    /** Back out of a backup (Sicherung.kt): the [old] device signs itself out of my list and this one in. */
+    internal fun handOver(old: Device): Unit = synchronized(listing) {
+        val me = a.username
+        val new = a.device.identityKey()
+        val before = old.identityKey()
+        repeat(5) {
+            val (entries, last) = ask(me, 1)
+            if (last == null) return                          // a server without lists
+            val state = if (entries.isEmpty()) null else try { geraetePruefen(me, known(me), entries, listOf(before)) } catch (e: CoreException) { throw LiChatException(MINE, detail = e.toString()) }
+            if (state?.devices?.any { it.contentEquals(new) } == true) {
+                synchronized(a.lock) {
+                    learn(me, entries, listOf(before))
+                    a.profiles.put("liste", JSONArray(entries.map { b64(it) }))
+                    a.save()
+                }
+                return
+            }
+            if (state != null && state.devices.none { it.contentEquals(before) }) throw BackupUsed()
+            val entry = old.signDevices(state, if (state == null) listOf(before) else (state.devices.filter { !it.contentEquals(before) } + new).sortedBy { it.hex() })
+            try { a.server.call("POST", "/v1/geraeteliste", JSONObject().put("eintraege", JSONArray().put(b64(entry)))) }
+            catch (e: LiChatException) { if (!refused(e)) throw e }              // from the server once more: it counts as it stands there
+        }
+        throw LiChatException("Die Geräteliste ließ sich gerade nicht ändern")
+    }
+
+    /** Whether [name]'s list, asked now, has [new] on it and [old] not any more. */
+    internal fun changedOver(name: String, old: ByteArray, new: ByteArray): Boolean {
+        if (older || refresh(name) != Verdict.Fine) return false              // another list than the known one: the person decides
+        val allowed = allowed(name) ?: return false
+        return b64(new) in allowed && b64(old) !in allowed
+    }
+
     private fun notMine(): Boolean = synchronized(a.lock) {
         if (!a.profiles.has("liste_fremd")) {
             a.profiles.put("liste_fremd", System.currentTimeMillis() / 1000)
@@ -315,6 +351,37 @@ class DeviceLists internal constructor(private val a: Account) {
         for (cid in synchronized(a.lock) { a.visibleChats() }) if (unasked(cid)) askAgain(cid)
         for (cid in synchronized(a.lock) { a.visibleChats().filter { c -> strangersIn(a.chat(c)).values.any { it.getString("art") == "neu" } } }) lookAfter(cid)
         tell()
+        sayDevicesOut()
+    }
+
+    /** 52532800: somebody took out a device of another member who stays – nobody would see why nothing arrives there any more. Under
+     *  Account.lock; said after the fetch, when their list is known as it is now (sayDevicesOut). */
+    internal fun deviceOut(cid: String, before: Set<Pair<String, String>>, by: String) {
+        if (older || a.chat(cid).optBoolean("intern")) return
+        val now = inside(cid)
+        val stay = now.map { it.first }.toSet() - (now - before).map { it.first }.toSet() - by
+        val gone = (before - now).filter { (user, key) -> user in stay && key !in strangersIn(a.chat(cid)) }
+        if (now.isEmpty() || gone.isEmpty()) return
+        val all = (a.profiles.optJSONArray("geraete_weg") ?: JSONArray()).let { w -> (0 until w.length()).map { w.getJSONArray(it) } } +
+            gone.sortedBy { it.first + it.second }.map { (user, key) -> JSONArray(listOf(cid, user, key, by)) }
+        a.profiles.put("geraete_weg", JSONArray(all.takeLast(100)))
+    }
+
+    /** Only of a device that is on their list: what they signed out themselves, or never confirmed, is taken out by whoever sees it first. */
+    private fun sayDevicesOut() {
+        val entries = synchronized(a.lock) { a.profiles.optJSONArray("geraete_weg")?.let { w -> (0 until w.length()).map { w.getJSONArray(it) } }.orEmpty() }
+        for (entry in entries) {
+            val (cid, user, key, by) = a.strings(entry)
+            try { if (user == a.username) ownList() else refresh(user) }
+            catch (e: LiChatException) { continue }        // no answer about this one: asked again with the next fetch, the others are said
+            synchronized(a.lock) {
+                if (known(user)?.devices.orEmpty().any { b64(it) == key } && cid in a.visibleChats() && a.chat(cid).optString("removed").isEmpty())
+                    say(cid, "${a.display(by)} hat ein Gerät von ${if (user == a.username) "dir" else a.display(user)} aus der Unterhaltung entfernt.")
+                val left = a.profiles.optJSONArray("geraete_weg") ?: JSONArray()
+                a.profiles.put("geraete_weg", JSONArray((0 until left.length()).map { left.getJSONArray(it) }.filter { a.strings(it) != a.strings(entry) }))
+                a.save()
+            }
+        }
     }
 
     /** My list, end-to-end, to everybody I write with: again when it grew or somebody (or a device) came in. */

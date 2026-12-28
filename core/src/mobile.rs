@@ -15,6 +15,8 @@ pub enum CoreError {
     Refused { reason: String },
     /// A change that is not taken over, see lib.rs: whose, or "" from outside.
     Rejected { by: String },
+    /// The roles in that group do not allow it (rollen.rs): whose change.
+    NotAllowed { by: String },
     /// Lists of devices, see lib.rs.
     Contradiction,
     Unvouched,
@@ -36,6 +38,7 @@ impl From<Error> for CoreError {
             Error::UnknownConversation => CoreError::UnknownConversation,
             Error::Mls(reason) => CoreError::Refused { reason },
             Error::Rejected(by) => CoreError::Rejected { by },
+            Error::NotAllowed(by) => CoreError::NotAllowed { by },
             Error::Contradiction => CoreError::Contradiction,
             Error::Unvouched => CoreError::Unvouched,
         }
@@ -47,6 +50,14 @@ fn key(bytes: &[u8]) -> Result<[u8; 32], CoreError> {
 }
 
 /// A key package and whom it was asked for, „name@server“.
+/// Who may change a group (rollen.rs).
+#[derive(uniffi::Record)]
+pub struct Roles {
+    pub admins: Vec<String>,
+    pub everybody_adds: bool,
+    pub everybody_names: bool,
+}
+
 #[derive(uniffi::Record)]
 pub struct AskedPackage {
     pub asked: String,
@@ -203,6 +214,64 @@ impl Device {
         self.with(|d| d.sign_devices(known.as_ref(), &devices))
     }
 
+    /// The same device without its conversations, saved with [key_bytes] – for the backup (sicherung.rs).
+    pub fn save_bare(&self, key_bytes: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+        let key = key(&key_bytes)?;
+        self.with(|d| d.bare()?.save(&key))
+    }
+
+    /// This device, out of a backup, hands over to [new] (sicherung.rs): the signed packet.
+    pub fn hand_over(&self, new: std::sync::Arc<Device>, time: u64) -> Result<Vec<u8>, CoreError> {
+        // two locks, always in this order: [new] is known to nobody else yet
+        self.with(|d| d.hand_over(&new.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), time))
+    }
+
+    /// The device that came back in place of the old one.
+    pub fn replace_device(&self, conversation: Vec<u8>, old: Vec<u8>, key_package: Vec<u8>, packet: Vec<u8>) -> Result<Started, CoreError> {
+        self.with(|d| d.replace_device(&conversation, &old, &key_package, &packet)).map(|s| Started { conversation: s.conversation, welcome: s.welcome })
+    }
+
+    /// None: everybody may do everything (rollen.rs).
+    pub fn roles(&self, conversation: Vec<u8>) -> Result<Option<Roles>, CoreError> {
+        self.with(|d| d.roles(&conversation)).map(|r| r.map(|r| Roles { admins: r.admins, everybody_adds: r.everybody_adds, everybody_names: r.everybody_names }))
+    }
+
+    pub fn knowing_roles(&self, conversation: Vec<u8>) -> Result<Vec<Vec<u8>>, CoreError> {
+        self.with(|d| d.knowing_roles(&conversation))
+    }
+
+    pub fn key_package_knows_roles(&self, key_package: Vec<u8>) -> Result<bool, CoreError> {
+        self.with(|d| d.key_package_knows_roles(&key_package))
+    }
+
+    pub fn renew_leaf(&self, conversation: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+        self.with(|d| d.renew_leaf(&conversation))
+    }
+
+    pub fn set_roles(&self, conversation: Vec<u8>, roles: Roles) -> Result<Vec<u8>, CoreError> {
+        self.with(|d| d.set_roles(&conversation, &roles.admins, roles.everybody_adds, roles.everybody_names))
+    }
+
+    pub fn end_roles(&self, conversation: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+        self.with(|d| d.end_roles(&conversation))
+    }
+
+    pub fn join_request(&self, key: Vec<u8>, value: Vec<u8>, name: String) -> Result<Vec<u8>, CoreError> {
+        self.with(|d| d.join_request(&key, &value, &name))
+    }
+
+    pub fn goodbye(&self, conversation: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+        self.with(|d| d.goodbye(&conversation))
+    }
+
+    pub fn goodbye_of(&self, conversation: Vec<u8>, goodbye: Vec<u8>) -> Result<Option<String>, CoreError> {
+        self.with(|d| d.goodbye_of(&conversation, &goodbye))
+    }
+
+    pub fn take_out(&self, conversation: Vec<u8>, goodbye: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+        self.with(|d| d.take_out(&conversation, &goodbye))
+    }
+
     pub fn receive(&self, data: Vec<u8>) -> Result<Incoming, CoreError> {
         self.with(|d| d.receive(&data)).map(|r| match r {
             Received::Message { conversation, sender, key, payload } => Incoming::Message { conversation, sender, key, payload },
@@ -319,6 +388,111 @@ pub fn open_file(source: String, target: String, key: Vec<u8>, sha256: Vec<u8>, 
     Ok(crate::datei::open(source.as_ref(), target.as_ref(), &exactly(&key)?, &sha256, &aad)?)
 }
 
+/// The backup (sicherung.rs), into or out of a file the system has opened: [fd] is given away (detachFd) and closed here.
+fn given(fd: i32) -> std::fs::File {
+    use std::os::fd::FromRawFd;
+    // SAFETY: the caller hands over a descriptor nobody else uses or closes any more.
+    unsafe { std::fs::File::from_raw_fd(fd) }
+}
+
+#[derive(uniffi::Object)]
+pub struct BackupWriter {
+    inner: Mutex<Option<crate::sicherung::Writer>>,
+}
+
+fn over() -> crate::datei::FileError {
+    crate::datei::FileError::Storage("fertig".into())
+}
+
+#[uniffi::export]
+impl BackupWriter {
+    #[uniffi::constructor]
+    pub fn new(fd: i32, key: Vec<u8>, salt: Vec<u8>) -> Result<Self, DateiError> {
+        let out = given(fd);
+        Ok(Self { inner: Mutex::new(Some(crate::sicherung::Writer::new(out, &exactly(&key)?, &exactly(&salt)?)?)) })
+    }
+
+    pub fn add(&self, head: String, data: Vec<u8>) -> Result<(), DateiError> {
+        Ok(self.inner.lock().unwrap().as_mut().ok_or_else(over)?.add(&head, &data)?)
+    }
+
+    pub fn add_file(&self, head: String, source: String) -> Result<(), DateiError> {
+        Ok(self.inner.lock().unwrap().as_mut().ok_or_else(over)?.add_file(&head, source.as_ref())?)
+    }
+
+    pub fn finish(&self) -> Result<(), DateiError> {
+        Ok(self.inner.lock().unwrap().take().ok_or_else(over)?.finish()?)
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct BackupPart {
+    pub head: String,
+    pub size: u64,
+}
+
+#[derive(uniffi::Object)]
+pub struct BackupReader {
+    inner: Mutex<crate::sicherung::Reader>,
+}
+
+#[uniffi::export]
+impl BackupReader {
+    /// Checks the whole file. Altered: not a backup, changed, or the wrong code.
+    #[uniffi::constructor]
+    pub fn new(fd: i32, key: Vec<u8>) -> Result<Self, DateiError> {
+        let input = given(fd);
+        Ok(Self { inner: Mutex::new(crate::sicherung::Reader::new(input, &exactly(&key)?)?) })
+    }
+
+    pub fn parts(&self) -> Vec<BackupPart> {
+        self.inner.lock().unwrap().parts().into_iter().map(|(head, size)| BackupPart { head, size }).collect()
+    }
+
+    pub fn read(&self, part: u32) -> Result<Vec<u8>, DateiError> {
+        Ok(self.inner.lock().unwrap().read(part as usize)?)
+    }
+
+    pub fn read_into(&self, part: u32, target: String) -> Result<(), DateiError> {
+        Ok(self.inner.lock().unwrap().read_into(part as usize, target.as_ref())?)
+    }
+}
+
+#[uniffi::export]
+pub fn backup_code() -> Result<String, DateiError> {
+    Ok(crate::sicherung::new_code()?)
+}
+
+#[uniffi::export]
+pub fn backup_salt() -> Result<Vec<u8>, DateiError> {
+    Ok(crate::sicherung::new_salt()?.to_vec())
+}
+
+#[uniffi::export]
+pub fn backup_salt_of(fd: i32) -> Result<Vec<u8>, DateiError> {
+    Ok(crate::sicherung::salt_of(&mut given(fd))?.to_vec())
+}
+
+#[uniffi::export]
+pub fn backup_key(code: String, salt: Vec<u8>) -> Result<Vec<u8>, DateiError> {
+    Ok(crate::sicherung::key_of(&code, &exactly(&salt)?)?.to_vec())
+}
+
+/// A device that came back out of a backup (sicherung.rs), its signature checked.
+#[derive(uniffi::Record)]
+pub struct Returned {
+    pub old: Vec<u8>,
+    pub new_key: Vec<u8>,
+    pub time: u64,
+    pub key_packages: Vec<Vec<u8>>,
+}
+
+#[uniffi::export]
+pub fn check_return(bytes: Vec<u8>) -> Result<Returned, CoreError> {
+    let r = crate::sicherung::check_return(&bytes)?;
+    Ok(Returned { old: r.old, new_key: r.new, time: r.time, key_packages: r.packages })
+}
+
 /// The conversation a packet belongs to, without decrypting it (to show „konnte nicht entschlüsselt werden“ there).
 #[uniffi::export]
 pub fn conversation_of(packet: Vec<u8>) -> Result<Vec<u8>, CoreError> {
@@ -387,6 +561,12 @@ pub fn key_package_owner(key_package: Vec<u8>) -> Result<Owner, CoreError> {
 }
 
 /// Whether the device a claimed key package belongs to can come into a conversation with addresses, see lib.rs.
+/// „Take me in“ over a group's link (rollen.rs) → the device that asks.
+#[uniffi::export]
+pub fn join_request_by(request: Vec<u8>, key: Vec<u8>, value: Vec<u8>, name: String) -> Result<Vec<u8>, CoreError> {
+    Ok(crate::rollen::join_request_by(&request, &key, &value, &name)?)
+}
+
 #[uniffi::export]
 pub fn key_package_knows_addresses(key_package: Vec<u8>) -> Result<bool, CoreError> {
     Ok(Core::key_package_knows_addresses(&key_package)?)

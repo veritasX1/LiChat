@@ -80,7 +80,7 @@ internal fun callLine(call: JSONObject, mine: Boolean): String {
         how == "an" -> if (call.optLong("dauer") > 0) "$name, ${callLasted(call.getLong("dauer"))}" else name
         how == "gescheitert" -> "$name, keine Verbindung"
         mine -> "$name, " + when (how) { "ab" -> "abgelehnt"; "besetzt" -> "besetzt"; else -> "keine Antwort" }
-        how == "fremd" -> "Unbekannter Anrufer"
+        how == "fremd" -> "Anruf hat nicht geklingelt, du hast hier noch nie geschrieben"
         how == "ab" -> "Abgelehnter $name"
         else -> "Verpasster $name"
     }

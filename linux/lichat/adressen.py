@@ -109,16 +109,18 @@ class Addresses:
                     self.profiles["adresse_fremd"] = address
                     self.save()
                     self._aside.append({"chat": None, "problem": MOVED.format(new=address, name=self.full_name(self.username))})
-        if self.device.home and self.profiles.get("adresse_vorrat") != self.device.home:
-            # The supply on the server does not say yet that this device knows addresses.
-            from .account import SUPPLY
+        from .account import ABLE, SUPPLY
+        if self.device.home and self.profiles.get("adresse_vorrat") != self.device.home or self.profiles.get("vorrat_kann") != ABLE:
+            # The supply on the server does not say yet that this device knows addresses, or roles.
             with self.lock:
                 packages, reserve = self.device.key_packages(SUPPLY), self.device.last_resort_key_package()
                 self.save()
             self.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages], "ersetzen": True})
             self.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve)})
             with self.lock:
-                self.profiles["adresse_vorrat"] = self.device.home
+                if self.device.home:
+                    self.profiles["adresse_vorrat"] = self.device.home
+                self.profiles["vorrat_kann"] = ABLE
                 self.save()
         if self.connected:
             self._keep_whole_supply()          # before I say that I know addresses: then my other devices take me in (_heard_address)
@@ -191,6 +193,10 @@ class Addresses:
         """[newcomers]: (person, key package) about to come in. Where somebody has the whole address already, an older LiChat would take
         them for strangers – it stays out. Asked under the lock, right before the change."""
         conversation = bytes.fromhex(cid)
+        if self.roles(cid):
+            for person, package in newcomers:
+                if not self.device.key_package_knows_roles(package):
+                    raise OlderLiChat(OLDER.format(name="Dein anderes Gerät" if person == self.username else self.display(person)))
         if len(self.device.without_address(conversation)) == len(self.device.identities(conversation)):
             return
         said = self.profiles.get("adressen") or {}

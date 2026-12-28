@@ -8,6 +8,7 @@ package io.github.veritasx1.lichat.core
 /** One line for the list and notifications: without the signs, a spoiler as „•••“ – it never shows there. */
 fun previewText(text: String): String {
     contactName(text)?.let { return "Kontakt: $it" }
+    groupInvited(text)?.let { return if (it.isEmpty()) "Einladung in eine Gruppe" else "Einladung in die Gruppe „$it“" }
     val (plain, spans) = formatted(text)
     val hidden = spans.filter { it.kind == "spoiler" }.sortedByDescending { it.start }
     return hidden.fold(plain) { shown, s -> shown.substring(0, s.start) + "•••" + shown.substring(s.end) }
@@ -17,6 +18,10 @@ fun previewText(text: String): String {
 /** A message that is nothing but a contact link is a contact card (47363330): whose, or null. */
 fun contactName(text: String): String? = text.trim().takeIf { it.startsWith("lichat://kontakt?") && it.length <= 600 && it.none(Char::isWhitespace) }
     ?.let { Account.parseContactUri(it)?.second }?.takeIf { Regex("[a-z0-9._-]{2,32}").matches(it) }
+
+private val GROUP_LINK = Regex("https?://[^/\\s]+/g#.*|lichat://gruppe\\b.*")
+/** A message that is nothing but a link into a group (34cf8ab6): the name of the group, "" for one without, or null. */
+fun groupInvited(text: String): String? = text.trim().takeIf { GROUP_LINK.matches(it) }?.let { GroupLinks.parse(it) }?.getString("gruppe")
 
 data class FormatSpan(val start: Int, val end: Int, val kind: String, val target: String? = null)
 

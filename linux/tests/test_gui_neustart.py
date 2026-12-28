@@ -26,6 +26,21 @@ def main():
     app_module.tidy_autostart()
     assert app_module.AUTOSTART.read_text() == f"[Desktop Entry]\nIcon={app_module.APP_ID}\nX-GNOME-Autostart-enabled=false\n"
 
+    # the starter's entry after an update: completed once, only the one of install.sh
+    entry = Path(SCRATCH) / "programme" / "LiChat.desktop"
+    entry.parent.mkdir()
+    ours = f"[Desktop Entry]\nName=LiChat\nExec={Path.home()}/.local/bin/lichat\nIcon=x\n"
+    entry.write_text(ours)
+    assert app_module.tell_desktop_links(entry) and not app_module.tell_desktop_links(entry)
+    done = entry.read_text()
+    assert done == ours.replace("bin/lichat\n", "bin/lichat %u\nMimeType=x-scheme-handler/lichat;\n"), done
+    script = (Path(app_module.__file__).parent.parent / "install.sh").read_text()
+    assert "Exec=$HOME/.local/bin/lichat %u\nMimeType=x-scheme-handler/lichat;\n" in script, "wie frisch eingerichtet"
+    for own in (ours.replace("/lichat\n", "/lichat --hintergrund\n"), done.replace("MimeType=x-scheme-handler/lichat;\n", ""), "kaputt"):
+        entry.write_text(own)
+        assert not app_module.tell_desktop_links(entry) and entry.read_text() == own
+    assert not app_module.tell_desktop_links(entry.with_name("fehlt.desktop")) and not list(entry.parent.glob("*.neu"))
+
     server = create_app(str(Path(SCRATCH) / "server"))
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()

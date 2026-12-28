@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -393,6 +394,114 @@ httpd.serve_forever()
         org.junit.Assert.assertTrue("höchstens ~6 Zeilen: ${lifted.height}", lifted.height < 6.5f * 22 * 3)
         compose.onNodeWithText("Antworten").assertExists()
     }
+
+    /** Archiv: out of the list, a line leads there; the search finds what is archived and what is pinned. */
+    @Test
+    fun archive() {
+        val name = erika.title(cid)
+        erika.pin(cid, true); erika.archive(cid, true)
+        org.junit.Assert.assertEquals(emptyList<String>(), erika.pinned()); org.junit.Assert.assertFalse(cid in erika.filtered()); org.junit.Assert.assertEquals(listOf(cid), erika.filtered("archiviert"))
+        var action = ""
+        shot("1e-archiv-zeile") { ChatList(erika, 0, emptyMap(), null, true, {}, {}, {}, {}, onAction = { _, a -> action = a }) }
+        compose.onNodeWithText(name).assertDoesNotExist()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Suchen")).performTextInput(name); compose.onAllNodesWithText(name)[1].assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Suchen")).performTextClearance()
+        compose.onNodeWithText("Archiviert").performClick()
+        compose.onNodeWithText(name).performTouchInput { longClick() }
+        compose.onNodeWithText("Anheften").assertDoesNotExist(); compose.onNodeWithText("Aus dem Archiv holen").performClick()
+        org.junit.Assert.assertEquals("ausarchiv", action)
+        erika.archive(cid, false); erika.pin(cid, true)
+    }
+
+    @Test
+    fun archiveOpen() {
+        erika.archive(cid, true)
+        shot("1f-archiv") { ChatList(erika, 0, emptyMap(), null, true, {}, {}, {}, {}) }
+        compose.onNodeWithText("Archiviert").performClick(); compose.onNodeWithText("Hier bleiben Gespräche", substring = true).assertExists()
+        compose.onNodeWithText("Einstellungen").assertDoesNotExist(); compose.onNodeWithText("Nachrichten").performClick()
+        compose.onNodeWithText("Hier bleiben Gespräche", substring = true).assertDoesNotExist(); compose.onNodeWithText("Einstellungen").assertExists()
+    }
+
+    @Test
+    fun tonesForOne() {
+        var got: String? = "nichts"
+        shot("6f-toene") { io.github.veritasx1.lichat.ui.ToneScreen("Mitteilungston", "Info", "kiesel", "zweiklang", { got = it }, {}) }
+        compose.onNodeWithText("Glocke").assertDoesNotExist(); compose.onNodeWithText("Standard").performClick(); org.junit.Assert.assertEquals(null, got)
+        compose.onNodeWithText("Keiner").performClick(); org.junit.Assert.assertEquals("keiner", got)
+    }
+
+    // f164: the backup (ui/SicherungView.kt)
+    private fun backups(state: io.github.veritasx1.lichat.ui.BackupState, did: (String) -> Unit = {}): @androidx.compose.runtime.Composable () -> Unit = {
+        io.github.veritasx1.lichat.ui.BackupScreen(state, { did("back") }, { did("code") }, { did("forget") }, { did("folder") }, { did("now") }, { did("anhaenge $it") }, { did("off") }, { did("file") }, { did("add $it") })
+    }
+
+    @Test
+    fun backupOff() {
+        var got = ""
+        shot("6g-sicherung-aus", content = backups(io.github.veritasx1.lichat.ui.BackupState()) { got = it })
+        compose.onNodeWithText("Sicherung einrichten …").performClick(); org.junit.Assert.assertEquals("code", got)
+        compose.onNodeWithText("Jetzt sichern").assertDoesNotExist()
+    }
+
+    @Test
+    fun backupOn() {
+        var got = ""
+        shot("6h-sicherung-an", content = backups(io.github.veritasx1.lichat.ui.BackupState(true, "Sicherungen", "heute, 14:03", "48,2 MB", done = "Die Sicherung ist fertig.")) { got = it })
+        compose.onNodeWithText("Ausschalten").performScrollTo().performClick(); org.junit.Assert.assertEquals("", got)
+        compose.onNodeWithText("Wirklich ausschalten?").performClick(); org.junit.Assert.assertEquals("off", got)
+    }
+
+    @Test
+    fun backupLate() = shot("6i-sicherung-spaet", dark = true, content = backups(io.github.veritasx1.lichat.ui.BackupState(true, null, "24.12., 20:15", "48,2 MB", late = true, problem = "Der Ordner für die Sicherung ist nicht da")))
+
+    @Test
+    fun backupWriting() = shot("6j-sicherung-laeuft", content = backups(io.github.veritasx1.lichat.ui.BackupState(true, "Sicherungen", "gestern, 9:12", "48,2 MB", writing = true, progress = 0.4f)))
+
+    @Test
+    fun backupCode() {
+        var got = ""
+        shot("6k-sicherung-code", content = backups(io.github.veritasx1.lichat.ui.BackupState(code = "482910573628104957361205847391")) { got = it })
+        compose.onNodeWithText("Ordner wählen").performScrollTo().performClick(); org.junit.Assert.assertEquals("", got)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Letzte fünf Ziffern")).performTextInput("47390")
+        compose.onNodeWithText("Das stimmt nicht überein.").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Letzte fünf Ziffern")).performTextClearance()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Letzte fünf Ziffern")).performTextInput("47391")
+        compose.onNodeWithText("Ordner wählen").performScrollTo().performClick(); org.junit.Assert.assertEquals("folder", got)
+    }
+
+    @Test
+    fun restoring() {
+        var got = ""
+        shot("0d-aus-einer-sicherung") { io.github.veritasx1.lichat.ui.RestoreScreen("LiChat 2026-12-28 14.03.11.lichatsicherung", false, 0f, null, {}, {}, { got = it }) }
+        val field = compose.onNode(androidx.compose.ui.test.hasContentDescription("Code aus 30 Ziffern"))
+        for (part in listOf("48291 05736", "28104 95736", "12058 47391 99")) field.performTextInput(part)          // with spaces and too many
+        compose.onNodeWithText("Wiederherstellen").performScrollTo().performClick()
+        org.junit.Assert.assertEquals("482910573628104957361205847391", got)
+    }
+
+    /** 1f800b4f: whoever is blocked stands in the settings, with or without a conversation. */
+    @Test
+    fun blockedOnes() {
+        var got = ""
+        shot("6m-blockierte-oben") { SettingsScreen(erika, true, true, {}, {}, {}, {}, blocked = listOf("bernd", "erika.mustermann"), onUnblock = { got = it }) }
+        compose.onAllNodesWithText("Nicht mehr blockieren")[1].performScrollTo(); compose.waitForIdle()
+        if (out != null) captureScreenRoboImage("$out/6m-blockierte.png")
+        compose.onAllNodesWithText("Nicht mehr blockieren")[1].performClick(); org.junit.Assert.assertEquals("erika.mustermann", got)
+    }
+
+    @Test
+    fun waiting() {
+        var got = ""
+        erika.chat(cid).put("wartet", org.json.JSONArray(listOf("bernd")))
+        shot("2x-wartet") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, onAnew = { got = it }) }
+        compose.onNodeWithText("Dieses Gespräch wartet noch", substring = true).assertExists()
+        compose.onNodeWithText("Neues Gespräch beginnen …").performClick(); org.junit.Assert.assertEquals("", got)
+        compose.onNodeWithText("Beginnen").performClick(); org.junit.Assert.assertEquals(cid, got)
+        erika.chat(cid).remove("wartet")
+    }
+
+    @Test
+    fun cameBackCard() = shot("6l-wiederhergestellt") { io.github.veritasx1.lichat.ui.CameBackCard("heute, 14:03", {}, {}) }
 
     /** 206118bf / 1f800b4f: pinned on top as big pictures; „Filter“ offers Messages' choices; long press offers the actions. */
     @Test
@@ -1164,6 +1273,73 @@ httpd.serve_forever()
     @Test
     fun details() = shot("4-info") { Details(erika, group, 0, {}, {}, io.github.veritasx1.lichat.ui.GroupActions()) }
 
+    /** 34cf8ab6: a link into a group: making it, passing it on, who waits, asking. */
+    @Test
+    fun groupLinks() {
+        fun picture(name: String) { compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/$name.png") }
+        val done = mutableListOf<String>()
+        var page by androidx.compose.runtime.mutableStateOf(0); var version by androidx.compose.runtime.mutableStateOf(0)
+        val join = io.github.veritasx1.lichat.core.Join("0123456789abcdef", group, "lena", "Lena Mustermann", false, 1_798_400_000)
+        val max = bernd
+        val link = max.start(listOf("erika"), "Kegeln").let { max.links.make(it) }
+        val ui = io.github.veritasx1.lichat.ui.GroupLinkActions(make = { c, d -> done += "$c $d"; erika.links.make(group, c, d); version++ }, confirm = { done += "bestaetigen $it" }, send = { done += "senden" },
+            drop = { done += "weg"; erika.links.drop(group); version++ })
+        shot("4l-neu") { when (page) {
+            0 -> { val now = version; io.github.veritasx1.lichat.ui.GroupLinkScreen("Grillabend", androidx.compose.runtime.remember(now) { erika.links.of(group) }, false, null, {}, {}, ui) }
+            1 -> io.github.veritasx1.lichat.ui.RequestsScreen(emptyList(), false, null, {}, {}, {}, { _, _ -> }, joins = listOf(join, join.copy(id = "1123456789abcdef", name = "paul@b.example", shown = "", out = true)),
+                groupOf = { "Grillabend" }, fullOf = { it }, onJoin = { j, answer -> done += "${j.name} $answer" })
+            2 -> androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+                for (mine in listOf(false, true)) io.github.veritasx1.lichat.ui.Bubble(org.json.JSONObject().put("mid", "$mine").put("text", link.link), mine, actions = io.github.veritasx1.lichat.ui.AttachmentActions(group = { done += "ansehen" })) }
+            5 -> io.github.veritasx1.lichat.ui.Bubble(org.json.JSONObject().put("mid", "a").put("text", link.link), false, actions = io.github.veritasx1.lichat.ui.AttachmentActions(groupAsked = { it == link.link }))
+            3 -> io.github.veritasx1.lichat.ui.JoinCard(erika.links.look(link.link), "Moritz Mustermann", "moritz@example.org", {}, { done += "bitten" })
+            4 -> io.github.veritasx1.lichat.ui.JoiningCard(listOf(io.github.veritasx1.lichat.core.Joining("a", "Kegeln", "moritz", 1_798_400_000)), { "Moritz Mustermann" }, { done += "nicht mehr" }, {})
+        } }
+        compose.onNodeWithText("Nur eine Woche gültig").performClick()
+        compose.onNodeWithText("Link erstellen").performClick(); picture("4l-link")
+        compose.onNodeWithText("In LiChat senden …").performScrollTo().performClick()
+        compose.onNodeWithText("Link kopieren").performScrollTo().performClick(); compose.onNodeWithText("Link kopiert").assertExists()
+        compose.onNodeWithText("Beitritt bestätigen").performScrollTo().performClick()
+        compose.onNodeWithText("Link zurückziehen …").performScrollTo().performClick(); picture("4l-zurueckziehen")
+        compose.onNodeWithText("Zurückziehen").performClick(); compose.onNodeWithText("Link erstellen").assertExists()
+        page = 1; picture("4l-bitten")
+        compose.onNodeWithText("Wurde dort schon einmal entfernt.").assertExists()
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Aufnehmen"))[0].performClick()
+        page = 5; picture("4l-gesendet"); compose.onNodeWithText("Bitte gesendet").assertExists(); page = 2; picture("4l-karte"); compose.onNodeWithText("Ansehen").performClick()
+        page = 3; picture("4l-bitten-um"); compose.onNodeWithText("Um Aufnahme bitten").performClick()
+        page = 4; picture("4l-wartet"); compose.onNodeWithText("Nicht mehr warten").performClick()
+        assertEquals(listOf("true 7", "senden", "bestaetigen false", "weg", "lena aufnehmen", "ansehen", "bitten", "nicht mehr"), done)
+    }
+
+    /** 34cf8ab6: as an administrator, then as somebody who is none. */
+    @Test
+    fun administrators() {
+        val done = mutableListOf<String>()
+        val actions = io.github.veritasx1.lichat.ui.GroupActions(rules = { a, n -> done += "$a $n" }, admin = { who, on -> done += "$who $on" }, endRoles = { done += "auf" }, leave = { done += "weg $it" })
+        var version by androidx.compose.runtime.mutableStateOf(0)
+        shot("4r-ohne") { Details(erika, group, version, {}, {}, actions) }
+        fun picture(name: String) { compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/$name.png") }
+        compose.onNodeWithText("Verwalter einsetzen …").performScrollTo(); picture("4r-ohne-unten")
+        compose.onNodeWithText("Verwalter einsetzen …").performClick(); picture("4r-einsetzen")
+        compose.onNodeWithText("Einsetzen").performClick()
+        assertEquals(listOf("null null"), done)
+        erika.roles.set(group, everybodyAdds = false); version++
+        compose.waitForIdle()
+        compose.onNodeWithText("Alle dürfen Name und Bild ändern").performScrollTo(); picture("4r-verwaltet")
+        compose.onNodeWithText("Alle dürfen Name und Bild ändern").performClick()
+        compose.onNodeWithText("bernd").performScrollTo().performClick(); picture("4r-ernennen")
+        compose.onNodeWithText("Ernennen").performClick()
+        compose.onNodeWithText("Unterhaltung verlassen").performScrollTo().performClick(); picture("4r-uebergeben")
+        compose.onNodeWithText("Verlassen").performClick()
+        compose.onNodeWithText("Verwaltung aufheben …").performScrollTo().performClick()
+        compose.onNodeWithText("Aufheben").performClick()
+        assertEquals(listOf("null null", "null false", "bernd true", "weg bernd", "auf"), done)
+        erika.roles.set(group, listOf("bernd"), everybodyNames = false); version++
+        compose.waitForIdle()
+        compose.onNodeWithText("Gruppenname").assertDoesNotExist(); compose.onNodeWithText("Personen hinzufügen", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Entfernen").assertDoesNotExist(); compose.onNodeWithText("Bild ändern").assertDoesNotExist()
+        picture("4r-mitglied")
+    }
+
     @Test
     fun aContactIsNotOfferedToThemselves() {
         compose.setContent { io.github.veritasx1.lichat.ui.ForwardSheet(erika, "", onPick = {}, onCancel = {}, title = "Kontakt senden an", without = "bernd") }
@@ -1816,7 +1992,7 @@ httpd.serve_forever()
             useUnmergedTree = false)
         row.assertExists()
         row.assertIsOff()
-        compose.onNodeWithText("Lesebestätigungen senden").performClick()
+        compose.onNodeWithText("Lesebestätigungen senden").performScrollTo().performClick()
         row.assertIsOn()
         org.junit.Assert.assertTrue(on)
     }

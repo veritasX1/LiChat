@@ -26,7 +26,7 @@
       {"geht": ["ab"], "tun": "ablehnen", "stand": null, "zeile": "Abgelehnter Sprachanruf"},
       {"von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "was": "ruf", "art": "ton", "sdp": "SDP"}, "neu": null, "stand": null, "zeile": "Abgelehnter Sprachanruf"}]},
     {"name": "Unbekannt: eine Zeile, kein Klingeln, keine Meldung, keine Antwort", "unbekannt": true, "schritte": [
-      {"melden": false, "geht": [], "von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "was": "ruf", "art": "ton", "sdp": "SDP"}, "neu": "verpasst", "stand": null, "zeile": "Unbekannter Anrufer"}]},
+      {"melden": false, "geht": [], "von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "was": "ruf", "art": "ton", "sdp": "SDP"}, "neu": "verpasst", "stand": null, "zeile": "Anruf hat nicht geklingelt, du hast hier noch nie geschrieben"}]},
     {"name": "Stummes Gespräch: verpasst, kein Klingeln, keine Antwort", "stumm": true, "schritte": [
       {"melden": false, "geht": [], "von": "max", "paket": {"id": "aaaaaaaaaaaaaaaa", "was": "ruf", "art": "ton", "sdp": "SDP"}, "neu": "verpasst", "stand": null, "zeile": "Verpasster Sprachanruf"}]},
     {"name": "Blockiert: gar nichts", "blockiert": true, "schritte": [

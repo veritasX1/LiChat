@@ -15,7 +15,7 @@ from test_bilder import BLUE, RED, heic, near
 from PIL import Image, ImageDraw
 from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gtk  # noqa: E402
 
-from lichat import app as app_module, photo_view  # noqa: E402
+from lichat import app as app_module, bilder, photo_view  # noqa: E402
 from lichat.account import Account  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
@@ -50,6 +50,14 @@ def picture(colour, size=(1200, 800), form="JPEG", **more):
     ImageDraw.Draw(image).rectangle((size[0] // 4, size[1] // 4, size[0] // 2, size[1] // 2), fill="white")
     out = io.BytesIO()
     image.save(out, form, **more)
+    return out.getvalue()
+
+
+def sticker_png():
+    out = io.BytesIO()
+    image = Image.new("RGBA", (200, 200))
+    ImageDraw.Draw(image).ellipse((10, 10, 190, 190), fill=(255, 149, 0, 255))
+    image.save(out, "PNG")
     return out.getvalue()
 
 
@@ -279,6 +287,59 @@ def main():
     assert len(markup.drawing.marks) == 6
     settle(0.3)
     shot(markup, "f5-markieren.png")
+    # The rest of Apple's tools (4fb76dfd); then all of it back, one by one
+    kept = list(markup.drawing.marks)
+    drag("bleistift", (100, 760), (600, 760))
+    drag("linie", (100, 800), (600, 806))
+    drag("sprechblase", (420, 350), (660, 560))
+    line = markup.drawing.marks[-2]
+    assert markup.drawing.marks[-3].pencil and line.a[1] == line.b[1] and len(markup.drawing.marks) == len(kept) + 3
+    drag("radierer", (300, 780), (300, 830))
+    assert len(markup.drawing.marks) == len(kept) + 2
+    markup.tool_buttons["lupe"].set_active(True)
+    settle(0.3)
+    lens = markup.chosen_mark()
+    assert isinstance(lens, bilder.Lens) and markup.plus.get_label() == "+ Lupe"
+    shot(markup, "f5b-lupe.png")
+    # by its handle larger and turned; a click beside it only takes the frame away
+    x, y = markup.handle()
+    markup.begin(x, y), markup.go_on(x + 30, y + 30), markup.end(x + 60, y + 60)
+    assert markup.chosen_mark().size > lens.size and markup.chosen_mark().at == lens.at
+    count = len(markup.drawing.marks)
+    markup.begin(*at(60, 60)), markup.end(*at(60, 60))
+    assert markup.chosen_mark() is None and len(markup.drawing.marks) == count
+    markup.begin(*at(*lens.at)), markup.end(*at(*lens.at))
+    assert markup.chosen_mark() is not None
+    assert press(markup, Gdk.KEY_Delete) and len(markup.drawing.marks) == count - 1
+    markup.tool_buttons["unterschrift"].set_active(True)
+    settle(0.4)
+    question, strokes = markup.signature_dialog
+    strokes.append([(20, 80), (60, 20), (90, 120), (140, 60), (200, 90)])
+    question.emit("response", "ok")
+    question.force_close()
+    assert isinstance(markup.chosen_mark(), bilder.Signature)
+    markup.colour_buttons[5].set_active(True)
+    assert markup.chosen_mark().colour == bilder.COLOURS[5]
+    settle(0.4)
+    shot(markup, "f5c-unterschrift.png")
+    window.account.stickers.add_own(sticker_png())
+    markup.tool_buttons["sticker"].set_active(True)
+    settle(0.6)
+    dialog, grid = markup.sticker_dialog
+    shot(markup, "f5d-sticker.png")
+    next(w for w in walk(grid) if isinstance(w, Gtk.Button)).emit("clicked")
+    until(lambda: isinstance(markup.chosen_mark(), bilder.Sticker))
+    markup.plus.popup()
+    settle(0.5)
+    menu = markup.plus.get_popover()
+    assert menu.get_mapped() and [w.get_label() for w in walk(menu) if isinstance(w, Gtk.ToggleButton)][:3] == ["Text", "Unterschrift", "Lupe"], (menu.get_mapped(), menu.get_width())
+    shot(menu.get_child(), "f5e-hinzufuegen.png")
+    markup.plus.popdown()
+    markup.colour_buttons[2].set_active(True)
+    markup.tool_buttons["stift"].set_active(True)
+    while len(markup.drawing.marks) != len(kept) or markup.drawing.marks != kept:
+        assert markup.drawing.undo()
+    markup.changed()
     markup.tool_buttons["zuschneiden"].set_active(True)
     markup.shape_buttons["Quadrat"].set_active(True)
     settle(0.2)
@@ -361,6 +422,35 @@ def main():
     until(lambda: len(window.staged) == 2)
     settle(0.5)
     shot(window, "f8-dunkel.png")
+    # An answer with two photos (569d76bb): once above the album, on both sides; the line above the input is gone, the next one answers nothing
+    window.set_staged([])
+    window.open_chat(cid)
+    settle(0.3)
+    max_.send(cid, "Wie war es am See?")
+    until(lambda: any(m.get("text") == "Wie war es am See?" for m in erika.chats[cid]["messages"]))
+    asked = next(m for m in erika.chats[cid]["messages"] if m.get("text") == "Wie war es am See?")
+    folder = Path(SCRATCH) / "antwort"
+    folder.mkdir()
+    for n in range(2):
+        (folder / f"see{n}.jpg").write_bytes(picture((40, 120, 60 + 90 * n)))
+    window.start_reply(asked)
+    window.stage_paths(sorted(folder.iterdir()), cid=cid)
+    until(lambda: len(window.staged) == 2)
+    assert window.reply_line.get_visible()
+    window.input.set_text("Schön")
+    window.send()
+    assert not window.reply_line.get_visible() and window.reply_to is None
+    until(lambda: erika.chats[cid]["messages"][-1].get("status") == "gesendet" and erika.chats[cid]["messages"][-1].get("text") == "Schön")
+    one, two = erika.chats[cid]["messages"][-2:]
+    assert one["antwort"]["mid"] == asked["mid"] and "antwort" not in two and one["album"]["id"] == two["album"]["id"]
+    settle(0.5)
+    lines = [w.get_label() for w in walk(window.bubbles) if isinstance(w, Gtk.Label) and w.get_label().startswith("↩")]
+    assert len(lines) == 1 and "Wie war es am See?" in lines[0], lines
+    shot(window, "f9-antwort.png")
+    window.input.set_text("ohne")
+    window.send()
+    until(lambda: erika.chats[cid]["messages"][-1].get("text") == "ohne")
+    assert "antwort" not in erika.chats[cid]["messages"][-1]
     print("ALLES OK", flush=True)
 
 

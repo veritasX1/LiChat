@@ -131,15 +131,93 @@ def main():
     out, stays = (lena, max_) if who.startswith("Lena") else (max_, lena)
     assert any("removed" in n for n in out.fetch())
 
+    # Administrators (34cf8ab6)
+    others = [stays, out]
+    me.add(cid, [out.username])
+    for _ in range(3):
+        for account in (*others, me):
+            account.fetch()
+
+    def info():
+        win.fill_info(win.info)
+        return [w.get_label() for w in walk(win.info.get_popover()) if isinstance(w, (Gtk.Button, Gtk.Label)) and w.get_label() and not isinstance(w.get_parent(), Gtk.Button)]
+
+    def page(kind=Gtk.Button):
+        return {w.get_label() if kind is Gtk.Button else w.get_title(): w for w in walk(win.roles_page) if isinstance(w, kind) and (kind is not Gtk.Button or w.get_label())}
+
+    def roles_of(account):
+        account.fetch()
+        return account.roles(cid)
+    seen = info()
+    assert "Verwalter einsetzen …" in seen and "Verwalter" not in seen and seen.count("Entfernen") == 2, (seen, me.members(cid), me.too_old_for_roles(cid))
+    win.show_roles(cid)
+    settle(0.6)
+    first = next(w for w in walk(win.roles_page) if isinstance(w, Gtk.Label) and w.get_label().startswith("Zurzeit dürfen"))
+    for w in (first, page()["Verwalter werden"]):
+        ok, bounds = w.compute_bounds(win.roles_dialog)
+        assert ok and bounds.get_y() >= 40 and bounds.get_y() + bounds.get_height() <= win.roles_dialog.get_height(), "Erklärung und Knopf zugleich zu sehen"
+    shot("gruppe-6-einsetzen.png")
+    page()["Verwalter werden"].emit("clicked")
+    assert not win.roles_page.get_sensitive(), "ein zweites Tippen geht nicht"
+    assert until(lambda: "Verwaltung aufheben" in page()) and me.roles(cid) == {"verwalter": [me.username], "hinzufuegen": True, "benennen": True}
+    assert list(page()).count("Zum Verwalter machen") == 1 and "Verwaltung abgeben" not in page(), "der einzige gibt es nicht ab"
+    settle(0.5)
+    end = page()["Verwaltung aufheben"]
+    ok, bounds = end.compute_bounds(win.roles_dialog)
+    assert ok and bounds.get_y() + bounds.get_height() <= win.roles_dialog.get_height(), "bei drei Personen ist alles zu sehen"
+    shot("gruppe-7-allein.png")
+    page(Adw.SwitchRow)["Alle dürfen Personen hinzufügen"].set_active(False)
+    assert until(lambda: not win.roles_busy) and me.roles(cid)["hinzufuegen"] is False
+    page(Adw.SwitchRow)["Alle dürfen Name und Bild ändern"].set_active(False)
+    assert until(lambda: not win.roles_busy) and me.roles(cid)["benennen"] is False
+    make = lambda who: next(b for r in walk(win.roles_page) if isinstance(r, Adw.ActionRow) and r.get_title() == me.display(who.username)
+                            for b in walk(r) if isinstance(b, Gtk.Button))
+    make(stays).emit("clicked")
+    assert until(lambda: not win.roles_busy) and me.roles(cid)["verwalter"] == sorted([me.username, stays.username])
+    settle(0.4)
+    shot("gruppe-8-zwei.png")
+    # somebody else changes it while the page is open: it follows by itself
+    assert roles_of(stays) == me.roles(cid)
+    stays.no_admin(cid, me.username)
+    assert until(lambda: "Verwaltung aufheben" not in page()), "die Seite bleibt nicht stehen"
+    assert not page() and not page(Adw.SwitchRow), "nichts zum Umlegen, was nicht geht"
+    rule = lambda title: next(w.get_label() for r in walk(win.roles_page) if isinstance(r, Adw.ActionRow) and r.get_title() == title
+                              for w in walk(r) if isinstance(w, Gtk.Label) and w.get_label() != title and w.get_label())
+    assert (rule("Personen hinzufügen"), rule("Name und Bild ändern")) == ("Nur Verwalter", "Nur Verwalter")
+    settle(0.4)
+    shot("gruppe-9-nur-lesen.png")
+    win.roles_dialog.close()
+    assert until(lambda: win.roles_dialog is None and win.get_visible_dialog() is None)
+    seen = info()
+    assert "Entfernen" not in seen and "Personen hinzufügen …" not in seen and "Gruppenbild wählen …" not in seen and "Verwalter und Rechte …" in seen and "Verwalter" in seen, seen
+    # what goes wrong is said on the page itself
+    win.show_roles(cid)
+    win.roles_job(lambda a, c: a.end_roles(c))
+    assert until(lambda: any("nur die Verwalter" in w.get_label() for w in walk(win.roles_page) if isinstance(w, Gtk.Label) and w.has_css_class("error")))
+    win.roles_dialog.close()
+    stays.make_admin(cid, me.username)
+    stays.no_admin(cid, stays.username)
+    assert until(lambda: me.roles(cid)["verwalter"] == [me.username])
+    assert until(lambda: win.roles_dialog is None and win.get_visible_dialog() is None)
+
     press("Unterhaltung verlassen")
+    choice = next(w for w in walk(win.out_dialog.get_extra_child()) if isinstance(w, Gtk.DropDown))
+    assert choice.get_model().get_string(choice.get_selected()) == me.display(me.successor(cid))
+    names = [choice.get_model().get_string(n) for n in range(choice.get_model().get_n_items())]
+    assert sorted(names) == sorted(me.display(a.username) for a in others)
+    choice.set_selected(names.index(me.display(out.username)))
+    heir = out
     shot("gruppe-2-verlassen.png")
     answer("nein")
     settle(0.5)
     assert not me.chats[cid].get("removed")
     press("Unterhaltung verlassen")
+    choice = next(w for w in walk(win.out_dialog.get_extra_child()) if isinstance(w, Gtk.DropDown))
+    choice.set_selected(names.index(me.display(heir.username)))
     answer("ja")
     assert until(lambda: me.chats[cid].get("removed")) and until(lambda: "Du hast die Unterhaltung verlassen." in labels())
     settle(0.5)
+    assert roles_of(heir)["verwalter"] == [heir.username], "an die Person, die ausgesucht ist"
     assert labels().count("Du hast die Unterhaltung verlassen.") == 1 and not any("hat dich aus" in x for x in labels()), labels()
     shot("gruppe-3-danach.png")
     me.chats[cid]["messages"].clear()                 # the history cleared: still said why nothing can be written

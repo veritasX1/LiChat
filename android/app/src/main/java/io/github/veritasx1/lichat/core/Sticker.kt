@@ -819,6 +819,19 @@ class StickerStore(val folder: File, private val key: ByteArray, private val now
         return sid
     }
 
+    /** Those out of a backup, where there are none yet. A sticker's id is made from what it is, whatever the file says. */
+    internal fun comeBack(old: JSONObject, files: () -> Sequence<ByteArray>) {
+        if (listOf("pakete", "meine", "verlauf").any { shelf(it).length() > 0 }) return           // mine stay as they are
+        val there = files().map { store(it) }.toSet()
+        fun kept(shelf: JSONArray?) = JSONArray((0 until (shelf?.length() ?: 0)).mapNotNull { shelf!!.optJSONObject(it) }.filter { it.opt("id") in there })
+        for (shelf in listOf("meine", "verlauf")) index().put(shelf, kept(old.optJSONArray(shelf)))
+        (old.opt("behalten") as? String)?.let { index().put("behalten", it) }
+        val packs = old.optJSONArray("pakete")
+        index().put("pakete", JSONArray((0 until (packs?.length() ?: 0)).mapNotNull { packs!!.optJSONObject(it) }.filter { it.opt("id") is String && it.opt("name") is String }
+            .map { it.put("sticker", kept(it.optJSONArray("sticker"))) }.filter { it.getJSONArray("sticker").length() > 0 }))
+        save()
+    }
+
     fun data(sid: String): ByteArray = unseal(key, FILE_MAGIC, File(folder, "$sid.bin").readBytes())
 
     private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }

@@ -21,8 +21,9 @@ android {
         applicationId = "io.github.veritasx1.lichat"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 69          // -P…: only for trying the update
-        versionName = "1.0.67"
+        buildConfigField("long", "SICHERUNG_ALLE_S", "86400L")
+        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 70          // -P…: only for trying the update
+        versionName = "1.0.68"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf((project.findProperty("abi") as String?) ?: "arm64-v8a") }          // -Pabi=x86_64: the emulator
@@ -49,6 +50,8 @@ android {
             isDebuggable = !project.hasProperty("messung")
             versionNameSuffix = "-test"
             // … and it can update itself from a test server on the computer (6a849621, tools/update-probe.py); -Pprobefassung=69: a newer one
+            // -Psicherungalle=300: the daily backup every five minutes, to see it happen
+            (project.findProperty("sicherungalle") as String?)?.let { buildConfigField("long", "SICHERUNG_ALLE_S", "${it.toLong()}L") }
             if (project.hasProperty("messung")) buildConfigField("String", "UPDATE_QUELLE", "\"http://127.0.0.1:8092/\"")
             manifestPlaceholders["appLabel"] = if (beside == null) "Test LiChat" else "Test " + (if (beside == "gross") "groß" else beside)
             manifestPlaceholders["testVor"] = "Test: "
@@ -83,6 +86,8 @@ android {
         "../../../LiMaterial/kern/src",
         "../../../LiMaterial/compose/src",
     )
+    // The notification tones, the same files as on Ubuntu
+    sourceSets["main"].res.srcDir("../../shared/toene")
     // The colour combinations (card e18e7a37), the same file as on Ubuntu
     sourceSets["main"].assets.srcDirs("../../shared/farben", "../../shared/mastodon/vorschlaege")
 

@@ -751,9 +751,10 @@ class StickerUI:
         if cid is None:
             self.show_notice("Erst das Gespräch beginnen, dann einen Sticker schicken.")
             return
+        answer = self.take_reply(cid)
 
         def job():
-            account.send_sticker(cid, sid, changed=self.upload_moved)
+            account.send_sticker(cid, sid, changed=self.upload_moved, **answer)
             return cid
 
         def done(_cid, error):

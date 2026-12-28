@@ -20,6 +20,8 @@ MARKUP_PX = 4096
 TOO_LARGE = "Dieses Foto ist zu groß"
 CROP_SHAPES = (("Frei", None), ("Quadrat", 1.0), ("4:3", 4 / 3), ("16:9", 16 / 9))
 COLOURS = ((0, 0, 0), (255, 255, 255), (255, 59, 48), (255, 204, 0), (52, 199, 89), (0, 122, 255))
+WIDTHS = (("Dünn", 0.5), ("Mittel", 1.0), ("Dick", 2.2))
+FONTS = (("Schlicht", "Sans Bold"), ("Buch", "Serif Bold"), ("Schreibmaschine", "Monospace Bold"))
 COLOUR_NAMES = ("Schwarz", "Weiß", "Rot", "Gelb", "Grün", "Blau")
 
 
@@ -196,11 +198,12 @@ class Stroke:
     colour: tuple
     width: float
     marker: bool = False
+    pencil: bool = False
 
 
 @dataclass
 class Shape:
-    kind: str               # "rechteck", "kreis", "pfeil"
+    kind: str               # "rechteck", "kreis", "pfeil", "linie", "sprechblase"
     a: tuple
     b: tuple
     colour: tuple
@@ -213,6 +216,8 @@ class Text:
     at: tuple
     colour: tuple
     size: float
+    angle: float = 0.0
+    font: str = "Sans Bold"
 
 
 @dataclass
@@ -220,6 +225,106 @@ class Emoji:
     emoji: str
     at: tuple
     size: float
+    angle: float = 0.0
+
+
+@dataclass
+class Sticker:
+    image: object           # Pillow, RGBA
+    at: tuple
+    size: float             # its longer side
+    angle: float = 0.0
+
+
+@dataclass
+class Signature:
+    """Written in a field of its own; the points around 0, one high."""
+    strokes: list
+    wide: float
+    at: tuple
+    colour: tuple
+    size: float             # its height
+    angle: float = 0.0
+
+
+@dataclass
+class Lens:
+    """„Lupe“: what is under it, twice as large. The photo only, not the marks."""
+    at: tuple
+    size: float             # across
+    angle: float = 0.0
+
+
+PLACED = (Text, Emoji, Sticker, Signature, Lens)
+
+
+def signature(strokes, at, colour, height):
+    """From what was written on the field, or None for a mere dot."""
+    points = [p for stroke in strokes for p in stroke]
+    if not points:
+        return None
+    left, top = min(p[0] for p in points), min(p[1] for p in points)
+    wide, high = max(p[0] for p in points) - left, max(p[1] for p in points) - top
+    if max(wide, high) < 12:
+        return None
+    high = max(high, wide / 12)             # a flat stroke stays one
+    middle = left + wide / 2, (top + max(p[1] for p in points)) / 2
+    return Signature([[((x - middle[0]) / high, (y - middle[1]) / high) for x, y in stroke] for stroke in strokes], wide / high, at, colour, height)
+
+
+def straight(a, b):
+    """With the ruler: the end of the line, level or upright where it nearly is."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    if abs(dy) < abs(dx) * 0.07:
+        return b[0], a[1]
+    return (a[0], b[1]) if abs(dx) < abs(dy) * 0.07 else b
+
+
+def half(mark):
+    """(half its width, half its height) of what was placed, before it is turned."""
+    if isinstance(mark, Sticker):
+        longer = max(mark.image.size)
+        return mark.size * mark.image.width / longer / 2, mark.size * mark.image.height / longer / 2
+    if isinstance(mark, Signature):
+        return mark.size * mark.wide / 2, mark.size / 2
+    if isinstance(mark, Lens):
+        return mark.size / 2, mark.size / 2
+    import cairo
+    layout, _pango = _words(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 1, 1)), mark)
+    width, height = layout.get_pixel_size()
+    return width / 2, height / 2
+
+
+def inside(mark, x, y, more=0):
+    """The place seen from the mark, straightened, lies in its frame."""
+    dx, dy, wide = x - mark.at[0], y - mark.at[1], half(mark)
+    cos, sin = math.cos(mark.angle), math.sin(mark.angle)
+    return abs(dx * cos + dy * sin) <= wide[0] + more and abs(dy * cos - dx * sin) <= wide[1] + more
+
+
+def _apart(p, a, b):
+    """How far [p] is from the line a–b."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    along = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy))) if dx or dy else 0
+    return math.hypot(p[0] - a[0] - along * dx, p[1] - a[1] - along * dy)
+
+
+def touches(mark, x, y, near):
+    """Whether the rubber at this place meets the mark: its line, not the empty middle of a shape."""
+    if isinstance(mark, PLACED):
+        return inside(mark, x, y, near / 2)
+    near += mark.width / 2
+    if isinstance(mark, Stroke):
+        points = mark.points if len(mark.points) > 1 else mark.points * 2
+    elif mark.kind in ("pfeil", "linie"):
+        points = [mark.a, mark.b]
+    else:
+        (ax, ay), (bx, by) = mark.a, mark.b
+        if mark.kind == "kreis":
+            points = [((ax + bx) / 2 + (bx - ax) / 2 * math.cos(n * math.pi / 24), (ay + by) / 2 + (by - ay) / 2 * math.sin(n * math.pi / 24)) for n in range(49)]
+        else:
+            points = [(ax, ay), (bx, ay), (bx, by), (ax, by), (ax, ay)]
+    return any(_apart((x, y), a, b) <= near for a, b in zip(points, points[1:]))
 
 
 def _layout(cr, text, size, font):
@@ -235,8 +340,67 @@ def _layout(cr, text, size, font):
     return layout, PangoCairo
 
 
-def paint_marks(cr, marks):
-    """In the picture's pixels – the caller has moved and scaled [cr]."""
+def _words(cr, mark):
+    return _layout(cr, mark.text if isinstance(mark, Text) else mark.emoji, mark.size, mark.font if isinstance(mark, Text) else "Sans")
+
+
+def _bubble(cr, left, top, width, height):
+    """A speech bubble in this frame, its tip at the lower left."""
+    body = height * 0.8
+    r = min(width, body) * 0.25
+    right, bottom = left + width, top + body
+    cr.arc(right - r, top + r, r, -math.pi / 2, 0)
+    cr.arc(right - r, bottom - r, r, 0, math.pi / 2)
+    cr.line_to(left + max(r, width * 0.35), bottom)
+    cr.line_to(left + width * 0.12, top + height)
+    cr.line_to(left + max(r, width * 0.18), bottom)
+    cr.arc(left + r, bottom - r, r, math.pi / 2, math.pi)
+    cr.arc(left + r, top + r, r, math.pi, 1.5 * math.pi)
+    cr.close_path()
+
+
+def _paint_placed(cr, mark, picture):
+    import cairo
+    wide, high = half(mark)
+    if isinstance(mark, Sticker):
+        cr.scale(2 * wide / mark.image.width, 2 * high / mark.image.height)
+        data = bytearray(mark.image.convert("RGBa").tobytes("raw", "BGRa"))
+        cr.set_source_surface(cairo.ImageSurface.create_for_data(data, cairo.FORMAT_ARGB32, *mark.image.size, mark.image.width * 4), -mark.image.width / 2, -mark.image.height / 2)
+        cr.paint()
+    elif isinstance(mark, Signature):
+        cr.set_source_rgb(*(c / 255 for c in mark.colour))
+        cr.set_line_width(mark.size / 22)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        for stroke in mark.strokes:
+            cr.move_to(*(v * mark.size for v in stroke[0]))
+            for x, y in stroke[1:] or [(stroke[0][0] + 0.001, stroke[0][1])]:
+                cr.line_to(x * mark.size, y * mark.size)
+            cr.stroke()
+    else:
+        radius = mark.size / 2
+        cr.arc(0, 0, radius, 0, 2 * math.pi)
+        if picture is not None:
+            cr.save()
+            cr.clip_preserve()
+            left, top = math.floor(mark.at[0] - radius / 2) - 1, math.floor(mark.at[1] - radius / 2) - 1
+            side = math.ceil(radius) + 3
+            cr.set_source_rgb(1, 1, 1)
+            cr.paint()
+            cr.scale(2, 2)
+            cr.set_source_surface(surface_of(picture.crop((left, top, left + side, top + side))), left - mark.at[0], top - mark.at[1])
+            cr.paint()
+            cr.restore()
+        cr.set_source_rgba(0, 0, 0, 0.35)
+        cr.set_line_width(mark.size / 22)
+        cr.stroke_preserve()
+        cr.set_source_rgb(1, 1, 1)
+        cr.set_line_width(mark.size / 32)
+        cr.stroke()
+
+
+def paint_marks(cr, marks, picture=None):
+    """In the picture's pixels – the caller has moved and scaled [cr]. [picture]: what a lens enlarges."""
     import cairo
     for mark in marks:
         cr.save()
@@ -244,7 +408,7 @@ def paint_marks(cr, marks):
         if isinstance(mark, (Stroke, Shape)):
             red, green, blue = (c / 255 for c in mark.colour)
             marker = isinstance(mark, Stroke) and mark.marker
-            cr.set_source_rgba(red, green, blue, 0.35 if marker else 1)
+            cr.set_source_rgba(red, green, blue, 0.35 if marker else 0.7 if isinstance(mark, Stroke) and mark.pencil else 1)
             cr.set_line_width(mark.width)
             cr.set_line_cap(cairo.LINE_CAP_SQUARE if marker else cairo.LINE_CAP_ROUND)
             cr.set_line_join(cairo.LINE_JOIN_ROUND)
@@ -267,6 +431,12 @@ def paint_marks(cr, marks):
                     cr.scale(width / 2, height / 2)
                     cr.arc(0, 0, 1, 0, 2 * math.pi)
                     cr.restore()
+            elif mark.kind == "sprechblase":
+                if width > 0 and height > 0:
+                    _bubble(cr, left, top, width, height)
+            elif mark.kind == "linie":
+                cr.move_to(ax, ay)
+                cr.line_to(bx, by)
             else:
                 angle, head = math.atan2(by - ay, bx - ax), mark.width * 4
                 cr.move_to(ax, ay)
@@ -275,11 +445,17 @@ def paint_marks(cr, marks):
                     cr.move_to(bx, by)
                     cr.line_to(bx - head * math.cos(angle + side), by - head * math.sin(angle + side))
             cr.stroke()
+        elif isinstance(mark, (Sticker, Signature, Lens)):
+            cr.translate(*mark.at)
+            cr.rotate(mark.angle)
+            _paint_placed(cr, mark, picture)
         else:
             size = mark.size
-            layout, pango = _layout(cr, mark.text if isinstance(mark, Text) else mark.emoji, size, "Sans Bold" if isinstance(mark, Text) else "Sans")
+            layout, pango = _words(cr, mark)
             width, height = layout.get_pixel_size()
-            cr.translate(mark.at[0] - width / 2, mark.at[1] - height / 2)
+            cr.translate(*mark.at)
+            cr.rotate(mark.angle)
+            cr.translate(-width / 2, -height / 2)
             if isinstance(mark, Text):
                 # a thin edge, so it reads on any picture
                 pango.layout_path(cr, layout)
@@ -353,12 +529,28 @@ class Drawing:
         return True
 
     def movable(self, x, y):
-        """The text or emoji under this place (the topmost)."""
-        for index in range(len(self.marks) - 1, -1, -1):
-            mark = self.marks[index]
-            if isinstance(mark, (Text, Emoji)) and math.hypot(mark.at[0] - x, mark.at[1] - y) < mark.size * (1.5 if isinstance(mark, Text) else 1):
-                return index
-        return None
+        """What was placed there: a text, an emoji, a sticker … (the topmost)."""
+        return next((index for index in range(len(self.marks) - 1, -1, -1) if isinstance(self.marks[index], PLACED) and inside(self.marks[index], x, y, self.unit * 3)), None)
+
+    def reshape(self, index, size, angle):
+        """Larger, smaller, turned – between a few lines' width and twice the picture."""
+        size = max(self.unit * 4, min(2 * max(self.picture.size), size))
+        self.marks = self.marks[:index] + [replace(self.marks[index], size=size, angle=angle)] + self.marks[index + 1:]
+
+    def remove(self, index):
+        self._remember()
+        self.marks = self.marks[:index] + self.marks[index + 1:]
+
+    def rub(self, x, y, first=True):
+        """The rubber: takes away whole marks, the photo stays. [first]: the first of this stroke of the rubber – one „Rückgängig“ brings
+        back all it took. → whether something went"""
+        index = next((i for i in range(len(self.marks) - 1, -1, -1) if touches(self.marks[i], x, y, self.unit * 3)), None)
+        if index is None:
+            return False
+        if first:
+            self._remember()
+        self.marks = self.marks[:index] + self.marks[index + 1:]
+        return True
 
     def begin_move(self):
         self._remember()
@@ -423,7 +615,7 @@ class Drawing:
         import cairo
         from PIL import Image
         surface = surface_of(self.picture)
-        paint_marks(cairo.Context(surface), self.marks)
+        paint_marks(cairo.Context(surface), self.marks, self.picture)
         surface.flush()
         return Image.frombuffer("RGB", self.picture.size, bytes(surface.get_data()), "raw", "BGRX", surface.get_stride(), 1)
 

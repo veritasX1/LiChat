@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "linux"))
 
-from lichat.formatting import formatted, preview_text  # noqa: E402
+from lichat.formatting import formatted, invited_words, preview_text  # noqa: E402
 
 
 class SameAsAndroid(unittest.TestCase):
@@ -19,6 +19,22 @@ class SameAsAndroid(unittest.TestCase):
                 plain, spans = formatted(case["ein"])
                 self.assertEqual(plain, case["text"])
                 self.assertEqual([tuple(s) for s in spans], sorted(tuple(s) for s in case["spans"]))
+
+    def test_a_link_into_a_group(self):
+        """With words around it: what it is shows, the address is the link. In code, under a title or incomplete it stays as written."""
+        cases = json.loads((Path(__file__).resolve().parents[2] / "shared" / "gruppenlink" / "faelle.json").read_text())["links"]
+        for case in cases:
+            link = case["link"]
+            if not case["steht_drin"] or any(c.isspace() for c in link):
+                continue
+            words = invited_words(case["steht_drin"]["gruppe"])
+            self.assertEqual(formatted(f"Komm *bald* dazu: {link}, ja?"), (f"Komm bald dazu: {words}, ja?", [(5, 9, "fett", None), (16, 16 + len(words), "link", link)]))
+            self.assertEqual(preview_text(f"Komm dazu: {link}"), f"Komm dazu: {words}")
+            self.assertEqual(formatted(f"Nur Text {link}")[0], f"Nur Text {words}", "auch ohne ein Zeichen zum Formatieren")
+            self.assertEqual(formatted(f"`{link}`")[0], link)
+            if link.startswith("http"):
+                self.assertEqual(formatted(f"[Kegeln]({link})"), ("Kegeln", [(0, 6, "link", link)]))
+        self.assertEqual(formatted("Komm: https://chat.example/g#kaputt")[0], "Komm: https://chat.example/g#kaputt")
 
     def test_emoji_only(self):
         """f015: only emoji (1–3 shown big) – sequences count once, any letter makes it ordinary text."""

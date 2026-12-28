@@ -11,7 +11,7 @@ NAMES = {"Ctrl": "Strg", "Shift": "Umschalt", "Delete": "Entf", "Löschen": "Ent
 KEYS = (
     ("Gespräche", (("Neue Nachricht", "<Control>n"), ("Suchen", "<Control>f"), ("Angeheftete und oberste Gespräche", "<Control>1...9"),
                    ("Nächstes Gespräch", "<Control>Tab"), ("Voriges Gespräch", "<Control><Shift>Tab"),
-                   ("Ungelesen oder gelesen", "<Control><Shift>u"), ("Hinweise ausblenden oder einblenden", "<Control><Alt>m"), ("Informationen", "<Control><Alt>i"))),
+                   ("Ungelesen oder gelesen", "<Control><Shift>u"), ("Hinweise ausblenden oder einblenden", "<Control><Alt>m"), ("Informationen", "<Control><Alt>i"), ("Zu Datum springen", "<Control>g"))),
     ("Nachrichten", (("Letzte eigene bearbeiten", "<Control>e"), ("Auf die letzte antworten", "<Control>r"), ("Auf die letzte reagieren", "<Control>t"),
                      ("Von Nachricht zu Nachricht", "Tab"), ("Menü der ausgewählten Nachricht", "Menu <Shift>F10"), ("Ausgewählte Nachricht löschen", "Delete"))),
     ("Schreiben", (("Senden", "Return"), ("Neue Zeile", "<Shift>Return"), ("Fett", "<Control>b"), ("Kursiv", "<Control>i"), ("Unterstrichen", "<Control>u"),

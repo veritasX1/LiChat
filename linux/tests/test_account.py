@@ -1980,6 +1980,17 @@ class Devices(Base):
         laptop.fetch()
         self.assertEqual(laptop.pinned(), [cid])
         self.assertIn("erna", laptop.blocked)
+        # Archiv and tone: on both, out of the list, not pinned any more; new messages do not bring it back
+        laptop.archive(cid, True); laptop.set_tone(cid, "glocke")
+        phone.fetch()
+        self.assertEqual((phone.archived(cid), phone.quiet(cid), phone.tone(cid)), (True, True, "glocke"))
+        self.assertEqual((phone.pinned(), phone.filtered(), phone.filtered("archiviert")), ([], [], [cid]))
+        bernd.send(cid, "Noch da?")
+        phone.fetch()
+        self.assertEqual(phone.filtered("archiviert"), [cid])
+        phone.archive(cid, False); phone.set_tone(cid, None)
+        laptop.fetch()
+        self.assertEqual((laptop.filtered(), laptop.quiet(cid), laptop.tone(cid)), ([cid], False, None))
         self.assertIn("Erika Beispiel benutzt jetzt ein weiteres Gerät.", [n.get("system") for n in bernd.fetch()])
         # to both of Erika's devices
         bernd.send(cid, "Hallo an beide")

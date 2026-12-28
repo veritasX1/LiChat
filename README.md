@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.67/LiChat-1.0.67.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.67<br>
-  <sub>SHA-256 4cc48223fb35f25b3aecfd20a1c130c42f75421c614ac544be7af57a6c969576</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.67"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.67<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.68/LiChat-1.0.68.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.68<br>
+  <sub>SHA-256 86079e546b435150544b34b7d71ab042832a40463cf5372ea30cc31a6547673b</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.68"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.68<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -45,12 +45,14 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 - **Große Dateien** bis 2 GB. Nach einem Abbruch geht es an derselben Stelle weiter.
 - **Status für 24 Stunden:** Text, Foto oder kurzer Clip. Du wählst, wer ihn sieht. Danach löscht ihn auch der Server.
 - **Lange drücken:** reagieren, antworten, weiterleiten, anheften, bearbeiten (15 Minuten) und widerrufen (2 Minuten).
-- **Gruppen** mit Namen, Bild und @Erwähnungen.
+- **Gruppen** mit Namen, Bild und @Erwähnungen. Auf Wunsch mit Verwaltern, und mit einem Einladungslink, über den Leute um Aufnahme bitten.
 - **Umfragen:** Frage stellen, zwei bis zwölf Antworten, eine oder mehrere wählbar. Verschlüsselt wie jede Nachricht.
 - **Fediverse (in Erprobung, ab Werk aus):** Wenn dein Server es erlaubt und du es einschaltest, schreibst du auch mit Leuten außerhalb von LiChat. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Geprüft mit Mastodon und GoToSocial.
 - **Eigenes Mastodon-Konto:** Melde dich mit deinem Konto an und schreib private Nachrichten samt Fotos direkt aus LiChat, auch ohne eigenen Server und ohne LiChat-Konto. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Geprüft mit Mastodon.
 - **Einladen per QR-Code:** Wer neu ist, scannt den Code und gibt nur noch seinen Namen ein. Als Betreiber entscheidest du, ob nur du einlädst oder alle.
 - **Mehrere Geräte:** Handy und Rechner koppeln, der Verlauf kommt verschlüsselt mit.
+- **Verschlüsselte Sicherung** (ab Werk aus) in einen Ordner deiner Wahl. Auf einem neuen Gerät spielst du Verlauf und Fotos damit zurück.
+- **Archiv und eigene Töne:** Gespräche beiseitelegen und jedem einen eigenen Mitteilungston geben.
 - **App-Sperre** mit Fingerabdruck. Gesperrt zeigen Mitteilungen keinen Inhalt.
 - **Updates mit einem Tipp:** LiChat meldet neue Versionen von lisoftware.de und prüft vor der Installation Prüfsumme und Signatur. Abschaltbar.
 - **Am Rechner** unter Ubuntu mit mehrzeiliger Eingabe, Tastenkürzeln, Sprachaufnahme und Fotos einfügen, hineinziehen und bearbeiten.

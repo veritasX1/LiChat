@@ -71,7 +71,7 @@ class AnrufDienst : Service() {
         /** „Verpasster Anruf“ beside the messages of that conversation; reading it takes both away. */
         fun missed(context: Context, cid: String, name: String) {
             if (!Settings.notifying(context) || Hub.visible && Hub.openChat == cid) return
-            context.getSystemService(NotificationManager::class.java).notify(MISSED, cid.hashCode(), Notification.Builder(context, Notifications.MESSAGES).setGroup("verpasst").setSmallIcon(R.drawable.ic_stat_lichat)
+            context.getSystemService(NotificationManager::class.java).notify(MISSED, cid.hashCode(), Notification.Builder(context, Toene.channel(context, Toene.general(context, false))).setGroup("verpasst").setSmallIcon(R.drawable.ic_stat_lichat)
                 .setAutoCancel(true).setCategory(if (Build.VERSION.SDK_INT >= 31) Notification.CATEGORY_MISSED_CALL else Notification.CATEGORY_CALL)
                 .setContentTitle(if (named(context)) name else Notifications.appName(context)).setContentText("Verpasster Anruf")
                 .setContentIntent(PendingIntent.getActivity(context, cid.hashCode(), Intent(context, MainActivity::class.java).putExtra("gespraech", cid).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())

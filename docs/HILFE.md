@@ -36,6 +36,12 @@ nur noch deinen Namen ein. Ohne Kamera geht es auch von Hand: Serveradresse und 
 Damit Nachrichten sofort ankommen, fragt die App beim ersten Start, ob sie im Hintergrund laufen darf. Sagst du nein,
 kommen Nachrichten manchmal später.
 
+**Mitteilungstöne (Android).** Unter Einstellungen › Mitteilungen wählst du einen Nachrichtenton und einen Gruppenton: 24 eigene Töne, „Keiner“ oder den Ton des Handys.
+Jeder Ton vibriert in seinem eigenen Takt. Ein einzelnes Gespräch bekommt in seinen Infos unter „Mitteilungston“ einen eigenen Ton, der auf allen deinen Geräten gilt.
+
+**Mitteilungstöne unter Ubuntu.** Im Menü ⋮ unter „Mitteilungstöne“ wählst du einen Ton für Nachrichten und einen für Gruppen, oder „Keiner“. Für ein einzelnes
+Gespräch geht es in seinen Infos. Bei „Nicht stören“, in einem Anruf und während einer Aufnahme bleibt es still.
+
 **Direkt aus der Mitteilung.** Unter einer Mitteilung stehen „Antworten“ und „Gelesen“. „Antworten“ gibt es nur, wenn die Mitteilung zeigt, wer
 geschrieben hat (Einstellungen › „Absender und Text zeigen“). Bei gesperrtem Handy fragt Android ab Version 12 zuerst nach deiner Sperre. Ist die App-Sperre
 an, gibt es beide nicht. Geht eine Antwort nicht hinaus, sagt LiChat es dir und behält den Text.
@@ -129,9 +135,40 @@ nur der Betreiber ein. Dann steht dort, wer das ist.
 Gruppe, Leute hinzufügen oder entfernen, Gruppe verlassen, Mitteilungen stummschalten. Mit `@Name` erwähnst du jemanden,
 er bekommt dann auch bei stummgeschalteter Gruppe eine Mitteilung.
 
+**Verwalter in Gruppen.** Am Anfang dürfen in einer Gruppe alle alles. Wer das ändern will, tippt in den Infos der Gruppe auf „Verwalter einsetzen …“ und
+wird damit selbst Verwalter. Dann können nur noch Verwalter Personen entfernen. Sie legen auch fest, ob alle Personen hinzufügen und ob alle Name und
+Bild ändern dürfen. Ein Tipp auf eine Person (Ubuntu: auf den Knopf daneben) macht sie zum Verwalter oder nimmt ihr die Verwaltung. „Verwaltung aufheben …“ stellt den Anfang wieder her.
+Die Regeln prüft jedes Gerät selbst, der Server kann sie nicht ändern.
+
+- Verlässt der einzige Verwalter die Gruppe, wählt er aus, wer übernimmt.
+- Ernenne am besten einen zweiten Verwalter. Verliert der einzige sein Handy, kann niemand die Verwaltung übernehmen, dann hilft nur eine neue Gruppe.
+- Verwalter gibt es erst, wenn alle in der Gruppe eine LiChat-Fassung haben, die sie kennt. Sonst nennt LiChat, wer noch aktualisieren muss.
+
+**Einladungslink für Gruppen.** In den Infos der Gruppe auf „Einladungslink …“ und dann auf „Link erstellen“. Schick den Link weiter oder lass den QR-Code scannen.
+Wer ihn öffnet, bittet um Aufnahme. Die Bitte steht bei dir oben in der Liste unter „Anfragen“, ohne Ton und ohne Mitteilung.
+
+- **Beitritt bestätigen** ist ab Werk an: Du entscheidest bei jeder Person. Schaltest du es aus, kommt jeder mit dem Link sofort hinein, solange dein LiChat läuft.
+- Wer schon einmal entfernt wurde, muss immer auf dich warten. Wen du blockiert hast, der kommt nicht hinein, und du siehst keine Bitte.
+- Jeder, der Personen hinzufügen darf, kann einen eigenen Link erstellen. Darfst du es nicht mehr, gilt dein Link nicht mehr.
+- „Link zurückziehen“ macht ihn sofort wertlos. Auf Wunsch gilt er von vornherein nur eine Woche.
+- Schick den Link nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben. Im Link stehen der Name der Gruppe, dein Benutzername und dein Server.
+- Dein Browser schickt den Teil hinter „#“ nicht an den Server. Die Seite selbst kommt aber vom Server, und was auf ihr läuft, könnte ihn lesen. Willst du das vermeiden,
+  füge den Link in LiChat unter „Neue Nachricht“ ein, statt ihn im Browser zu öffnen.
+
 **Die Liste.** Lange drücken (Ubuntu: Rechtsklick) auf ein Gespräch: anheften, als gelesen oder ungelesen markieren,
-Mitteilungen aus, löschen. Ein angefangener Text steht
+Mitteilungen aus, archivieren, löschen. Ein angefangener Text steht
 in der Liste rot als „Entwurf:“.
+
+**Archiv.** Archivierte Gespräche verschwinden aus der Liste und stehen unter „Archiviert“. Dort bleiben sie, auch wenn jemand schreibt.
+Eine Mitteilung kommt dann nur noch, wenn dich jemand in einer Gruppe erwähnt. Anrufe klingeln wie sonst. Zurück in die Liste: lange drücken, unter Ubuntu Rechtsklick, „Aus dem Archiv holen“.
+Das Archiv gilt auf allen deinen Geräten.
+
+**Zu einem Tag springen (Ubuntu).** Strg+G oder „Zu Datum springen“ in den Infos des Gesprächs öffnet einen Kalender. Tage mit Nachrichten sind markiert.
+
+**Vorschau für Links (Ubuntu).** Ab Werk aus, einschalten im Menü ⋮. Dann ruft dein Rechner die Seite ab, sobald ein Link fertig im Eingabefeld steht, und
+schickt Titel und Bild verschlüsselt mit. Der Betreiber der Seite sieht dabei deine Internetadresse. Mit × lässt du die Vorschau weg. Einladungen sowie Links zum Anmelden,
+Bestätigen oder Abmelden ruft LiChat nicht ab, soweit es sie erkennt. Verschickst du oft Links, die nur einmal gelten, lass die Vorschau besser aus. Wer die Nachricht bekommt, ruft dafür
+nichts ab.
 
 **Suchen:** Das Suchfeld über der Liste findet Namen und Wörter aus deinen Nachrichten, unter Ubuntu auch mit Strg+F. Gesucht wird nur auf deinem Gerät.
 
@@ -186,6 +223,10 @@ Alle Kurzbefehle zeigt Strg+? oder „Tastaturkurzbefehle“ im Menü ⋮.
 
 **Auf Ubuntu** ziehst du Fotos auch ins Gespräch oder fügst sie mit Strg+V ein. Ein Klick auf ein wartendes Foto öffnet „Markieren und
 zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
+
+**Fotos markieren auf Ubuntu.** Unten wählst du Stift, Marker, Bleistift, Lineal für gerade Linien oder den Radierer. Er nimmt ganze Striche und Formen weg, das Foto bleibt.
+Unter „+“ findest du Text, Unterschrift, Lupe, Formen, Emoji und Sticker. Was einen Rahmen hat, verschiebst du mit der Maus. Am blauen Punkt wird es größer, kleiner oder
+gedreht, Entf nimmt es weg. Deine Unterschrift speichert LiChat nicht.
 
 **Kamera auf Ubuntu.** „+“, dann „Kamera“: Foto aufnehmen, ansehen, bei Bedarf neu aufnehmen. Mit „Foto verwenden“ wartet es über dem Eingabefeld.
 Die Kamera ist nur an, solange du hineinschaust, das Mikrofon bleibt aus. Verworfene Fotos sind sofort weg.
@@ -318,7 +359,7 @@ Hast du schon ein Konto bei Mastodon, kannst du deine privaten Nachrichten von d
 
 **Lange drücken** auf eine Nachricht (oder zweimal tippen; Ubuntu: Rechtsklick oder Doppelklick):
 - **Reagieren** mit einem Emoji, „+“ für alle anderen.
-- **Antworten**, auch durch Wischen nach rechts. **Privat antworten** schreibt aus einer Gruppe heraus nur dem
+- **Antworten**, auch durch Wischen nach rechts. Unter Ubuntu geht das auch mit Fotos, Dateien, Sprachnachrichten und Stickern. **Privat antworten** schreibt aus einer Gruppe heraus nur dem
   Absender, mit der Gruppennachricht als Zitat.
 - **Kopieren**, **Text auswählen** (nur einen Teil), **Teilen …** in eine andere App.
 - **Weiterleiten** in ein anderes Gespräch.
@@ -382,8 +423,29 @@ Server, unter Ubuntu im Menü „Anfragen von anderen Servern annehmen“. Gespe
 Server lässt du an derselben Stelle wieder zu, unter Ubuntu im Menü „Anfragen und gesperrte Server“. Wer deinen Kontakt-Code hat, kann dir
 trotzdem schreiben.
 
+**Blockierte Personen.** Wen du blockiert hast, findest du in den Einstellungen unter „Blockierte Personen“ wieder, unter Ubuntu im Menü. Dort hebst du die Blockierung auf. Den Punkt gibt
+es nur, wenn du jemanden blockiert hast.
+
 **App-Sperre (Android).** Einstellungen → App-Sperre: Fingerabdruck, Gesicht oder Bildschirmsperre. Solange gesperrt,
 zeigen Mitteilungen keinen Inhalt.
+
+**Sicherung.** Einstellungen → Sicherung, unter Ubuntu im Menü „Sicherung …“. LiChat zeigt dir einen Code aus 30 Ziffern, einmal. Schreib ihn auf Papier. Dann wählst du
+einen Ordner, und LiChat legt dort jeden Tag eine verschlüsselte Datei ab, mit Verlauf, Bildern und Dateien, auf dem Handy nur im WLAN, unter Ubuntu
+nicht über mobile Daten. Die letzten zwei bleiben. Liegt der Ordner nur auf dem Gerät selbst, ist die Sicherung mit ihm weg. Kopier sie ab und zu woandershin.
+
+Zurück kommst du beim Einrichten von LiChat mit „Aus einer Sicherung wiederherstellen“, der Datei und dem Code. Den Verlauf siehst du sofort.
+Schreiben kannst du in einem Gespräch, sobald einer der anderen dort wieder online war. Alle im Gespräch lesen dann, dass du LiChat
+wiederhergestellt hast. Das alte Gerät ist abgemeldet.
+
+- Wer die Datei **und** den Code hat, hat dein Konto. Bewahre beides getrennt auf.
+- Ohne den Code ist die Datei wertlos. Niemand kann ihn dir wiedergeben.
+- Was nach der letzten Sicherung kam, fehlt, außer ein anderes Gerät von dir hat es noch. Was du nach der Sicherung gelöscht hast, ist wieder da.
+- Jede Sicherung bringt dich nur einmal in dein Konto zurück. Danach kannst du aus ihr noch den Verlauf einspielen, unter
+  Einstellungen → Sicherung.
+- Hat ein Gesprächspartner eine ältere Fassung, wartet das Gespräch, bis er aktualisiert hat. Wartet es, weil dort niemand mehr ist, hilft
+  „Neues Gespräch beginnen“. Der Verlauf zieht mit um.
+- Rundrufe und Gemorstes sind nicht dabei, sie bleiben auf dem Gerät.
+- Dein Mastodon-Konto ist nicht dabei, dort meldest du dich neu an.
 
 **Sicherheitscode.** In den Infos eines Gesprächs kannst du den Code mit dem anderen vergleichen. Stimmt er, spricht
 niemand dazwischen.
@@ -398,7 +460,7 @@ Keine Inhalte, keine Gruppennamen, keine Kontaktlisten. Mehr im [Transparenzberi
 **Kann ich mit WhatsApp- oder Signal-Nutzern schreiben?** Nein. Außer Leuten auf LiChat erreichst du nur Personen im Fediverse, etwa auf Mastodon, wenn dein Server das eingeschaltet hat oder du ein eigenes Mastodon-Konto hast.
 
 **Was passiert, wenn mein Handy weg ist?** Auf einem anderen gekoppelten Gerät geht es weiter. Dort entfernst du das
-verlorene Gerät unter „Meine Geräte“. Ohne zweites Gerät brauchst du eine neue Einladung. Die alten Gespräche sind dann
+verlorene Gerät unter „Meine Geräte“. Ohne zweites Gerät hilft eine Sicherung (siehe oben). Hast du auch die nicht, brauchst du eine neue Einladung. Die alten Gespräche sind dann
 weg, weil sie nur auf deinen Geräten lagen. Deine Gesprächspartner werden gefragt, ob das neue Gerät wirklich deins ist. Zeig
 ihnen am besten deinen neuen Kontakt-Code.
 

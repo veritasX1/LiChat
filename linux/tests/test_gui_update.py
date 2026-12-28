@@ -122,7 +122,7 @@ class Slow(BaseHTTPRequestHandler):
         end = STOP.pop() if STOP and name.endswith(".gz") else len(data)
         for at in range(start, end, 64 * 1024):
             self.wfile.write(data[at:min(at + 64 * 1024, end)])
-            time.sleep(0.02 if name.endswith(".gz") else 0)
+            time.sleep(0.05 if name.endswith(".gz") else 0)
         self.close_connection = True
 
 

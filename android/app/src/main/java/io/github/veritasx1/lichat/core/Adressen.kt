@@ -106,14 +106,14 @@ class Addresses internal constructor(private val a: Account) {
                 }
             }
         }
-        val home = home ?: return
-        a.fern.keepSupply()          // before I say that I know addresses: then my other devices take me in (heard)
-        if (a.profiles.optString("adresse_vorrat") == home) return
-        // The supply on the server does not say yet that this device knows addresses.
+        val home = home
+        if (home != null) a.fern.keepSupply()          // before I say that I know addresses: then my other devices take me in (heard)
+        if ((home == null || a.profiles.optString("adresse_vorrat") == home) && a.profiles.optInt("vorrat_kann") == ABLE) return
+        // The supply on the server does not say yet that this device knows addresses, or roles.
         val (packages, reserve) = synchronized(a.lock) { (a.device.keyPackages(SUPPLY.toUInt()) to a.device.lastResortKeyPackage()).also { a.save() } }
         a.server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })).put("ersetzen", true))
         a.server.call("PUT", "/v1/key-packages/last-resort", JSONObject().put("key_package", b64(reserve)))
-        synchronized(a.lock) { a.profiles.put("adresse_vorrat", home); a.save() }
+        synchronized(a.lock) { home?.let { a.profiles.put("adresse_vorrat", it) }; a.profiles.put("vorrat_kann", ABLE); a.save() }
     }
 
     // ------------------------------------------------------------------------------------------ who knows addresses
@@ -182,6 +182,8 @@ class Addresses internal constructor(private val a: Account) {
      *  them for strangers – it stays out. Asked under the lock, right before the change. */
     internal fun fits(cid: String, newcomers: List<Pair<String, ByteArray>>) {
         val conversation = cid.unhex()
+        if (a.roles.of(cid) != null) for ((person, packet) in newcomers)
+            if (!a.device.keyPackageKnowsRoles(packet)) throw OlderLiChat(olderText(if (person == a.username) "Dein anderes Gerät" else a.display(person)))
         if (older || a.device.withoutAddress(conversation).size == a.device.identities(conversation).size) return
         for ((person, packet) in newcomers) {
             val knows = try { keyPackageKnowsAddresses(packet) || said(b64(keyPackageOwner(packet).signatureKey)) } catch (e: CoreException) { false }

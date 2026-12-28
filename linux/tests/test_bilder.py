@@ -1,6 +1,7 @@
 """Photos before they leave (e3d7d0fd, 4fb76dfd, 607207cd): HEIC as an iPhone writes it – tiles, turned –, marking up, drafts.
 The HEIC is made here: x265 through ffmpeg, the boxes around it by hand. Invented pictures only."""
 import io
+import math
 import os
 import shutil
 import struct
@@ -143,6 +144,75 @@ class Marks(unittest.TestCase):
             self.assertEqual(sent.size, (400, 200))
             for at, colour in (((70, 20), (255, 0, 0)), ((70, 100), (0, 0, 255)), ((250, 40), (0, 128, 0)), ((250, 90), (255, 255, 255))):
                 self.assertTrue(near(sent.getpixel(at), colour, 45), (at, sent.getpixel(at)))
+
+    def pixel(self, d, *places):
+        flat = d.flat()
+        return [flat.getpixel(p) for p in places]
+
+    def test_more_shapes(self):
+        d = self.drawing()
+        d.add(bilder.Shape("linie", (20, 20), (380, 20), (255, 0, 0), 6))
+        d.add(bilder.Shape("sprechblase", (100, 60), (300, 180), (0, 0, 255), 6))
+        line, top, middle, tip = self.pixel(d, (200, 20), (200, 60), (200, 100), (126, 176))
+        self.assertTrue(near(line, (255, 0, 0)) and near(top, (0, 0, 255)) and near(middle, (255, 255, 255)) and not near(tip, (255, 255, 255)), (line, top, middle, tip))
+        d.add(bilder.Stroke([(20, 40), (380, 40)], (0, 0, 0), 4, pencil=True))
+        self.assertTrue(near(self.pixel(d, (200, 40))[0], (77, 77, 77), 12), self.pixel(d, (200, 40)))
+        self.assertEqual((bilder.straight((0, 0), (100, 4)), bilder.straight((0, 0), (3, -100)), bilder.straight((0, 0), (50, 40))), ((100, 0), (0, -100), (50, 40)))
+
+    def test_rubber(self):
+        """Whole marks, only where their line is; one step back for one stroke of the rubber."""
+        d = self.drawing()
+        d.add(bilder.Shape("rechteck", (100, 40), (300, 160), (0, 0, 255), 4))
+        d.add(bilder.Stroke([(20, 20), (380, 20)], (255, 0, 0), 4))
+        d.add(bilder.Shape("kreis", (150, 60), (250, 140), (0, 0, 0), 4))
+        marks = list(d.marks)
+        self.assertFalse(d.rub(200, 100) or d.rub(50, 100))
+        self.assertTrue(d.rub(200, 21) and d.rub(100, 100, False) and d.rub(150, 100, False))
+        self.assertEqual(d.marks, [])
+        self.assertTrue(d.undo())
+        self.assertEqual(d.marks, marks)
+
+    def test_placed_moved_turned(self):
+        d = self.drawing()
+        d.add(bilder.Sticker(Image.new("RGBA", (40, 20), (0, 128, 0, 255)), (200, 100), 100))
+        inside, above = self.pixel(d, (240, 100), (200, 140))
+        self.assertTrue(near(inside, (0, 128, 0)) and near(above, (255, 255, 255)))
+        self.assertEqual((d.movable(245, 100), d.movable(200, 140)), (0, None))
+        d.begin_move()
+        d.reshape(0, 100, math.pi / 2)
+        beside, below = self.pixel(d, (240, 100), (200, 140))
+        self.assertTrue(near(beside, (255, 255, 255)) and near(below, (0, 128, 0)), (beside, below))
+        self.assertEqual((d.movable(245, 100), d.movable(200, 140)), (None, 0))
+        d.reshape(0, 1e9, 0), self.assertEqual(d.marks[0].size, 800)
+        d.reshape(0, 0, 0), self.assertGreater(d.marks[0].size, 4)
+        d.undo()
+        self.assertEqual((d.marks[0].size, d.marks[0].angle), (100, 0))
+        d.remove(0)
+        self.assertEqual(d.marks, [])
+        half_there = self.drawing()
+        half_there.add(bilder.Sticker(Image.new("RGBA", (10, 10), (255, 0, 0, 128)), (100, 100), 50))
+        self.assertTrue(near(self.pixel(half_there, (100, 100))[0], (255, 127, 127), 6), "halb durchsichtig bleibt es")
+
+    def test_lens_and_signature(self):
+        picture = Image.new("RGB", (400, 200), "white")
+        picture.paste((255, 0, 0), (190, 90, 210, 110))
+        d = bilder.Drawing.of(png(picture))
+        self.assertTrue(near(self.pixel(d, (217, 100))[0], (255, 255, 255)))
+        d.add(bilder.Lens((200, 100), 120))
+        self.assertTrue(near(self.pixel(d, (217, 100))[0], (255, 0, 0)) and near(self.pixel(d, (225, 100))[0], (255, 255, 255)))
+        d.marks = [bilder.Lens((0, 0), 120), bilder.Lens((400, 200), 500)]          # over the edge
+        d.flat()
+        self.assertIsNone(bilder.signature([], (0, 0), (0, 0, 0), 40))
+        self.assertIsNone(bilder.signature([[(5, 5)]], (0, 0), (0, 0, 0), 40))
+        made = bilder.signature([[(10, 10), (110, 60)], [(110, 10), (10, 60)]], (100, 150), (0, 0, 255), 40)
+        self.assertEqual((made.wide, bilder.half(made)), (2, (40, 20)))
+        d = self.drawing()
+        d.add(made)
+        self.assertTrue(near(self.pixel(d, (100, 150))[0], (0, 0, 255), 20))
+        flat = bilder.signature([[(10, 10), (210, 10)]], (100, 150), (0, 0, 255), 40)
+        self.assertEqual(flat.wide, 12)
+        d.add(bilder.Text("Schön", (300, 50), (0, 0, 0), 30, 0.5, "Serif Bold"))
+        self.assertEqual(d.movable(300, 50), 1)
 
     def test_undo_and_redo(self):
         d = self.drawing()

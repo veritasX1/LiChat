@@ -32,6 +32,7 @@ STATUS_BYTES = 28 * 1024 * 1024 + 64          # one, filled up to its step (apps
 STATUS_OPEN = 30                     # of one person at a time …
 STATUS_ALL = 200 * 1024 * 1024       # … and together
 OPEN_REQUESTS = 100               # that a person has not answered yet …
+OPEN_JOINS = 50                   # who asks to be let into a person's groups and waits for an answer
 OPEN_EACH = 5                     # … and of them from one server: a single one must not fill the list
 NEW_EACH = 10                     # from one server to one person in a day, answered ones included
 BLOCKED_SERVERS = 500             # that one person wants no requests from
@@ -129,6 +130,12 @@ class Store:
             CREATE TABLE IF NOT EXISTS anfragen_gesperrt (
                 username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, adresse TEXT NOT NULL, PRIMARY KEY (username, adresse));
             CREATE TABLE IF NOT EXISTS anfragen (
+                id TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, adresse TEXT NOT NULL, wer TEXT NOT NULL,
+                paket BLOB, eingang REAL NOT NULL, UNIQUE (username, adresse, wer));
+            -- May I join (docs/GRUPPEN.md)? Sealed for a link this server never sees. Apart from the requests: a device with an older LiChat
+            -- would take them for rubbish and answer them. offen: this person has a link that holds. paket NULL: answered.
+            CREATE TABLE IF NOT EXISTS beitritte_offen (username TEXT PRIMARY KEY REFERENCES accounts(username) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS beitritte (
                 id TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, adresse TEXT NOT NULL, wer TEXT NOT NULL,
                 paket BLOB, eingang REAL NOT NULL, UNIQUE (username, adresse, wer));
             -- On the way to another server – without a word about who sent it; gone as soon as it is there.
@@ -559,6 +566,7 @@ class Store:
             self.db.execute("DELETE FROM pins WHERE expires < ?", (now,))
             self.db.execute("DELETE FROM zustellschluessel WHERE gueltig_bis < ?", (now,))
             self.db.execute("DELETE FROM anfragen WHERE eingang < ?", (now - KEEP_UNFETCHED,))
+            self.db.execute("DELETE FROM beitritte WHERE eingang < ?", (now - KEEP_UNFETCHED,))
             self.db.execute("DELETE FROM ausgang WHERE erstellt < ?", (now - KEEP_UNFETCHED,))
             self.db.execute("DELETE FROM angekommen WHERE erstellt < ?", (now - KEEP_UNFETCHED - 86400,))
             # Changes as long as unfetched messages; what only says who may change next, a year (else a quiet group is open).
@@ -731,6 +739,45 @@ class Store:
     def answer_request(self, username, request):
         with self.lock:
             return self.db.execute("UPDATE anfragen SET paket = NULL WHERE username = ? AND id = ? AND paket IS NOT NULL", (username, request)).rowcount == 1
+
+    # Joining a group by its link ------------------------------------------------------------------
+
+    def set_joins(self, username, wanted):
+        with self.lock, self.db:
+            if wanted:
+                self.db.execute("INSERT OR IGNORE INTO beitritte_offen VALUES (?)", (username,))
+            else:
+                self.db.execute("DELETE FROM beitritte_offen WHERE username = ?", (username,))
+                self.db.execute("DELETE FROM beitritte WHERE username = ?", (username,))
+
+    def joins_wanted(self, username):
+        return self.db.execute("SELECT 1 FROM beitritte_offen WHERE username = ?", (username,)).fetchone() is not None
+
+    def keep_join(self, username, address, who, packet):
+        """[who]: this one asking, the same when it is sent again. → "neu", "da" (sent again, or answered), "voll", or None: no link holds."""
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if not self.joins_wanted(username) or address in self.request_blocks(username):
+                return None
+            if self.db.execute("SELECT 1 FROM beitritte WHERE username = ? AND adresse = ? AND wer = ?", (username, address, who)).fetchone():
+                return "da"
+            if self.db.execute("SELECT COUNT(*) FROM beitritte WHERE username = ? AND paket IS NOT NULL", (username,)).fetchone()[0] >= OPEN_JOINS:
+                return "voll"
+            self.db.execute("INSERT INTO beitritte VALUES (?, ?, ?, ?, ?, ?)", (secrets.token_hex(8), username, address, who, packet, self.clock()))
+            return "neu"
+
+    def joins(self, username):
+        return [{"id": i, "server": a, "paket": p, "eingang": t} for i, a, p, t in self.db.execute(
+            "SELECT id, adresse, paket, eingang FROM beitritte WHERE username = ? AND paket IS NOT NULL ORDER BY eingang, rowid", (username,))]
+
+    def joins_mark(self, username):
+        """Changes with every one that comes or goes; None without any."""
+        waiting = [i for i, in self.db.execute("SELECT id FROM beitritte WHERE username = ? AND paket IS NOT NULL ORDER BY id", (username,))]
+        return hashlib.sha256("".join(waiting).encode()).hexdigest()[:16] if waiting else None
+
+    def answer_join(self, username, request):
+        with self.lock:
+            return self.db.execute("UPDATE beitritte SET paket = NULL WHERE username = ? AND id = ? AND paket IS NOT NULL", (username, request)).rowcount == 1
 
     def opened_by(self, key):
         """Whose delivery key this is, or None."""

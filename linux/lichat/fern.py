@@ -406,16 +406,16 @@ class Elsewhere:
         self._keep_requests()
 
     def _keep_whole_supply(self):
-        if self.profiles.get("vorrat_ganz") == self.device.home:
+        from .account import ABLE, SUPPLY
+        if self.profiles.get("vorrat_ganz") == self.device.home and self.profiles.get("ganz_kann") == ABLE:
             return
-        from .account import SUPPLY
         with self.lock:
             packages, reserve = self.device.key_packages_for_others(SUPPLY), self.device.last_resort_key_package_for_others()
             self.save()
         self.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages], "ersetzen": True, "ganz": True})
         self.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve), "ganz": True})
         with self.lock:
-            self.profiles["vorrat_ganz"] = self.device.home
+            self.profiles["vorrat_ganz"], self.profiles["ganz_kann"] = self.device.home, ABLE
             self.save()
 
     def _keep_my_key(self):

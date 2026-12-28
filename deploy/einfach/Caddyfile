@@ -1,0 +1,40 @@
+# HTTPS for a server set up with „lichat-server einrichten“ (port 80 and 443 were free). Like deploy/nginx-lichat.conf.
+{
+	admin off
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+	# No access log; and these two write address and path of a failed request.
+	log {
+		exclude http.log.error http.handlers.reverse_proxy
+	}
+}
+
+(lichat) {
+	reverse_proxy 127.0.0.1:8440 {
+		# Replaces what a client sends along: the server counts attempts per address.
+		header_up X-Real-IP {remote_host}
+		flush_interval -1
+	}
+}
+
+{$LICHAT_DOMAIN} {
+	header Referrer-Policy "no-referrer"
+	header X-Content-Type-Options "nosniff"
+
+	# Attachments are encrypted and come in pieces of 8 MB or, up to 100 MB, in one; everything else is small.
+	handle /v1/anhaenge* {
+		request_body {
+			max_size 110MB
+		}
+		import lichat
+	}
+	@lichat path /v1/* /e/* /g /fedi/* /.well-known/webfinger
+	handle @lichat {
+		request_body {
+			max_size 5MB
+		}
+		import lichat
+	}
+	handle {
+		respond 404
+	}
+}

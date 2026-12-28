@@ -19,7 +19,9 @@ pub mod anfrage;
 pub mod datei;
 pub mod geraete;
 pub mod mesh;
+pub mod rollen;
 pub mod rundruf;
+pub mod sicherung;
 #[cfg(feature = "python")]
 mod python;
 #[cfg(feature = "mobile")]
@@ -49,6 +51,8 @@ pub enum Error {
     Mls(String),
     /// A change that is valid MLS, but not taken over here: another name for a member (whose), or nobody's invitation ("").
     Rejected(String),
+    /// A change its author ([rollen]: the roles in that group) may not make; whose.
+    NotAllowed(String),
     /// A list of devices (geraete.rs) that is well signed, but tells another story than the one known.
     Contradiction,
     /// A first list of devices none of the devices known from a conversation has signed.
@@ -227,7 +231,7 @@ impl Device {
 
     /// What this device's leaves say it can do.
     fn abilities(&self, also: &[ExtensionType]) -> Capabilities {
-        let mine = self.home.iter().map(|_| KNOWS_ADDRESSES);
+        let mine = self.home.iter().map(|_| KNOWS_ADDRESSES).chain([rollen::ROLES]);
         Capabilities::new(None, None, Some(&also.iter().copied().chain(mine).collect::<Vec<_>>()), None, None)
     }
 
@@ -469,7 +473,7 @@ impl Device {
         let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
         let bundle = group.self_update(&self.provider, &self.signer, Default::default()).map_err(mls)?;
         let commit = bundle.commit().tls_serialize_detached().map_err(mls)?;
-        Ok(commit)
+        self.permitted(conversation, commit)
     }
 
     /// The same, and from now on this device has its whole address there. Only once every app in it knows addresses – an older
@@ -478,7 +482,8 @@ impl Device {
         let parameters = LeafNodeParameters::builder().with_credential_with_key(self.addressed()?).with_capabilities(self.abilities(&[])).build();
         let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
         let bundle = group.self_update(&self.provider, &self.signer, parameters).map_err(mls)?;
-        bundle.commit().tls_serialize_detached().map_err(mls)
+        let commit = bundle.commit().tls_serialize_detached().map_err(mls)?;
+        self.permitted(conversation, commit)
     }
 
     /// Adds devices whose key packages were claimed from my server (and checked against the directory by the app): the commit goes
@@ -499,9 +504,7 @@ impl Device {
         let group = self.conversations.get(conversation).ok_or(Error::UnknownConversation)?;
         let new = checked.iter().filter_map(|p| raw_name(p.leaf_node().credential()));
         self.unmixed(&group.members().filter_map(|m| raw_name(&m.credential)).chain(new).collect::<Vec<_>>())?;
-        let group = self.conversations.get_mut(conversation).ok_or(Error::UnknownConversation)?;
-        let (commit, welcome, _info) = group.add_members(&self.provider, &self.signer, checked).map_err(mls)?;
-        Ok(Started { conversation: commit.tls_serialize_detached().map_err(mls)?, welcome: welcome.tls_serialize_detached().map_err(mls)? })
+        self.let_in(conversation, checked)
     }
 
     fn unmixed(&self, names: &[String]) -> Result<(), Error> {
@@ -541,11 +544,7 @@ impl Device {
         if mixed(self.home.as_deref(), &names) {
             return Err(Error::Malformed("kurze Namen neben fremden Adressen".into()));
         }
-        let swapped = group.swap_members(&self.provider, &self.signer, &leaves, &checked).map_err(mls)?;
-        Ok(Started {
-            conversation: swapped.commit.tls_serialize_detached().map_err(mls)?,
-            welcome: swapped.welcome.tls_serialize_detached().map_err(mls)?,
-        })
+        self.swap(conversation, &leaves, &checked, &[])
     }
 
     /// Removes these people (every device of theirs) from the conversation; the commit goes to everyone who was in it,
@@ -563,8 +562,7 @@ impl Device {
         if leaves.is_empty() {
             return Err(Error::Malformed("niemand davon ist im Gespräch".into()));
         }
-        let (commit, _welcome, _info) = group.remove_members(&self.provider, &self.signer, &leaves).map_err(mls)?;
-        commit.tls_serialize_detached().map_err(mls)
+        self.leave_out(conversation, &leaves, &[])
     }
 
     /// Removes one device – the leaf with this signature key (card da5cbfcb: a person signs out one of several devices; the
@@ -580,8 +578,7 @@ impl Device {
         if leaves.is_empty() {
             return Err(Error::Malformed("dieses Gerät ist nicht im Gespräch".into()));
         }
-        let (commit, _welcome, _info) = group.remove_members(&self.provider, &self.signer, &leaves).map_err(mls)?;
-        commit.tls_serialize_detached().map_err(mls)
+        self.leave_out(conversation, &leaves, &[])
     }
 
     /// The prepared change holds: this device goes over to it.
@@ -675,6 +672,9 @@ impl Device {
                     if !same_person(was.as_bytes(), is.as_bytes()) || !ours || leaf.signature_key().as_slice() != key {
                         return Err(Error::Rejected(sender));
                     }
+                }
+                if !committer.is_some_and(|by| rollen::allowed(group, home, by, &staged)) {
+                    return Err(Error::NotAllowed(sender));
                 }
                 let removed = staged.self_removed();
                 if !removed {

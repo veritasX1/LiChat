@@ -101,7 +101,7 @@ class Side:
 
     def __init__(self, masto):
         self.masto = masto
-        for name in ("title", "display", "unread", "first_unread", "draft", "set_draft", "draft_reply", "set_draft_reply", "has_draft", "mute", "pin", "mark_unread",
+        for name in ("title", "display", "unread", "first_unread", "draft", "set_draft", "draft_reply", "set_draft_reply", "has_draft", "mute", "pin", "mark_unread", "archive", "archived", "quiet", "tone", "set_tone",
                      "delete_chat", "delete_message", "members", "find_message", "edit", "unsend", "mark_read", "draft_photos", "set_draft_photos"):
             setattr(self, name, getattr(masto, name))
         self.full_name, self.fedi_can_write, self.fedi_accept, self.fedi_decline, self.fedi_retry = masto.display, masto.can_write, masto.accept, masto.decline, masto.retry
@@ -161,7 +161,7 @@ class Together:
         return sorted(self.lichat.pinned() + self.masto.pinned(), key=lambda c: chats[c]["angeheftet"])
 
     def filtered(self, which="alle"):
-        there = self.masto.visible_chats()
+        there = [c for c in self.masto.visible_chats() if self.masto.archived(c) == (which == "archiviert")]
         return self.lichat.filtered(which) + ([] if which in ("unbekannt", "geloescht") else [c for c in there if which != "ungelesen" or self.masto.unread(c)])
 
     # The Fediverse of the window: with an own Mastodon account new conversations there go through it, the ones of the bridge stay where they are.

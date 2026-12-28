@@ -1,13 +1,13 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.67) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.68) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
 ## Kurz gesagt
 
 - Deine App spricht nur mit **einem** Server: dem, den du selbst einträgst. Ab Werk ist keiner eingetragen. Zu Personen auf anderen Servern reicht er deine Nachrichten weiter, wenn sein Betreiber das eingeschaltet hat.
-- Drei weitere Verbindungen gibt es, alle in deiner Hand: Meldest du dich mit einem Mastodon-Konto an, spricht die App auch mit deinem Mastodon-Server. LiChat fragt lisoftware.de nach Updates (abschaltbar), und ein Signal-Sticker-Paket lädt LiChat nur, wenn du es verlangst.
+- Vier weitere Verbindungen gibt es, alle in deiner Hand: Meldest du dich mit einem Mastodon-Konto an, spricht die App auch mit deinem Mastodon-Server. LiChat fragt lisoftware.de nach Updates (abschaltbar), und ein Signal-Sticker-Paket lädt LiChat nur, wenn du es verlangst. Unter Ubuntu kannst du Vorschauen für deine Links einschalten, ab Werk ist das aus.
 - Nachrichten, Fotos, Sprachnachrichten und Dateien sind **Ende-zu-Ende-verschlüsselt** (MLS nach RFC 9420). Der Server leitet nur Pakete weiter, die er nicht lesen kann. Ausgenommen sind Nachrichten ins Fediverse: Die sind unverschlüsselt, und beide Server können sie lesen. Ab Werk ist das aus.
 - Werbung und Tracker gibt es in LiChat nicht. Es schickt auch keine Nutzungsdaten und kommt ohne Google-Dienste aus.
 - Zum Anmelden reichen eine Einladung und ein Name, den du dir aussuchst. Nach Telefonnummer oder Adressbuch fragt LiChat nicht.
@@ -21,10 +21,12 @@ Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbi
 | lisoftware.de (Android: APK von lisoftware.de oder GitHub; Ubuntu: Paket von lisoftware.de) | beim Start der App und danach alle 6 Stunden, abschaltbar (Android: Einstellungen → Updates, Ubuntu: Menü → Softwareupdate), und wenn du selbst suchst | fragen, ob es eine neue Version gibt, und sie laden: im WLAN und am Kabel schon vorab, sonst wenn du auf die Mitteilung tippst |
 | cdn.signal.org | nur wenn du einen Signal-Sticker-Link einfügst und das Laden bestätigst | dieses eine Sticker-Paket holen, danach liegt es auf deinem Gerät |
 | dein Mastodon-Server und der Rechner, auf dem er Bilder ablegt | nur wenn du dich mit einem Mastodon-Konto anmeldest | private Nachrichten senden und abholen, Bilder daraus laden |
+| die Seite, deren Link du schreibst (nur Ubuntu) | nur wenn du „Vorschau für Links erstellen“ einschaltest, ab Werk aus | Titel, Beschreibung und Bild für die Vorschau holen, die verschlüsselt mitgeht |
 | sonst nirgendwohin | | |
 
 - Mitteilungen laufen über eine eigene, dauerhafte Verbindung zu deinem Server, nicht über Google-Push.
-- Links in Nachrichten werden erkannt, aber erst geöffnet, wenn du sie antippst, im Browser deiner Wahl. LiChat lädt **keine Link-Vorschauen** aus dem Netz.
+- Links in Nachrichten werden erkannt, aber erst geöffnet, wenn du sie antippst, im Browser deiner Wahl. Bekommst du einen Link mit Vorschau, lädt LiChat dafür **nichts aus dem Netz**: Sie steckt in der Nachricht.
+- Vorschauen erstellt nur das Gerät, das den Link schreibt, und nur, wenn du es unter Ubuntu eingeschaltet hast. Dann fragt es den Rechner, der im Link steht, und zugehörige wie bilder.example.org, sonst niemanden. Er sieht deine Internetadresse, aber keine Kennung und keine Cookies. LiChat nennt dabei seinen Namen nicht.
 - Die Update-Suche überträgt keine Kennung und keine Gerätedaten. Wie bei jedem Abruf sieht der Server die IP-Adresse. Installiert wird nur, wenn du es antippst. Vor der Installation prüft LiChat Prüfsumme und Signatur, unter Android auch den Paketnamen. Unter Ubuntu startet es die neue Version erst zur Probe in einem leeren Ordner, und die bisherige läuft weiter, wenn die neue nicht startet. LiChat aus dem Quelltext (Git-Ordner) sucht nicht nach Updates. Eine Grenze gibt es: Hält jemand die Verbindung zu lisoftware.de auf oder liefert dir einen alten Stand aus, erfährt LiChat nichts von neueren Versionen. Eine fremde oder ältere Version einschleusen kann so niemand.
 - Keine Karten, keine GIF-Suche, keine Schriftarten aus dem Netz.
 - Die App erlaubt nur verschlüsselte Verbindungen (HTTPS). Unverschlüsseltes HTTP ist gesperrt.
@@ -41,6 +43,7 @@ Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbi
 | Kamera | QR-Code scannen, Foto aufnehmen, Videonachricht (nur solange die Aufnahmeansicht offen ist), Lichtkopplung und Morsen mit Licht (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme) | erst bei Benutzung, Kamera ist optional |
 | Geräte in der Nähe (Android 12+), Bluetooth (bis Android 11) | kurze Nachrichten und Rundrufe per Bluetooth und die Verbindung zu einem Meshtastic-Funkgerät, nur solange es im Gespräch eingeschaltet ist; nie zur Ortsbestimmung | erst beim Tippen darauf |
 | Bildschirm steuern (WAKE_LOCK) | den Bildschirm dunkel schalten, solange du eine Sprachnachricht am Ohr anhörst oder telefonierst | nie gefragt (Systemrecht) |
+| Vibration | beim Auswählen eines Mitteilungstons sein Vibrieren vorführen | nie gefragt (Systemrecht) |
 | Vollbild-Mitteilung, Toneinstellungen ändern | einen Anruf auf dem Sperrbildschirm zeigen, zwischen Hörer, Lautsprecher und Kopfhörer wechseln | nie gefragt (Systemrecht) |
 | Bildschirmfoto erkennen (Android 14+) | Hinweis, wenn jemand ein Einmal-Bild abfotografiert | nie gefragt (Systemrecht) |
 | Pakete installieren, Updates ohne Rückfrage | eine neue LiChat-Version einspielen, sonst nichts | beim ersten Update fragt Android nach |
@@ -54,6 +57,8 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 - Android braucht zum Senden, Weiterleiten und Öffnen von Dateien kurz unverschlüsselte Kopien. Sie liegen nur in LiChats eigenem Speicher und werden danach gelöscht, nach einem Absturz beim nächsten Start. Dateien, die du in einer anderen App geöffnet hast, bleiben dort, bis du LiChat das nächste Mal startest.
 - Ubuntu legt Fotos (HEIC), Videos, Aufnahmen und Tondateien beim Verarbeiten sowie zum Ansehen geöffnete Dateien kurz unverschlüsselt in einem Ordner ab, den nur du lesen kannst. Er liegt im Arbeitsspeicher und verschwindet spätestens beim Abmelden. Reicht der Platz dort nicht, etwa bei großen Videos, nimmt LiChat seinen eigenen Datenordner auf der Festplatte. Zwischenkopien löscht LiChat nach Gebrauch. Geöffnete Dateien und was nach einem Absturz liegen bleibt, löscht es beim nächsten Start.
 - Keine Sicherung in eine Cloud (Android-Backup ist ausgeschaltet).
+- **Sicherung** (ab Werk aus): Eine Datei in dem Ordner, den du auswählst, verschlüsselt mit AES-256-GCM. Der Schlüssel entsteht aus einem Code von 30 zufälligen Ziffern, den LiChat einmal zeigt und nicht speichert. Für die nächste Sicherung hebt LiChat den daraus berechneten Schlüssel auf dem Gerät auf, so geschützt wie die Gespräche. In der Datei stehen Verlauf, Anhänge, Einstellungen und der Zugang zu deinem Konto, aber keine Schlüssel der Gespräche: Mit Datei und Code kann jemand den gesicherten Verlauf lesen und dein Konto übernehmen, aber keine verschlüsselten Pakete von früher oder später entschlüsseln. Der Dateiname enthält Tag und Uhrzeit, keinen Namen. Wählst du einen Ordner, den eine andere App in eine Cloud überträgt, liegt die verschlüsselte Datei auch dort.
+- Kommt ein Gerät aus einer Sicherung zurück, bekommt es neue Schlüssel, und das alte wird abgemeldet. Es bittet die Geräte deiner Gesprächspartner, es wieder aufzunehmen. Der Server sieht dabei, dass ein Gerät ein anderes ersetzt und an welche Geräte die Bitte geht, aber keine Inhalte. Deine Gesprächspartner lesen es im Gespräch, deine anderen Geräte melden es dir.
 - Beim Senden entfernt LiChat aus Fotos die Ortsangabe, Kameradaten und Zeitstempel (EXIF). Auch aus Videos, Sprachnachrichten, GIFs und Stickern werden Zusatzdaten entfernt. Bis 1.0.59 galt das für in LiChat aufgenommene Sprachnachrichten von Android nicht: Darin standen Hersteller, Modell, Android-Version und Aufnahmezeit. Lesen konnten das nur die Empfänger. Bis 1.0.62 blieben Textkommentare aus der Datei erhalten, bei Fotos und Profilbildern von Ubuntu. In animierten Stickern (GIF, WebM, TGS) von beiden Systemen konnten außerdem Titel, Datum und Namen stehen bleiben. Auch das konnten nur die Empfänger lesen.
 - Bis 1.0.62 galt auf Android eine neue Nachricht schon als gelesen, wenn das Gespräch noch offen war, LiChat aber im Hintergrund lag. War die Lesebestätigung an, ging sie zu früh hinaus.
 - Bricht das Laden einer großen Datei ab, bleibt der angefangene Teil verschlüsselt liegen, damit es dort weitergeht. Fragst du nicht mehr danach, löscht ihn LiChat nach sieben Tagen beim nächsten Start.
@@ -101,6 +106,8 @@ Dein Gerät fragt die Listen der Personen ab, mit denen du schreibst: nach dem S
 
 **Anfragen:** Wer nur deine Adresse kennt, kann von einem anderen Server aus anfragen, ob er dir schreiben darf. Fragst du selbst jemanden, gehen deine Adresse, dein angezeigter Name, der Fingerabdruck deiner Schlüssel und dein Zustellschlüssel mit, aber keine Nachricht. Das Paket ist für die andere Person verschlossen und immer gleich groß. Dein Server sieht, wen du fragst. Der andere Server sieht, für wen die Anfrage ist und von welchem Server sie kommt, aber nicht, von wem. Er bekommt dazu ein Kennzeichen, das nur für dich und diese eine Person gilt. Daran erkennt er, wenn du dieselbe Person noch einmal fragst. Ob es eine Person gibt, ob sie Anfragen abgeschaltet hat oder dich blockiert, sagt er nicht. Eine Ausnahme bleibt: Wer einen Namen regelmäßig abfragt, sieht an der geänderten Antwort, wann sich jemand mit diesem Namen anmeldet oder einen neuen Anfrageschlüssel bekommt. Den Schlüssel zum Verschließen liefern die Server. Ein Server, der ihn heimlich austauscht, könnte lesen, was in einer Anfrage steht. In Gespräche käme er damit nicht. Lass dir für eine Person, bei der es darauf ankommt, den Kontakt-Code geben.
 
+**Einladungslink für Gruppen:** Im Link stehen der Name der Gruppe, dein Benutzername, dein Server, der Fingerabdruck deiner Geräte und ein Schlüssel nur für diesen Link. Wer um Aufnahme bittet, schickt dir verschlossen Namen, Adresse und Fingerabdruck. Die Server sehen, dass jemand eine Bitte schickt und an wen, aber nicht, um welche Gruppe es geht. Den Teil des Links hinter „#“ schickt der Browser nicht mit. Das Skript auf der Seite kommt aber vom Server und könnte ihn lesen.
+
 **Fediverse** (seit 1.0.58, in Erprobung, nur wenn der Betreiber deines Servers die Brücke eingeschaltet hat und du sie in deiner App einschaltest, ab Werk ist beides aus): Du kannst dann mit einzelnen Personen im Fediverse schreiben, zum Beispiel auf Mastodon. **Diese Nachrichten sind nicht Ende-zu-Ende verschlüsselt, dein Server und der andere können sie lesen.** Das steht vor dem Einschalten und in jedem dieser Gespräche.
 
 - Dein Server und der andere Server können diese Nachrichten lesen. Dein Server speichert ihren Text nicht: Empfangenes verschließt er sofort für deine Geräte, Gesendetes wartet höchstens eine Stunde im Arbeitsspeicher. Was der andere Server speichert, wissen wir nicht. „Zugestellt“ heißt hier nur, dass er die Nachricht angenommen hat. Er kann sie danach noch verwerfen.
@@ -142,6 +149,7 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 | Prüfsumme deines Zustellschlüssels | solange das Konto besteht, die eines ersetzten 7 Tage |
 | Adresse und öffentlicher Schlüssel anderer Server | auf Dauer |
 | Anfragen an dich (verschlossen) | bis du antwortest, sonst höchstens 30 Tage; dass schon gefragt wurde, bis zu 30 Tage |
+| Bitten um Aufnahme in deine Gruppen (verschlossen), und ob du gerade einen Einladungslink hast | bis du antwortest oder den Link zurückziehst, sonst höchstens 30 Tage; dass schon gebeten wurde, bis zu 30 Tage |
 | dein öffentlicher Schlüssel für Anfragen, ob du welche willst und von welchen Servern nicht | solange das Konto besteht |
 | Fediverse, wenn du es eingeschaltet hast: dein öffentlicher Name, dein Schlüssel zum Unterschreiben, wen du blockierst | auch ausgeschaltet, bis du dein Profil endgültig löschst, der Schlüssel höchstens einen Tag länger, die Blockierten bis du sie zulässt. Hat dein Konto kein Gerät mehr, löscht der Server das Profil nach 30 Tagen |
 | Fediverse: Prüfsummen empfangener und Kennungen gesendeter Nachrichten | 31 Tage oder bis du dein Profil endgültig löschst |
@@ -160,10 +168,10 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 
 ## Bibliotheken
 
-- **Android:** AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX, ab 1.0.55 Media3 zum Verkleinern der Clips für den Status), Lottie (bewegte Sticker), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.
-- **Verschlüsselung (Rust-Kern):** OpenMLS mit RustCrypto, AES-GCM (ab 1.0.56 für große Dateien stückweise mit den RustCrypto-Bausteinen aes, ctr und ghash).
+- **Android:** AndroidX (Core, Activity, Lifecycle, Compose, ExifInterface, CameraX, ab 1.0.55 Media3 zum Verkleinern der Clips für den Status), Lottie (bewegte Sticker), WebRTC (ab 1.0.67 für Anrufe, ohne Google-Dienste), ZXing (nur die QR-Code-Berechnung, ohne Google-Dienste), JNA.
+- **Verschlüsselung (Rust-Kern):** OpenMLS mit RustCrypto, AES-GCM (ab 1.0.56 für große Dateien stückweise mit den RustCrypto-Bausteinen aes, ctr und ghash; ab 1.0.68 hmac und sha2 für den Schlüssel der Sicherung).
 - **Koppeln und Nachrichten per Ton (Rust-Kern):** ggwave mit Reed-Solomon von Mike Lubinets (beide MIT).
-- **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton, Sprachanrufe), libsecret (Schlüsselbund), Python cryptography.
+- **Ubuntu:** GTK 4, libadwaita, GStreamer (Sprachaufnahme, Koppeln per Ton, Sprachanrufe mit libnice), libsecret (Schlüsselbund), Python cryptography.
 - **Server:** die Python-Standardbibliothek, im Docker-Abbild zusätzlich gunicorn und für die Verbindung zu anderen Servern Python cryptography.
 - Keine Werbe-, Analyse- oder Absturz-Bibliotheken.
 

@@ -284,6 +284,7 @@ class StartUI:
         box.append(said)
         box.append(ways)
         box.append(link("Ich nutze LiChat schon auf einem anderen Gerät", self.show_link_setup))
+        box.append(link("Aus einer Sicherung wiederherstellen", self.show_restore))
         box.append(words("Nichts davon? Frag jemanden mit einem LiChat-Server nach einer Einladung."))
         self.show_page(box, focus=ways.get_row_at_index(0))
 
@@ -315,6 +316,8 @@ class StartUI:
         box.append(self.invite_button)
         box.append(link("Einladung akustisch empfangen", lambda: self.listen("einladung", self, self.heard_invitation)))
         box.append(words("Das andere Gerät spielt dafür ein paar Töne ab. Halte beide nah aneinander."))
+        if self.account is not None:                       # Mastodon came first: the start page is not shown any more
+            box.append(link("Aus einer Sicherung wiederherstellen", self.show_restore))
         self.show_page(box, self.before_setup, self.f_server if ask and not self.f_server.get_text() else self.f_invite)
         say(self.invite_note, said)
 

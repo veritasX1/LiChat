@@ -1,0 +1,204 @@
+{
+ "hinweis": "Worauf eine Nachricht antwortet (569d76bb), bei Text und bei jedem Anhang gleich: beide Systeme lesen diese Datei. antwort: das Feld, wie es ankommt. gezeigt: was davon übrig bleibt, null heißt: kein Zitat. Die Nachricht selbst kommt immer an. Längen in Zeichen (Codepoints). Bei einem Album trägt es das erste Foto, das Zitat steht einmal über dem Album.",
+ "faelle": [
+  {
+   "name": "Nachricht aus diesem Gespräch",
+   "antwort": {
+    "mid": "0123456789abcdef",
+    "from": "erika",
+    "text": "Wann kommst du?"
+   },
+   "gezeigt": {
+    "mid": "0123456789abcdef",
+    "from": "erika",
+    "text": "Wann kommst du?"
+   }
+  },
+  {
+   "name": "privat, aus einer Gruppe",
+   "antwort": {
+    "from": "erika",
+    "text": "Hallo",
+    "gruppe": "Kegeln"
+   },
+   "gezeigt": {
+    "from": "erika",
+    "text": "Hallo",
+    "gruppe": "Kegeln"
+   }
+  },
+  {
+   "name": "Unbekanntes bleibt weg",
+   "antwort": {
+    "mid": "0123456789abcdef",
+    "from": "erika",
+    "text": "x",
+    "bild": "geheim",
+    "gruppe": "Kegeln"
+   },
+   "gezeigt": {
+    "mid": "0123456789abcdef",
+    "from": "erika",
+    "text": "x"
+   }
+  },
+  {
+   "name": "zu lang: gekürzt",
+   "antwort": {
+    "mid": "0123456789abcdef",
+    "from": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "text": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+   },
+   "gezeigt": {
+    "mid": "0123456789abcdef",
+    "from": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "text": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+   }
+  },
+  {
+   "name": "Gruppenname zu lang",
+   "antwort": {
+    "from": "erika",
+    "text": "",
+    "gruppe": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+   },
+   "gezeigt": {
+    "from": "erika",
+    "text": "",
+    "gruppe": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+   }
+  },
+  {
+   "name": "Zeichen zählen, kein Emoji wird zerschnitten",
+   "antwort": {
+    "mid": "0123456789abcdef",
+    "from": "erika",
+    "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+   },
+   "gezeigt": {
+    "mid": "0123456789abcdef",
+    "from": "erika",
+    "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+   }
+  },
+  {
+   "name": "Text und Absender fehlen",
+   "antwort": {
+    "mid": "0123456789abcdef"
+   },
+   "gezeigt": {
+    "mid": "0123456789abcdef",
+    "from": "",
+    "text": ""
+   }
+  },
+  {
+   "name": "falsche Arten zählen als leer",
+   "antwort": {
+    "mid": "0123456789abcdef",
+    "from": 5,
+    "text": null
+   },
+   "gezeigt": {
+    "mid": "0123456789abcdef",
+    "from": "",
+    "text": ""
+   }
+  },
+  {
+   "name": "falsche Kennung, aber eine Gruppe",
+   "antwort": {
+    "mid": "nein",
+    "from": "erika",
+    "text": "x",
+    "gruppe": "Kegeln"
+   },
+   "gezeigt": {
+    "from": "erika",
+    "text": "x",
+    "gruppe": "Kegeln"
+   }
+  },
+  {
+   "name": "Kennung zu kurz",
+   "antwort": {
+    "mid": "0123456789abcde",
+    "from": "erika",
+    "text": "x"
+   },
+   "gezeigt": null
+  },
+  {
+   "name": "Kennung in Großbuchstaben",
+   "antwort": {
+    "mid": "0123456789ABCDEF",
+    "text": "x"
+   },
+   "gezeigt": null
+  },
+  {
+   "name": "Zeilenende hinter der Kennung",
+   "antwort": {
+    "mid": "0123456789abcdef\n",
+    "text": "x"
+   },
+   "gezeigt": null
+  },
+  {
+   "name": "Kennung ist eine Zahl",
+   "antwort": {
+    "mid": 1234567890123456,
+    "text": "x"
+   },
+   "gezeigt": null
+  },
+  {
+   "name": "Gruppe ist leer",
+   "antwort": {
+    "from": "erika",
+    "text": "x",
+    "gruppe": ""
+   },
+   "gezeigt": null
+  },
+  {
+   "name": "Gruppe ist eine Liste",
+   "antwort": {
+    "text": "x",
+    "gruppe": [
+     "Kegeln"
+    ]
+   },
+   "gezeigt": null
+  },
+  {
+   "name": "leer",
+   "antwort": {},
+   "gezeigt": null
+  },
+  {
+   "name": "null",
+   "antwort": null,
+   "gezeigt": null
+  },
+  {
+   "name": "nur Text",
+   "antwort": "Hallo",
+   "gezeigt": null
+  },
+  {
+   "name": "Liste",
+   "antwort": [
+    {
+     "mid": "0123456789abcdef"
+    }
+   ],
+   "gezeigt": null
+  },
+  {
+   "name": "Wahrheitswert",
+   "antwort": true,
+   "gezeigt": null
+  }
+ ]
+}
