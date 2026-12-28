@@ -59,7 +59,7 @@ class T(ThreadingMixIn, WSGIServer):
     daemon_threads = True
 class Q(WSGIRequestHandler):
     def log_message(self, *a): pass
-app = create_app("${File(root, "server").absolutePath}")
+app = create_app("${File(root, "server").absolutePath}", public="https://chat.example.org")
 httpd = make_server("127.0.0.1", 0, app, server_class=T, handler_class=Q)
 print(httpd.server_port, *[app.store.create_invite() for _ in range(10)], flush=True)
 httpd.serve_forever()
@@ -876,7 +876,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
     fun inviteByQrCode() {
         val erika = person("erika")
         val (code, link) = erika.newInvite()
-        // the link names the server's public address (here its default) – the test server itself is local
+        // the link names the server's public address – the test server itself is local
         assertEquals(code, Account.parseInviteUri(link)?.second)
         assertEquals("https://exampleserver.lisoftware.de" to "ABCD-EFGH", Account.parseInviteUri("lichat://einladung?server=https%3A%2F%2Fexampleserver.lisoftware.de&code=abcd-efgh"))
         assertNull(Account.parseInviteUri("lichat://kontakt?name=erika"))

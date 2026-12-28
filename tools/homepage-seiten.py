@@ -30,6 +30,7 @@ KOPF = """<!doctype html>
     <a class="brand" href="./"><img src="lichat.svg" alt="">LiChat</a>
     <nav class="links">
       <a href="./">Start</a>
+      <a href="rundgang.html">Überblick</a>
       <a href="hilfe.html"{h}>Hilfe</a>
       <a href="server.html"{s}>Eigener Server</a>
       <a href="transparenz.html"{t}>Transparenz</a>

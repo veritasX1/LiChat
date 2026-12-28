@@ -55,6 +55,7 @@ import java.util.Locale
 
 const val OPEN_LINE = "Fediverse · unverschlüsselt"
 const val FEDI_INPUT = "Fediverse-Nachricht"
+const val FEDI_FIRST = "Wer dir auf Mastodon nicht folgt, findet deine Nachricht dort oft nur unter „Gefilterte Benachrichtigungen“."
 private val LINK_NAMES = mapOf("bild" to "Bild", "video" to "Video", "ton" to "Ton")
 
 /** Everything inside in the colour of the other net. */
@@ -310,7 +311,7 @@ private fun Leave(busy: Boolean, onLeave: () -> Unit) = BasicText("Profil endgü
 internal fun FediLeaveCard(address: String, onClose: () -> Unit, onYes: () -> Unit) = TonCard("Profil endgültig löschen?", onClose) {
     val colors = palette()
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        Words("Dein Server bittet die anderen Server, dein Profil zu löschen. Als $address kannst du dort danach meist niemanden mehr erreichen, auch wenn du das Fediverse wieder einschaltest.",
+        Words("Dein Server bittet die anderen Server, dein Profil zu löschen. Auf manchen Servern kannst du als $address danach niemanden mehr erreichen, auch wenn du das Fediverse wieder einschaltest.",
             "Was andere Server schon haben, lässt sich nicht sicher zurückholen. Deine Gespräche bleiben hier lesbar.")
         Choices(Modifier.padding(top = 8.dp)) {
             TextButton("Abbrechen", colors.accent, onClick = onClose)

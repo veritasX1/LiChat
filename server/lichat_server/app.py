@@ -140,6 +140,12 @@ def name_candidates(username, first="", last=""):
     return [n for n in dict.fromkeys(found) if USERNAME.fullmatch(n) and n != username]
 
 
+def by_browser(environ):
+    """A person with a browser, not a server: those name ActivityPub's own kinds, some of them next to text/html, or nothing at all."""
+    wanted = environ.get("HTTP_ACCEPT", "").lower()
+    return "text/html" in wanted and "json" not in wanted
+
+
 class HttpError(Exception):
     def __init__(self, status, message, extra=None):
         super().__init__(message)
@@ -185,7 +191,7 @@ def unb64(text, limit):
 
 
 class App:
-    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None, address=None, federation=None, bridge=None):
+    def __init__(self, data_dir=None, clock=time.time, trusted_proxies=None, address=None, federation=None, bridge=None, public=None):
         self.store = Store(data_dir or os.environ.get("LICHAT_DATA", "./data"), clock=clock)
         # The address behind the names (8cfc426b) – not where the server is (LICHAT_DOMAIN). Every app remembers it for good.
         self.behind_names = self.store.fixed_address((os.environ.get("LICHAT_ADRESSE", "") if address is None else address).strip().lower())
@@ -200,6 +206,7 @@ class App:
         self.register_limit = Limiter(10, 3600, clock)
         # Claiming key packages: per claimer and user, so nobody empties a supply (3c7ea47d).
         self.claim_limit = Limiter(10, 3600, clock)
+        self.own_claims = Limiter(2000, 3600, clock)        # my own devices: a new one needs a package for every conversation I have
         self.list_limit = Limiter(60, 3600, clock)
         self.send_limit = Limiter(300, 600, clock)
         self.turn_limit = Limiter(600, 600, clock)          # order of group changes, per device
@@ -218,7 +225,7 @@ class App:
         self.my_requests = Limiter(20, 86400, clock)         # asking strangers, per person here …
         self.their_requests = Limiter(200, 86400, clock)     # … and all of another server
         self.asking_limit = Limiter(120, 3600, clock)       # my people asking elsewhere, per device
-        self.public = (os.environ.get("LICHAT_OEFFENTLICH") or "https://exampleserver.lisoftware.de").rstrip("/")
+        self.public = (os.environ.get("LICHAT_OEFFENTLICH", "") if public is None else public).strip().rstrip("/")
         # 30 days for unfetched messages and attachments: the server tidies up by itself, at most once an hour, beside
         # the requests (it said so in the README, but „purge“ only ran by hand – found for 1.0).
         self.clock, self.last_purge, self.purging = clock, clock(), threading.Lock()
@@ -283,8 +290,8 @@ class App:
         if self.bridge:                # what the outside may ask; else there is no such path
             self.routes += [
                 ("GET", r"/\.well-known/webfinger", self.shown(lambda b, env: b.webfinger(urllib.parse.parse_qs(env.get("QUERY_STRING", "")).get("resource", [""])[0])), False),
-                ("GET", r"/fedi/server", self.shown(lambda b, env: b.server_actor()), False),
-                ("GET", r"/fedi/p/(?P<mark>[0-9a-f]{32})", self.shown(lambda b, env, mark: b.profile(mark)), False),
+                ("GET", r"/fedi/server", self.shown(lambda b, env: Page(b.page()) if by_browser(env) else b.server_actor()), False),
+                ("GET", r"/fedi/p/(?P<mark>[0-9a-f]{32})", self.shown(lambda b, env, mark: Page(b.page(mark)) if by_browser(env) else b.profile(mark)), False),
                 ("GET", r"/fedi/p/(?P<mark>[0-9a-f]{32})/ausgang", self.shown(lambda b, env, mark: b.nothing(mark)), False),
                 ("POST", r"/fedi/p/(?P<mark>[0-9a-f]{32})/eingang", self.from_fediverse, False),
             ]
@@ -543,7 +550,7 @@ class App:
     def claim_key_packages(self, environ, body, me, name):
         if not self.store.devices(name):
             raise HttpError(404, "unbekannt")
-        if not self.claim_limit.hit((me[0], name)):
+        if not (self.own_claims.hit(me[0]) if name == me[1] else self.claim_limit.hit((me[0], name))):
             raise HttpError(429, "zu viele Abrufe")
         return self.claimed(name, body)
 
@@ -955,9 +962,15 @@ class App:
             raise HttpError(404, "Kein Einmal-Bild")
         return {}
 
+    def reachable(self):
+        """An invitation says where this server is. Without that setting there is none – never a guess that leads to somebody else's."""
+        if not self.public:
+            raise HttpError(503, "Dieser Server kennt seine eigene Adresse nicht. Der Betreiber muss sie bei LICHAT_OEFFENTLICH eintragen, dann gehen Einladungen")
+
     def new_invite(self, environ, body, me):
         """Someone already here invites someone new (Olaf 10.10.): the QR code carries server and code, the new person
         only types their name. At most 5 open per person, valid for 7 days – the register limit stays as it is."""
+        self.reachable()
         note = f"von:{me[1]}"
         if self.store.open_invites(note) >= 5:
             raise HttpError(429, "Höchstens 5 offene Einladungen – eine davon muss erst genutzt werden oder ablaufen")
@@ -989,6 +1002,7 @@ class App:
         import html
         from urllib.parse import quote
         from .qrcodegen import QrCode
+        self.reachable()
         code = invite_key(code)
         link = f"{self.public}/e/{code}"
         app = f"lichat://einladung?server={quote(self.public, safe='')}&code={code}"

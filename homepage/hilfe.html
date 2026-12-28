@@ -13,6 +13,7 @@
     <a class="brand" href="./"><img src="lichat.svg" alt="">LiChat</a>
     <nav class="links">
       <a href="./">Start</a>
+      <a href="rundgang.html">Überblick</a>
       <a href="hilfe.html" aria-current="page">Hilfe</a>
       <a href="server.html">Eigener Server</a>
       <a href="transparenz.html">Transparenz</a>
@@ -39,9 +40,9 @@
   </nav>
   <article>
 <h1 id="lichat-hilfe">LiChat – Hilfe</h1>
-<p>LiChat ist ein Messenger für Android und Ubuntu, aufgeräumt und ohne Schnickschnack.
+<p>Hier steht, wie LiChat bedient wird. Bilder dazu findest du im <a href="https://lisoftware.de/lichat/rundgang.html">Überblick</a>.
 Alles, was du schreibst und schickst, wird auf deinem Gerät verschlüsselt und erst beim Empfänger wieder lesbar
-(Ende-zu-Ende, MLS). Der Server dazwischen gehört dir oder jemandem, dem du vertraust.</p>
+(Ende-zu-Ende, MLS). Der Server dazwischen gehört dir oder jemandem, dem du vertraust. Nur Nachrichten ins Fediverse sind unverschlüsselt.</p>
 <section><h2 id="installieren">Installieren</h2>
 <p><strong>Android (ab Android 8).</strong> Die APK von <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a> oder aus den
 GitHub-Releases laden und öffnen. Android fragt beim ersten Mal, ob der Browser Apps installieren darf. Das einmal
@@ -52,7 +53,7 @@ genauen Befehle stehen auf der Homepage unter „Laden“. LiChat erscheint dana
 <p><strong>Mit einer Einladung.</strong> Du bekommst von jemandem einen Link oder einen QR-Code. Öffne LiChat, tippe auf
 „Einladung scannen“ und halte die Kamera auf den Code. Serveradresse und Einladung sind dann schon eingetragen, du gibst
 nur noch deinen Namen ein. Ohne Kamera geht es auch von Hand: Serveradresse und Code abtippen.</p>
-<p><strong>Dein Name.</strong> Vor- und Nachname, wie die anderen dich sehen sollen. Daraus macht LiChat einen Benutzernamen
+<p><strong>Dein Name.</strong> Trag ihn so ein, wie die anderen ihn sehen sollen. Daraus macht LiChat einen Benutzernamen
 (z. B. <code>erna.berg</code>). Den Namen kannst du später in den Einstellungen ändern, den Benutzernamen nicht.</p>
 <p><strong>Mitteilungen und Akku (Android).</strong> LiChat hält selbst die Verbindung zu deinem Server, ohne Push-Dienst von Google.
 Damit Nachrichten sofort ankommen, fragt die App beim ersten Start, ob sie im Hintergrund laufen darf. Sagst du nein,
@@ -143,7 +144,7 @@ Du kannst sofort weiterschreiben, auch während ein Foto oder Video noch hochlä
 <p><strong>Rechnen.</strong> Schreibst du eine Rechnung mit <code>=</code> am Ende, etwa <code>87,60/4 =</code>, schlägt LiChat das Ergebnis vor. Ein Tipp
 (Ubuntu: Tab) setzt es ein.</p>
 <p><strong>Emojis.</strong> Ein bis drei Emojis allein erscheinen groß und ohne Blase.</p>
-<p><strong>Entwürfe.</strong> Was du angefangen hast, bleibt beim Gespräch, auch eine angefangene Antwort und ausgewählte Fotos, auch
+<p><strong>Entwürfe.</strong> Halbe Sätze gehen nicht verloren. Was du angefangen hast, bleibt beim Gespräch, auch eine angefangene Antwort und ausgewählte Fotos, auch
 nach einem Neustart.</p>
 </section><section><h2 id="fotos-videos-dateien-sprachnachrichten">Fotos, Videos, Dateien, Sprachnachrichten</h2>
 <p><strong>⊕ neben dem Eingabefeld:</strong> Kamera, Fotos, Audio, Dateien. Fotos landen zuerst über dem Eingabefeld, dort kannst du Text
@@ -193,11 +194,12 @@ Morsen oder Bluetooth, gibt es keine Umfragen.</p>
 <ul>
 <li><strong>Einschalten:</strong> Einstellungen → Fediverse (Ubuntu: Menü oben links, „Fediverse …“). Dein Name und deine Adresse werden dabei öffentlich.</li>
 <li><strong>Schreiben:</strong> „Neue Nachricht“, oben „Fediverse“ wählen und die Adresse eintragen, zum Beispiel max@b.example. LiChat entscheidet nie selbst, in welches Netz eine Nachricht geht.</li>
+<li><strong>Zugestellt, aber keine Antwort?</strong> Mastodon legt private Nachrichten von Leuten, denen man nicht folgt, oft unter „Gefilterte Benachrichtigungen“ ab. Sag der Person am besten auf anderem Weg, dass sie dort nachsehen soll.</li>
 <li><strong>Erkennen:</strong> Fediverse-Gespräche haben eine eigene Farbe. Unter dem Namen steht immer „Fediverse · unverschlüsselt“.</li>
 <li><strong>Neue Personen</strong> erscheinen zuerst als Anfrage mit Name und Adresse, ohne Text. Den Namen wählt jeder selbst, verlass dich auf die Adresse.</li>
-<li><strong>Nur Text:</strong> Fotos, Dateien, Reaktionen, Umfragen und Weiterleiten gibt es dort nicht. Bilder von dort lädt LiChat nicht, du siehst einen Link. Nachrichten, die jemand an mehrere Personen zugleich schreibt, kommen nicht an.</li>
+<li><strong>Nur Text:</strong> Fotos, Dateien, Reaktionen, Umfragen und Weiterleiten gibt es dort nicht. Bilder von dort lädt LiChat nicht, du siehst einen Link. Eine Umfrage von dort siehst du als Text mit ihren Antworten, abstimmen kannst du nicht, aber zurückschreiben. Nachrichten, die jemand an mehrere Personen zugleich schreibt, kommen nicht an.</li>
 <li><strong>Ausschalten:</strong> an derselben Stelle, „Fediverse ausschalten …“. Du bist dort nicht mehr zu finden, deine Gespräche bleiben lesbar. Schaltest du es wieder ein, erreichen dich deine Kontakte wie vorher.</li>
-<li><strong>Profil endgültig löschen:</strong> steht darunter. Andere Server werden gebeten, dein Profil zu löschen. Unter deiner Adresse kannst du dort danach meist niemanden mehr erreichen, auch nicht nach dem Wiedereinschalten. Was sie schon haben, lässt
+<li><strong>Profil endgültig löschen:</strong> steht darunter. Andere Server werden gebeten, dein Profil zu löschen. Auf manchen Servern kannst du unter deiner Adresse danach niemanden mehr erreichen, auch nicht nach dem Wiedereinschalten. Was sie schon haben, lässt
   sich nicht sicher zurückholen.</li>
 </ul>
 </section><section><h2 id="mit-nachrichten-arbeiten">Mit Nachrichten arbeiten</h2>
@@ -260,8 +262,8 @@ niemand dazwischen.</p>
 <p><strong>Was der Server sieht.</strong> Benutzernamen, Geräte, öffentliche Schlüssel und verschlüsselte Pakete, bis sie abgeholt sind.
 Keine Inhalte, keine Gruppennamen, keine Kontaktlisten. Mehr im <a href="transparenz.html">Transparenzbericht</a>.</p>
 </section><section><h2 id="haufige-fragen">Häufige Fragen</h2>
-<p><strong>Brauche ich eine Telefonnummer?</strong> Nein. Nur eine Einladung für einen LiChat-Server.</p>
-<p><strong>Kann ich mit WhatsApp- oder Signal-Nutzern schreiben?</strong> Nein, nur mit Leuten auf LiChat.</p>
+<p><strong>Brauche ich eine Telefonnummer?</strong> Nein, nur eine Einladung für einen LiChat-Server.</p>
+<p><strong>Kann ich mit WhatsApp- oder Signal-Nutzern schreiben?</strong> Nein. Außer Leuten auf LiChat erreichst du nur Personen im Fediverse, etwa auf Mastodon, wenn dein Server das eingeschaltet hat.</p>
 <p><strong>Was passiert, wenn mein Handy weg ist?</strong> Auf einem anderen gekoppelten Gerät geht es weiter. Dort entfernst du das
 verlorene Gerät unter „Meine Geräte“. Ohne zweites Gerät brauchst du eine neue Einladung. Die alten Gespräche sind dann
 weg, weil sie nur auf deinen Geräten lagen. Deine Gesprächspartner werden gefragt, ob das neue Gerät wirklich deins ist. Zeig

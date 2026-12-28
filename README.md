@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.58/LiChat-1.0.58.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.58<br>
-  <sub>SHA-256 197b5cc496d400bdd11790df25703aa4041e4583fea542bc0f5aeec157079607</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.58"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.58<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.59/LiChat-1.0.59.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.59<br>
+  <sub>SHA-256 6077efe54fda935eca98a1b4ed4f0066f2f13e03adf8c68ba5a94e7fa9e78e14</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.59"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.59<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -44,7 +44,7 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 - **Lange drücken:** reagieren, antworten, weiterleiten, anheften, bearbeiten (15 Minuten) und widerrufen (2 Minuten).
 - **Gruppen** mit Namen, Bild und @Erwähnungen.
 - **Umfragen:** Frage stellen, zwei bis zwölf Antworten, eine oder mehrere wählbar. Verschlüsselt wie jede Nachricht.
-- **Fediverse (in Erprobung, ab Werk aus):** Wenn dein Server es erlaubt und du es einschaltest, schreibst du auch mit Leuten außerhalb von LiChat. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Bisher nur mit Testservern geprüft.
+- **Fediverse (in Erprobung, ab Werk aus):** Wenn dein Server es erlaubt und du es einschaltest, schreibst du auch mit Leuten außerhalb von LiChat. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Geprüft mit Mastodon und GoToSocial.
 - **Einladen per QR-Code:** Wer neu ist, scannt den Code und gibt nur noch seinen Namen ein.
 - **Mehrere Geräte:** Handy und Rechner koppeln, der Verlauf kommt verschlüsselt mit.
 - **App-Sperre** mit Fingerabdruck. Gesperrt zeigen Mitteilungen keinen Inhalt.

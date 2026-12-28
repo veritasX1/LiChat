@@ -1,6 +1,7 @@
 """Entry point, e.g. `gunicorn wsgi:app` behind the reverse proxy, or for a local try:
     LICHAT_DATA=/tmp/lichat python3 wsgi.py   (listens on 127.0.0.1:8090 only)"""
 
+import sys
 import threading
 import time
 from socketserver import ThreadingMixIn
@@ -9,6 +10,8 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 from lichat_server.app import create_app
 
 app = create_app()
+if not app.public:
+    print("Achtung: LICHAT_OEFFENTLICH fehlt. Einladungen gehen erst, wenn dort die Adresse deines Servers steht, zum Beispiel https://chat.example.org", file=sys.stderr, flush=True)
 
 
 def purge_hourly():

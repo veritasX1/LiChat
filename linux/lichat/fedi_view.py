@@ -17,6 +17,9 @@ from .verlauf import snug  # noqa: E402
 
 OPEN_LINE = "Fediverse · unverschlüsselt"
 NOT_HERE = "Das geht im Fediverse nicht. Dort gibt es bei LiChat nur Text."
+READ_BY = "Dein Server und der andere Server können diese Nachrichten lesen."
+# Mastodon filters private mentions of people one does not follow: „Zugestellt“ is true, and still nobody may notice (same words on Android)
+FEDI_FIRST = "Wer dir auf Mastodon nicht folgt, findet deine Nachricht dort oft nur unter „Gefilterte Benachrichtigungen“."
 LINK_NAMES = {"bild": "Bild", "video": "Video", "ton": "Ton", "datei": "Datei"}
 
 
@@ -42,6 +45,9 @@ class FediUI:
         self.net_line.append(self.net_lichat)
         self.net_line.append(self.net_fedi)
         self.pane.insert_child_after(self.net_line, self.pin_bar)
+        self.fedi_words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=24, margin_end=24, margin_top=16, visible=False)
+        for text in (READ_BY, FEDI_FIRST):
+            self.fedi_words.append(Gtk.Label(label=text, wrap=True, justify=Gtk.Justification.CENTER, css_classes=["lichat-subtitle"]))
         self.fedi_in_menu = False
 
     def choose_net(self, net):
@@ -61,6 +67,7 @@ class FediUI:
         self.net_line.set_visible(choice)
         fedi = self.fedi_here()
         (self.pane.add_css_class if fedi else self.pane.remove_css_class)("lichat-fedi")
+        self.fedi_words.set_visible(fedi and self.composing)
         words = "Fediverse-Nachricht" if fedi else "LiChat"
         self.input.placeholder.set_label(words)
         self.input.view.update_property([Gtk.AccessibleProperty.LABEL], ["Fediverse-Nachricht, unverschlüsselt" if fedi else "Nachricht"])
@@ -221,7 +228,7 @@ class FediUI:
         if where != chat["adresse"].partition("@")[2]:
             box.append(Gtk.Label(label=f"Das Konto liegt auf {where}.", css_classes=["lichat-subtitle"], wrap=True, max_width_chars=34))
         box.append(Gtk.Label(label=OPEN_LINE, css_classes=["lichat-fedi-open"]))
-        box.append(small("Dein Server und der andere Server können diese Nachrichten lesen. Den Namen hat die Person selbst gewählt, verlass dich auf die Adresse.",
+        box.append(small(f"{READ_BY} Den Namen hat die Person selbst gewählt, verlass dich auf die Adresse.",
                          max_width_chars=34))
         mute = Gtk.CheckButton(label="Mitteilungen stummschalten", active=bool(chat.get("stumm")))
         mute.connect("toggled", lambda c: account.mute(cid, c.get_active()))
@@ -397,7 +404,7 @@ class FediUI:
 
     def ask_fedi_delete(self):
         self.ask_fedi_leave("Profil endgültig löschen?", (
-            f"Dein Server bittet die anderen Server, dein Profil zu löschen. Als {self.account.fedi.get('adresse', '')} kannst du dort danach meist niemanden mehr "
+            f"Dein Server bittet die anderen Server, dein Profil zu löschen. Auf manchen Servern kannst du als {self.account.fedi.get('adresse', '')} danach niemanden mehr "
             "erreichen, auch wenn du das Fediverse wieder einschaltest.\n\n"
             "Was andere Server schon haben, lässt sich nicht sicher zurückholen. Deine Gespräche bleiben hier lesbar."), "Endgültig löschen", self.account.fedi_delete, True)
 

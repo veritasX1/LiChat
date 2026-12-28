@@ -45,6 +45,7 @@ MAX_IN = 256 * 1024                  # one message from outside
 MAX_ACTOR = 512 * 1024
 MAX_HEADER, MAX_HTML = 4096, 80_000   # read by patterns and a parser: never longer, whatever a stranger sends
 NAME_MAX, TEXT_OUT, TEXT_IN, WARNING_MAX, ALT_MAX, URL_MAX, ID_MAX, ATTACHMENTS = 40, 5000, 20_000, 200, 1500, 2000, 500, 16
+CHOICES, CHOICE_MAX = 20, 200
 SIGNED_S = 300                       # how old a signature may be
 TRY_S = 3600                         # how long a message is tried
 LEAVE_S = 24 * 3600                  # how long the others are told that a profile is gone
@@ -1054,6 +1055,17 @@ class Bridge(Caller):
     def _found(address, who):
         return Document({"subject": f"acct:{address}", "links": [{"rel": "self", "type": ACTIVITY, "href": who}]}, "application/jrd+json")
 
+    def page(self, mark=None):
+        """The same address in a browser: Mastodon leads there with „Originalprofil öffnen“. It says what the profile says, and what to do."""
+        person = self._shown(mark) if mark else None
+        name = html.escape(person["name"] if person else "LiChat-Server")
+        about = (f"<p class=a>@{html.escape(person['username'])}@{html.escape(self.home)}</p><p>Diese Person ist über LiChat im Fediverse erreichbar. Beiträge gibt es hier nicht.</p>"
+                 "<p>Zum Schreiben such in deiner Fediverse-App, zum Beispiel Mastodon, nach dieser Adresse und schick eine private Nachricht nur an sie.</p>"
+                 "<p>Solche Nachrichten sind nicht Ende-zu-Ende verschlüsselt.</p>") if person else "<p>Mit diesem Konto fragt ein LiChat-Server andere Server im Fediverse. Dahinter steht keine Person.</p>"
+        return ("<!DOCTYPE html><html lang=de><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex>"
+                f"<title>{name}</title><style>:root{{color-scheme:light dark}}body{{font:17px/1.45 system-ui,sans-serif;max-width:32em;margin:12vh auto;padding:0 24px;overflow-wrap:anywhere}}"
+                f"h1{{font-size:28px;margin:0}}.a{{margin-top:4px;opacity:.7;user-select:all}}</style><h1>{name}</h1>{about}</html>")
+
     def _shown(self, mark):
         person = self.person(mark=mark)
         if person is None or person["an"] == PAUSED:          # never 410: that means for good
@@ -1113,7 +1125,9 @@ class Bridge(Caller):
             self._deliver(person, them, {"t": "konto_weg"})
         elif kind == "Follow" and _one(thing) == self.actor_id(mark):
             self._decline(person, them, data)
-        elif kind in ("Create", "Update") and isinstance(thing, dict) and thing.get("type") == "Note":
+        elif kind in ("Create", "Update") and isinstance(thing, dict) and thing.get("type") in ("Note", "Question"):
+            if kind == "Update" and thing["type"] == "Question" and not thing.get("updated"):
+                return Document(None, status=202)           # only somebody's vote: the words are the same
             self._note(person, them, data, thing, kind == "Update")
         elif kind == "Delete" and host_of(_one(thing)) == host:
             self._deleted(person, them, _one(thing))
@@ -1185,8 +1199,10 @@ class Bridge(Caller):
             return                          # not only for this one person
         content = _text(note, "content")
         text = self._without_me(plain(content[:MAX_HTML]), person["username"])
-        said = {"id": thing, "at": self._when(note, changed), "text": text[:TEXT_IN]}
-        if len(text) > TEXT_IN or len(content) > MAX_HTML:
+        choices = self._choices(note) if note["type"] == "Question" else ""
+        room = TEXT_IN - len(choices) - 2 if choices else TEXT_IN
+        said = {"id": thing, "at": self._when(note, changed), "text": (text[:room] + "\n\n" + choices).strip() if choices else text[:room]}
+        if len(text) > room or len(content) > MAX_HTML:
             said["gekuerzt"] = True
         about = _one(note.get("inReplyTo"))
         if not changed and isinstance(about, str) and host_of(about):
@@ -1227,6 +1243,14 @@ class Bridge(Caller):
     def _without_me(self, text, username):
         """Other servers begin a private message with the names it goes to."""
         return re.sub(rf"\A(?:@{re.escape(username)}(?:@{re.escape(self.home)}|@{re.escape(self.host)})?(?=\s|$)\s*)+", "", text, flags=re.I)
+
+    @staticmethod
+    def _choices(note):
+        """A poll as text: LiChat cannot vote there, but whoever asks should not wait for nothing."""
+        several = isinstance(note.get("anyOf"), list)
+        given = [line(_text(c, "name"), CHOICE_MAX) for c in (note["anyOf"] if several else note["oneOf"] if isinstance(note.get("oneOf"), list) else []) if isinstance(c, dict)]
+        given = [f"• {c}" for c in given if c][:CHOICES]
+        return "\n".join([f"[Umfrage, {'mehrere Antworten' if several else 'eine Antwort'} möglich]", *given, "[Abstimmen geht in LiChat nicht. Antworte mit einer Nachricht.]"]) if given else ""
 
     @staticmethod
     def _attachments(given):

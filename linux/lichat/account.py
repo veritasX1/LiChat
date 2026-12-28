@@ -776,9 +776,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
         if name:
             account.profiles["geraetename"] = str(name)[:40]     # only here – never on the server (Michelle)
         account.save()
-        account.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
-        account.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve)})
+        # The address first: my other device sees this one as soon as its reserve is there. A package from before the address would make
+        # it „too old“ for the conversations that have one – out for an hour, without a word.
         account._first_address()
+        if not account.profiles.get("adresse_vorrat"):
+            account.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
+            account.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve)})
         return account
 
     def request_link(self, code, wait=60, poll=1.0, stopped=lambda: False):
@@ -1044,7 +1047,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             self._change(cid, signed_out)
         packages, whole = {}, self._is_far(cid)
         for device in missing:
-            if time.time() - self._older_own.get((cid, device), 0) < 3600:
+            if time.time() - self._older_own.get((cid, device), 0) < 3600 and not self._own_knows(listed[device]):
                 continue
             for number, package in self._packages_of(self.username, device, whole):
                 owner, key = self._package_owner(package, self.username)
@@ -1157,7 +1160,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
     # ------------------------------------------------------------------------------------------ conversations
 
     def chat(self, ref):
-        """A chat by its short id (or a longer prefix of it)."""
+        """A chat by its short id (or a longer prefix of it); one of the Fediverse by its address, with or without „fedi:“."""
+        whole = "fedi:" + ref.lower().removeprefix("fedi:").removeprefix("@")
+        if whole in self.chats:              # „fedi:…#1234“ is another account at the same address
+            return whole
         found = [c for c in self.chats if c.startswith(ref.lower())]
         if len(found) != 1:
             raise LiChatError(f"Kein eindeutiges Gespräch „{ref}“")

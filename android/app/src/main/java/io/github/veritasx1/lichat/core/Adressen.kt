@@ -66,6 +66,11 @@ class Addresses internal constructor(private val a: Account) {
         if (home != null) { tell(); take() }
     }
 
+    /** Another device of mine knows addresses – seen in my devices' own group, whatever its first key package said. */
+    internal fun ownKnows(key: ByteArray): Boolean = synchronized(a.lock) {
+        try { a.ownGroupId()?.let { group -> a.device.knowingAddresses(group.unhex()).any { it.contentEquals(key) } } == true } catch (e: CoreException) { false }      // not in it (yet)
+    }
+
     /** Right after signing in. Not reached: with the first fetch. */
     internal fun first() { try { learn() } catch (_: Exception) { } }
 

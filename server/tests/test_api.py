@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import os
+import pathlib
 import runpy
 import sqlite3
 import sys
@@ -38,7 +39,7 @@ class ApiTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.clock = Clock()
-        self.app = create_app(self.tmp.name, clock=self.clock)
+        self.app = create_app(self.tmp.name, clock=self.clock, public="https://chat.example.org/")
 
     def tearDown(self):
         with self.app.purging:      # the hourly clean-up may still run beside the last request
@@ -401,7 +402,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call("POST", "/v1/einladungen", {})[0], 401)
         status, made = self.call("POST", "/v1/einladungen", {}, token=erika)
         self.assertEqual(status, 200)
-        self.assertTrue(made["link"].endswith("/e/" + made["code"]))
+        self.assertEqual(made["link"], "https://chat.example.org/e/" + made["code"])
         status, data = self.call("POST", "/v1/register", {"invite": made["code"], "username": "tante.erna", "identity": b64(b"e" * 32)})
         self.assertEqual((status, data.get("von")), (200, "erika"))
         for _ in range(5):
@@ -411,6 +412,24 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call("POST", "/v1/einladungen", {}, token=erika)[0], 200, "abgelaufene zählen nicht")
         admin = self.app.store.create_invite()
         self.assertNotIn("von", self.call("POST", "/v1/register", {"invite": admin, "username": "otto", "identity": b64(b"o" * 32)})[1])
+
+    def test_without_its_own_address_no_invitation(self):
+        """Michelle 28.12.: without LICHAT_OEFFENTLICH the links led to somebody else's server."""
+        from lichat_server import admin
+        code, erika = self.app.store.create_invite(), self.account("erika")[1]
+        self.app = create_app(self.tmp.name, clock=self.clock, public="")
+        for method, path, body in (("POST", "/v1/einladungen", {}), ("POST", "/v1/einladungen", {"ton": True}), ("GET", "/e/" + code, None)):
+            status, said = self.call(method, path, body, token=erika)
+            self.assertEqual((status, "LICHAT_OEFFENTLICH" in said["error"]), (503, True), path)
+        self.assertEqual(self.app.store.open_invites("von:erika"), 0)
+        for public, told in (("", "LICHAT_OEFFENTLICH fehlt"), ("https://chat.example.org/", "https://chat.example.org/e/")):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(admin.main(["invite", "für Erika"], {"LICHAT_DATA": self.tmp.name, "LICHAT_OEFFENTLICH": public}), 0)
+            self.assertIn(told, err.getvalue())
+            self.assertRegex(out.getvalue(), r"^[A-Z0-9-]+\n$")
+        for path in ("server/lichat_server/app.py", "server/lichat_server/admin.py"):
+            self.assertNotIn("lisoftware", (pathlib.Path(__file__).resolve().parents[2] / path).read_text())
 
     def test_played_invitation(self):
         """327fac86: everybody in the room hears it – ten minutes, once, and only its maker sees who signed up."""

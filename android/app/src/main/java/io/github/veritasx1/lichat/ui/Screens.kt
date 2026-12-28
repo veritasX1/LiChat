@@ -2206,6 +2206,8 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
         if (fedi) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             OpenLine(15f)
             BasicText("Dein Server und der andere Server können diese Nachrichten lesen.", style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 4.dp))
+            // Mastodon filters private mentions of people one does not follow: „Zugestellt“ is true, and still nobody may notice
+            BasicText(FEDI_FIRST, style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 8.dp))
         }
         else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (typed.isEmpty() && to.isBlank()) {

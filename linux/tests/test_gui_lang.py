@@ -244,6 +244,26 @@ def main():
             quick("Hochgescrollt: eine neue Nachricht", message)
             assert window.new_pill.get_visible() and not window.stick
             assert key in window.blocks and abs(window.blocks[key][1].compute_bounds(window.scroller)[1].get_y() - y) <= 2, "der Platz ging verloren"
+    # a swipe upwards, frame by frame: what is drawn on fits between the frames, and keeps up
+    took, real, left, begun = [], window.show_conversation, [150], window.start
+
+    def drawn(*args, **more):
+        start = time.perf_counter()
+        real(*args, **more)
+        took.append((time.perf_counter() - start) * 1000)
+
+    def frame(*_):
+        adjustment.set_value(adjustment.get_value() - 60)
+        left[0] -= 1
+        return left[0] > 0
+    window.show_conversation = drawn
+    window.scroller.add_tick_callback(frame)
+    until(lambda: not left[0])
+    del window.show_conversation
+    middle = sorted(took)[len(took) // 2]
+    print(f"{'Hochwischen: ein Schub':<44} {middle:8.1f} ms (Mitte aus {len(took)}, längster {max(took):.0f})")
+    assert window.start < begun and middle < 34, middle
+    where()
     # the scroll bar drawn to the very beginning and into the middle
     quick("Leiste an den Anfang", lambda: adjustment.set_value(0), 150)
     until(lambda: window.start == 0 and any("Nummer 0 " in t for t in texts(window.bubbles) if t))

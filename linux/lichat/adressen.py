@@ -55,6 +55,15 @@ class Addresses:
             self._tell_address()
             self._take_addresses()
 
+    def _own_knows(self, key):
+        """Another device of mine knows addresses – seen in my devices' own group, whatever its first key package said."""
+        group = self.own_group_id()
+        with self.lock:
+            try:
+                return bool(group) and bytes(key) in {bytes(k) for k in self.device.knowing_addresses(bytes.fromhex(group))}
+            except ValueError:               # not in it (yet)
+                return False
+
     def _first_address(self):
         """Right after signing in. Not reached: with the first fetch."""
         try:

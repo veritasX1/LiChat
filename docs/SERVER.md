@@ -1,8 +1,8 @@
 # Einen eigenen LiChat-Server betreiben
 
-LiChat braucht einen Server, der die verschlüsselten Nachrichten zwischen den Geräten weiterreicht. Lesen kann er sie
+Zwischen euren Geräten sitzt ein Server, der die verschlüsselten Nachrichten weiterreicht. Lesen kann er sie
 nicht: Er sieht nur Pakete, die auf den Geräten verschlüsselt wurden. Diese Anleitung richtet ihn auf einem Raspberry Pi
-oder einem anderen Rechner mit Debian, Ubuntu oder Raspberry Pi OS ein. Rechne mit einer halben Stunde.
+oder einem anderen Rechner mit Debian, Ubuntu oder Raspberry Pi OS ein. Rechne mit einer halben Stunde, beim ersten Mal vielleicht etwas mehr.
 
 ## Was du brauchst
 
@@ -212,8 +212,8 @@ Server im Protokoll, dass ein anderer einen neuen Schlüssel hat, frag dort nach
 
 ## Brücke ins Fediverse (in Erprobung)
 
-Ab Werk aus. Eingeschaltet können eure Leute mit einzelnen Personen im Fediverse schreiben, zum Beispiel auf Mastodon. Bisher ist das nur mit
-Testservern (GoToSocial) geprüft, noch nicht im Internet.
+Ab Werk aus. Eingeschaltet können eure Leute mit einzelnen Personen im Fediverse schreiben, zum Beispiel auf Mastodon. Geprüft ist das mit
+Mastodon (auch im Internet mit mastodon.social) und GoToSocial, dort bisher nur mit eigenen Testservern.
 
 **Das solltest du vorher wissen:** Diese Nachrichten sind **nicht Ende-zu-Ende verschlüsselt**. Dein Server und der andere können sie lesen. Dein Server
 speichert keinen Text im Klartext: Empfangenes verschließt er sofort für die Geräte der Person, Gesendetes wartet höchstens eine Stunde im

@@ -199,7 +199,7 @@ class FediUiTest {
         shot("einstellungen")
         page = "an"; compose.waitForIdle(); text("Dein Name und deine Adresse werden öffentlich.").assertIsDisplayed(); shot("einschalten"); text("Einschalten").let { compose.onNodeWithText("Einschalten").performClick() }
         page = "aus"; compose.waitForIdle(); shot("ausschalten"); compose.onNodeWithText("Ausschalten").performClick()
-        page = "weg"; compose.waitForIdle(); text("Als erika@lichat.test kannst du dort danach meist niemanden mehr erreichen").assertIsDisplayed()
+        page = "weg"; compose.waitForIdle(); text("Auf manchen Servern kannst du als erika@lichat.test danach niemanden mehr erreichen").assertIsDisplayed()
         shot("loeschen"); compose.onNodeWithText("Endgültig löschen").performClick()
         assertEquals(listOf("Erika M.", "frei moritz@c.test", "aus", "weg", "an Erika Mustermann", "wirklich", "für immer"), done)
         erika.fedi.turnOff(); page = "ein"; version++; compose.waitForIdle()

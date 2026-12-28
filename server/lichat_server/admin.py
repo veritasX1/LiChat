@@ -16,10 +16,11 @@ from .verbund import Federation
 def main(argv, settings=os.environ):
     store = Store(settings.get("LICHAT_DATA", "./data"))
     if argv[:1] == ["invite"]:
+        public = settings.get("LICHAT_OEFFENTLICH", "").strip().rstrip("/")
         code = store.create_invite(" ".join(argv[1:]))
-        public = (settings.get("LICHAT_OEFFENTLICH") or "https://exampleserver.lisoftware.de").rstrip("/")
         print(code)
-        print(f"{public}/e/{code}", file=sys.stderr)   # the link (page with QR) on stderr – the code alone stays on stdout
+        # the link (page with QR) on stderr – the code alone stays on stdout
+        print(f"{public}/e/{code}" if public else "Kein Link: LICHAT_OEFFENTLICH fehlt. Trag dort die Adresse deines Servers ein, zum Beispiel https://chat.example.org", file=sys.stderr)
     elif argv[:1] == ["purge"]:
         print(f"{store.purge()} alte Nachrichten gelöscht")
     elif argv[:1] == ["server-vergessen"] and len(argv) == 2:

@@ -14,6 +14,7 @@
     lichat-cli [--profil NAME] gespraeche                   # alle Gespräche
     lichat-cli [--profil NAME] verlauf <gespräch>
     lichat-cli [--profil NAME] mitglieder <gespräch>
+    lichat-cli [--profil NAME] annehmen | ablehnen <gespräch>   # Anfrage aus dem Fediverse
     lichat-cli [--profil NAME] code <gespräch>              # Sicherheitscode zum Vergleichen
     lichat-cli [--profil NAME] entfernen <gespräch> <person …>  # aus dem Gespräch nehmen
     lichat-cli [--profil NAME] hinzufuegen <gespräch> <person …> # in eine Gruppe aufnehmen
@@ -32,7 +33,7 @@
     lichat-cli [--profil NAME] bild <datei>|--weg           # Profilbild (512 px, ohne EXIF, nur in den Gesprächen)
 
 Daten: $XDG_DATA_HOME/lichat-cli/<profil> (Standard „standard“, oder LICHAT_PROFIL). Ein <gespräch> ist die kurze
-Kennung aus „gespraeche“ (8 Zeichen, ein eindeutiger Anfang reicht).
+Kennung aus „gespraeche“ (8 Zeichen, ein eindeutiger Anfang reicht), im Fediverse die Adresse (max@example.net).
 """
 
 import os
@@ -43,6 +44,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lichat.account import TYPING_EVERY, Account, LiChatError, default_folder, short  # noqa: E402
+from lichat.fedi import ONLY_LICHAT, REASONS, is_fedi_id  # noqa: E402
+
+
+def shown(cid):
+    """The id one types: 8 signs, or „fedi:max@example.net“ – so nobody mistakes one net for the other."""
+    return cid if is_fedi_id(cid) else short(bytes.fromhex(cid))
+
+
+def by(account, name):
+    return "ich" if name == account.username else name.removeprefix("fedi:")
 
 
 def when(at):
@@ -97,7 +108,7 @@ def main(argv):
         if args[:1] == ["--titel"] and len(args) > 1:
             title, args = args[1], args[2:]
         cid = account.start(args, title)
-        print(f"Gespräch {short(bytes.fromhex(cid))} mit {account.title(cid)} begonnen")
+        print(f"Gespräch {shown(cid)} mit {account.title(cid)} begonnen")
     elif command == "senden":
         # „--sofort“ before or right after the conversation – never part of the text (19:38: it went into the team chat)
         now = "--sofort" in args[:2] or os.environ.get("LICHAT_SOFORT") == "1"
@@ -106,6 +117,12 @@ def main(argv):
             raise LiChatError("senden [--sofort] <gespräch> <text …>")
         cid = account.chat(args[0])
         text = " ".join(args[1:])
+        if is_fedi_id(cid):                              # nobody sees „…“ there
+            message = account.fedi_send(cid, text)
+            if message.get("status") == "fehler":
+                raise LiChatError(f"Nicht gesendet. {REASONS.get(message.get('gescheitert'), 'Dein Server ist nicht erreichbar.')}")
+            print(f"an deinen Server übergeben (Fediverse, unverschlüsselt) · gesendet_ms={int(time.time() * 1000)}")
+            return 0
         if not now:
             account.type_like_a_person(cid, text)     # Olaf 09.10.: so lange wie ein Mensch am Handy, mit „…“
         answer = account.send(cid, text)
@@ -139,7 +156,7 @@ def main(argv):
                 break
         hinted = set()
         for item in news:
-            chat = short(bytes.fromhex(item["chat"])) if item.get("chat") else "–"
+            chat = shown(item["chat"]) if item.get("chat") else "–"
             if item.get("synced"):
                 print("Verlauf vom anderen Gerät übernommen")
             elif item.get("joined"):
@@ -162,34 +179,36 @@ def main(argv):
                 print(f"[{chat}] neues Profilbild von {item['picture']}")
             elif item.get("edited"):
                 edited = next((m for m in account.chats[item["chat"]]["messages"] if m.get("mid") == item["edited"]), {})
-                print(f"[{chat}] {item['from']} hat bearbeitet: {edited.get('text', '')}")
+                print(f"[{chat}] {by(account, item['from'])} hat bearbeitet: {edited.get('text', '')}")
             elif item.get("unsent"):
-                print(f"[{chat}] {item['from']} hat eine Nachricht widerrufen")
+                print(f"[{chat}] {by(account, item['from'])} hat eine Nachricht widerrufen")
             elif item.get("problem"):
                 print(f"[{chat}] ⚠ {item['problem']}")
             elif "opened" in item:
                 # fe9f2029 (Michelle 84a2318e: this crashed „abholen“ – the event has no sender of its own)
                 print(f"[{chat}] Einmal-Bild geöffnet")
+            elif item.get("fedi_anfrage"):
+                print(f"[{chat}] Anfrage aus dem Fediverse von {account.title(item['chat'])} – lichat-cli annehmen|ablehnen {chat}")
             elif item.get("text") is None:
                 continue                # anything else without a line of its own
             else:
                 quote = item.get("antwort")
-                about = f" (↪ {quote.get('from')}: {quote.get('text', '')[:40]})" if quote else ""
+                about = f" (↪ {by(account, quote.get('from') or '?')}: {quote.get('text', '')[:40]})" if quote else ""
                 mark = " (@dich)" if item.get("mention") else ""
-                who = "ich" if item.get("from") == account.username else item.get("from", "?")     # mine, from another of my devices
+                who = by(account, item.get("from", "?"))     # mine, from another of my devices
                 print(f"[{chat}] {when(item['at'])} {who}{mark}{about}: {item['text']}")
         if not news:
             print("nichts Neues")
     elif command == "gespraeche":
         for cid, chat in account.visible_chats().items():
             last = chat["messages"][-1] if chat["messages"] else None
-            tail = (f" – {last['text'][:40]}" if last.get("system") else f" – {last['from']}: {last['text'][:40]}") if last else ""
-            print(f"{short(bytes.fromhex(cid))}  {account.title(cid)}{tail}")
+            tail = (f" – {last['text'][:40]}" if last.get("system") else f" – {last['from'].removeprefix('fedi:')}: {(account.describe(last) if is_fedi_id(cid) else last['text'])[:40]}") if last else ""
+            print(f"{shown(cid)}  {account.title(cid)}{tail}")
         if not account.chats:
             print("noch keine Gespräche")
     elif command == "verlauf":
         cid = account.chat(args[0] if args else "")
-        print(f"— {account.title(cid)} —")
+        print(f"— {account.title(cid)}{' · Fediverse, unverschlüsselt' if is_fedi_id(cid) else ''} —")
         count = 0
         marks = {"wartet": "◷", "unterwegs": "◷ wartet", "fehler": "! nicht gesendet", "gesendet": "✓", "zugestellt": "✓✓", "gelesen": "✓✓ gelesen"}
         for m in account.chats[cid]["messages"]:
@@ -200,10 +219,12 @@ def main(argv):
                 if m.get("anhang"):
                     count += 1
                     number = f" [Anhang {count}]"
-                who = "ich" if m["from"] == account.username else m["from"]
+                who = by(account, m["from"])
                 tick = f"  {marks[account.tick(cid, m)[0]]}" if m["from"] == account.username else ""
+                if m.get("gescheitert"):
+                    tick += f" ({REASONS.get(m['gescheitert'], '')})"
                 quote = m.get("antwort")
-                about = f" (↪ {quote.get('from')}: {quote.get('text', '')[:40]})" if quote else ""
+                about = f" (↪ {by(account, quote.get('from') or '?')}: {quote.get('text', '')[:40]})" if quote else ""
                 reactions = "".join(f"  [{u} {e}]" for u, e in (m.get("reaktionen") or {}).items())
                 edited = "  (bearbeitet)" if m.get("bearbeitet") else ""
                 # fe9f2029 (Michelle): where a one-time picture stands – „geöffnet von …“ on the sender's side
@@ -265,16 +286,26 @@ def main(argv):
             raise LiChatError("geraet-entfernen <gerät> (siehe „geraete“)")
         account.remove_my_device(args[0])
         print("Gerät abgemeldet und aus allen Gesprächen genommen")
+    elif command in ("annehmen", "ablehnen"):
+        cid = account.chat(args[0] if args else "")
+        if not account.chats[cid].get("anfrage") or not is_fedi_id(cid):
+            raise LiChatError("Das ist keine Anfrage aus dem Fediverse")
+        (account.fedi_accept if command == "annehmen" else account.fedi_decline)(cid)
+        print("angenommen" if command == "annehmen" else "abgelehnt")
     elif command == "mitglieder":
-        print("\n".join(account.members(account.chat(args[0] if args else ""))))
+        cid = account.chat(args[0] if args else "")
+        print("\n".join([account.username, account.chats[cid]["adresse"]] if is_fedi_id(cid) else account.members(cid)))
     elif command == "code":
-        print(account.safety_code(account.chat(args[0] if args else "")))
+        cid = account.chat(args[0] if args else "")
+        if is_fedi_id(cid):
+            raise LiChatError(ONLY_LICHAT)
+        print(account.safety_code(cid))
     elif command == "entfernen":
         if len(args) < 2:
             raise LiChatError("entfernen <gespräch> <person …>")
         cid = account.chat(args[0])
         account.remove(cid, args[1:])
-        print(f"{', '.join(args[1:])} aus {short(bytes.fromhex(cid))} entfernt")
+        print(f"{', '.join(args[1:])} aus {shown(cid)} entfernt")
     elif command == "hinzufuegen":
         if len(args) < 2:
             raise LiChatError("hinzufuegen <gespräch> <person …>")

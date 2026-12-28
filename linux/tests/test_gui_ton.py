@@ -26,7 +26,7 @@ def button(root, label):
 
 def main():
     headless_only()
-    server = create_app(str(Path(SCRATCH) / "server"))
+    server = create_app(str(Path(SCRATCH) / "server"), public="https://chat.example.org")
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_port}"

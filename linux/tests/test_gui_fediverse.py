@@ -95,9 +95,13 @@ def main():
     assert win.net_line.get_visible() and win.net == "lichat"
     win.to_entry.set_text("max@b.example")
     assert not win.fedi_here() and win.input.placeholder.get_label() == "LiChat"
+    first = {"Dein Server und der andere Server können diese Nachrichten lesen.",
+             "Wer dir auf Mastodon nicht folgt, findet deine Nachricht dort oft nur unter „Gefilterte Benachrichtigungen“."}
+    assert not first & set(labels(win)), "only for the Fediverse"
     win.net_fedi.set_active(True)
     settle(0.3)
     assert win.fedi_here() and OPEN_LINE in labels(win.title_box) and win.input.placeholder.get_label() == "Fediverse-Nachricht"
+    assert first <= set(labels(win)), "who can read it, and where Mastodon puts it"
     assert not win.attach_button.get_visible() and not win.contact_button.get_visible() and not win.mic.get_visible()
     win.to_entry.set_text("niemand@b.example")
     win.input.set_text("Guten Tag")
@@ -262,7 +266,8 @@ def main():
     picture(win, "f8b-pause.png")
     button(win.fedi_dialog, "Profil endgültig löschen …").emit("clicked")
     settle(0.5)
-    assert win.fedi_dialog.get_heading() == "Profil endgültig löschen?" and "erika@a.example" in win.fedi_dialog.get_body()
+    assert win.fedi_dialog.get_heading() == "Profil endgültig löschen?" and \
+        "Auf manchen Servern kannst du als erika@a.example danach niemanden mehr erreichen, auch wenn du das Fediverse wieder einschaltest." in win.fedi_dialog.get_body()
     picture(win, "f8c-loeschen.png")
     win.fedi_dialog.emit("response", "nein")
     win.fedi_dialog.force_close()

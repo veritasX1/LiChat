@@ -73,6 +73,43 @@ class RealServer(unittest.TestCase):
         me.fetch()
         self.assertTrue(me.find_message(cid, theirs["mid"])["zurueckgerufen"])
 
+    def cli(self, *args):
+        import os
+        import subprocess
+        made = subprocess.run([sys.executable, str(HERE.parent / "lichat-cli"), "--profil", "erika", *args], capture_output=True, text=True, timeout=60,
+                              env=dict(os.environ, XDG_DATA_HOME=str(self.root / "cli"), LICHAT_SOFORT="1"))
+        return made.returncode, made.stdout + made.stderr
+
+    def test_the_console(self):
+        """Michelle 28.12.: „warten“ broke off at the first message, and showed nothing that came after it."""
+        (self.root / "cli/lichat-cli").mkdir(parents=True)
+        (self.root / "cli/lichat-cli/erika").symlink_to(self.root / "geraete/erika")
+        max_ = "fedi:max@b.test"
+        self.comes(self.note(self.actor, "Darf ich?"))
+        code, said = self.cli("warten", "--bis", "20")
+        self.assertEqual((code, f"[{max_}] Anfrage aus dem Fediverse von" in said, "Darf ich?" in said), (0, True, False), said)
+        self.assertIn("Nimm zuerst die Anfrage an.", self.cli("senden", "max@b.test", "Ja")[1])
+        self.assertEqual(self.cli("annehmen", "max@b.test"), (0, "angenommen\n"))
+        self.assertEqual(self.cli("annehmen", max_)[0], 1)
+        self.comes(self.note(self.actor, "Zweite", number=2))
+        self.comes(self.note(self.actor, "Dritte", number=3, summary="Vorsicht"))
+        self.comes(self.note(self.actor, "Zweite, neu", number=2, kind="Update", updated="2026-12-27T21:58:06+01:00"))
+        self.comes({"id": MAX + "#weg", "type": "Delete", "actor": MAX, "to": self.actor, "object": MAX + "/statuses/3"})
+        code, said = self.cli("abholen")
+        self.assertEqual(code, 0, said)
+        for part in ("max@b.test: Zweite\n", "max@b.test: Vorsicht", "max@b.test hat bearbeitet: Zweite, neu", "max@b.test hat eine Nachricht widerrufen"):
+            self.assertIn(part, said)
+        code, said = self.cli("senden", "@Max@b.test", "Hallo", "Max")
+        self.assertEqual((code, said.split(" · ")[0]), (0, "an deinen Server übergeben (Fediverse, unverschlüsselt)"), said)
+        self.until(lambda: self.other.got)
+        self.assertIn(b"Hallo Max", self.other.got[0][3])
+        self.until(lambda: self.cli("abholen") and "ich: Hallo Max  ✓✓" in self.cli("verlauf", max_)[1], 20)
+        self.assertIn("Fediverse, unverschlüsselt", self.cli("verlauf", max_)[1])
+        self.assertTrue(self.cli("gespraeche")[1].startswith(max_ + "  "), self.cli("gespraeche"))
+        self.assertEqual(self.cli("mitglieder", max_), (0, "erika\nmax@b.test\n"))
+        for command in (("code", max_), ("verlassen", max_), ("umbenennen", max_, "x"), ("hinzufuegen", max_, "hans"), ("bearbeiten", max_, "x"), ("widerrufen", max_), ("reagieren", max_, "letzte", "👍")):
+            self.assertEqual(self.cli(*command), (1, "lichat-cli: Das gibt es nur in LiChat, nicht im Fediverse.\n"), command)
+
     def test_one_conversation_over_there(self):
         me = self.erika
         cid = me.fedi_start(me.fedi_search("max@b.test"))

@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="lichat-test-")
         self.root = Path(self.tmp.name)
-        self.app = create_app(str(self.root / "server"))
+        self.app = create_app(str(self.root / "server"), public="https://chat.example.org")
         self.httpd = make_server("127.0.0.1", 0, self.app, handler_class=Quiet, server_class=Threading)
         self.url = f"http://127.0.0.1:{self.httpd.server_port}"
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -1635,6 +1635,25 @@ class Devices(Base):
         finally:
             thread.join(10)
         return new, result
+
+    def test_linked_with_many_conversations(self):
+        """28.12.: from the eleventh conversation on it broke off („zu viele Abrufe“) – and the history never came."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        chats = []
+        for n in range(13):
+            self.app.claim_limit.events.clear()             # not all of them begun within one hour
+            chats.append(erika.start(["bernd"], f"Runde {n}"))
+        laptop = self.link(erika)
+        for _ in range(2):
+            for account in (laptop, erika, bernd):
+                account.fetch()
+        self.assertEqual({len(erika.chats[c]["roster"]["erika"]) for c in chats}, {2})
+        self.assertEqual({laptop.title(c) for c in chats}, {f"Runde {n}" for n in range(13)})
+        self.app.claim_limit.events.clear()
+        for _ in range(10):
+            erika.server.call("POST", "/v1/key-packages/bernd", {})
+        with self.assertRaises(LiChatError):
+            erika.server.call("POST", "/v1/key-packages/bernd", {})           # for others it stays at ten
 
     def test_nothing_gets_in_unconfirmed(self):
         """6c9e0340: without „Verbinden“ no device and no history; „Nicht verbinden“ ends it on both; who knows only the

@@ -154,7 +154,7 @@ class FediverseTest(unittest.TestCase):
         with contextlib.redirect_stderr(self.log):
             data = b"".join(self.app(environ, lambda status, head: said.update(status=int(status[:3]), head=dict(head))))
         self.head = said["head"]
-        return said["status"], json.loads(data) if data else None
+        return said["status"], data.decode() if self.head["Content-Type"].startswith("text/html") else json.loads(data) if data else None
 
     def device(self, name, to=None):
         identity = base64.b64encode(b"x" * 32).decode()
@@ -189,6 +189,12 @@ class FediverseTest(unittest.TestCase):
 
     def send(self, text="Hallo", mid="ab" * 8, address="max@b.test", who="https://b.test/users/max", me=None, **more):
         return self.call("POST", "/v1/fediverse/senden", {"adresse": address, "wer": who, "id": mid, "text": text, **more}, (me or self.erna)["token"])
+
+    def receipt(self):
+        """What came once the server has said how the sending went – it is off the waiting list and at the other side a moment before that."""
+        out = []
+        self.until(lambda: out.extend(self.box()) or any(m["t"] == "zustellung" for m in out))
+        return out
 
     def until(self, what, seconds=5):
         end = time.monotonic() + seconds
@@ -291,8 +297,7 @@ class FediverseTest(unittest.TestCase):
         actor = self.on()
         self.post(actor, self.note(actor))
         self.send()
-        self.until(lambda: self.other.got)
-        self.box()
+        self.receipt()
         unknown = self.call("GET", "/fedi/p/" + "0" * 32)
         off = {"an": False, "pause": True, "adresse": "erna@lichat.test", "name": "Erna Mustermann", "gesperrt": []}
         self.assertEqual(self.call("DELETE", "/v1/fediverse", token=self.erna["token"]), (200, off))
@@ -315,8 +320,7 @@ class FediverseTest(unittest.TestCase):
         actor = self.on()
         self.assertEqual(self.post(actor, self.note(actor)), 202)
         self.send()
-        self.until(lambda: self.other.got)
-        self.box()
+        self.receipt()
         self.assertEqual(self.call("DELETE", "/v1/fediverse/profil", token=self.erna["token"]), (200, {"an": False}))
         self.assertEqual(self.app.bridge.person(mark=actor[-32:])["name"], "")
         self.app.store.db.execute("UPDATE fedi_personen SET name = 'Erna Mustermann'")           # one from before
@@ -512,8 +516,7 @@ class FediverseTest(unittest.TestCase):
         self.other.answer = 202
         self.clock.now += 16
         self.app.bridge.pump()
-        self.until(lambda: not self.app.bridge.waiting)
-        self.assertEqual(self.box()[0]["stand"], "zugestellt")
+        self.assertEqual(self.receipt()[0]["stand"], "zugestellt")
         for answer, reason in ((503, "nicht_erreichbar"), (401, "abgelehnt")):
             self.other.answer = answer
             self.send(mid=f"{answer:016x}")
@@ -521,12 +524,10 @@ class FediverseTest(unittest.TestCase):
                 self.until(lambda: not any(s.busy for s in self.app.bridge.waiting))
                 self.clock.now += 100
                 self.app.bridge.pump()
-            self.until(lambda: not self.app.bridge.waiting)
-            self.assertEqual(self.box(), [{"t": "zustellung", "id": f"{answer:016x}", "stand": "gescheitert", "grund": reason}])
+            self.assertEqual(self.receipt(), [{"t": "zustellung", "id": f"{answer:016x}", "stand": "gescheitert", "grund": reason}])
         self.other.answer = 404
         self.send(mid="11" * 8)
-        self.until(lambda: not self.app.bridge.waiting)
-        self.assertEqual(self.box()[0]["grund"], "abgelehnt")
+        self.assertEqual(self.receipt()[0]["grund"], "abgelehnt")
 
     def test_restart_and_switching_off_while_something_waits(self):
         self.other.person("max")
@@ -604,9 +605,45 @@ class FediverseTest(unittest.TestCase):
         got = self.box()[0]
         self.assertEqual((len(got["text"]), got["gekuerzt"], len(got["hinweis"]), got["at"]), (20_000, True, 200, int(self.clock())))
         self.assertEqual(got["anhaenge"], [{"art": "bild", "url": "https://b.test/a.png", "alt": "Ein Bild"}, {"art": "video", "url": "https://b.test/v", "alt": ""}, {"art": "ton", "url": "https://b.test/t.ogg", "alt": ""}])
-        for number, more in enumerate(({"to": [actor, who]}, {"cc": who + "/followers"}, {"to": PUBLIC}, {"cc": [PUBLIC]}, {"type": "Question"}, {"content": "", "attachment": []}), 10):
+        for number, more in enumerate(({"to": [actor, who]}, {"cc": who + "/followers"}, {"to": PUBLIC}, {"cc": [PUBLIC]}, {"type": "Question", "to": PUBLIC}, {"type": "Article"}, {"content": "", "attachment": []}), 10):
             self.assertEqual(self.post(actor, self.note(actor, number=number, **more)), 202)
         self.assertEqual(self.box(), [], "only what is for this one person alone")
+
+    def test_a_poll_is_a_text(self):
+        self.other.person("max")
+        actor = self.on()
+        choices = [{"type": "Note", "name": n, "replies": {"totalItems": 0}} for n in ("Ja", "Nein\n\u202ex", "")] + [5]
+        poll = lambda text="Kommst du?", **more: self.note(actor, text, **{"type": "Question", "oneOf": choices, **more})
+        self.post(actor, poll())
+        end = "[Abstimmen geht in LiChat nicht. Antworte mit einer Nachricht.]"
+        got = self.box()
+        self.assertEqual([(g["t"], g["text"]) for g in got], [("nachricht", f"Kommst du?\n\n[Umfrage, eine Antwort möglich]\n• Ja\n• Nein x\n{end}")])
+        self.assertEqual(self.post(actor, poll(kind="Update")), 202)
+        self.assertEqual(self.box(), [], "a vote changes no words")
+        self.post(actor, poll("Kommst du mit?", kind="Update", updated="2026-12-27T21:00:00Z"))
+        self.assertEqual([(g["t"], g["text"][:14]) for g in self.box()], [("geaendert", "Kommst du mit?")])
+        self.post(actor, poll("x" * 19_990, number=2, oneOf=None, anyOf=choices * 30))
+        got = self.box()[0]
+        self.assertEqual((len(got["text"]), got["gekuerzt"], got["text"].count("• "), "mehrere Antworten" in got["text"], got["text"].endswith(end)), (20_000, True, 20, True, True))
+        for number, odd in enumerate((None, "x", {}, [], [None]), 3):
+            self.post(actor, poll(number=number, oneOf=odd))
+        self.assertEqual([g["text"] for g in self.box()], ["Kommst du?"] * 5)
+
+    def test_the_profile_in_a_browser(self):
+        actor = self.on(name="Erna <b>&\"' M")
+        path, browser = actor[24:], {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+        status, page = self.call("GET", path, headers=browser)
+        self.assertEqual((status, self.head["Content-Type"]), (200, "text/html; charset=utf-8"))
+        self.assertIn("default-src 'none'", self.head["Content-Security-Policy"])
+        self.assertIn("Erna &lt;b&gt;&amp;&quot;&#x27; M", page)
+        self.assertIn("@erna@lichat.test", page)
+        self.assertNotIn("<b>", page)
+        self.assertIn("steht keine Person", self.call("GET", "/fedi/server", headers=browser)[1])
+        for accept in ({}, {"Accept": "*/*"}, {"Accept": fediverse.ACCEPT}, {"Accept": "application/activity+json, text/html;q=0.1"}, {"Accept": 'text/html, application/ld+json; profile="x"'}):
+            self.assertEqual((self.call("GET", path, headers=accept)[1]["id"], self.head["Content-Type"]), (actor, "application/activity+json"), accept)
+        self.assertEqual(self.call("GET", "/fedi/p/" + "0" * 32, headers=browser)[0], 404)
+        self.call("DELETE", "/v1/fediverse", token=self.erna["token"])
+        self.assertEqual(self.call("GET", path, headers=browser), self.call("GET", "/fedi/p/" + "0" * 32, headers=browser))
 
     def test_attacks(self):
         max_, lisa, actor = self.other.person("max"), self.other.person("lisa", key=KEYS[1]), self.on()

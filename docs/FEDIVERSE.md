@@ -1,6 +1,6 @@
 # LiChat – Konzept: Brücke ins Fediverse
 
-Stand: 27. Dezember 2026. **In Erprobung ab 1.0.58, bisher nur mit Testservern geprüft.** Freiwillig und ab Werk aus.
+Stand: 28. Dezember 2026. **In Erprobung ab 1.0.58, geprüft mit Mastodon (auch im Internet mit mastodon.social) und GoToSocial (eigener Testserver).** Freiwillig und ab Werk aus.
 
 ## Das Ziel
 

@@ -13,6 +13,7 @@
     <a class="brand" href="./"><img src="lichat.svg" alt="">LiChat</a>
     <nav class="links">
       <a href="./">Start</a>
+      <a href="rundgang.html">Überblick</a>
       <a href="hilfe.html">Hilfe</a>
       <a href="server.html" aria-current="page">Eigener Server</a>
       <a href="transparenz.html">Transparenz</a>
@@ -40,9 +41,9 @@
   </nav>
   <article>
 <h1 id="einen-eigenen-lichat-server-betreiben">Einen eigenen LiChat-Server betreiben</h1>
-<p>LiChat braucht einen Server, der die verschlüsselten Nachrichten zwischen den Geräten weiterreicht. Lesen kann er sie
+<p>Zwischen euren Geräten sitzt ein Server, der die verschlüsselten Nachrichten weiterreicht. Lesen kann er sie
 nicht: Er sieht nur Pakete, die auf den Geräten verschlüsselt wurden. Diese Anleitung richtet ihn auf einem Raspberry Pi
-oder einem anderen Rechner mit Debian, Ubuntu oder Raspberry Pi OS ein. Rechne mit einer halben Stunde.</p>
+oder einem anderen Rechner mit Debian, Ubuntu oder Raspberry Pi OS ein. Rechne mit einer halben Stunde, beim ersten Mal vielleicht etwas mehr.</p>
 <section><h2 id="was-du-brauchst">Was du brauchst</h2>
 <ul>
 <li>Einen Rechner, der dauerhaft läuft, z. B. einen Raspberry Pi 4 mit einer externen Festplatte oder SSD.
@@ -180,8 +181,8 @@ Anfragen. Die Datei gehört in die Sicherung: Mit einem neuen Schlüssel nehmen 
 Server im Protokoll, dass ein anderer einen neuen Schlüssel hat, frag dort nach. Stimmt es, hilft
 <code>sudo docker exec lichat-server python3 -m lichat_server.admin server-vergessen example.net</code>.</p>
 </section><section><h2 id="brucke-ins-fediverse-in-erprobung">Brücke ins Fediverse (in Erprobung)</h2>
-<p>Ab Werk aus. Eingeschaltet können eure Leute mit einzelnen Personen im Fediverse schreiben, zum Beispiel auf Mastodon. Bisher ist das nur mit
-Testservern (GoToSocial) geprüft, noch nicht im Internet.</p>
+<p>Ab Werk aus. Eingeschaltet können eure Leute mit einzelnen Personen im Fediverse schreiben, zum Beispiel auf Mastodon. Geprüft ist das mit
+Mastodon (auch im Internet mit mastodon.social) und GoToSocial, dort bisher nur mit eigenen Testservern.</p>
 <p><strong>Das solltest du vorher wissen:</strong> Diese Nachrichten sind <strong>nicht Ende-zu-Ende verschlüsselt</strong>. Dein Server und der andere können sie lesen. Dein Server
 speichert keinen Text im Klartext: Empfangenes verschließt er sofort für die Geräte der Person, Gesendetes wartet höchstens eine Stunde im
 Arbeitsspeicher. Als Betreiber könntest du trotzdem mitlesen. Sag das den Leuten, die deinen Server nutzen.</p>

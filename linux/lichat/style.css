@@ -117,7 +117,7 @@ button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 22px; padd
 /* ---------- polls (f076) ---------- */
 .lichat-poll { padding: 10px 8px 6px; }
 .lichat-poll-question { font-size: 11.25pt; font-weight: 600; margin: 0 6px; }
-.lichat-poll-small { font-size: 9pt; opacity: 0.75; margin: 0 6px; }
+.lichat-poll-small { font-size: 9pt; margin: 0 6px; }
 .lichat-poll button { color: inherit; font-weight: 400; min-height: 28px; padding: 6px; border-radius: 10px; }
 .lichat-poll button:disabled { opacity: 1; filter: none; }
 .lichat-poll button:hover { background-color: alpha(currentColor, 0.1); }

@@ -14,7 +14,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 
 PAGE = 24              # messages drawn at once when a conversation opens
-STEP = 12              # … and added at a time while scrolling
+STEP = 3               # … and added at a time while scrolling: few enough to be ready between two frames (12: 50 ms, a stutter to be seen)
 MOST = 90              # at the end: more than this drawn, and the oldest go again
 GUESS = 60             # a message's height before the first one was laid out
 SPACING, MARGIN = 2, 8

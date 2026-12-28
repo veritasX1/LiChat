@@ -1593,6 +1593,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, Adw.App
         self.fedi_setup()
         self.to_hairline = Gtk.Box(css_classes=["lichat-hairline"], visible=False)
         self.pane.append(self.to_hairline)
+        self.pane.append(self.fedi_words)
         self.bubbles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_start=16, margin_end=16,
                                margin_top=8, margin_bottom=8, valign=Gtk.Align.END)
         self.transcript_setup()

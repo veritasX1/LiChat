@@ -1,16 +1,16 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 27. Dezember 2026 (Android, Ubuntu und Server 1.0.58) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.59) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
-Dieser Bericht sagt in einfachen Worten, was LiChat auf deinem Gerät und auf dem Server tut, wohin es Verbindungen aufbaut und was es speichert. Jede Angabe lässt sich im Quelltext nachprüfen. Jeder Punkt richtet sich nach unserem Wertekompass: Privatsphäre zuerst, Kontrolle beim Menschen, einfach zu bedienen, kostenlos für immer.
+Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
 ## Kurz gesagt
 
 - Deine App spricht nur mit **einem** Server: dem, den du selbst einträgst. Ab Werk ist keiner eingetragen. Zu Personen auf anderen Servern reicht er deine Nachrichten weiter, wenn sein Betreiber das eingeschaltet hat.
 - Zwei weitere Verbindungen gibt es, beide in deiner Hand: Die Android-App fragt lisoftware.de nach Updates (abschaltbar), und ein Signal-Sticker-Paket lädt LiChat nur, wenn du es verlangst.
-- Nachrichten, Fotos, Sprachnachrichten und Dateien sind **Ende-zu-Ende-verschlüsselt** (MLS nach RFC 9420). Der Server leitet nur Pakete weiter, die er nicht lesen kann.
-- Keine Werbung, keine Tracker, keine Telemetrie, keine Google-Dienste, kein Firebase.
-- Keine Telefonnummer, kein Adressbuch-Hochladen. Du meldest dich mit einer Einladung und einem frei gewählten Namen an.
+- Nachrichten, Fotos, Sprachnachrichten und Dateien sind **Ende-zu-Ende-verschlüsselt** (MLS nach RFC 9420). Der Server leitet nur Pakete weiter, die er nicht lesen kann. Ausgenommen sind Nachrichten ins Fediverse: Die sind unverschlüsselt, und beide Server können sie lesen. Ab Werk ist das aus.
+- Werbung und Tracker gibt es in LiChat nicht. Es schickt auch keine Nutzungsdaten und kommt ohne Google-Dienste aus.
+- Zum Anmelden reichen eine Einladung und ein Name, den du dir aussuchst. Nach Telefonnummer oder Adressbuch fragt LiChat nicht.
 - Der Server löscht Nachrichten, sobald dein Gerät sie abgeholt hat.
 
 ## Verbindungen
@@ -92,7 +92,7 @@ Dein Gerät fragt die Listen der Personen ab, mit denen du schreibst: nach dem S
 
 **Anfragen:** Wer nur deine Adresse kennt, kann von einem anderen Server aus anfragen, ob er dir schreiben darf. Fragst du selbst jemanden, gehen deine Adresse, dein angezeigter Name, der Fingerabdruck deiner Schlüssel und dein Zustellschlüssel mit, aber keine Nachricht. Das Paket ist für die andere Person verschlossen und immer gleich groß. Dein Server sieht, wen du fragst. Der andere Server sieht, für wen die Anfrage ist und von welchem Server sie kommt, aber nicht, von wem. Er bekommt dazu ein Kennzeichen, das nur für dich und diese eine Person gilt. Daran erkennt er, wenn du dieselbe Person noch einmal fragst. Ob es eine Person gibt, ob sie Anfragen abgeschaltet hat oder dich blockiert, sagt er nicht. Eine Ausnahme bleibt: Wer einen Namen regelmäßig abfragt, sieht an der geänderten Antwort, wann sich jemand mit diesem Namen anmeldet oder einen neuen Anfrageschlüssel bekommt. Den Schlüssel zum Verschließen liefern die Server. Ein Server, der ihn heimlich austauscht, könnte lesen, was in einer Anfrage steht. In Gespräche käme er damit nicht. Lass dir für eine Person, bei der es darauf ankommt, den Kontakt-Code geben.
 
-**Fediverse** (seit 1.0.58, in Erprobung, nur wenn der Betreiber deines Servers die Brücke eingeschaltet hat und du sie in deiner App einschaltest, ab Werk ist beides aus): Du kannst dann mit einzelnen Personen im Fediverse schreiben, zum Beispiel auf Mastodon. **Diese Nachrichten sind nicht Ende-zu-Ende verschlüsselt.** Das steht vor dem Einschalten und in jedem dieser Gespräche.
+**Fediverse** (seit 1.0.58, in Erprobung, nur wenn der Betreiber deines Servers die Brücke eingeschaltet hat und du sie in deiner App einschaltest, ab Werk ist beides aus): Du kannst dann mit einzelnen Personen im Fediverse schreiben, zum Beispiel auf Mastodon. **Diese Nachrichten sind nicht Ende-zu-Ende verschlüsselt, dein Server und der andere können sie lesen.** Das steht vor dem Einschalten und in jedem dieser Gespräche.
 
 - Dein Server und der andere Server können diese Nachrichten lesen. Dein Server speichert ihren Text nicht: Empfangenes verschließt er sofort für deine Geräte, Gesendetes wartet höchstens eine Stunde im Arbeitsspeicher. Was der andere Server speichert, wissen wir nicht. „Zugestellt“ heißt hier nur, dass er die Nachricht angenommen hat. Er kann sie danach noch verwerfen.
 - Dein öffentlicher Name und deine Adresse sind für jeden abrufbar, solange es eingeschaltet ist. Ein Bild oder Beiträge gibt es dort nicht. Deine IP-Adresse erfährt der andere Server nicht.
@@ -100,7 +100,7 @@ Dein Gerät fragt die Listen der Personen ab, mit denen du schreibst: nach dem S
 - Wen du im Fediverse blockierst, steht lesbar in der Datenbank deines Servers, damit er dessen Nachrichten abweisen kann.
 - Bilder und Links von dort lädt LiChat nicht. Tippst du darauf, öffnet dein Browser sie, und der andere Server erfährt deine IP-Adresse. Bei Bildern fragt LiChat vorher.
 - Schaltest du es aus, bist du dort nicht mehr zu finden, und es kommt nichts mehr an. Dein Server behält deinen öffentlichen Namen, deinen Schlüssel und die verschlüsselten Eingänge, damit deine Kontakte dich nach dem Einschalten wieder erreichen.
-- Willst du das nicht, lösch dein Profil endgültig. Dann bittet dein Server die anderen, es zu löschen. Unter deiner Adresse erreichst du dort danach meist niemanden mehr. Was andere Server schon haben, lässt sich nicht sicher zurückholen.
+- Willst du das nicht, lösch dein Profil endgültig. Dann bittet dein Server die anderen, es zu löschen. Auf manchen Servern erreichst du unter deiner Adresse danach niemanden mehr. Was andere Server schon haben, lässt sich nicht sicher zurückholen.
 - Deine Gespräche in LiChat bleiben Ende-zu-Ende-verschlüsselt und getrennt davon. Nichts lässt sich von einem Netz ins andere weiterleiten.
 
 **Status für 24 Stunden** (ab 1.0.55): Stellst du einen Status ein, liegt er verschlüsselt auf deinem Server. Den Schlüssel bekommt jede Person, die du ausgewählt hast, einzeln in eurem Gespräch. Keine erfährt von LiChat, wer ihn sonst sehen darf.

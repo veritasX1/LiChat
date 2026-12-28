@@ -178,7 +178,7 @@ Es bleiben: Text senden, Antworten mit Bezug auf die letzte Nachricht, Kopieren,
 - Den Namen wählt die andere Seite, er kann genau so lauten wie bei jemandem aus LiChat. In Kopfzeile, Liste, Anfragen und Mitteilungen steht deshalb immer auch die ganze Adresse.
 - Eine Antwort direkt aus der Mitteilung nimmt denselben Weg wie im Gespräch. Die Mitteilung zeigt „Fediverse · unverschlüsselt“.
 - Beim Ausschalten: Man ist dort nicht mehr zu finden, nach dem Wiedereinschalten erreichen einen die Kontakte wie vorher, und der Server behält dafür Name, Schlüssel und verschlüsselte Eingänge. Die Gespräche bleiben lesbar.
-- „Profil endgültig löschen …“ steht rot darunter, auch wenn das Fediverse ausgeschaltet ist und ein Profil aufgehoben wird. Die Warnung sagt, dass man als diese Adresse dort danach meist niemanden mehr erreicht.
+- „Profil endgültig löschen …“ steht rot darunter, auch wenn das Fediverse ausgeschaltet ist und ein Profil aufgehoben wird. Die Warnung sagt, dass man als diese Adresse danach auf manchen Servern niemanden mehr erreicht (bei GoToSocial ist es so, bei Mastodon 5.0.4 nicht).
 
 ## 9. Server ↔ Fediverse (ActivityPub)
 
@@ -191,9 +191,11 @@ Es bleiben: Text senden, Antworten mit Bezug auf die letzte Nachricht, Kopieren,
 - **Eingang** `/fedi/p/<Kennung>/eingang`, höchstens 256 KiB. Geprüft wird in dieser Reihenfolge: Grenzen, Digest über den Inhalt, Zeit (höchstens 5 Minuten Abweichung), Unterschrift über Methode, Pfad, Host, Zeit und Digest.
   Schlüssel, Absender (`actor`), Verfasser (`attributedTo`) und `id` der Nachricht müssen vom selben Server stammen. Passt die Unterschrift nicht zum gemerkten Schlüssel, holt der Server ihn einmal neu,
   je Schlüssel höchstens einmal in 10 Minuten. Angenommen werden die alte Form (draft-cavage) und RFC 9421, gesendet wird die alte.
-- Angenommen werden `Create`, `Update` und `Delete` von `Note`, die in `to` nur diese eine Person nennen und kein `cc` haben, dazu `Delete` des Kontos. `Follow` wird mit `Reject` beantwortet. Alles andere bestätigt und verwirft der Server, auch die Abmeldung eines Kontos, das er nicht kennt, ohne dafür irgendwo nachzufragen.
+- Angenommen werden `Create`, `Update` und `Delete` von `Note` und `Question`, die in `to` nur diese eine Person nennen und kein `cc` haben, dazu `Delete` des Kontos. `Follow` wird mit `Reject` beantwortet. Alles andere bestätigt und verwirft der Server, auch die Abmeldung eines Kontos, das er nicht kennt, ohne dafür irgendwo nachzufragen.
   Wen er kennt, steht nur im Arbeitsspeicher. Löscht jemand sein Konto, nachdem der Server neu gestartet wurde und bevor wieder etwas hin- oder herging, erfährt die App es deshalb erst beim nächsten Senden.
   `to`, `cc`, `tag` und `attachment` dürfen einzeln, als Liste oder gar nicht dastehen. Erfolg meldet er erst, wenn die verschlossenen Pakete gespeichert sind. Eine Erwähnung der eigenen Person am Anfang des Textes fällt weg.
+- **Umfragen** (`Question`) kommen als gewöhnlicher Text an: Frage, höchstens 20 Antworten zu je 200 Zeichen und der Satz, dass man hier nicht abstimmen kann. Ein `Update` ohne `updated` ist bei Mastodon nur eine neue Stimme und fällt weg.
+- **Im Browser** (`Accept` nennt `text/html` und kein JSON) zeigen `/fedi/p/<Kennung>` und `/fedi/server` eine kleine Seite mit Name und Adresse, sonst wie bisher ActivityPub. 404 und 410 bleiben gleich.
 - Ausgehend steht die Person in `to` und als `Mention` in `tag`.
 - **Grenzen beim Eingang:** Vor der Unterschrift zählt nur die Internetadresse des Absenders (1200 in 10 Minuten, bei IPv6 das /64-Netz). Je Server und je Empfänger zählt er erst, wenn die Unterschrift stimmt, sonst könnte jeder andere aussperren.
   Kopfzeilen für die Unterschrift höchstens 4096 Zeichen, HTML höchstens 80 000 Zeichen, der Rest fällt mit `"gekuerzt": true` weg. Fehlt `content` oder `summary`, gilt die erste Sprache aus `contentMap` oder `summaryMap`.

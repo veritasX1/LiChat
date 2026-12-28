@@ -143,15 +143,15 @@ for line in sys.stdin:
         assertEquals("example.org", again.addresses.home)
         erika.send(cid, "noch da?")
         assertTrue("noch da?" in again.fetch().map { it.text })
-        val erika = person("erika")
-        erika.add(cid, listOf(" Erika@example.org"))
-        val more = listOf(erika, again, moritz, laptop, erika)
+        val hans = person("hans")
+        erika.add(cid, listOf(" Hans@example.org"))
+        val more = listOf(erika, again, moritz, laptop, hans)
         quiet(more, 6)
         assertEquals(setOf(0), shorts(more, cid))
         everybody(more, cid, "zu viert")
         again.remove(cid, listOf("moritz"))
         quiet(more, 2)
-        assertEquals(setOf("erika", "erika", "max"), erika.members(cid).toSet())
+        assertEquals(setOf("hans", "erika", "max"), hans.members(cid).toSet())
     }
 
     @Test
@@ -188,6 +188,23 @@ for line in sys.stdin:
         quiet(all, 6)
         assertEquals(setOf(0), shorts(all, cid))
         everybody(all, cid, "fertig")
+    }
+
+    /** 28.12.: now and then a new device was missing in a conversation for an hour. It was there before the server had told it the address. */
+    @Test
+    fun linkedWhileTheAddressIsOnItsWay() {
+        val erika = person("erika"); val max = person("max")
+        val cid = erika.start(listOf("max"))
+        named(listOf(erika, max))
+        quiet(listOf(erika, max))
+        serverSide("setattr(app, 'routes', [(v, p, (lambda *a, h=h: __import__('time').sleep(0.3) or h(*a)) if p == '/v1/server' else h, s) for v, p, h, s in app.routes])")
+        val laptop = link(erika, "laptop")
+        assertEquals("sofort dabei", 2, keys(erika, cid, "erika"))
+        assertEquals(listOf(true, false), listOf(laptop, max).map { erika.addresses.ownKnows(it.device.identityKey()) })
+        // said to be too old a moment ago, and yet it is not kept waiting for it
+        erika.addresses.wasTooOld(cid, listOf(laptop.deviceId))
+        quiet(listOf(laptop, erika, max))
+        everybody(listOf(erika, max, laptop), cid, "zu dritt")
     }
 
     @Test

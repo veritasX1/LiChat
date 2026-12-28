@@ -714,9 +714,13 @@ class Account(val folder: File, private val key: ByteArray) {
             account.profiles.put("geraete_ok", JSONArray().put(identity))     // my others come with my devices' own group
             if (name.isNotBlank()) account.profiles.put("geraetename", name.trim().take(40))
             account.save()
-            account.server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })))
-            account.server.call("PUT", "/v1/key-packages/last-resort", JSONObject().put("key_package", b64(reserve)))
+            // The address first: my other device sees this one as soon as its reserve is there. A package from before the address would
+            // make it „too old“ for the conversations that have one – out for an hour, without a word.
             account.addresses.first()
+            if (account.profiles.optString("adresse_vorrat").isEmpty()) {
+                account.server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })))
+                account.server.call("PUT", "/v1/key-packages/last-resort", JSONObject().put("key_package", b64(reserve)))
+            }
             return account
         }
     }
@@ -999,7 +1003,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val packages = sortedMapOf<String, ByteArray>()
         val whole = fern.isFar(cid)
         for (id in listed.filter { (id, key) -> id !in have && b64(key) in mine }.keys.sorted()) {
-            if (addresses.tooOld(cid, id)) continue
+            if (addresses.tooOld(cid, id) && !addresses.ownKnows(listed.getValue(id))) continue
             for ((number, bytes) in fern.packagesOf(username, id, whole)) {
                 val owner = try { keyPackageOwner(bytes) } catch (e: CoreException) { continue }
                 if (number == id && owner.identity == (if (whole) fern.wholeName(username) else username) && listed[id]?.contentEquals(owner.signatureKey) == true)
