@@ -785,7 +785,7 @@ class Account(val folder: File, private val key: ByteArray) {
             synchronized(lock) { profiles.put("geraete_ok", JSONArray(before)); save() }
             throw e
         }
-        syncOwnDevices()
+        try { syncOwnDevices() } catch (e: LiChatException) { ownTried = System.currentTimeMillis() - 3300_000L }      // the rest follows by itself; what comes now must not be lost with it
         ownGroup()            // my devices' private group (holds the new one now)
         sendHistory(id)       // Olaf: „synchronisieren sich einmal und bleiben dann synchronisiert“
         return id
@@ -816,12 +816,20 @@ class Account(val folder: File, private val key: ByteArray) {
     // A conversation of my devices only („intern“, never shown): the history goes through it once when a device is
     // linked, my settings follow on every change. The twin of Python's own_group/send_history – the same format.
 
-    fun ownGroupId(): String? = chats.keys().asSequence().firstOrNull { chats.getJSONObject(it).optBoolean("intern") && chats.getJSONObject(it).optString("removed").isEmpty() }
+    /** Usually one. Two when two devices without one began at the same time, or when one did not know the group the others had. */
+    fun ownGroups(): List<String> = synchronized(lock) { chats.keys().asSequence().filter { chats.getJSONObject(it).optBoolean("intern") && chats.getJSONObject(it).optString("removed").isEmpty() }.toList() }
+
+    /** The latest: whoever began it had no other and took in everyone. */
+    fun ownGroupId(): String? = ownGroups().lastOrNull()
+
+    private val ownMaking = Any()
 
     /** The conversations people see (without my devices' own group; requests from the Fediverse stand apart). */
     fun visibleChats(): List<String> = chats.keys().asSequence().filter { chats.getJSONObject(it).let { c -> !c.optBoolean("intern") && !c.optBoolean("anfrage") } }.toList()
 
-    fun ownGroup(): String? {
+    fun ownGroup(): String? = synchronized(ownMaking) { newOwnGroup() }
+
+    private fun newOwnGroup(): String? {
         ownGroupId()?.let { return it }
         val listed = directory(username)
         val packages = mutableListOf<ByteArray>()
@@ -859,9 +867,81 @@ class Account(val folder: File, private val key: ByteArray) {
     internal fun tellOwnDevices(content: JSONObject) {
         if (content.optString("chat") == CALLS) return          // only on this device
         if (isFediId(content.optString("chat"))) return fedi.setting(content)
-        val cid = ownGroupId() ?: return
-        if (targets(cid).isNotEmpty()) groupMessage(cid, content, null)
+        for (cid in ownGroups()) if (targets(cid).isNotEmpty()) groupMessage(cid, content, null)
     }
+
+    // What my devices tell each other goes out when it changes. A device that was not in the group then never heard it (28.12.: linking had
+    // broken off before the group was made). So each asks once, with what it has itself; the others answer. Only gaps are filled.
+
+    /** When a group was last begun because there was none. */
+    @Volatile internal var ownGroupTried = 0L
+
+    /** After each fetch, and in this order: a group, the question, the answers. The twin of Python's _keep_own_state. */
+    private fun keepOwnState() {
+        val (alone, fresh) = synchronized(lock) {
+            val mine = lists.known(username)?.devices?.map { b64(it) } ?: strings(profiles.optJSONArray("geraete_ok"))
+            // Fresh: the device that let me in is just making it.
+            mine.none { it != b64(device.identityKey()) } to (kotlin.math.abs(System.currentTimeMillis() / 1000 - profiles.optLong("gekoppelt")) < 600)
+        }
+        if (alone || profiles.has("verlauf_offen")) return
+        if (ownGroupId() == null) {
+            if (fresh || System.currentTimeMillis() - ownGroupTried < 3600_000L) return
+            ownGroupTried = System.currentTimeMillis()
+            ownGroup() ?: return
+        }
+        val cid = ownGroupId() ?: return
+        val ask = profiles.optString("stand_gefragt") != cid
+        if (turnOf(cid) == null || targets(cid).isEmpty() || !ask && !profiles.optBoolean("stand_schuldig")) return
+        val parts = synchronized(lock) { ownState() }
+        if (ask) parts[0].put("bitte", true)
+        for (part in parts) tellOwnDevices(part.put("t", "stand"))
+        synchronized(lock) { profiles.put("stand_gefragt", cid); profiles.remove("stand_schuldig"); save() }
+    }
+
+    private val ownSettings = listOf("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an")
+    private val ownChat = listOf("stumm", "angeheftet", "lesebestaetigungen", "gelesen_mid")
+
+    /** What my other devices may lack, in parts: a picture each (under the lock). */
+    private fun ownState(): List<JSONObject> {
+        val first = JSONObject().put("einstellungen", JSONObject().also { o -> for (k in ownSettings) if (profiles.has(k)) o.put(k, profiles.optBoolean(k)) })
+            .put("blockiert", JSONArray(blocked.keys().asSequence().toList().sorted()))
+            .put("gespraeche", JSONObject().also { all -> for (cid in visibleChats()) if (cid != CALLS && !isFediId(cid)) {
+                val chat = chat(cid); val kept = JSONObject()
+                for (k in ownChat) chat.opt(k)?.let { if (it != JSONObject.NULL && it != "" && it != false) kept.put(k, it) }
+                if (kept.length() > 0) all.put(cid, kept)
+            } })
+        status.ownState(first)
+        profiles.optJSONObject("name")?.takeIf { it.length() > 0 }?.let { first.put("name", JSONObject(it.toString())) }
+        val pictures = contactPictures.let { all -> all.keys().asSequence().toList().mapNotNull { n -> (all.opt(n) as? String)?.takeIf { it.isNotEmpty() }?.let { JSONObject().put("kontaktbilder", JSONObject().put(n, it)) } } }
+        return listOf(first) + listOfNotNull((profiles.opt("me") as? String)?.takeIf { it.isNotEmpty() }?.let { JSONObject().put("bild", it) }) + pictures
+    }
+
+    /** From another device of mine (under the lock): what is empty here is filled, nothing here is replaced or emptied. */
+    private fun heardOwnState(data: JSONObject, arrived: Double) {
+        fun fits(v: Any?) = (v as? String)?.takeIf { it.isNotEmpty() && it.length <= PICTURE_MAX * 2 }
+        if (data.opt("bitte") == true) profiles.put("stand_schuldig", true)
+        data.optJSONObject("einstellungen")?.let { told -> for (k in ownSettings) if (!profiles.has(k) && told.opt(k) is Boolean) profiles.put(k, told.getBoolean(k)) }
+        if (!status.wanted) profiles.remove("status_fremde")
+        for (name in data.optJSONArray("blockiert").texts()) if (!blocked.has(name)) { blocked.put(name, System.currentTimeMillis() / 1000); status.block(name) }
+        data.optJSONObject("gespraeche")?.let { told -> for (cid in told.keys()) {
+            val chat = chats.optJSONObject(cid)?.takeIf { !it.optBoolean("intern") } ?: continue
+            val kept = told.optJSONObject(cid) ?: continue
+            for (k in ownChat) if (!chat.has(k) && !kept.isNull(k)) { chat.put(k, kept.get(k)); if (k == "gelesen_mid") { chat.remove("gelesen_hier"); readIndex(chat) } }
+        } }
+        data.optJSONObject("name")?.let { told ->
+            val name = JSONObject(); for (k in listOf("vorname", "nachname")) name.put(k, (told.opt(k) as? String).orEmpty().take(40))
+            fun some(o: JSONObject?) = o != null && (o.optString("vorname") + o.optString("nachname")).isNotEmpty()
+            if (!some(profiles.optJSONObject("name")) && some(name)) {
+                profiles.put("name", name)
+                (profiles.optJSONObject("names") ?: JSONObject().also { profiles.put("names", it) }).put(username, JSONObject(name.toString()))
+            }
+        }
+        if ((profiles.opt("me") as? String).isNullOrEmpty()) fits(data.opt("bild"))?.let { profiles.put("me", it) }
+        data.optJSONObject("kontaktbilder")?.let { told -> for (n in told.keys()) if (!hasContactPicture(n)) fits(told.opt(n))?.let { contactPictures.put(n, it) } }
+        status.heardOwnState(data, arrived)
+    }
+
+    private fun JSONArray?.texts(): List<String> = (0 until (this?.length() ?: 0)).mapNotNull { this!!.opt(it) as? String }
 
     /** Everything I have, once to my new device: sealed with a fresh key, put on the server as an attachment, the key only
      *  inside my devices' own group. */
@@ -876,7 +956,7 @@ class Account(val folder: File, private val key: ByteArray) {
             }
             val profile = JSONObject(profiles.toString()).apply { remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("koppler"); remove("koppler_an")
                 remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove("fraglich"); remove("listen_fragen")
-                remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("fern_personen"); (STATUS_HERE + FEDI_HERE).forEach { remove(it) } }
+                remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("fern_personen"); remove("stand_gefragt"); remove("stand_schuldig"); (STATUS_HERE + FEDI_HERE).forEach { remove(it) } }
             JSONObject().put("chats", list).put("fediverse", fedi.history()).put("profile", profile).toString().toByteArray()
         }
         val deflater = java.util.zip.Deflater(9)
@@ -1073,7 +1153,14 @@ class Account(val folder: File, private val key: ByteArray) {
     private fun newChat(title: String = "") = JSONObject().put("title", title).put("roster", JSONObject()).put("messages", JSONArray())
 
     private fun payload(data: JSONObject) = data.toString().toByteArray()
-    private fun payload(cid: String, data: JSONObject) = payload(fern.outward(cid, data))
+    private fun payload(cid: String, data: JSONObject): ByteArray {
+        val chat = chats.optJSONObject(cid)
+        if (chat?.optBoolean("intern") != true) return payload(fern.outward(cid, data))
+        // Every packet says what this group is: the one that said so first may have been lost, and it would stand in the list, empty.
+        val told = JSONObject(); for (k in data.keys()) told.put(k, data.get(k))
+        told.put("intern", true); if (data.optString("t") == "stand") told.put("devices", chat.getJSONObject("roster"))
+        return payload(fern.outward(cid, told))
+    }
 
     fun targets(cid: String): List<String> {
         val roster = chat(cid).getJSONObject("roster")
@@ -3018,7 +3105,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() {
-        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, addresses::keep, fern::keep, status::keep, fedi::keep))
+        for (step in listOf(::keepSoundKeys, ::owedChanges, ::owedRosters, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, ::keepOwnState, addresses::keep, fern::keep, status::keep, fedi::keep))
             try { step() } catch (_: Exception) { }
     }
 
@@ -3349,6 +3436,11 @@ class Account(val folder: File, private val key: ByteArray) {
                     when (data.optString("t")) {
                         "roster" -> chat.put("roster", JSONObject().put(username, data.optJSONObject("devices")?.optJSONArray(username) ?: JSONArray()))
                         "adressen" -> { addresses.heard(sender, received.key, data); return emptyList() }
+                        "stand" -> {
+                            val listed = strings(data.optJSONObject("devices")?.optJSONArray(username))
+                            if ((chat.getJSONObject("roster").optJSONArray(username)?.length() ?: 0) == 0 && listed.isNotEmpty() && listed.toSet().size == device.deviceKeys(conversation, username).size)
+                                chat.put("roster", JSONObject().put(username, JSONArray(listed)))          // the packet with it was lost
+                            heardOwnState(data, arrived); return listOf(News(null, News.Kind.Settings)) }
                         "zustellung" -> { fern.heard(sender, data); return emptyList() }
                         "anfrageschluessel" -> { requests.heardKey(data); return emptyList() }
                         "verlauf" -> {

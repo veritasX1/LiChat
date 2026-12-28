@@ -975,6 +975,52 @@ class Masto(Pictures):
                 self.save()
             return changed
 
+    LOOK_MANY, LOOK_FEW = 20, 5
+    _many = True              # one question for many posts: Mastodon from 4.3 on; found out anew whenever LiChat starts
+
+    def look_over(self, cid):
+        """While the conversation is before someone's eyes: what was changed or taken back in its last messages → did anything change? New ones
+        come by themselves. Gone is only what the provider says is gone when asked for it alone."""
+        with self.lock:
+            chat = self.chats.get(cid)
+            if not chat or chat.get("anfrage"):
+                return False
+            numbers = [m["masto_id"] for m in chat["messages"] if m.get("masto_id") and not m.get("zurueckgerufen") and not m.get("geloescht")][-self.LOOK_MANY:]
+            before = json.dumps(chat["messages"], sort_keys=True)
+        if not numbers:
+            return False
+        found = {}
+        if self._many:
+            try:
+                answer, _ = self._call("GET", "/api/v1/statuses?" + urllib.parse.urlencode([("id[]", n) for n in numbers]))
+            except LiChatError as error:
+                if error.status not in (400, 404, 405, 422):
+                    raise
+                answer = None
+            self._many = isinstance(answer, list)
+            found = {told["nachricht"]["masto_id"]: told for told in map(self._read, answer or []) if told} if self._many else {}
+        gone = set()
+        for number in [n for n in numbers if n not in found][-self.LOOK_FEW:]:
+            told = self._post_at(number)
+            if told:
+                found[number] = told
+            elif told is False:
+                gone.add(number)
+        with self.lock:
+            if cid not in self.chats:
+                return False
+            here = {m.get("masto_id") for m in self.chats[cid]["messages"]}
+            for number, told in found.items():
+                if number in here and told["cid"] == cid:
+                    self._take(told, quiet=True)
+            for m in self.chats[cid]["messages"]:
+                if m.get("masto_id") in gone:
+                    self._called_back(m)
+            changed = json.dumps(self.chats[cid]["messages"], sort_keys=True) != before
+            if changed:
+                self.save()
+            return changed
+
     def _post_at(self, number):
         """→ the post as _read tells it, False when it is gone, None when it is nothing for here."""
         try:

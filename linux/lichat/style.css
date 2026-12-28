@@ -78,6 +78,7 @@ button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 22px; padd
 .lichat-typing { color: @lc_grey; letter-spacing: 2px; }
 .lichat-new-pill { background-color: @lc_pill; color: @lc_on_mine; border-radius: 16px; padding: 4px 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); }
 .lichat-unsent { color: @lc_grey; font-style: italic; font-size: 9pt; margin: 4px 6px; }
+.lichat-edited-plain { color: @lc_quiet; font-size: 8.25pt; font-weight: 600; padding: 0 6px; }
 .lichat-edited { color: @lc_accent; font-size: 8.25pt; font-weight: 600; padding: 0 6px; min-height: 0; }
 .lichat-version { color: @lc_grey; }
 .lichat-destructive { color: @lc_red; }

@@ -2272,6 +2272,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                                 tooltip_text="Frühere Versionen zeigen")
             edited.connect("clicked", lambda b, msg=m: self.show_versions(b, msg))
             block.append(edited)
+        elif m.get("bearbeitet_am") and is_masto(cid):          # Mastodon keeps no earlier versions here: nothing to click (0801ea2f)
+            block.append(Gtk.Label(label="Bearbeitet", css_classes=["lichat-edited-plain"], halign=Gtk.Align.END if mine else Gtk.Align.START))
         if mine and not m.get("morse"):
             block.append(self.tick_line(cid, m))
 
@@ -3015,8 +3017,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if not news:
             return
         self.fill_list()
-        if self.current and any(n.get("chat") == self.current for n in news):
-            self.show_conversation()   # new bubbles, or ticks that moved
+        # new bubbles, or ticks that moved; from another device of mine: names, pictures, who is blocked (2b67751e) – only what differs is built
+        if self.current and any(n.get("chat") == self.current or n.get("settings") and not n.get("status") for n in news):
+            self.show_conversation()
         for item in news:
             if item.get("text") is None or item.get("system") or item.get("from") in (None, self.account.username):
                 continue

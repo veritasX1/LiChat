@@ -39,6 +39,7 @@ class Provider:
         self.public = False       # takes private messages as public ones
         self.media, self.slow = {}, 0          # uploaded pictures {number: description}; so often one is still being worked on (202, 206)
         self.files, self.loaded, self.raw = {}, [], []          # {path: bytes}, [[path, key]] asked for, what was uploaded
+        self.many, self.hidden = True, set()          # False: before Mastodon 4.3, nobody answers for many posts at once; left out of such an answer though there
         self.lose = 0             # so often a status is made, but the answer gets lost (Java asks a second time by itself)
         self.answer = {}          # „POST /api/v1/apps“ or a part of the line → status instead of the real answer
 
@@ -186,6 +187,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.say((202 if self.command == "POST" else 206) if slow else 200, self.picture(p, number, not slow))
         if line == "POST /api/v1/statuses":
             return self.post(p, json.loads(text))
+        if line == "GET /api/v1/statuses":
+            wanted = [v for k, v in parse_qsl(self.path.partition("?")[2]) if k == "id[]"]
+            return self.say(200, [p.statuses[n] for n in wanted if n in p.statuses and n not in p.hidden]) if p.many else self.say(404)
         if path.startswith("/api/v1/statuses/"):
             if number not in p.statuses:
                 return self.say(404)

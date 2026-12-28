@@ -311,6 +311,23 @@ class MastoTest {
         m.block("max@b.example", true); assertTrue(p.asked("POST /api/v1/accounts/22/block")); fails("gesperrt") { m.send(cid, "Hallo") }; m.block("max@b.example", false); m.send(cid, "Hallo")
     }
 
+    /** What the other side takes back or changes while the conversation is open: one question for all of it, gone only after a 404 of its own. */
+    @Test
+    fun lookedOverWhileOpen() {
+        for (many in listOf(true, false)) {
+            p.stop(); root.deleteRecursively(); root.mkdirs(); start(); p.run("p.many = ${if (many) "True" else "False"}")
+            val m = signIn(); m.fetch(); val ids = listOf("Eins", "Zwei", "Drei").map { p.write("22", "1", it, "t") }; m.fetch()
+            val cid = m.visible.single(); m.load(cid); m.read(cid); var changes = 0; m.onChange = { changes++ }
+            fun asked() = p.run("out = len([a for a in p.asked if a.startswith('GET /api/v1/statuses')])") as Int
+            m.lookOver(cid); val before = asked(); assertFalse(m.lookOver(cid)); assertEquals(if (many) 1 else 3, asked() - before); assertEquals("nichts neu gezeichnet", 0, changes)
+            p.run("p.change('${ids[2]}', 'Drei geändert'); del p.statuses['${ids[0]}']; p.hidden = {'${if (many) ids[1] else "0"}'}")
+            assertTrue(m.lookOver(cid)); assertEquals(1, changes); assertEquals(listOf("", "Zwei", "Drei geändert"), texts(m, cid))
+            assertTrue(m.messages(cid)[0].getBoolean("zurueckgerufen")); assertEquals(0, m.unread(cid)); assertEquals(many, m.many)
+            p.run("p.answer = {'GET /api/v1/statuses': 503}"); try { m.lookOver(cid); fail() } catch (_: LiChatException) {}
+            assertEquals("keine Antwort sagt nichts", listOf("", "Zwei", "Drei geändert"), texts(m, cid)); p.run("p.answer = {}"); assertFalse(m.lookOver(cid))
+        }
+    }
+
     @Test
     fun theStream() {
         val m = signIn(); m.fetch(); val heard = java.util.Collections.synchronizedList(mutableListOf<News>()); var stop = false

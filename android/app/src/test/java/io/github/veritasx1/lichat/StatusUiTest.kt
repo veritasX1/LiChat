@@ -92,6 +92,17 @@ httpd.serve_forever()
     private fun there(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) { content() } }
 
+    /** A picture that comes later from another device of mine is beside the bubbles of the open group at once (2b67751e). */
+    @Test
+    fun aPictureThatFollowsShowsInTheOpenGroup() {
+        val cid = erika.start(listOf("max.mustermann", "lena.mustermann"), "Grillen"); max.fetch(); lena.fetch(); erika.fetch()
+        max.send(cid, "Ich bringe Kohle"); erika.fetch(); val version = androidx.compose.runtime.mutableStateOf(0)
+        show { io.github.veritasx1.lichat.ui.ChatScreen(erika, cid, version.value, null, {}, {}, { _, _ -> }) }
+        until { there("Ich bringe Kohle") && there("MM") }
+        synchronized(erika.lock) { erika.profiles.put("kontaktbilder", org.json.JSONObject().put("max.mustermann", io.github.veritasx1.lichat.core.b64(photo))) }
+        version.value++; until { !there("MM") }; assertTrue(there("Ich bringe Kohle"))
+    }
+
     @Test
     fun the_row_says_what_is_new() {
         max.status.publish("Guten Morgen!", "blau")

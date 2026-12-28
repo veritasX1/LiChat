@@ -599,6 +599,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
         self._supply_asked = 0
         self._owe_whole = 0         # of _owe_packages: those with the whole address
         self._address_later = {}    # chat → when changing over to the address did not work there
+        self._own_making, self._own_group_tried = threading.Lock(), 0
         self._own_tried = 0         # when a device of mine was last taken into the conversations it is missing in
         self._older_own = {}        # another device of mine → when it was too old for a conversation
         self._bare = set()          # joined, but no list of devices yet
@@ -844,7 +845,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                 self.profiles["geraete_ok"] = before
                 self.save()
             raise
-        self.sync_own_devices()
+        try:
+            self.sync_own_devices()
+        except LiChatError:                   # the rest follows by itself (_keep_own_devices); what comes now must not be lost with it
+            self._own_tried = time.time() - 3300
         self.own_group()                      # my devices' private group (holds the new one now)
         self.send_history(device)             # Olaf: „synchronisieren sich einmal und bleiben dann synchronisiert“
         return device
@@ -876,8 +880,13 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
 
     HISTORY_MAGIC = b"LICHATV1"
 
+    def own_groups(self):
+        """Usually one. Two when two devices without one began at the same time, or when one did not know the group the others had."""
+        return [cid for cid, chat in self.chats.items() if chat.get("intern") and not chat.get("removed")]
+
     def own_group_id(self):
-        return next((cid for cid, chat in self.chats.items() if chat.get("intern") and not chat.get("removed")), None)
+        """The latest: whoever began it had no other and took in everyone."""
+        return (self.own_groups() or [None])[-1]
 
     def visible_chats(self):
         """The conversations people see (without my devices' own group)."""
@@ -885,6 +894,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
 
     def own_group(self):
         """My devices' own group – made when there is a second device and none yet (sync_own_devices keeps it complete)."""
+        with self._own_making:
+            return self._own_group()
+
+    def _own_group(self):
         cid = self.own_group_id()
         if cid:
             return cid
@@ -920,9 +933,104 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             if payload.get("key") == "gelesen_mid" and payload.get("value"):
                 self._fedi_tell({"t": "fedi_gelesen", "adresse": chat["adresse"], "wer": chat["wer"], "mid": payload["value"]})
             return
+        for cid in self.own_groups():
+            if self.targets(cid):
+                self._group_message(cid, payload)
+
+    # What my devices tell each other goes out when it changes. A device that was not in the group then never heard it (28.12.: linking had
+    # broken off before the group was made). So each asks once, with what it has itself; the others answer. Only gaps are filled.
+
+    def _keep_own_state(self):
+        """After each fetch, and in this order: a group, the question, the answers."""
+        with self.lock:
+            known = self._known_list(self.username)
+            others = ({b64(k) for k in known[4]} if known else set(self.profiles.get("geraete_ok") or [])) - {b64(self.device.identity_key())}
+            fresh = abs(time.time() - (self.profiles.get("gekoppelt") or 0)) < 600          # the device that let me in is just making it
+        if not others or self.profiles.get("verlauf_offen"):
+            return
+        if not self.own_group_id():
+            if fresh or time.time() - self._own_group_tried < 3600:
+                return
+            self._own_group_tried = time.time()
+            if not self.own_group():
+                return
         cid = self.own_group_id()
-        if cid and self.targets(cid):
-            self._group_message(cid, payload)
+        ask = self.profiles.get("stand_gefragt") != cid
+        if cid not in self._groups() or not self.targets(cid) or not (ask or self.profiles.get("stand_schuldig")):
+            return
+        with self.lock:
+            parts = self._own_state()
+        if ask:
+            parts[0]["bitte"] = True
+        for part in parts:
+            self._tell_own_devices({"t": "stand", **part})
+        with self.lock:
+            self.profiles["stand_gefragt"] = cid
+            self.profiles.pop("stand_schuldig", None)
+            self.save()
+
+    OWN_CHAT = ("stumm", "angeheftet", "lesebestaetigungen", "gelesen_mid")
+    OWN_SETTINGS = ("lesebestaetigungen", "tippanzeige", "anfragen_an", "status_an")
+
+    def _own_state(self):
+        """What my other devices may lack, in parts: a picture each (under the lock)."""
+        p, now = self.profiles, self.status_now()
+        first = {"einstellungen": {k: bool(p[k]) for k in self.OWN_SETTINGS if k in p}, "blockiert": sorted(self.blocked),
+                 "gespraeche": {cid: kept for cid, chat in self.visible_chats().items() if cid != CALLS and not is_fedi_id(cid)
+                                and (kept := {k: chat[k] for k in self.OWN_CHAT if chat.get(k) not in (None, "", False)})},
+                 "status_stumm": list(self.status_muted),
+                 "status": [{**{k: s[k] for k in ("id", "schluessel", "sha256", "groesse", "at")}, "an": list(s["an"])} for s in p.get("status_meine") or [] if s["bis"] > now]}
+        if p.get("name"):
+            first["name"] = p["name"]
+        if self.status_choice:
+            first["status_auswahl"] = self.status_choice
+        return [first] + ([{"bild": p["me"]}] if p.get("me") else []) + [{"kontaktbilder": {n: v}} for n, v in (p.get("kontaktbilder") or {}).items() if v]
+
+    def _heard_own_state(self, data):
+        """From another device of mine (under the lock): what is empty here is filled, nothing here is replaced or emptied."""
+        p = self.profiles
+        part = lambda key, kind: data[key] if isinstance(data.get(key), kind) else kind()
+        if data.get("bitte"):
+            p["stand_schuldig"] = True
+        for key, value in part("einstellungen", dict).items():
+            if key in self.OWN_SETTINGS and key not in p and isinstance(value, bool):
+                p[key] = value
+                if key == "status_an" and not value:
+                    p.pop("status_fremde", None)
+        for name in part("blockiert", list):
+            if isinstance(name, str) and name not in self.blocked:
+                self.blocked[name] = int(time.time())
+                self._status_block(name)
+        for cid, kept in part("gespraeche", dict).items():
+            chat = self.chats.get(cid)
+            if chat is None or chat.get("intern") or not isinstance(kept, dict):
+                continue
+            for key, value in kept.items():
+                if key in self.OWN_CHAT and key not in chat:
+                    chat[key] = value
+                    if key == "gelesen_mid":
+                        chat.pop("gelesen_hier", None)
+                        self._read_index(chat)
+        name = part("name", dict)
+        if not any((p.get("name") or {}).values()) and any(isinstance(name.get(k), str) and name[k] for k in ("vorname", "nachname")):
+            p["name"] = {k: str(name.get(k) or "")[:40] for k in ("vorname", "nachname")}
+            p.setdefault("names", {})[self.username] = p["name"]
+        if not p.get("me") and part("bild", str) and len(data["bild"]) <= PICTURE_MAX * 2:
+            p["me"] = data["bild"]
+        for name, value in part("kontaktbilder", dict).items():
+            picture = {"vorschau": value}
+            tidy_attachment(picture)
+            if picture.get("vorschau") and len(picture["vorschau"]) <= PICTURE_MAX * 2 and not p.setdefault("kontaktbilder", {}).get(name):
+                p["kontaktbilder"][name] = value
+        for name in part("status_stumm", list):
+            if isinstance(name, str) and name not in self.status_muted:
+                self._status_mute(name, True)
+        if not self.status_choice and part("status_auswahl", dict):
+            self._status_choose(data["status_auswahl"])
+        for status in part("status", list):
+            if isinstance(status, dict):
+                self._own_status({**status, "t": "status_eigen"})
+        return [{"chat": None, "settings": True}]
 
     def send_history(self, device):
         """Everything I have – conversations with their messages, names, pictures, settings – once to my new device:
@@ -936,7 +1044,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                                  for c, chat in self.visible_chats().items() if c != CALLS and not is_fedi_id(c)},
                        "fediverse": self._fedi_history(),
                        "profile": {k: v for k, v in self.profiles.items() if k not in ("gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt", "verfrueht", "koppler", "koppler_an",
-                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "adressen", "adresse_vorrat", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu", "anfrage_warten", "ohne_schluessel", "fern_personen", *STATUS_HERE, *FEDI_HERE)}}
+                                                                                    "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "adressen", "adresse_vorrat", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu", "anfrage_warten", "ohne_schluessel", "fern_personen", "stand_gefragt", "stand_schuldig", *STATUS_HERE, *FEDI_HERE)}}
         data = zlib.compress(json.dumps(archive, ensure_ascii=False).encode(), 9)
         key, nonce = os.urandom(32), os.urandom(12)
         sealed = nonce + AESGCM(key).encrypt(nonce, data, self.HISTORY_MAGIC)
@@ -3447,7 +3555,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
     def _follow_ups(self):
         """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
         one that fails stays owed for the next fetch and never costs the news."""
-        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._check_supply, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_addresses, self._keep_elsewhere, self._keep_status, self._keep_fedi):
+        for step in (self._keep_sound_keys, self._owed_changes, self._owed_rosters, self._owed_packages, self._check_supply, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_own_state, self._keep_addresses, self._keep_elsewhere, self._keep_status, self._keep_fedi):
             try:
                 step()
             except (LiChatError, ValueError, OSError):
@@ -3558,6 +3666,9 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             self._settle(cid)
         if cid not in self._groups():
             raise LiChatError("Du bist nicht mehr in diesem Gespräch")       # taken out, as it turned out just now
+        if self.chats[cid].get("intern"):
+            # Every packet says what this group is: the one that said so first may have been lost, and it would stand in the list, empty.
+            payload = {**payload, "intern": True, **({"devices": self.chats[cid]["roster"]} if payload.get("t") == "stand" else {})}
         return self.device.encrypt(bytes.fromhex(cid), self._payload(self._outward(cid, payload)))
 
     def _in_order(self, cid, always=False):
@@ -3779,6 +3890,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             if data.get("t") == "anfrageschluessel":
                 self._heard_request_key(data)
                 return []
+            if data.get("t") == "stand":
+                listed = data["devices"].get(self.username) if isinstance(data.get("devices"), dict) else None
+                if not chat["roster"].get(self.username) and isinstance(listed, list) and all(isinstance(d, str) for d in listed) \
+                        and len(set(listed)) == len(self.device.device_keys(bytes.fromhex(cid), self.username)):
+                    chat["roster"] = {self.username: listed}          # the packet with it was lost
+                return self._heard_own_state(data)
             if data.get("t") == "verlauf":
                 if data.get("fuer") != self.device_id:
                     return []

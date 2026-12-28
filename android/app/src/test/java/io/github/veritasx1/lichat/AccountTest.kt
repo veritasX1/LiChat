@@ -603,6 +603,43 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertTrue(cli("anna3", "abholen").contains("Ohne Tablet"))
     }
 
+    /** 2b67751e, a phone and the Ubuntu side: whichever does not know what their own group is learns it from the other's next word,
+     *  gets what it missed, and nothing empty stands in the list. */
+    @Test
+    fun ownGroupBetweenPhoneAndUbuntu() {
+        val phone = person("erika"); val bernd = person("bernd"); val cid = phone.start(listOf("bernd")); bernd.fetch(); bernd.send(cid, "Hallo"); phone.fetch()
+        val console = ProcessBuilder("python3", File(repo, "linux/lichat-cli").absolutePath, "--profil", "erika", "koppeln", url, "Rechner")
+            .redirectErrorStream(true).apply { environment()["XDG_DATA_HOME"] = File(root, "cli").absolutePath }.start()
+        val reader = console.inputStream.bufferedReader(); val code = reader.readLine().substringAfter(":").trim().substringBefore(" ")
+        phone.confirmLink(phone.requestLink(code, pollMs = 100), pollMs = 100); assertTrue(reader.readText().contains("Gekoppelt als erika"))
+        fun rounds() = repeat(3) { cli("erika", "abholen"); phone.fetch() }
+        val folder = File(root, "cli").walk().first { it.name == "account.json" }.parent
+        /** Runs [what] on the Ubuntu account and gives back what it prints. */
+        fun there(what: String): String {
+            val p = ProcessBuilder("python3", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); from lichat.account import Account; from pathlib import Path; a = Account(Path(sys.argv[2])); g = a.own_groups()\n$what",
+                File(repo, "linux").absolutePath, folder).redirectErrorStream(true).start()
+            return p.inputStream.bufferedReader().readText().trim()
+        }
+        rounds(); val own = phone.ownGroupId()!!; assertEquals(own, there("print(*g)"))
+        val jpeg = b64(java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray())
+        val empty = "{'title': '', 'roster': {}, 'messages': []}"
+
+        // the computer knows the group but not what it is
+        assertEquals("", there("a.chats[g[0]] = $empty; a.profiles['me'] = None; a._own_group_tried = 9e12; a.save()"))
+        assertEquals("2", there("print(len(a.visible_chats()))"))
+        synchronized(phone.lock) { phone.profiles.put("me", jpeg).remove("stand_gefragt"); phone.save() }
+        phone.fetch(); rounds()
+        assertEquals("$cid | $own | ${phone.deviceId} | True", there("print(*a.visible_chats(), '|', *g, '|', *a.targets(g[0]), '|', a.profiles['me'] == '$jpeg')"))
+        phone.readReceipts = false; rounds(); assertEquals("False", there("print(a.profiles['lesebestaetigungen'])"))
+
+        // and the other way round
+        synchronized(phone.lock) { phone.chats.put(own, JSONObject().put("title", "").put("roster", JSONObject()).put("messages", org.json.JSONArray())); phone.profiles.put("me", JSONObject.NULL); phone.ownGroupTried = Long.MAX_VALUE; phone.save() }
+        assertEquals(setOf(cid, own), phone.visibleChats().toSet())
+        assertEquals("", there("a.profiles.pop('stand_gefragt', None); a.save()")); rounds()
+        assertEquals(listOf(cid) to listOf(own), phone.visibleChats() to phone.ownGroups()); assertEquals(1, phone.targets(own).size); assertEquals(jpeg, phone.profiles.optString("me"))
+        assertEquals("", there("a.set_read_receipts(True)")); phone.fetch(); assertTrue(phone.readReceipts)
+    }
+
     /** fe9f2029 + f9e3f055 + 43358d35: a one-time picture from Ubuntu (CLI), opened once on the phone, then gone – also on
      *  the server; secret pictures keep their flag; the overview never lists one-time pictures. */
     @Test

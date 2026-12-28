@@ -487,6 +487,19 @@ class Status internal constructor(private val a: Account) {
         }
     }
 
+    /** What a device of mine that was not in our group before may lack (under the lock). */
+    internal fun ownState(into: JSONObject) {
+        into.put("status_stumm", JSONArray(muted))
+        a.profiles.optJSONObject("status_auswahl")?.let { into.put("status_auswahl", JSONObject(it.toString())) }
+        into.put("status", JSONArray(running(rawMine()).map { s -> JSONObject().apply { for (k in listOf("id", "schluessel", "sha256", "groesse", "at")) put(k, s.get(k)) }.put("an", JSONArray(strings(s, "an"))) }))
+    }
+
+    internal fun heardOwnState(data: JSONObject, received: Double) {
+        data.optJSONArray("status_stumm")?.let { l -> for (i in 0 until l.length()) (l.opt(i) as? String)?.let { if (it !in muted) setMuted(it, true) } }
+        if (choice == null) data.optJSONObject("status_auswahl")?.let(::choose)
+        for (s in data.optJSONArray("status").let { l -> (0 until (l?.length() ?: 0)).mapNotNull { l!!.optJSONObject(it) } }) heardOwn(JSONObject(s.toString()).put("t", "status_eigen"), received)
+    }
+
     // ------------------------------------------------------------------------------------------ looking at one
 
     private val folder get() = File(a.folder, "status")

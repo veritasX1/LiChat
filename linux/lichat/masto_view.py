@@ -78,7 +78,9 @@ class MastoUI:
         if self.masto_listener:
             self.masto_listener.end()
             self.masto_listener = None
+            GLib.source_remove(self.masto_looks)
         if self.masto:
+            self.masto_looks = GLib.timeout_add_seconds(self.LOOK_S, self.masto_look)
             self.masto_listener = MastoListener(self.masto, self.masto_news, lambda: self.in_sight)
 
     def masto_news(self, news):
@@ -194,6 +196,25 @@ class MastoUI:
                 self.show_conversation()
         if masto and not masto.signed_out:
             Worker.wait(lambda: masto.load(cid), loaded)
+
+    LOOK_S = 60
+    masto_looking = False
+
+    def masto_look(self):
+        """Every minute, only while the conversation is really looked at: what the other side took back or changed (Michelle 28.12.)."""
+        from .app import Worker
+        masto, cid = self.masto, self.current
+        if self.masto_looking or not self.masto_photos() or masto is None or masto.signed_out or not (self.is_active() and self.get_visible()):
+            return True
+
+        def looked(changed, error):
+            self.masto_looking = False
+            if changed and self.current == cid and masto is self.masto:
+                self.fill_list()
+                self.show_conversation()
+        self.masto_looking = True
+        Worker.wait(lambda: masto.look_over(cid), looked)
+        return True
 
     def masto_note(self, cid):
         """Why nothing can be written here, or None."""

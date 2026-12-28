@@ -135,6 +135,7 @@ def main():
     win.send()
     until(lambda: last().get("masto_id") and last()["text"] == "Ich bringe Kuchen mit")
     assert not win.input.get_text()
+    edited = lambda: sum(isinstance(w, Gtk.Label) and w.get_label() == "Bearbeitet" and not isinstance(w.get_parent(), Gtk.Button) for w in walk(win.bubbles))
     win.start_reply(me.messages(couple)[0])
     assert win.reply_line.get_visible()
     win.input.set_text("Um drei?")
@@ -147,6 +148,9 @@ def main():
     win.input.set_text("Um vier?")
     win.send()
     until(lambda: last()["text"] == "Um vier?" and "Um vier?" in provider.posts[last()["masto_id"]]["content"])
+    until(lambda: edited() == 1)
+    settle(0.3)
+    shot(win, "mastodon-14-bearbeitet.png")
     labels = [label for label, _job, _red in win.masto_entries(couple, last())]
     assert labels == ["Antworten", "Kopieren", "Bearbeiten", "Im Browser öffnen …", "Info", "Für alle löschen …", "Nur hier löschen"], labels
     win.message_menu(couple, last(), win.bubble_of[last()["mid"]])
@@ -251,6 +255,32 @@ def main():
     pictures()[0].emit("clicked")
     until(lambda: any(isinstance(w, Gtk.Picture) for w in walk(pictures()[0])))
     assert [p for p, _ in provider.loaded] == ["/klein/1.jpg", "/klein/2.jpg"]
+    # taken back over there while it is open: seen within a minute, but nobody is asked while nobody looks
+    number = provider.write("22", ["1"], "Verschrieben", last()["masto_id"], at=time.time() + 3.5)
+    until(lambda: last()["text"] == "Verschrieben" and says(win.bubbles, "Verschrieben"))
+    # changed over there: the new words, and „Bearbeitet“ under them without anything to click (0801ea2f)
+    before = edited()
+    provider.posts[number].update(content="<p>Verschrieben, neu</p>", edited_at=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 5)))
+    win.is_active = lambda: True
+    win.masto_look()
+    until(lambda: says(win.bubbles, "Verschrieben, neu") and not win.masto_looking)
+    assert edited() == before + 1, "Bearbeitet fehlt"
+    settle(0.3)
+    shot(win, "mastodon-15-bearbeitet-andere.png")
+    del provider.posts[number]
+    many = lambda: sum(c[:2] == ("GET", "/api/v1/statuses") for c in provider.calls)
+    before, win.is_active = many(), lambda: False
+    win.masto_look()
+    settle(0.5)
+    assert many() == before and not last().get("zurueckgerufen")
+    win.is_active = lambda: True
+    win.masto_look()
+    until(lambda: me.messages(couple)[-1].get("zurueckgerufen") and not win.masto_looking)
+    settle(0.3)
+    assert not says(win.bubbles, "Verschrieben") and says(win.bubbles, "gelöscht")
+    me.delete_message(couple, last()["mid"])
+    win.show_conversation()
+
     # behind a content warning: one click there shows them all, nothing is loaded before
     provider.media.update({"3": provider.media["2"], "4": provider.media["2"]})
     provider.write("22", ["1"], "Drei davon", last()["masto_id"], at=time.time() + 4, media_attachments=[provider.picture(n) for n in "234"], sensitive=True, spoiler_text="Essen")
@@ -305,7 +335,7 @@ def main():
     assert abs(height() - place) <= 2 or win.at_end(), (place, height())
     win.to_end()
     settle(0.3)
-    one = me.messages(couple)[-5]
+    one = next(m for m in me.messages(couple) if m["text"] == "Und hier")
     win.view_masto_picture(couple, one, 0)
     until(lambda: says(win.masto_viewer, "Ein Kuchen"))
     settle(0.4)

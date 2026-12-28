@@ -304,6 +304,38 @@ class Account(unittest.TestCase):
         self.assertTrue(me.messages(cid)[0]["zurueckgerufen"])
         self.assertFalse(me.load(cid))
 
+    def test_looked_over_while_open(self):
+        """What the other side takes back or changes is seen while the conversation is open: one question for all of it."""
+        for at, many in ((time.time() + 1, True), (time.time() + 60, False)):
+            with self.subTest(many=many):
+                self.p.many, self.p.hidden = many, set()
+                me = self.sign_in()
+                last = first = self.p.write("22", ["1"], "Eins", at=at)
+                for n, text in enumerate(("Zwei", "Drei"), 1):
+                    last = self.p.write("22", ["1"], text, last, at=at + n)
+                me.fetch()
+                cid = me.start([me.search("@max@b.example")])
+                me.load(cid)
+                three = lambda: me.messages(cid)[-3:]
+                self.assertEqual([m["text"] for m in three()], ["Eins", "Zwei", "Drei"])
+                me.look_over(cid)
+                asked = lambda: [c for c in self.p.calls if c[0] == "GET" and c[1].startswith("/api/v1/statuses")]
+                before = len(asked())
+                self.assertFalse(me.look_over(cid))
+                self.assertEqual(len(asked()) - before, 1 if many else min(5, len([m for m in me.messages(cid) if not m.get("zurueckgerufen")])))
+                self.p.posts[last].update(content="<p>Drei geändert</p>", edited_at="2099-01-01T00:00:00.000Z")
+                del self.p.posts[first]
+                self.p.hidden = {last} if many else set()             # left out, but there: it stays
+                self.assertTrue(me.look_over(cid))
+                self.assertTrue(three()[0]["zurueckgerufen"])
+                self.assertEqual([three()[1]["text"], three()[2]["text"]], ["Zwei", "Drei geändert"])
+                self.p.fail["/api/v1/statuses"] = 503                   # no answer says nothing about a post
+                with self.assertRaises(LiChatError):
+                    me.look_over(cid)
+                self.p.fail.clear()
+                self.assertFalse(any(m.get("zurueckgerufen") for m in three()[1:]))
+                self.assertEqual(me._many, many)
+
     def test_groups(self):
         me = self.sign_in()
         now = time.time() + 5

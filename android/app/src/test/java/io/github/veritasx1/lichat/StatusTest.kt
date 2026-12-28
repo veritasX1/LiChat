@@ -388,14 +388,14 @@ for line in sys.stdin:
         val early = erika.status.publish("vorher")
         val laptop = link(erika, "laptop")
         round(laptop, erika, max)
-        assertEquals("a new device gets none", 0, laptop.status.mine().size)
+        assertEquals("what still runs comes along", listOf(early), laptop.status.mine().map { it.id })
         val id = erika.status.publish("von beiden")
         round(laptop, max)
-        assertEquals(listOf(id to listOf("max")), laptop.status.mine().map { it.id to it.audience })
+        assertEquals(listOf(early to listOf("max"), id to listOf("max")), laptop.status.mine().map { it.id to it.audience })
         assertEquals("von beiden", laptop.status.open("erika", id).text)
         max.status.seen("erika", id)
         round(laptop, erika)
-        assertEquals(setOf("max") to setOf("max"), laptop.status.mine()[0].viewers.keys to erika.status.mine()[1].viewers.keys)
+        assertEquals(setOf("max") to setOf("max"), laptop.status.mine()[1].viewers.keys to erika.status.mine()[1].viewers.keys)
         val theirs = max.status.publish("von Max")
         round(laptop, erika)
         erika.status.seen("max", theirs)
@@ -409,6 +409,45 @@ for line in sys.stdin:
         erika.status.setWanted(false)
         laptop.fetch()
         assertFalse(laptop.status.wanted || laptop.profiles.has("status_fremde"))
+    }
+
+    /** As it was after a link that broke off (28.12.): nobody has a group. It comes by itself, and with it what a device missed. */
+    @Test
+    fun a_group_that_was_missing() {
+        val (erika, max) = friends("max"); person("moritz")
+        val laptop = link(erika, "laptop"); val tablet = link(erika, "tablet"); round(erika, laptop, tablet, max, times = 5)
+        fun without(vararg all: Account) = all.forEach { a -> synchronized(a.lock) {
+            a.ownGroups().forEach { a.chats.remove(it) }; listOf("stand_gefragt", "stand_schuldig", "gekoppelt").forEach { a.profiles.remove(it) }; a.ownGroupTried = 0; a.save() } }
+        val picture = b64(photo())
+        for (missing in listOf(listOf(erika, laptop, tablet), listOf(laptop))) {
+            without(*missing.toTypedArray())
+            synchronized(laptop.lock) { laptop.profiles.put("me", JSONObject.NULL); listOf("name", "status_meine", "lesebestaetigungen", "blockiert", "status_auswahl").forEach { laptop.profiles.remove(it) }; laptop.save() }
+            synchronized(erika.lock) { erika.profiles.put("me", picture).put("name", JSONObject().put("vorname", "Erika").put("nachname", "Mustermann")).put("lesebestaetigungen", false).put("blockiert", JSONObject().put("moritz", 1)); erika.save() }
+            val id = erika.status.publish("Guten Morgen", choice = StatusChoice("nur", setOf("max"))); erika.status.setChoice(StatusChoice("nur", setOf("max")))
+            assertNull(laptop.ownGroupId()); round(laptop, erika, tablet, times = 6)
+            assertEquals(picture, laptop.profiles.optString("me")); assertEquals("Mustermann", laptop.profiles.getJSONObject("name").getString("nachname"))
+            assertFalse(laptop.profiles.getBoolean("lesebestaetigungen")); assertTrue(laptop.blocked.has("moritz"))
+            assertTrue(id in laptop.status.mine().map { it.id }); assertEquals(StatusChoice("nur", setOf("max")), laptop.status.choice)
+            for ((n, a) in listOf(erika, laptop, tablet, laptop).withIndex()) { a.readReceipts = n % 2 == 0; round(erika, laptop, tablet, times = 1); assertEquals(listOf(n % 2 == 0), listOf(erika, laptop, tablet).map { it.readReceipts }.distinct()) }
+        }
+        // Two begin at the same time: both are read, nothing of it is shown.
+        without(erika, laptop, tablet); val shown = laptop.visibleChats().toSet(); erika.ownGroup(); laptop.ownGroup(); round(erika, laptop, tablet, times = 5)
+        assertEquals(listOf(2, 2, 2), listOf(erika, laptop, tablet).map { it.ownGroups().size }); assertEquals(shown, laptop.visibleChats().toSet())
+        tablet.readReceipts = true; tablet.readReceipts = false; round(erika, laptop, times = 1); assertEquals(listOf(false, false), listOf(erika, laptop).map { it.readReceipts })
+        assertEquals("nothing here is replaced", picture, laptop.profiles.optString("me"))
+    }
+
+    /** The invitation came, but not the packet that says what kind of group it is (Michelle 28.12.: an empty conversation in the list). */
+    @Test
+    fun a_group_nobody_introduced() {
+        val erika = person("erika"); val laptop = link(erika, "laptop"); round(erika, laptop, times = 4); val cid = erika.ownGroupId()!!; assertEquals(cid, laptop.ownGroupId())
+        synchronized(laptop.lock) { laptop.chats.put(cid, JSONObject().put("title", "").put("roster", JSONObject()).put("messages", org.json.JSONArray())); laptop.profiles.put("me", JSONObject.NULL); laptop.ownGroupTried = Long.MAX_VALUE; laptop.save() }
+        val picture = b64(photo()); synchronized(erika.lock) { erika.profiles.put("me", picture).remove("stand_gefragt"); erika.save() }
+        assertEquals(listOf(cid), laptop.visibleChats()); round(erika, laptop, times = 3)
+        assertEquals(emptyList<String>() to listOf(cid), laptop.visibleChats() to laptop.ownGroups()); assertEquals(listOf(erika.deviceId), laptop.targets(cid)); assertEquals(picture, laptop.profiles.optString("me"))
+        laptop.readReceipts = false; erika.fetch(); assertFalse(erika.readReceipts)
+        synchronized(laptop.lock) { laptop.chats.remove(cid); laptop.save() }; erika.readReceipts = true; laptop.fetch()          // any word is enough
+        assertEquals(emptyList<String>() to listOf(cid), laptop.visibleChats() to laptop.ownGroups()); assertTrue(laptop.readReceipts)
     }
 
     @Test

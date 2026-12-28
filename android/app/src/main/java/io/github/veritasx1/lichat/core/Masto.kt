@@ -133,6 +133,8 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
         private const val AGAIN_S = 3600L
         private const val LOGIN_S = 3600L
 
+        private const val LOOK_MANY = 20
+        private const val LOOK_FEW = 5
         private fun nowS() = System.currentTimeMillis() / 1000
         private fun random(n: Int) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(n).also { SecureRandom().nextBytes(it) })
         private fun digest(text: String) = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
@@ -487,6 +489,41 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
         }
         synchronized(lock) { quotes(messages(cid)); save() }
         onChange()
+    }
+
+    /** One question for many posts: Mastodon from 4.3 on; found out anew whenever LiChat starts. */
+    @Volatile internal var many = true; private set
+    private val lookingOver = java.util.concurrent.atomic.AtomicBoolean()
+
+    /** While the conversation is before someone's eyes: what was changed or taken back in its last messages. True: something was. New ones come by
+     *  themselves; gone is only what the provider says is gone when asked for it alone (docs/MASTODON-SCHNITTSTELLE.md, 13). */
+    fun lookOver(cid: String): Boolean {
+        if (signedOut || !lookingOver.compareAndSet(false, true)) return false
+        try {
+            fun now() = messages(cid).map { it.toString() }
+            val (numbers, before) = synchronized(lock) {
+                if (chats.optJSONObject(cid)?.let { it.has("anfrage") || it.has("geloescht") } != false) return false
+                messages(cid).filter { !it.optBoolean("zurueckgerufen") && !it.has("geloescht") }.map { it.words("masto_id") }.filter { it.isNotEmpty() }.takeLast(LOOK_MANY) to now()
+            }
+            if (numbers.isEmpty()) return false
+            val found = mutableMapOf<String, MastoStatus>(); val gone = mutableSetOf<String>()
+            if (many) {
+                val answer = try { call("GET", "/api/v1/statuses?" + numbers.joinToString("&") { "id%5B%5D=$it" }) } catch (e: LiChatException) { if (e.status in setOf(400, 404, 405, 422)) null else throw e }
+                if (answer == null || !answer.body.trimStart().startsWith("[")) many = false
+                else answer.list.mapNotNull(::status).forEach { found[it.id] = it }
+            }
+            for (id in numbers.filter { it !in found }.takeLast(LOOK_FEW)) {
+                val answer = try { call("GET", "/api/v1/statuses/$id") } catch (e: LiChatException) { if (e.status == 404) { gone += id; continue }; throw e }
+                status(answer.json)?.takeIf { it.id == id }?.let { found[id] = it }
+            }
+            val changed = synchronized(lock) {
+                if (!chats.has(cid) || chat(cid).has("geloescht")) return false
+                for (m in messages(cid)) { val id = m.words("masto_id"); if (id in gone) back(m) else found[id]?.let { take(it, only = cid) } }
+                quotes(messages(cid)); (now() != before).also { if (it) save() }
+            }
+            if (changed) onChange()
+            return changed
+        } finally { lookingOver.set(false) }
     }
 
     private fun back(m: JSONObject) { dropPictures(m); m.put("zurueckgerufen", true).put("text", ""); for (k in listOf("hinweis", "anhaenge", "gekuerzt", "antwort", "seite")) m.remove(k) }

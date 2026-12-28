@@ -136,12 +136,8 @@ internal class WebmPlayer(private val clip: WebmClip, longest: Int) : AutoClosea
         val pixels = wanted(at) ?: return at
         colours.read { image ->
             val box = image.cropRect; val luma = Line(image.planes[0], box.right); val blue = Line(image.planes[1], (box.right + 1) / 2); val red = Line(image.planes[2], (box.right + 1) / 2)
-            val whole = shows == null; val lApart = luma.apart; val bApart = blue.apart; val rApart = red.apart; val bt709 = clip.bt709; val full = clip.full
-            for (y in 0 until high) { val row = minOf(box.top + y * step, box.bottom - 1); val ls = luma.at(row); val bs = blue.at(row / 2); val rs = red.at(row / 2); val start = y * wide
-                for (x in 0 until wide) { val a = if (whole) 255 else alpha[start + x].toInt() and 255
-                    if (a == 0) { pixels[start + x] = 0; continue }
-                    val column = minOf(box.left + x * step, box.right - 1)
-                    pixels[start + x] = colour(ls[column * lApart].toInt() and 255, bs[column / 2 * bApart].toInt() and 255, rs[column / 2 * rApart].toInt() and 255, a, bt709, full) } }
+            for (y in 0 until high) { val row = minOf(box.top + y * step, box.bottom - 1)
+                points(luma.at(row), luma.apart, blue.at(row / 2), blue.apart, red.at(row / 2), red.apart, if (shows == null) null else alpha, y * wide, pixels, wide, box.left, box.right - 1, step, clip.bt709, clip.full) }
         }
         return at
     }
@@ -156,15 +152,29 @@ internal class WebmPlayer(private val clip: WebmClip, longest: Int) : AutoClosea
     override fun close() { colours.close(); shows?.close() }
 
     companion object {
-        /** One point of a film as Android wants it, in whole numbers (×1024). */
-        fun colour(y: Int, u: Int, v: Int, a: Int, bt709: Boolean, full: Boolean): Int {
-            if (a == 0) return 0
-            val l = if (full) y * 1024 else (y - 16) * 1192; val cb = u - 128; val cr = v - 128
-            var r: Int; var g: Int; var b: Int
-            if (bt709) { r = 1836 * cr; g = -218 * cb - 546 * cr; b = 2163 * cb } else { r = 1634 * cr; g = -401 * cb - 832 * cr; b = 2066 * cb }
-            if (full) { r = r * 224 / 255; g = g * 224 / 255; b = b * 224 / 255 }
-            fun fit(c: Int) = ((l + c + 512) shr 10).coerceIn(0, 255)
-            return (a shl 24) or (fit(r) shl 16) or (fit(g) shl 8) or fit(b)
+        /** One line of a film the way a picture lies in Android's memory: how much shows through is worked in, red comes first. So it is
+         *  only copied and nothing is worked out twice – with several stickers on the screen this is what costs the most. */
+        fun points(luma: ByteArray, lApart: Int, blue: ByteArray, bApart: Int, red: ByteArray, rApart: Int, alpha: ByteArray?, start: Int, pixels: IntArray, wide: Int, left: Int, last: Int, step: Int, bt709: Boolean, full: Boolean) {
+            val rr = if (bt709) 1836 else 1634; val gb = if (bt709) -218 else -401; val gr = if (bt709) -546 else -832; val bb = if (bt709) 2163 else 2066
+            var before = -1; var r = 0; var g = 0; var b = 0
+            for (x in 0 until wide) {
+                val a = if (alpha == null) 255 else alpha[start + x].toInt() and 255
+                if (a == 0) { pixels[start + x] = 0; continue }
+                val column = minOf(left + x * step, last); val pair = column shr 1
+                if (pair != before) {              // two points share their colour
+                    before = pair; val cb = (blue[pair * bApart].toInt() and 255) - 128; val cr = (red[pair * rApart].toInt() and 255) - 128
+                    r = rr * cr; g = gb * cb + gr * cr; b = bb * cb
+                    if (full) { r = r * 224 / 255; g = g * 224 / 255; b = b * 224 / 255 }
+                    r += 512; g += 512; b += 512
+                }
+                val y = luma[column * lApart].toInt() and 255; val l = if (full) y * 1024 else (y - 16) * 1192
+                var red8 = (l + r) shr 10; var green8 = (l + g) shr 10; var blue8 = (l + b) shr 10
+                if ((red8 or green8 or blue8) and 255.inv() != 0) { red8 = red8.coerceIn(0, 255); green8 = green8.coerceIn(0, 255); blue8 = blue8.coerceIn(0, 255) }
+                if (a != 255) { red8 = share(red8 * a); green8 = share(green8 * a); blue8 = share(blue8 * a) }
+                pixels[start + x] = (a shl 24) or (blue8 shl 16) or (green8 shl 8) or red8
+            }
         }
+        /** ÷ 255, rounded */
+        private fun share(v: Int) = (v + 128 + ((v + 128) shr 8)) shr 8
     }
 }

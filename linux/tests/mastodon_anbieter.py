@@ -27,6 +27,7 @@ class Provider:
         self.version, self.stream, self.has_requests, self.other, self.login_as = "4.5.0", True, True, None, "1"      # other: webfinger points there
         self.make_public = self.drop_answers = self.unknown = False
         self.media, self.files, self.loaded, self.slow = {}, {}, [], 0        # pictures {number: (bytes, description)}, {path: bytes}, what was asked for
+        self.many, self.hidden = True, set()        # many posts asked for at once; posts such an answer leaves out though they are there
         self.fail, self.link_to = {}, None                          # {path start: status}
         provider = self
 
@@ -39,6 +40,7 @@ class Provider:
                 kind = self.headers.get("Content-Type") or ""
                 body = {"raw": raw} if kind.startswith("multipart/") else json.loads(raw) if raw and "json" in kind else {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
                 query = {k: v[0] for k, v in urllib.parse.parse_qs(parts.query).items()}
+                query |= {"id[]": urllib.parse.parse_qs(parts.query).get("id[]", [])} if "id[]" in query else {}
                 provider.calls.append((self.command, parts.path, query, body, dict(self.headers)))
                 if parts.path == "/api/v1/streaming/direct" and provider.stream:
                     return provider.hold(self)
@@ -229,6 +231,10 @@ class Provider:
                 raise No(422)
             self.keys[key] = self.write(me, to, rest, body.get("in_reply_to_id"), media_attachments=[self.picture(m) for m in media], visibility="public" if self.make_public else body["visibility"])
             return self.posts[self.keys[key]]
+        if path == "/api/v1/statuses" and method == "GET":
+            if not self.many:
+                raise No(404)                      # before Mastodon 4.3
+            return [self.posts[n] for n in query["id[]"] if n in self.posts and n not in self.hidden]
         if found := re.fullmatch(r"/api/v1/statuses/(\w+)(/context)?", path):
             post = self.posts.get(found[1])
             if not post:

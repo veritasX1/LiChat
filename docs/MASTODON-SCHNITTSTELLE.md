@@ -125,6 +125,7 @@ Kotlin `core/Masto.kt`, Klasse `Masto`; Python `linux/lichat/masto.py`, Klasse `
 | `send(cid, text, replyTo)` | `send(cid, text, reply_to)` | |
 | `retry`, `edit`, `unsend` | ebenso | |
 | `read(cid)`, `load(cid)` | ebenso | gelesen setzen, Verlauf holen |
+| `lookOver(cid)` | `look_over(cid)` | Abgleich, solange das Gespräch zu sehen ist (Abschnitt 13) |
 | `accept(cid)`, `decline(cid)`, `block(address, on)`, `blocked` | ebenso | `blocked`: von diesem Gerät aus blockiert |
 | `title(cid)`, `display(from)`, `unread(cid)` | ebenso | wie bei `Account` |
 | `draft`, `setDraft`, `draftReply`, `setDraftReply` | `draft`, `set_draft`, … | wie bei `Account` |
@@ -169,3 +170,14 @@ Probe nur gegen Mastodon und GoToSocial auf dem eigenen Rechner, mit Netzmitschn
 **Ablage:** `bilder/` im Ordner des Kontos, jedes Bild einzeln versiegelt, zusammen höchstens 200 MB, älteste zuerst weg. Beim Löschen der Nachricht oder des Gesprächs und beim Abmelden sind sie weg.
 
 Gemeinsame Fälle: `bilder` in `faelle.json`.
+
+## 13. Abgleich, solange ein Gespräch zu sehen ist (ab 1.0.65)
+
+Löscht oder ändert die andere Seite eine Nachricht, meldet der Datenstrom das für private Nachrichten nicht verlässlich. `load` beim Öffnen fängt es auf, dazwischen `lookOver(cid)` / `look_over(cid)` → hat sich etwas geändert?
+
+- **Wann:** jede Minute, nur solange das Gespräch wirklich vor Augen ist (Fenster vorn, App sichtbar), nie zwei zugleich, nicht bei Anfragen und nicht, wenn das Gerät abgemeldet ist.
+- **Was:** die letzten 20 Nachrichten mit `masto_id`, ohne gelöschte und zurückgezogene, eigene eingeschlossen. Eine einzige Frage: `GET /api/v1/statuses?id[]=…&id[]=…` (Mastodon ab 4.3.0).
+- **Fehlt eine in der Antwort,** einzeln fragen (`GET /api/v1/statuses/:id`), höchstens die letzten fünf je Durchgang. Nur ein 404 dort heißt zurückgezogen. Bei jedem anderen Fehler bleibt sie stehen.
+- **Kennt der Anbieter die Sammelfrage nicht** (400, 404, 405, 422 oder keine Liste), nur die letzten fünf einzeln fragen. Das gilt je Anbieter bis zum nächsten Start von LiChat, dann wird neu probiert.
+- **Geändertes** wie beim Laden übernehmen (`edited_at` neuer), ohne Meldung und ohne „ungelesen“. Neue Nachrichten kommen weiter nur über Datenstrom und Nachholen.
+- Es wird nur neu gezeichnet, wenn sich etwas geändert hat. Die Stelle im Gespräch bleibt.

@@ -243,7 +243,7 @@ private suspend fun webmFirst(clip: io.github.veritasx1.lichat.core.WebmClip): I
     io.github.veritasx1.lichat.core.WebmPlayer(clip, 512).use { player ->
         val pixels = IntArray(player.wide * player.high); var best = pixels; var most = -1f
         while (most < 0.02f) { currentCoroutineContext().ensureActive(); player.next { pixels } ?: break; val now = covered(pixels); if (now > most) { most = now; best = pixels.copyOf() } }
-        android.graphics.Bitmap.createBitmap(best, player.wide, player.high, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+        android.graphics.Bitmap.createBitmap(player.wide, player.high, android.graphics.Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(java.nio.IntBuffer.wrap(best)) }.asImageBitmap()
     }
 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
 
@@ -280,7 +280,7 @@ private suspend fun playWebm(clip: io.github.veritasx1.lichat.core.WebmClip, sho
             }
             if (at == null) { began = maxOf(began + clip.lasts, System.nanoTime() / 1_000_000 - 50); player.again(); kotlinx.coroutines.yield(); continue }
             if (late) { kotlinx.coroutines.yield(); continue }
-            val sheet = sheets[turn++ % 3]; sheet.setPixels(pixels, 0, player.wide, 0, 0, player.wide, player.high)
+            val sheet = sheets[turn++ % 3]; sheet.copyPixelsFromBuffer(java.nio.IntBuffer.wrap(pixels))
             kotlinx.coroutines.delay(began + at - System.nanoTime() / 1_000_000)
             show(sheet.asImageBitmap())
         }

@@ -93,9 +93,29 @@ class ZusatzdatenTest {
         for (cut in 1 until sample.size step 97) Sticker.webm(sample.copyOf(cut))          // whatever comes: an answer, no crash
         val noise = java.util.Random(7); repeat(400) { Sticker.webm(sample.copyOf().also { d -> repeat(3) { d[noise.nextInt(d.size)] = noise.nextInt(256).toByte() } }) }
         fun near(want: Int, got: Int) = (0..24 step 8).all { Math.abs((want ushr it and 255) - (got ushr it and 255)) <= 2 }
-        assertTrue(near(0xFFFFFFFF.toInt(), WebmPlayer.colour(235, 128, 128, 255, false, false))); assertTrue(near(0x80000000.toInt(), WebmPlayer.colour(16, 128, 128, 128, false, false)))
-        assertTrue(near(0xFFFF0000.toInt(), WebmPlayer.colour(81, 90, 240, 255, false, false))); assertTrue(near(0xFFFF0000.toInt(), WebmPlayer.colour(63, 102, 240, 255, true, false))); assertTrue(near(0xFF00FF00.toInt(), WebmPlayer.colour(145, 54, 34, 255, false, false)))
-        assertEquals(0, WebmPlayer.colour(90, 1, 2, 0, false, false))
+        assertTrue(near(0xFFFFFFFF.toInt(), colour(235, 128, 128, 255, false, false))); assertTrue(near(0x80000000.toInt(), colour(16, 128, 128, 128, false, false)))
+        assertTrue(near(0xFFFF0000.toInt(), colour(81, 90, 240, 255, false, false))); assertTrue(near(0xFFFF0000.toInt(), colour(63, 102, 240, 255, true, false))); assertTrue(near(0xFF00FF00.toInt(), colour(145, 54, 34, 255, false, false)))
+        assertEquals(0, colour(90, 1, 2, 0, false, false))
+        // … and a whole line at once gives the same, as Android keeps it: share worked in, red first
+        for (bt709 in listOf(false, true)) for (full in listOf(false, true)) for (apart in 1..2) for (see in listOf(true, false)) for (step in 1..2) {
+            val n = 64; fun some(size: Int) = ByteArray(size).also(noise::nextBytes)
+            val y = some(n); val u = some(n / 2 * apart); val v = some(n / 2 * apart); val a = some(n + 7).also { it[8] = 0; it[9] = -1 }; val wide = n / step; val out = IntArray(n + 7)
+            WebmPlayer.points(y, 1, u, apart, v, apart, a.takeIf { see }, 7, out, wide, 0, n - 1, step, bt709, full)
+            for (x in 0 until wide) { val at = x * step; val alpha = if (see) a[7 + x].toInt() and 255 else 255
+                val plain = colour(y[at].toInt() and 255, u[at / 2 * apart].toInt() and 255, v[at / 2 * apart].toInt() and 255, alpha, bt709, full); val got = out[7 + x]
+                assertEquals(alpha, got ushr 24); for ((want, have) in listOf(16 to 0, 8 to 8, 0 to 16)) assertTrue(Math.abs(Math.round((plain ushr want and 255) * alpha / 255f) - (got ushr have and 255)) <= 1) }
+        }
+    }
+
+    /** One point of a film, the plain way – what [WebmPlayer.points] is measured against. */
+    private fun colour(y: Int, u: Int, v: Int, a: Int, bt709: Boolean, full: Boolean): Int {
+        if (a == 0) return 0
+        val l = if (full) y * 1024 else (y - 16) * 1192; val cb = u - 128; val cr = v - 128
+        var r: Int; var g: Int; var b: Int
+        if (bt709) { r = 1836 * cr; g = -218 * cb - 546 * cr; b = 2163 * cb } else { r = 1634 * cr; g = -401 * cb - 832 * cr; b = 2066 * cb }
+        if (full) { r = r * 224 / 255; g = g * 224 / 255; b = b * 224 / 255 }
+        fun fit(c: Int) = ((l + c + 512) shr 10).coerceIn(0, 255)
+        return (a shl 24) or (fit(r) shl 16) or (fit(g) shl 8) or fit(b)
     }
 
     /** A few bytes can be a picture of any size: never unpacked as it is, on no way a picture is shown. */

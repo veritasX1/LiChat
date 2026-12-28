@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.64) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.65) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 

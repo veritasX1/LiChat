@@ -105,8 +105,12 @@ Gruppe, Leute hinzufügen oder entfernen, Gruppe verlassen, Mitteilungen stummsc
 er bekommt dann auch bei stummgeschalteter Gruppe eine Mitteilung.
 
 **Die Liste.** Lange drücken (Ubuntu: Rechtsklick) auf ein Gespräch: anheften, als gelesen oder ungelesen markieren,
-Mitteilungen aus, löschen. Gelöschte Gespräche liegen 30 Tage unter „Zuletzt gelöscht“. Ein angefangener Text steht
+Mitteilungen aus, löschen. Ein angefangener Text steht
 in der Liste rot als „Entwurf:“.
+
+**Suchen:** Das Suchfeld über der Liste findet Namen und Wörter aus deinen Nachrichten, unter Ubuntu auch mit Strg+F. Gesucht wird nur auf deinem Gerät.
+
+**Filtern:** Zeig nur ungelesene Gespräche, trenne bekannte von unbekannten Absendern oder öffne „Zuletzt gelöscht“. Dort liegen gelöschte Gespräche noch 30 Tage, mit „Wiederherstellen“ holst du sie zurück.
 
 ## Schreiben
 
@@ -182,6 +186,18 @@ und nur für empfangene Nachrichten, die du ganz angehört hast. „Behalten“ 
 **Videonachricht.** „+“, dann „Videonachricht“: ein rundes Video von dir, höchstens 60 Sekunden. Du siehst es vor dem Senden an.
 Kamera und Mikrofon sind aus, sobald du sie schließt, und das Mikrofon läuft nur während der Aufnahme.
 
+## Sticker
+
+Die Sticker findest du unter „+“. LiChat bringt kein Paket mit, du füllst die Ablage selbst.
+
+- **Aus einem Foto:** „Aus Foto …“ schneidet das Bild quadratisch oder rund aus oder stellt es frei. Dazu gibt es Effekte.
+- **Aus WhatsApp oder Telegram:** „Dateien …“ (Ubuntu: „Paket importieren …“) nimmt .wastickers-Dateien, ZIP-Archive und einzelne Sticker, „Ordner …“ einen ganzen Ordner.
+- **Von Signal:** „Signal-Link …“ lädt ein Paket einmal bei Signal herunter. LiChat fragt vorher.
+- **Von anderen:** Tippe auf einen Sticker, den du bekommen hast, und wähle „Zu meinen Stickern“.
+- **Entfernen:** Halte einen Sticker gedrückt (Ubuntu: Rechtsklick).
+
+Eigene Sticker aus Fotos verschwinden, wenn du sie eine Weile nicht benutzt. Wie lange sie bleiben, stellst du in den Einstellungen ein. Angeheftete (★) und Pakete bleiben.
+
 ## Status für 24 Stunden
 
 Ein Text, ein Foto oder ein kurzer Clip, der nach 24 Stunden bei allen wieder verschwindet. Das geht ab 1.0.55, sobald auch dein Server
@@ -245,6 +261,7 @@ Hast du schon ein Konto bei Mastodon, kannst du deine privaten Nachrichten von d
 - **Fotos:** Mit „+“ wählst du Fotos aus, meist bis zu vier je Nachricht, je nach Anbieter. Unter Ubuntu beginnt ein neues Gespräch mit Text, danach gehen auch Fotos. Tippst du eines davon an, kannst du eine Bildbeschreibung eintragen, für Menschen, die das Foto nicht sehen können. Ort, Kamera und Uhrzeit entfernt LiChat vor dem Senden. Videos und Tonaufnahmen von dort siehst du als Link.
 - **Heikler Inhalt:** Hat jemand ein Bild so gekennzeichnet, lädt LiChat es erst, wenn du es antippst. Steht eine Inhaltswarnung davor, zeigt „Anzeigen“ Text und Bilder zusammen.
 - **@ im Text:** Wer mit @ genannt wird, bekäme die Nachricht auch. LiChat sendet sie deshalb nicht und bietet dir an, das @ wegzunehmen.
+- **Zurückgezogen oder geändert:** Nimmt die andere Seite eine Nachricht zurück oder ändert sie, siehst du das im offenen Gespräch nach spätestens etwa einer Minute, sonst beim nächsten Öffnen.
 - **Nur „Gesendet“:** Mastodon meldet nicht, ob eine Nachricht angekommen ist oder gelesen wurde.
 - **Abmelden:** in den Einstellungen unter „Mastodon“ (Ubuntu: Menü oben links, „Mastodon-Konto …“). LiChat gibt den Zugriff zurück und löscht die Gespräche von diesem Gerät, bei deinem Anbieter bleiben sie.
 

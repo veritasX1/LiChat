@@ -17,7 +17,8 @@ bestehenden verschlüsselten Einzelgespräch mit ihr. Eine Gruppe entsteht nicht
 - **Wer annimmt:** Ein Status zählt nur aus einem Einzelgespräch mit einer bekannten Person: im Kontaktbuch, oder man hat ihr dort schon geschrieben. Nicht aus
   offenen Anfragen, Gruppen oder von Blockierten.
 - **Meine anderen Geräte:** Schlüssel, Zuschauerliste und Auswahl gehen nur durch die eigene Gerätegruppe. Die Kopie im Einzelgespräch verwerfen sie.
-- **Neue Kontakte und neu gekoppelte Geräte** bekommen laufende Status nicht nachgereicht. Auch im übertragenen Verlauf stehen sie nicht.
+- **Neue Kontakte** bekommen laufende Status nicht nachgereicht.
+- **Neu gekoppelte Geräte** bekommen ab 1.0.65 die eigenen laufenden Status von den anderen eigenen Geräten, durch die Gerätegruppe. Status anderer bekommen sie nicht nachgereicht, und im übertragenen Verlauf stehen beide nicht. Wer einen Status vorher schon gesehen hat, steht nur auf den Geräten, die es damals erfahren haben.
 
 ## Was Zuschauer erfahren
 

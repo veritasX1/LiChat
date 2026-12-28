@@ -20,6 +20,9 @@ import io.github.veritasx1.lichat.core.MastoPhoto
 import io.github.veritasx1.lichat.ui.*
 import java.util.concurrent.Executors
 
+/** So often an open conversation is compared with what is over there. */
+internal var LOOK_MS = 60_000L
+
 /**
  * What happens around my Mastodon account (3f187e40): signing in through the browser, asking back, and the work behind the screens of ui/MastoView.kt.
  * It has its own threads: a slow provider never holds up LiChat, and fetching never holds up sending.
@@ -221,6 +224,8 @@ class MastoFlow(private val context: Context, private val vault: KeyVault) {
         LaunchedEffect(m, cid) { photos = cid to emptyList(); run(disk, { m.draftPhotos(cid) }) { there, _ -> if (photos.first == cid && photos.second.isEmpty() && there != null) photos = cid to there } }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxOf(2, m.mostPictures))) { chosen(m, cid, it) }
         WhileLookedAt(m, cid, version) { Notifications.cancel(context, cid); if (m.has(cid) && m.unread(cid) > 0) quietly { m.read(cid) } }
+        // What the other side takes back or changes is told by nobody: looked for every minute, only while this is on the screen (Michelle 28.12.).
+        WhileLookedAt(m, cid, AppLock.locked.value) { while (true) { kotlinx.coroutines.delay(LOOK_MS); if (!AppLock.locked.value) quietly { m.lookOver(cid) } } }
         MastoChat(m, cid, version, problem, onBack = { go(Page.List) }, onInfo = { go(Page.Info(cid)) }, actions = conversation(m, cid) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
     }
 }
