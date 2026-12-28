@@ -152,6 +152,9 @@ wie ein Rechtsklick. Strg+T öffnet es für die letzte empfangene Nachricht. „
 **Auf Ubuntu** ziehst du Fotos auch ins Gespräch oder fügst sie mit Strg+V ein. Ein Klick auf ein wartendes Foto öffnet „Markieren und
 zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
 
+**Kamera auf Ubuntu.** „+“, dann „Kamera“: Foto aufnehmen, ansehen, bei Bedarf neu aufnehmen. Mit „Foto verwenden“ wartet es über dem Eingabefeld.
+Die Kamera ist nur an, solange du hineinschaust, das Mikrofon bleibt aus. Verworfene Fotos sind sofort weg.
+
 **Fotos ansehen auf Ubuntu.** Ein Klick öffnet das Foto in LiChat. Strg+Mausrad, zwei Finger oder ein Doppelklick vergrößern, die Pfeiltasten
 blättern, Esc schließt. Oben stehen Antworten, Weiterleiten, Kopieren und Sichern. Verpixelte Fotos schließen sich nach 10 Sekunden
 wieder, Einmal-Bilder gehen nur auf dem Handy auf.
@@ -162,8 +165,22 @@ wieder, Einmal-Bilder gehen nur auf dem Handy auf.
 „Nicht gesendet“ darunter. LiChat versucht es von selbst noch einmal, sobald die Verbindung wieder da ist.
 
 **Sprachnachrichten.** Mikrofon antippen und sprechen, ■ beendet und lässt dich erst anhören, ↑ schickt ab, ✕ verwirft.
-Auf dem Handy geht auch: Mikrofon gedrückt halten und loslassen. Beim Abspielen springst du mit einem Tipp auf die Welle,
-die Geschwindigkeit wechselt zwischen 1×, 1,5× und 2×.
+Oder du hältst das Mikrofon gedrückt: Loslassen beendet, nach links ziehen verwirft. ⏸ pausiert die Aufnahme, ● nimmt weiter auf.
+Beim Abspielen springst du mit einem Tipp auf die Welle, die Geschwindigkeit wechselt zwischen 1×, 1,5× und 2×.
+Die Nachricht läuft weiter, wenn du das Gespräch verlässt. Eine kleine Leiste hält sie überall an, ein Tipp auf den Namen führt zurück.
+Danach folgt die nächste, die du von dieser Person noch nicht gehört hast. Hältst du das Handy ans Ohr, läuft sie leise über den Hörer
+weiter. Nimmst du es weg, hält sie an.
+
+**Einmal anhören.** Wähle vor dem Senden ①. Die andere Person kann die Nachricht genau einmal anhören, danach ist sie weg. Ungehört
+verfällt sie nach 14 Tagen. Auch du kannst sie nach dem Senden nicht mehr abspielen. Hat jemand noch ein älteres LiChat, steht dort nur ein Hinweis.
+Niemand kann verhindern, dass jemand den Ton mit einem anderen Gerät aufnimmt.
+
+**Nach dem Anhören löschen (ab Werk aus).** Auf dem Handy in den Einstellungen unter „Sprachnachrichten“, unter Ubuntu im Menü ⋮:
+„2 Minuten nach dem Anhören löschen“. Das gilt nur auf diesem Gerät
+und nur für empfangene Nachrichten, die du ganz angehört hast. „Behalten“ unter der Nachricht hebt sie auf.
+
+**Videonachricht.** „+“, dann „Videonachricht“: ein rundes Video von dir, höchstens 60 Sekunden. Du siehst es vor dem Senden an.
+Kamera und Mikrofon sind aus, sobald du sie schließt, und das Mikrofon läuft nur während der Aufnahme.
 
 ## Status für 24 Stunden
 

@@ -28,6 +28,7 @@ Stickers (32c97057) go as they are – WebP, PNG/APNG, TGS, WebM – only withou
                      here, on my other devices ({"t": "einmal_geoeffnet", "mid"} into the chat) and on the server
                      (POST /v1/anhaenge/<id>/gesehen); unopened it lapses after 14 days. {"t": "bildschirmfoto", "mid"}
                      puts a fixed line into the chat when the phone saw a screenshot while it was open.
+                     Voice messages to be heard once and round videos (ba78f4f4): sprache.py.
     "geheim": true   secret picture (f9e3f055): pixelated everywhere (made here, from the picture), a tap shows it sharp.
 
 Delivery state (card db70d358, Olaf's scheme with Jaques): every message carries a „mid“. Devices that received it
@@ -101,7 +102,6 @@ TEXT_EFFECTS = {"gross", "klein", "schuetteln", "nicken", "zittern"}
 # Flags a message carries end to end (card 49bec05f): weitergeleitet (f043), schutz = the sender asks not to forward
 # or share it (f044 – a courtesy between LiChat apps, not a lock: a screenshot still works), lautlos (f021).
 FLAGS = ("lautlos", "weitergeleitet", "schutz", "ton", "funk", "licht", "mesh")
-WAVE_MAX = 100             # bars in a voice message's wave at most (1a682a79)
 PHOTO_PX = 2048
 PHOTO_HIGH_PX = 4096       # „Fotos in hoher Qualität senden“, as on Android (8abf9eea)
 DRAFT_MAGIC = b"LICHATE1"     # photos waiting in the input, sealed like the rest
@@ -529,7 +529,7 @@ from .geraeteliste import LEFT_OUT, DeviceLists  # noqa: E402 – needs what sta
 from .adressen import ELSEWHERE, Addresses, OlderLiChat  # noqa: E402
 from .fern import NOT_READY, OLD_CODE, Elsewhere, far  # noqa: E402
 from .anfragen import Requests  # noqa: E402
-from . import umfrage  # noqa: E402
+from . import sprache, umfrage  # noqa: E402
 from .fedi import HERE as FEDI_HERE, OWN as FEDI_OWN, Fediverse, is_fedi_id, only_lichat  # noqa: E402
 from .status import OWN as STATUS_OWN, SHARED as STATUS_SHARED, STAYS_HERE as STATUS_HERE, Status  # noqa: E402
 
@@ -1794,6 +1794,56 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                     m["angehoert"] = True
                     self.save()
 
+    # Voice messages that go two minutes after they were heard to the end (f096): only here, off at first, never my own.
+
+    @property
+    def voice_expires(self):
+        return self.profiles.get("sprache_verfaellt") is True
+
+    def set_voice_expires(self, on):
+        with self.lock:
+            self.profiles["sprache_verfaellt"] = bool(on)
+            if not on:
+                for chat in self.chats.values():
+                    for m in chat["messages"]:
+                        m.pop("verfaellt_um", None)
+            self.save()
+
+    def heard_out(self, cid, mid, now=None):
+        """Heard to the end: from now on two minutes. Heard again: from then."""
+        with self.lock:
+            message = self.find_message(cid, mid) if self.voice_expires and cid in self.chats else None
+            if message is not None and sprache.expires(message, self.username):
+                message["verfaellt_um"] = int(time.time() if now is None else now) + sprache.EXPIRE_S
+                self.save()
+                return True
+        return False
+
+    def keep_voice(self, cid, mid):
+        with self.lock:
+            message = self.find_message(cid, mid)
+            message["behalten"] = True
+            message.pop("verfaellt_um", None)
+            self.save()
+
+    def voices_over(self, now=None, playing=None):
+        """What is due goes for good, not to „Zuletzt gelöscht“ – except the one just [playing]. → the conversations it went from."""
+        now, gone = time.time() if now is None else now, set()
+        if not self.voice_expires:
+            return gone
+        with self.lock:
+            for cid, chat in self.chats.items():
+                due = [m for m in chat["messages"] if m.get("verfaellt_um") and m["verfaellt_um"] <= now and sprache.expires(m, self.username)
+                       and m.get("mid") != playing]
+                for m in due:
+                    self._forget_sealed(m["anhang"]["id"])
+                if due:
+                    chat["messages"] = [m for m in chat["messages"] if m not in due]
+                    gone.add(cid)
+            if gone:
+                self.save()
+        return gone
+
     def chat_with(self, user):
         """The conversation with just this person: the one there is, else a new one (a code scanned → straight into it)."""
         for cid, chat in self.visible_chats().items():
@@ -2137,7 +2187,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             return self.send_attachment(to_cid, data, info.get("name") or "Datei", info.get("mime") or "application/octet-stream",
                                         kind, duration=info.get("dauer"), caption=message.get("text", ""), changed=changed,
                                         secret=kind == "bild" and bool(info.get("geheim")),         # pixelated there too
-                                        wave=info.get("welle"), forwarded=True,
+                                        wave=info.get("welle"), forwarded=True, round_=bool(info.get("rund")),
+                                        preview=unb64(info["vorschau"]) if info.get("rund") and info.get("vorschau") else None,
                                         pack=info.get("paket") if kind == "sticker" else None,
                                         effect=info.get("effekt") if kind == "sticker" else None)
         if message.get("umfrage"):
@@ -2291,12 +2342,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             message["status"] = "wartet"
         if (message.get("anhang") or {}).get("id", "").startswith(OUTBOX):
             return self._upload(cid, message, changed)
-        payload = {"t": "anhang", "at": message["at"], "mid": mid, **message["anhang"]} if message.get("anhang") \
-            else {"t": "text", "text": message["text"], "at": message["at"], "mid": mid}
-        if message.get("anhang") and message.get("text"):
-            payload["text"] = message["text"]
-        if message.get("anhang") and message.get("album"):
-            payload["album"] = message["album"]
+        payload = sprache.packed(message) if message.get("anhang") else {"t": "text", "text": message["text"], "at": message["at"], "mid": mid}
         payload.update({flag: True for flag in FLAGS if message.get(flag)})
         if message.get("umfrage"):
             payload["umfrage"] = message["umfrage"]
@@ -3024,9 +3070,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             return target.read_bytes()
 
     def send_attachment(self, cid, data, name, mime, kind, duration=None, preview=None, once=False, secret=False, changed=None,
-                        caption="", album=None, defer=False, wave=None, forwarded=False, pack=None, effect=None, high=False):
+                        caption="", album=None, defer=False, wave=None, forwarded=False, pack=None, effect=None, high=False, round_=False):
         """Encrypts [data] with its own key, uploads the encrypted bytes, then announces it end-to-end in the chat.
-        [once]: a one-time picture (fe9f2029), [secret]: pixelated until tapped (f9e3f055) – both only for photos."""
+        [once]: a one-time picture (fe9f2029) or voice message (f095), [secret]: a photo pixelated until tapped (f9e3f055), [round_]: a round
+        video message (f097)."""
         if kind not in KINDS:
             raise LiChatError("unbekannte Art von Anhang")
         if self.chats[cid].get("removed"):
@@ -3060,8 +3107,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             mime, name = ("video/mp4", name.rsplit(".", 1)[0] + ".mp4") if kind == "video" else ("audio/mp4", name.rsplit(".", 1)[0] + ".m4a")
         if len(data) > ATTACHMENT_MAX:
             raise LiChatError("Anhang zu groß (höchstens 100 MB)")
-        if (once or secret) and kind != "bild":
-            raise LiChatError("Einmal-Ansicht und Verpixeln gibt es nur für Fotos")
+        if once and kind not in ("bild", "sprache") or secret and kind != "bild":
+            raise LiChatError("Das geht mit dieser Art Anhang nicht")
+        if once and kind == "sprache":
+            caption = ""            # the sentence for an older LiChat has that place
         if once:
             preview = None          # nothing of the picture stays in the chat
         key, nonce = os.urandom(32), os.urandom(12)
@@ -3073,8 +3122,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                 "name": str(name)[:200], "mime": str(mime)[:100], "groesse": len(data), "art": kind}
         if duration is not None:
             info["dauer"] = round(float(duration), 1)
+        if round_ and kind == "video":
+            info["rund"] = True
         if kind == "sprache" and wave:
-            info["welle"] = [max(0, min(31, int(v))) for v in list(wave)[:WAVE_MAX]]     # measured while recording (1a682a79)
+            info["welle"] = [max(0, min(31, int(v))) for v in list(wave)[:sprache.WAVE_MAX]]     # measured while recording (1a682a79)
         if preview:
             info["vorschau"] = b64(preview)
         if once:
@@ -3208,12 +3259,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                 self._cancelling.discard(mid)
                 if changed:
                     changed()
-        payload = {"t": "anhang", "at": message["at"], "mid": mid, **message["anhang"]}
+        payload = sprache.packed(message)
         payload.update({flag: True for flag in FLAGS if message.get(flag)})
-        if message.get("text"):
-            payload["text"] = message["text"]
-        if message.get("album"):
-            payload["album"] = message["album"]
         return self._deliver(cid, message, payload)
 
     def _keep_sealed(self, attachment, sealed):
@@ -3236,7 +3283,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
         (self.folder / "anhaenge" / attachment).unlink(missing_ok=True)
 
     def once_state(self, message, now=None):
-        """A one-time picture: "eigen" (I sent it), "neu", "geoeffnet" or "abgelaufen" (14 days unopened); else None."""
+        """A one-time picture or voice message: "eigen" (I sent it), "neu", "geoeffnet" or "abgelaufen" (14 days unopened); else None."""
         info = message.get("anhang") or {}
         if not info.get("einmal"):
             return None
@@ -3251,9 +3298,15 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
     def open_once(self, cid, mid):
         """The one-time picture's bytes – only in memory, once: afterwards it is marked opened here, my other devices drop
         it, the sender sees „Geöffnet“ and the server deletes it when every other person has opened it."""
+        data = self.fetch_once(cid, mid)
+        self.once_opened(cid, mid)
+        return data
+
+    def fetch_once(self, cid, mid):
+        """The bytes, not opened yet: a voice message counts as opened when it starts to play (once_opened)."""
         message = next((m for m in self.chats[cid]["messages"] if m.get("mid") == mid), None)
         if message is None or self.once_state(message) != "neu":
-            raise LiChatError("Dieses Einmal-Bild lässt sich nicht mehr öffnen")
+            raise LiChatError("Das lässt sich nicht mehr öffnen")
         info = message["anhang"]
         try:
             sealed = self.server.raw("GET", self._kept_at(info))
@@ -3263,19 +3316,30 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             with self.lock:
                 message["geoeffnet"] = int(time.time())
                 self.save()
-            raise LiChatError("Dieses Einmal-Bild ist nicht mehr da")
+            raise LiChatError("Das ist nicht mehr da")
         if hashlib.sha256(sealed).hexdigest() != info["sha256"]:
             raise LiChatError("Anhang beschädigt oder verändert")
-        data = AESGCM(unb64(info["schluessel"])).decrypt(sealed[:12], sealed[12:], ATTACHMENT_MAGIC)
+        return AESGCM(unb64(info["schluessel"])).decrypt(sealed[:12], sealed[12:], ATTACHMENT_MAGIC)
+
+    def mark_opened(self, cid, mid):
+        """Here at once, before the first sound. → may it be opened? Not a second time, and not if another device was quicker."""
         with self.lock:
+            message = self.find_message(cid, mid) if cid in self.chats else None
+            if message is None or self.once_state(message) != "neu":
+                return False
             message["geoeffnet"] = int(time.time())
             self.save()
+        return True
+
+    def once_opened(self, cid, mid):
+        """Opened: said to the server, my other devices and the sender."""
+        self.mark_opened(cid, mid)
+        info = self.find_message(cid, mid)["anhang"]
         try:
             self.server.call("POST", self._kept_at(info, "/gesehen"), {})
         except LiChatError:
             pass                    # it lapses after 14 days anyway
         self._group_message(cid, {"t": "einmal_geoeffnet", "mid": mid})
-        return data
 
     def report_screenshot(self, cid, mid):
         """The phone saw a screenshot while a one-time picture was open: a fixed line for everyone in the chat."""
@@ -3316,8 +3380,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
             from .formatting import preview_text
             return preview_text(message.get("text", ""))
         if info.get("einmal"):
-            return "Foto · Einmal-Ansicht"
-        label = {"bild": "Foto", "video": "Video", "sprache": "Sprachnachricht", "sticker": "Sticker"}.get(info.get("art"), "Datei: " + info.get("name", ""))
+            return "Sprachnachricht · Einmal anhören" if info.get("art") == "sprache" else "Foto · Einmal-Ansicht"
+        label = {"bild": "Foto", "video": "Videonachricht" if info.get("rund") else "Video", "sprache": "Sprachnachricht", "sticker": "Sticker"}.get(info.get("art"), "Datei: " + info.get("name", ""))
         from .formatting import preview_text
         caption = preview_text((message.get("text") or "").strip())
         return f"{label}: {caption}" if caption else label        # with its caption (2fcc3eef)
@@ -3949,17 +4013,21 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse):
                     if m.get("from") == self.username and m.get("mid") in mids:
                         m.setdefault(kind, {})[sender] = at
             return [{"chat": cid, "receipt": kind}]
+        once = sprache.once(data.get("einmal_ton")) if data.get("t") == "text" else None
+        if once:            # to be heard once: from here on an attachment like the one-time picture
+            data = {**{k: v for k, v in data.items() if k not in ("text", "einmal_ton", "album")}, **once, "t": "anhang"}
         if data.get("t") == "anhang":
             info = {k: data.get(k) for k in ("id", "schluessel", "sha256", "name", "mime", "groesse", "art", "dauer", "vorschau") if data.get(k) is not None}
-            wave = data.get("welle")
-            # a voice message's real wave (1a682a79): only as it should be – at most WAVE_MAX numbers 0…31
-            if info.get("art") == "sprache" and isinstance(wave, list) and 1 <= len(wave) <= WAVE_MAX \
-                    and all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 31 for v in wave):
-                info["welle"] = wave
+            if info.get("art") == "sprache" and sprache.wave(data.get("welle")):
+                info["welle"] = data["welle"]           # a voice message's real wave (1a682a79)
+            if sprache.is_round(data):
+                info["rund"] = True
             tidy_attachment(info)
             for flag in ("einmal", "geheim"):
                 if data.get(flag) is True and info.get("art") == "bild":
                     info[flag] = True
+            if once:
+                info["einmal"] = True
             if info.get("einmal"):
                 info.pop("vorschau", None)
             if info.get("art") == "sticker" and data.get("effekt"):

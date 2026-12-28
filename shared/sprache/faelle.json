@@ -1,0 +1,1576 @@
+{
+ "hinweis": "Sprach- und Videonachrichten (ba78f4f4), beide Apps lesen diese Datei. pakete: was ankommt und was daraus wird; anhang null heißt gewöhnlicher Text, Felder, die nicht dastehen, gibt es nicht. senden: die Felder, die für den Anhang hinausgehen (ohne t, mid, at). verfallen: Zeiten in Sekunden; behalten, noch_einmal_gehoert und danach_aus passieren nach dem ersten Hören. Beim Einschalten verfällt nichts, was vorher gehört wurde.",
+ "satz": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+ "pakete": [
+  {
+   "name": "gültig",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ],
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "ohne Welle",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "unbrauchbare Welle (kein Feld): ohne Welle",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": {}
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "unbrauchbare Welle (Zahl zu groß): ohne Welle",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      32
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "unbrauchbare Welle (zu viele): ohne Welle",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "unbrauchbare Welle (leer): ohne Welle",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": []
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "unbrauchbare Welle (Wahrheitswert): ohne Welle",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      true
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "unbrauchbare Welle (Text): ohne Welle",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": "abc"
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "Zeichen im Namen: Schrägstrich",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "a/b.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "a_b.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ],
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "unbekanntes Feld wird nicht übernommen",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ],
+     "vorschau": "AAAA",
+     "neu": 1
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ],
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "Länge 0 ist erlaubt",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 0,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 0,
+     "welle": [
+      1,
+      15,
+      31
+     ],
+     "art": "sprache",
+     "einmal": true
+    }
+   }
+  },
+  {
+   "name": "ungültig: id fehlt",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: schluessel fehlt",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: sha256 fehlt",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: name fehlt",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: mime fehlt",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: groesse fehlt",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: dauer fehlt",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: id zu kurz",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "ab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: id groß geschrieben",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "ABABABABABABABABABABABABABABABAB",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Schlüssel zu kurz",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAAA",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Schlüssel kein Base64",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "********************************************",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: sha256 keine Hexzahl",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: kein Ton",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "video/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Größe 0",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 0,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Größe über 100 MB",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 104857601,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Größe als Text",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": "4000",
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Größe als Wahrheitswert",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": true,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Größe mit Komma",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000.5,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Länge negativ",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": -1,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Länge als Text",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": "3",
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Länge als Wahrheitswert",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": true,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: Länge zu groß",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 10000000,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: einmal_ton ist eine Liste",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": [
+     {
+      "id": "abababababababababababababababab",
+      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "name": "Sprachnachricht.m4a",
+      "mime": "audio/mp4",
+      "groesse": 4000,
+      "dauer": 3.5,
+      "welle": [
+       1,
+       15,
+       31
+      ]
+     }
+    ]
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "ungültig: einmal_ton ist null",
+   "paket": {
+    "t": "text",
+    "mid": "abababababababab",
+    "at": 1000,
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": null
+   },
+   "nachricht": {
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "anhang": null
+   }
+  },
+  {
+   "name": "„einmal“ an einer gewöhnlichen Sprachnachricht zählt nicht",
+   "paket": {
+    "t": "anhang",
+    "mid": "abababababababab",
+    "at": 1000,
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Sprachnachricht.m4a",
+    "mime": "audio/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "welle": [
+     1,
+     15,
+     31
+    ],
+    "art": "sprache",
+    "einmal": true
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ],
+     "art": "sprache"
+    }
+   }
+  },
+  {
+   "name": "rundes Video",
+   "paket": {
+    "t": "anhang",
+    "mid": "abababababababab",
+    "at": 1000,
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Video.mp4",
+    "mime": "video/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "art": "video",
+    "rund": true
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Video.mp4",
+     "mime": "video/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "video",
+     "rund": true
+    }
+   }
+  },
+  {
+   "name": "gewöhnliches Video",
+   "paket": {
+    "t": "anhang",
+    "mid": "abababababababab",
+    "at": 1000,
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Video.mp4",
+    "mime": "video/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "art": "video"
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Video.mp4",
+     "mime": "video/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "video"
+    }
+   }
+  },
+  {
+   "name": "„rund“ ist false: gewöhnliches Video",
+   "paket": {
+    "t": "anhang",
+    "mid": "abababababababab",
+    "at": 1000,
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Video.mp4",
+    "mime": "video/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "art": "video",
+    "rund": false
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Video.mp4",
+     "mime": "video/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "video"
+    }
+   }
+  },
+  {
+   "name": "„rund“ ist 1: gewöhnliches Video",
+   "paket": {
+    "t": "anhang",
+    "mid": "abababababababab",
+    "at": 1000,
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Video.mp4",
+    "mime": "video/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "art": "video",
+    "rund": 1
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Video.mp4",
+     "mime": "video/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "video"
+    }
+   }
+  },
+  {
+   "name": "„rund“ ist ein Text: gewöhnliches Video",
+   "paket": {
+    "t": "anhang",
+    "mid": "abababababababab",
+    "at": 1000,
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Video.mp4",
+    "mime": "video/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "art": "video",
+    "rund": "true"
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Video.mp4",
+     "mime": "video/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "video"
+    }
+   }
+  },
+  {
+   "name": "„rund“ ist null: gewöhnliches Video",
+   "paket": {
+    "t": "anhang",
+    "mid": "abababababababab",
+    "at": 1000,
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Video.mp4",
+    "mime": "video/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "art": "video",
+    "rund": null
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Video.mp4",
+     "mime": "video/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "video"
+    }
+   }
+  },
+  {
+   "name": "„rund“ an einem Foto zählt nicht",
+   "paket": {
+    "t": "anhang",
+    "mid": "abababababababab",
+    "at": 1000,
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Foto.jpg",
+    "mime": "image/jpeg",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "art": "bild",
+    "rund": true
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Foto.jpg",
+     "mime": "image/jpeg",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "art": "bild"
+    }
+   }
+  },
+  {
+   "name": "„rund“ an einer Sprachnachricht zählt nicht",
+   "paket": {
+    "t": "anhang",
+    "mid": "abababababababab",
+    "at": 1000,
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Sprachnachricht.m4a",
+    "mime": "audio/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "welle": [
+     1,
+     15,
+     31
+    ],
+    "art": "sprache",
+    "rund": true
+   },
+   "nachricht": {
+    "text": "",
+    "anhang": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ],
+     "art": "sprache"
+    }
+   }
+  }
+ ],
+ "senden": [
+  {
+   "name": "einmal anhören",
+   "anhang": {
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Sprachnachricht.m4a",
+    "mime": "audio/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "welle": [
+     1,
+     15,
+     31
+    ],
+    "art": "sprache",
+    "einmal": true
+   },
+   "paket": {
+    "t": "text",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "einmal_ton": {
+     "id": "abababababababababababababababab",
+     "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+     "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "name": "Sprachnachricht.m4a",
+     "mime": "audio/mp4",
+     "groesse": 4000,
+     "dauer": 3.5,
+     "welle": [
+      1,
+      15,
+      31
+     ]
+    }
+   }
+  },
+  {
+   "name": "rundes Video",
+   "anhang": {
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Video.mp4",
+    "mime": "video/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "art": "video",
+    "rund": true
+   },
+   "paket": {
+    "t": "anhang",
+    "id": "abababababababababababababababab",
+    "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "name": "Video.mp4",
+    "mime": "video/mp4",
+    "groesse": 4000,
+    "dauer": 3.5,
+    "art": "video",
+    "rund": true
+   }
+  }
+ ],
+ "verfallen": [
+  {
+   "name": "zwei Minuten nach dem Ende",
+   "einstellung": true,
+   "von": "sie",
+   "ende_gehoert": 1000,
+   "jetzt": 1120,
+   "weg": true
+  },
+  {
+   "name": "eine Sekunde vorher",
+   "einstellung": true,
+   "von": "sie",
+   "ende_gehoert": 1000,
+   "jetzt": 1119,
+   "weg": false
+  },
+  {
+   "name": "Einstellung aus",
+   "einstellung": false,
+   "von": "sie",
+   "ende_gehoert": 1000,
+   "jetzt": 1120,
+   "weg": false
+  },
+  {
+   "name": "eigene Nachricht",
+   "einstellung": true,
+   "von": "ich",
+   "ende_gehoert": 1000,
+   "jetzt": 1120,
+   "weg": false
+  },
+  {
+   "name": "behalten",
+   "einstellung": true,
+   "von": "sie",
+   "ende_gehoert": 1000,
+   "jetzt": 1120,
+   "behalten": true,
+   "weg": false
+  },
+  {
+   "name": "nicht zu Ende gehört",
+   "einstellung": true,
+   "von": "sie",
+   "ende_gehoert": null,
+   "jetzt": 1120,
+   "weg": false
+  },
+  {
+   "name": "noch einmal gehört: ab dann",
+   "einstellung": true,
+   "von": "sie",
+   "ende_gehoert": 1000,
+   "jetzt": 1120,
+   "noch_einmal_gehoert": 1100,
+   "weg": false
+  },
+  {
+   "name": "noch einmal gehört, zwei Minuten danach",
+   "einstellung": true,
+   "von": "sie",
+   "ende_gehoert": 1000,
+   "jetzt": 1220,
+   "noch_einmal_gehoert": 1100,
+   "weg": true
+  },
+  {
+   "name": "Einstellung nach dem Hören ausgeschaltet",
+   "einstellung": true,
+   "von": "sie",
+   "ende_gehoert": 1000,
+   "jetzt": 1120,
+   "danach_aus": true,
+   "weg": false
+  }
+ ]
+}

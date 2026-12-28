@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -669,6 +670,12 @@ httpd.serve_forever()
         ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, io.github.veritasx1.lichat.ui.AttachmentActions(plus = {}, micStart = {}))
     }
 
+    /** Michelle 28.12.: the phone's sound service did not answer. */
+    @Test
+    fun recordingWaitsForTheMicrophone() = shot("2c-aufnahme-wartet") {
+        ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, io.github.veritasx1.lichat.ui.AttachmentActions(plus = {}, micStart = {}, recording = 0, recordWaits = true))
+    }
+
     @Test
     fun recordingVoice() = shot("2c-aufnahme") {
         ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, io.github.veritasx1.lichat.ui.AttachmentActions(plus = {}, micStart = {}, recording = 4))
@@ -698,13 +705,118 @@ httpd.serve_forever()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Sprachnachricht senden")).performClick()
         compose.waitForIdle()
         assertEquals(1, sent)
-        mic.performTouchInput { down(center); advanceEventTime(100); up() }       // a tap: it records on
+        // Drawn to the left it is thrown away, back again it is not.
+        val again = compose.onNode(androidx.compose.ui.test.hasContentDescription("Sprachnachricht aufnehmen"))
+        again.performTouchInput { down(center); advanceEventTime(800) }; compose.mainClock.advanceTimeBy(800); compose.waitForIdle()
+        compose.onNodeWithText("‹ Nach links zum Verwerfen").assertExists()
+        if (out != null) captureScreenRoboImage("$out/2c-aufnahme-gehalten.png")
+        compose.onRoot().performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(-120.dp.toPx(), 0f)) }; compose.waitForIdle()
+        compose.onNodeWithText("Loslassen zum Verwerfen").assertExists()
+        if (out != null) captureScreenRoboImage("$out/2c-aufnahme-weg.png")
+        compose.onRoot().performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(100.dp.toPx(), 0f)) }; compose.waitForIdle()
+        compose.onNodeWithText("‹ Nach links zum Verwerfen").assertExists()
+        compose.onRoot().performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(-100.dp.toPx(), 0f)); up() }; compose.waitForIdle()
+        assertEquals("not sent, not kept", listOf<Any?>(1, null, null), listOf(sent, recording, kept))
+        // Android takes the finger away in the middle of it (a gesture of its own): kept, not thrown away and not running on.
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Sprachnachricht aufnehmen")).performTouchInput { down(center); advanceEventTime(800) }; compose.mainClock.advanceTimeBy(800); compose.waitForIdle()
+        compose.onRoot().performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(-120.dp.toPx(), 0f)); cancel() }; compose.waitForIdle()
+        assertEquals("kept", listOf<Any?>(1, null, 3.4 to false), listOf(sent, recording, kept))
+        kept = null; compose.waitForIdle()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Sprachnachricht aufnehmen")).performTouchInput { down(center); advanceEventTime(100); up() }       // a tap: it records on
         compose.waitForIdle()
         assertEquals(3, recording)
         assertEquals(null, kept)
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Aufnahme beenden und anhören")).performClick()
         compose.waitForIdle()
         assertEquals(3.4 to false, kept)
+    }
+
+    /** ba78f4f4: resting while recording, ① to be heard once, the bar while something plays, one that is about to go – also with large letters. */
+    @Test
+    fun recordingRestsAndOnce() = recordingRow("2c-aufnahme-pause", 1f)
+
+    @Test
+    fun recordingRowWithLargeLetters() = recordingRow("2c-aufnahme-gross", 1.6f)
+
+    private fun recordingRow(name: String, letters: Float) {
+        var rests by androidx.compose.runtime.mutableStateOf(false)
+        var once by androidx.compose.runtime.mutableStateOf(false)
+        var kept = false; var there = false; var closed = false
+        val at = System.currentTimeMillis() / 1000
+        val list = erika.chat(cid).getJSONArray("messages")
+        fun voice(from: String, mid: String, state: String?) = org.json.JSONObject().put("from", from).put("text", "").put("at", at).put("mid", mid)
+            .put("anhang", org.json.JSONObject().put("id", mid.repeat(2)).put("art", "sprache").put("dauer", 7.0).apply { if (state != null) put("einmal", true) }).apply { if (state == "geoeffnet") put("geoeffnet", at) }
+        list.put(voice("bernd", "a".repeat(16), "neu")); list.put(voice("bernd", "b".repeat(16), "geoeffnet")); list.put(voice("erika", "c".repeat(16), "neu"))
+        list.put(voice("bernd", "d".repeat(16), null).put("angehoert", true).put("verfaellt_um", at + 100))
+        shot(name) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, letters)) {
+                ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, io.github.veritasx1.lichat.ui.AttachmentActions(plus = {}, micStart = {}, recording = 754,
+                    recordRests = rests, micPause = { rests = !rests }, recordOnce = once, onRecordOnce = { once = !once }, keepVoice = { kept = it == "d".repeat(16) }, playing = "x"))
+                io.github.veritasx1.lichat.ui.VoiceBar("Bernd Mustermann", false, 1.5f, { 1000 to 63_000 }, onToggle = {}, onThere = { there = true }, onSpeed = {}, onClose = { closed = true })
+            }
+        }
+        fun tap(what: String) { compose.onNode(androidx.compose.ui.test.hasContentDescription(what)).performClick(); compose.waitForIdle() }
+        assertEquals(2, compose.onAllNodesWithText("Einmal anhören", substring = true).fetchSemanticsNodes().size); compose.onNodeWithText("Angehört").assertExists()
+        // large enough to hit, every one of them (Michelle 28.12.: 27 dp on the phone)
+        for (what in listOf("Aufnahme verwerfen", "Einmal anhören, danach ist sie weg", "Aufnahme pausieren", "Aufnahme beenden und anhören", "Sprachnachricht senden"))
+            compose.onNode(androidx.compose.ui.test.hasContentDescription(what)).fetchSemanticsNode().let { n -> with(n.layoutInfo.density) {
+                assertTrue("$what: ${n.boundsInRoot.width.toDp()} × ${n.boundsInRoot.height.toDp()}", n.boundsInRoot.width.toDp().value > 43.5f && n.boundsInRoot.height.toDp().value > 43.5f) } }
+        tap("Aufnahme pausieren"); assertTrue(rests)
+        tap("Einmal anhören, danach ist sie weg"); assertTrue(once)
+        if (out != null) captureScreenRoboImage("$out/$name-ruht.png")
+        tap("Weiter aufnehmen"); org.junit.Assert.assertFalse(rests)
+        compose.onNodeWithText("Wird gleich gelöscht · Behalten").performClick(); assertTrue(kept)
+        tap("Zum Gespräch, Bernd Mustermann"); assertTrue(there)
+        tap("Wiedergabe beenden"); assertTrue(closed)
+    }
+
+    /** f097: the round video message – every step of making one, and in the conversation, playing and at rest. */
+    @Test
+    fun roundVideo() {
+        var stage by androidx.compose.runtime.mutableStateOf(io.github.veritasx1.lichat.ui.RoundStage.READY)
+        var letters by androidx.compose.runtime.mutableStateOf(1f)
+        val done = mutableListOf<String>()
+        val shows: @androidx.compose.runtime.Composable () -> Unit = { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF4FA36B))) }
+        shot("2p-rund") {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, letters)) {
+                io.github.veritasx1.lichat.ui.RoundCard(stage, 23.4, null, true, false, { done += "auf" }, { done += "stop" }, { done += "andere" }, { done += "ansehen" }, { done += "neu" }, { done += "senden" }, { done += "zu" }, shows)
+            }
+        }
+        fun tap(what: String) { compose.onNode(androidx.compose.ui.test.hasContentDescription(what)).performClick(); compose.waitForIdle() }
+        fun go(next: io.github.veritasx1.lichat.ui.RoundStage, name: String) { stage = next; compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/2p-rund-$name.png") }
+        tap("Andere Kamera"); tap("Aufnehmen")
+        go(io.github.veritasx1.lichat.ui.RoundStage.RECORDING, "nimmt-auf"); compose.onNodeWithText("0:23").assertExists(); tap("Aufnahme beenden")
+        go(io.github.veritasx1.lichat.ui.RoundStage.WORKING, "moment")
+        letters = 1.6f
+        go(io.github.veritasx1.lichat.ui.RoundStage.REVIEW, "ansehen"); tap("Ansehen"); tap("Videonachricht senden"); compose.onNodeWithText("Neu aufnehmen").performClick()
+        go(io.github.veritasx1.lichat.ui.RoundStage.FAILED, "fehler"); tap("Schließen")
+        assertEquals(listOf("andere", "auf", "stop", "ansehen", "senden", "neu", "zu"), done)
+    }
+
+    /** Michelle 28.12.: over the list the bar hid „Nachrichten“. */
+    @Test
+    fun voiceBarOverTheList() {
+        shot("2p-leiste-liste") { ChatList(erika, 0, emptyMap(), null, true, {}, {}, {}, {}); io.github.veritasx1.lichat.ui.VoiceBar("Bernd Mustermann", true, 1f, { 1000 to 63_000 }, below = true, onToggle = {}, onThere = {}, onSpeed = {}, onClose = {}) }
+        val bar = compose.onNode(androidx.compose.ui.test.hasContentDescription("Weiter anhören")).fetchSemanticsNode().boundsInRoot
+        assertTrue(bar.top > compose.onNodeWithText("Suchen").fetchSemanticsNode().boundsInRoot.bottom)
+    }
+
+    @Test
+    fun roundVideoInTheConversation() {
+        val picture = android.graphics.Bitmap.createBitmap(480, 480, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF4FA36B.toInt()) }
+        val raw = java.io.ByteArrayOutputStream().also { picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        val at = System.currentTimeMillis() / 1000
+        val list = erika.chat(cid).getJSONArray("messages")
+        for ((n, from) in listOf("bernd", "erika", "bernd").withIndex()) list.put(org.json.JSONObject().put("from", from).put("text", "").put("at", at).put("mid", "$n".repeat(16)).put("anhang",
+            org.json.JSONObject().put("id", "$n".repeat(32)).put("art", "video").put("rund", true).put("dauer", 12.4).apply { if (n < 2) put("vorschau", java.util.Base64.getEncoder().encodeToString(raw)) }))
+        var opened = 0
+        shot("2p-rund-gespraech") { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, io.github.veritasx1.lichat.ui.AttachmentActions(plus = {}, open = { opened++ }, playing = "1".repeat(32), paused = true, progress = { 4000 to 12_000 })) } }
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Videonachricht, 12 Sekunden, angehalten")).performClick()
+        assertEquals(1, opened); compose.onNodeWithText("0:08").assertExists()
+        fun scales(shape: Float) = FloatArray(9).also { io.github.veritasx1.lichat.ui.filling(shape, 200f, 200f).getValues(it) }.let { it[0] to it[4] }
+        assertEquals(1f to 1f, scales(1f)); assertEquals("wide: its middle", 2f to 1f, scales(2f)); assertEquals("tall", 1f to 2f, scales(0.5f))
     }
 
     /** f0-07, like Messages: a swipe to the left shows every message's time while held; to the right on a bubble answers. */

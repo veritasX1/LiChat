@@ -17,6 +17,7 @@ import io.github.veritasx1.lichat.core.UNREADABLE
 import io.github.veritasx1.lichat.core.RESEND_S
 import io.github.veritasx1.lichat.core.TYPING_EVERY_MS
 import io.github.veritasx1.lichat.core.Ton
+import io.github.veritasx1.lichat.core.Sprache
 import org.junit.After
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -108,6 +109,85 @@ httpd.serve_forever()
         assertEquals(8, erika.safetyCode(cid).split(" ").size)
         // Nothing readable on disk.
         for (name in listOf("state.bin", "chats.bin", "profile.bin")) assertFalse(String(File(erika.folder, name).readBytes(), Charsets.ISO_8859_1).contains("Hallo"))
+    }
+
+    // ------------------------------------------------------------------------------ voice and round video messages (ba78f4f4)
+
+    private val voiceCases by lazy { JSONObject(File(repo, "shared/sprache/faelle.json").readText()) }
+    private fun cases(name: String) = voiceCases.getJSONArray(name).let { l -> (0 until l.length()).map { l.getJSONObject(it) } }
+    /** Compared without the order of the keys. */
+    private fun plain(value: Any?): String = when (value) {
+        is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",", "{", "}") { it + ":" + plain(value.get(it)) }
+        is org.json.JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { plain(value.get(it)) }
+        else -> value.toString()
+    }
+    private fun last(a: Account, cid: String) = a.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }
+
+    @Test
+    fun voiceCasesSharedWithUbuntu() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd")); erika.send(cid, "Hallo"); bernd.fetch()
+        assertEquals(voiceCases.getString("satz"), Sprache.ONCE)
+        assertTrue(cases("pakete").size >= 44)
+        for (case in cases("pakete")) {
+            bernd.chat(cid).put("messages", org.json.JSONArray())
+            bernd.take(uniffi.lichat_core.Incoming.Message(conversation = cid.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), sender = "erika", key = ByteArray(0),
+                payload = case.getJSONObject("paket").toString().toByteArray()), 1000.0)
+            val got = last(bernd, cid); val wanted = case.getJSONObject("nachricht")
+            assertEquals(case.getString("name"), wanted.getString("text"), got.getString("text"))
+            assertEquals(case.getString("name"), wanted.optJSONObject("anhang")?.let { plain(it) }, got.optJSONObject("anhang")?.let { plain(it) })
+        }
+        for (case in cases("senden")) assertEquals(case.getString("name"), plain(case.getJSONObject("paket")), plain(Sprache.packed(case.getJSONObject("anhang"))))
+        for (case in cases("verfallen")) {
+            val mid = "ab".repeat(8); val name = case.getString("name")
+            bernd.voiceExpires = case.getBoolean("einstellung")
+            bernd.chat(cid).put("messages", org.json.JSONArray().put(JSONObject().put("from", if (case.getString("von") == "ich") "bernd" else "erika").put("text", "").put("at", 900).put("mid", mid)
+                .put("anhang", JSONObject().put("id", "ab".repeat(16)).put("art", "sprache"))))
+            for (at in listOf("ende_gehoert", "noch_einmal_gehoert")) if (case.has(at) && !case.isNull(at)) bernd.heardOut(cid, mid, case.getLong(at))
+            if (case.optBoolean("behalten")) bernd.keepVoice(cid, mid)
+            if (case.optBoolean("danach_aus")) bernd.voiceExpires = false
+            val again = Account(bernd.folder, KeyVault.Plain.load(bernd.folder)!!)            // and it lasts over a restart
+            if (case.getBoolean("weg")) assertEquals(name, emptySet<String>(), again.voicesOver(case.getLong("jetzt"), playing = mid))
+            again.voicesOver(case.getLong("jetzt"))
+            assertEquals(name, case.getBoolean("weg"), again.chat(cid).getJSONArray("messages").length() == 0)
+        }
+    }
+
+    /** To be heard once: loading is not hearing, only once, the sender sees it; and it stays that when only the delivery had failed. */
+    @Test
+    fun voiceHeardOnce() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd")); bernd.fetch()
+        val sound = boxed(3000) { it.toByte() }
+        fun say(changed: () -> Unit = {}) = erika.sendAttachment(cid, sound, "Sprachnachricht.m4a", "audio/mp4", "sprache", 3.5, once = true, caption = "weg", wave = listOf(3, 9), changed = changed)
+        say()
+        assertEquals("Sprachnachricht · Einmal anhören", bernd.fetch().single { it.kind == News.Kind.Text }.text)
+        val got = last(bernd, cid); val mid = got.getString("mid")
+        assertEquals("", got.getString("text")); assertFalse(bernd.canForward(got)); assertTrue(bernd.media(cid).voice.isEmpty())
+        assertArrayEquals(sound, bernd.fetchOnce(cid, mid)); assertEquals("neu", bernd.onceState(got))
+        assertTrue(bernd.markOpened(cid, mid)); assertFalse(bernd.markOpened(cid, mid))
+        bernd.onceOpened(cid, mid)
+        assertThrows(LiChatException::class.java) { bernd.fetchOnce(cid, mid) }
+        erika.fetch(); assertTrue(last(erika, cid).getJSONObject("geoeffnet_von").has("bernd"))
+        assertFalse("nothing is kept by the sender", File(erika.folder, "anhaenge").listFiles().orEmpty().any { it.isFile })
+        val token = erika.server.token
+        try { say { if (!last(erika, cid).getJSONObject("anhang").getString("id").startsWith("ausgang")) { if (last(erika, cid).getJSONObject("anhang").getString("id").length == 32) erika.server.token = "falsch" } }
+            throw AssertionError("muss scheitern") } catch (e: LiChatException) { }
+        assertEquals("up already, only not delivered", 32, last(erika, cid).getJSONObject("anhang").getString("id").length)
+        erika.server.token = token
+        assertEquals(1, erika.resendFailed()); bernd.fetch()
+        assertTrue("still once", last(bernd, cid).getJSONObject("anhang").getBoolean("einmal"))
+    }
+
+    @Test
+    fun roundVideoStaysRound() {
+        val erika = person("erika"); val bernd = person("bernd")
+        val cid = erika.start(listOf("bernd")); bernd.fetch()
+        erika.sendAttachment(cid, boxed(500) { 7 }, "Videonachricht.mp4", "video/mp4", "video", 2.0, round = true)
+        assertEquals("Videonachricht", bernd.fetch().single { it.kind == News.Kind.Text }.text)
+        bernd.forward(cid, last(bernd, cid).getString("mid"), cid); erika.fetch()
+        val info = last(erika, cid).getJSONObject("anhang")
+        assertTrue(info.getBoolean("rund")); assertEquals(2.0, info.getDouble("dauer"), 0.0)
     }
 
     @Test

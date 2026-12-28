@@ -314,7 +314,7 @@ def main():
     menu = window.attachment_menu(window.attach_button)
     settle(0.2)
     entries = [c.get_child().get_last_child().get_first_child().get_label() for c in walk(menu.get_child()) if isinstance(c, Gtk.Button)]
-    assert entries[:4] == ["Fotos", "Sticker", "Audio", "Dateien"], entries        # then the ways without a network
+    assert entries[1:5] == ["Fotos", "Sticker", "Audio", "Dateien"], entries        # then the ways without a network
     shot(menu, f"s05-plus-menue{dark}.png")
     menu.popdown()
     settle(0.2)

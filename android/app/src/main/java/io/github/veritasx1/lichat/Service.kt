@@ -42,6 +42,8 @@ object Hub {
     /** The chat on screen right now – no notification for it (Messages does the same). */
     @Volatile var openChat: String? = null
     @Volatile var visible = false
+    /** The voice message playing (its mid): it does not lapse meanwhile (f096). */
+    @Volatile var playing: String? = null
 
     /** LiChat was opened or something is sent: a pause after an error ends now, not after up to a minute. */
     fun lookAgain() { if (!connected.value) account?.standing?.invoke() }
@@ -237,6 +239,7 @@ class LiChatService : Service() {
         while (running) {
             Hub.account?.let { account -> 
                 if (runCatching { account.sendDue() }.getOrDefault(0) > 0) Hub.changed()
+                if (runCatching { account.voicesOver(playing = Hub.playing) }.getOrDefault(emptySet()).isNotEmpty()) Hub.changed()       // f096
                 if (Hub.connected.value && runCatching { account.resendNow() }.getOrDefault(0) > 0) { Hub.sentAgain.value++; Hub.changed() }
             }
             try { Thread.sleep(15_000) } catch (_: InterruptedException) { return }

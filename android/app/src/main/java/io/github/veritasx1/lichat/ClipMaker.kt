@@ -38,6 +38,9 @@ import java.util.concurrent.TimeUnit
 /** A video made ready for a status (7fb41993): at most 30 seconds, 720 lines, nothing about place, device or time. */
 class Clip(val data: ByteArray, val seconds: Double, val cut: Boolean)
 
+/** A round video message (f097) as it is sent, with a small picture of it. */
+class RoundClip(val file: File, val seconds: Double, val still: ByteArray)
+
 /** Width and height, upright and even: the short side at most 720, the long one 1280, never larger than before. */
 internal fun clipSize(width: Int, height: Int): Pair<Int, Int> {
     val scale = minOf(1.0, 720.0 / minOf(width, height), 1280.0 / maxOf(width, height))
@@ -51,6 +54,27 @@ object ClipMaker {
 
     /** What a stopped app may have left behind. */
     fun sweep(context: Context) { folder(context).deleteRecursively() }
+
+    const val ROUND_S = 60
+    const val ROUND_PX = 480
+
+    fun fresh(context: Context) = File(folder(context).apply { mkdirs() }, java.util.UUID.randomUUID().toString() + ".mp4")
+
+    /** What the camera recorded as a round video message: the middle of it, 480 × 480, at most a minute. Not on the main thread. */
+    fun round(context: Context, raw: File): RoundClip {
+        val target = fresh(context)
+        try {
+            for (way in Way.entries) try { export(context, Uri.fromFile(raw), target, ROUND_PX to ROUND_PX, 1_200_000, way, ROUND_S, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP); break }
+                catch (e: ExportException) { if (way == Way.entries.last() || e.errorCode !in NOT_FOR_THIS_DECODER) throw LiChatException("Die Aufnahme lässt sich nicht verarbeiten") }
+            Mp4.withoutMetadata(target)
+            val still = io.github.veritasx1.lichat.core.Pictures.videoPreview(target)
+            val seconds = MediaMetadataRetriever().let { r ->
+                try { r.setDataSource(target.path); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0 } finally { runCatching { r.release() } }
+            } / 1000.0
+            if (seconds <= 0 || still == null) throw LiChatException("Die Aufnahme lässt sich nicht verarbeiten")
+            return RoundClip(target, minOf(seconds, ROUND_S.toDouble()), still)
+        } catch (e: Exception) { target.delete(); throw e }
+    }
 
     /** Not on the main thread. */
     fun prepare(context: Context, uri: Uri): Clip {
@@ -106,7 +130,7 @@ object ClipMaker {
         } catch (_: Exception) { false } finally { reader.release() }
     }
 
-    private fun export(context: Context, uri: Uri, target: File, size: Pair<Int, Int>, bitrate: Int, way: Way) {
+    private fun export(context: Context, uri: Uri, target: File, size: Pair<Int, Int>, bitrate: Int, way: Way, longest: Number = STATUS_CLIP_S, fit: Int = Presentation.LAYOUT_SCALE_TO_FIT) {
         val done = CountDownLatch(1)
         var failed: Exception? = null
         var running: Transformer? = null
@@ -114,9 +138,9 @@ object ClipMaker {
         main.post {
             try {
                 val item = MediaItem.Builder().setUri(uri)
-                    .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs((STATUS_CLIP_S * 1000).toLong()).build()).build()
+                    .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs((longest.toDouble() * 1000).toLong()).build()).build()
                 val effects = listOf<Effect>(FrameDropEffect.createDefaultFrameDropEffect(30f),
-                    Presentation.createForWidthAndHeight(size.first, size.second, Presentation.LAYOUT_SCALE_TO_FIT))
+                    Presentation.createForWidthAndHeight(size.first, size.second, fit))
                 val edited = EditedMediaItem.Builder(item).setEffects(Effects(emptyList(), effects)).build()
                 val whole = Composition.Builder(EditedMediaItemSequence(edited))
                     .setHdrMode(if (way == Way.SOFTWARE_PLAIN) Composition.HDR_MODE_EXPERIMENTAL_FORCE_INTERPRET_HDR_AS_SDR          // a little pale, but there

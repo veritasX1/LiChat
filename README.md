@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.61/LiChat-1.0.61.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.61<br>
-  <sub>SHA-256 6095635eb9d2bddebb55a555e3afddcda633d4a5f1adc1bf99e8183434c14599</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.61"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.61<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.62/LiChat-1.0.62.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.62<br>
+  <sub>SHA-256 ae67f8c66960a9f0f72daf4ccb8d3515b83d1cbb78e8dabeb5549d03e6f8ead0</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.62"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.62<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -39,7 +39,8 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 
 - **Schreiben wie gewohnt:** fett, kursiv, durchgestrichen, Code, Zitate und Listen. Unsichtbare Tinte für Spoiler, Effekte wie Konfetti oder Feuerwerk, lautlos oder später senden.
 - **Fotos wie in iOS Nachrichten:** Alben, Bildansicht mit Zoom und Wischen, Teilen und Sichern. Wahlweise in hoher Qualität bis 4096 Pixel. Ort und Kameradaten werden vor dem Senden entfernt.
-- **Sprachnachrichten** mit Welle, vorher anhören, abspielen in 1×, 1,5× oder 2×.
+- **Sprachnachrichten** mit Welle, vorher anhören, abspielen in 1×, 1,5× oder 2×. Sie laufen weiter, während du woanders liest. Auf Wunsch nur einmal anhörbar.
+- **Videonachrichten:** rund, bis zu 60 Sekunden, am Handy und mit der Webcam unter Ubuntu.
 - **Status für 24 Stunden:** Text, Foto oder kurzer Clip. Du wählst, wer ihn sieht. Danach löscht ihn auch der Server.
 - **Lange drücken:** reagieren, antworten, weiterleiten, anheften, bearbeiten (15 Minuten) und widerrufen (2 Minuten).
 - **Gruppen** mit Namen, Bild und @Erwähnungen.

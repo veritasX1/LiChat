@@ -1172,6 +1172,8 @@ class StickerUI:
         dialog.set_default_response("sticker")
         dialog.set_close_response("abbrechen")
 
+        cid = self.current          # another one may be open by the time of the answer
+
         def answered(_d, answer):
             if answer == "datei":
                 self.send_attachment(path, cid=cid)

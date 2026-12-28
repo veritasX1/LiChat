@@ -3,10 +3,7 @@ package io.github.veritasx1.lichat
 import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
-import android.media.MediaRecorder
 import android.net.Uri
-import android.os.Build
-import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import io.github.veritasx1.lichat.core.Account
@@ -19,12 +16,9 @@ import java.io.File
 /** Attachments on the phone (card 9780f3a0): what is picked, recorded, played and handed to other apps. Plain bytes only
  *  in LiChat's own folders, never in shared storage – and gone with the next start (LiChatApplication, MainActivity). */
 class Media(private val context: Context) {
-    private var recorder: MediaRecorder? = null
-    private var started = 0L
     private var player: MediaPlayer? = null
     /** Copies in between, all in one folder: what a killed process leaves there goes when the next one starts. */
     private fun plain(name: String) = File(File(Hub.folder(context), PLAIN).apply { mkdirs() }, name)
-    private val recordFile get() = plain("aufnahme.m4a")
 
     /** A picked photo, video or file → prepared and sent. Photos without EXIF and smaller; [asFile]: unchanged as a file. */
     fun send(account: Account, cid: String, uri: Uri, asFile: Boolean, once: Boolean = false, secret: Boolean = false, caption: String = "",
@@ -172,39 +166,8 @@ class Media(private val context: Context) {
         }
     }
 
-    fun startRecording(): Boolean = runCatching {
-        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
-        r.setAudioSource(MediaRecorder.AudioSource.MIC)
-        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        r.setAudioSamplingRate(44_100)
-        r.setAudioEncodingBitRate(64_000)
-        r.setOutputFile(recordFile.absolutePath)
-        r.prepare()
-        r.start()
-        recorder = r
-        started = SystemClock.elapsedRealtime()
-    }.isSuccess
-
-    fun recordedSeconds() = ((SystemClock.elapsedRealtime() - started) / 1000).toInt()
-
-    // The loudness while recording (1a682a79, like Signal): sampled every 100 ms, sent as ~50 bars – the receiver draws the
-    // real wave of this message without fetching and decoding it first.
-    private val levels = mutableListOf<Int>()
-    fun sampleLevel() { recorder?.let { r -> runCatching { r.maxAmplitude }.getOrNull()?.let { levels.add(it) } } }
-
-    /** A recording ended: (bytes, seconds, wave 0…31 × ~50) to send, or null when discarded or too short. */
-    fun stopRecording(send: Boolean): Triple<ByteArray, Double, List<Int>>? {
-        val r = recorder ?: return null
-        recorder = null
-        val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
-        val ok = runCatching { r.stop() }.isSuccess
-        r.release()
-        val bars = wave(levels.toList())
-        levels.clear()
-        val file = recordFile
-        return try { if (send && ok && seconds >= 0.5) Triple(file.readBytes(), seconds, bars) else null } finally { file.delete() }
-    }
+    /** The microphone runs from now on, on a thread of its own (Aufnahme.kt). */
+    fun record(onFailed: (Recording) -> Unit) = Recording(context, plain("aufnahme-${java.util.UUID.randomUUID()}.m4a"), onFailed)
 
     companion object {
         const val WAVE_BARS = 50
@@ -222,15 +185,7 @@ class Media(private val context: Context) {
         }
     }
 
-    /** Playback speed like Signal: 1× → 1,5× → 2× → 1× – kept for the next voice message too. */
-    var speed = 1f
-        private set
-    fun cycleSpeed(): Float {
-        speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; else -> 1f }
-        player?.let { p -> runCatching { if (p.isPlaying) p.playbackParams = p.playbackParams.setSpeed(speed) } }
-        return speed
-    }
-
+    // Only the own recording, heard before it goes; what came is played by Stimme.kt.
     fun play(bytes: ByteArray, done: () -> Unit) {
         stopPlaying()
         val file = File(File(context.cacheDir, "geoeffnet").apply { mkdirs() }, "wiedergabe.m4a").apply { writeBytes(bytes) }
@@ -239,17 +194,8 @@ class Media(private val context: Context) {
             setOnCompletionListener { stopPlaying(); done() }      // at the end back to the start (Messages)
             prepare()
             start()
-            if (speed != 1f) runCatching { playbackParams = playbackParams.setSpeed(speed) }
         }
     }
-
-    // Voice messages like Messages (Olaf 864041bf): pause keeps the place, play goes on from there, a swipe jumps.
-    fun pause() = runCatching { player?.pause() }
-    fun resume() = runCatching { player?.let { it.start(); if (speed != 1f) it.playbackParams = it.playbackParams.setSpeed(speed) } }
-    val isPlaying: Boolean get() = runCatching { player?.isPlaying == true }.getOrDefault(false)
-    /** (position, duration) in ms of what is loaded, or null. */
-    fun progress(): Pair<Int, Int>? = runCatching { player?.let { it.currentPosition to it.duration } }.getOrNull()
-    fun seek(fraction: Float) = runCatching { player?.let { it.seekTo((it.duration * fraction.coerceIn(0f, 1f)).toInt()) } }
 
     fun stopPlaying() {
         player?.run { runCatching { stop() }; release() }

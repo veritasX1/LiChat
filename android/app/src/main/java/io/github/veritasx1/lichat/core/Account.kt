@@ -233,9 +233,9 @@ fun describe(message: JSONObject): String {
     Umfrage.of(message)?.let { return "Umfrage: " + it.optString("frage") }
     if (message.optString("effekt") == "tinte" && message.optJSONObject("anhang") == null) return "Nachricht mit unsichtbarer Tinte"   // f012: covered there too
     val info = message.optJSONObject("anhang") ?: return previewText(message.optString("text"))
-    if (info.optBoolean("einmal")) return "Foto · Einmal-Ansicht"
+    if (info.optBoolean("einmal")) return if (info.optString("art") == "sprache") "Sprachnachricht · Einmal anhören" else "Foto · Einmal-Ansicht"
     val label = when (info.optString("art")) {
-        "bild" -> "Foto"; "video" -> "Video"; "sprache" -> "Sprachnachricht"; "sticker" -> "Sticker"
+        "bild" -> "Foto"; "video" -> if (info.optBoolean("rund")) "Videonachricht" else "Video"; "sprache" -> "Sprachnachricht"; "sticker" -> "Sticker"
         else -> "Datei: " + info.optString("name")
     }
     return message.optString("text").takeIf { it.isNotBlank() }?.let { "$label: ${previewText(it)}" } ?: label   // with its caption (2fcc3eef)
@@ -1647,6 +1647,59 @@ class Account(val folder: File, private val key: ByteArray) {
         }
     }
 
+    // Voice messages that go two minutes after they were heard to the end (f096): only here, off at first, never my own.
+
+    var voiceExpires: Boolean
+        get() = profiles.opt("sprache_verfaellt") == true
+        set(on) = synchronized(lock) {
+            profiles.put("sprache_verfaellt", on)
+            if (!on) for (cid in chats.keys()) liveMessagesAll(cid).forEach { it.remove("verfaellt_um") }
+            save()
+        }
+
+    /** Heard to the end: from now on two minutes. Heard again: from then. */
+    fun heardOut(cid: String, mid: String, now: Long = System.currentTimeMillis() / 1000): Boolean = synchronized(lock) {
+        val message = if (voiceExpires && chats.has(cid)) findMessage(cid, mid) else null
+        if (message == null || !Sprache.expires(message, username)) return false
+        message.put("verfaellt_um", now + Sprache.EXPIRE_S)
+        save()
+        true
+    }
+
+    fun keepVoice(cid: String, mid: String) = synchronized(lock) {
+        findMessage(cid, mid)?.put("behalten", true)?.remove("verfaellt_um")
+        save()
+    }
+
+    /** What is due goes for good, not to „Zuletzt gelöscht“ – except the one just [playing]. → the conversations it went from. */
+    fun voicesOver(now: Long = System.currentTimeMillis() / 1000, playing: String? = null): Set<String> = synchronized(lock) {
+        val gone = mutableSetOf<String>()
+        if (!voiceExpires) return gone
+        for (cid in chats.keys()) {
+            val (due, kept) = liveMessagesAll(cid).partition { m -> m.has("verfaellt_um") && m.optLong("verfaellt_um") <= now && Sprache.expires(m, username) && m.optString("mid") != playing }
+            if (due.isEmpty()) continue
+            for (m in due) File(File(folder, "anhaenge"), m.getJSONObject("anhang").optString("id")).delete()
+            chat(cid).put("messages", JSONArray(kept))
+            gone.add(cid)
+        }
+        if (gone.isNotEmpty()) save()
+        gone
+    }
+
+    internal fun messageWith(cid: String, attachment: String): JSONObject? = synchronized(lock) {
+        if (chats.has(cid)) liveMessagesAll(cid).firstOrNull { it.optJSONObject("anhang")?.optString("id") == attachment } else null
+    }
+
+    /** At the end of one: the next voice message this person sent that I have not heard yet, in the same conversation (f092); none – silence. */
+    fun voiceAfter(cid: String, mid: String): JSONObject? = synchronized(lock) {
+        val list = if (mid.isNotEmpty() && chats.has(cid)) liveMessagesAll(cid) else return null
+        val at = list.indexOfFirst { it.optString("mid") == mid }
+        val from = list.getOrNull(at)?.optString("from")
+        if (from == null || from == username) return null
+        list.drop(at + 1).firstOrNull { m -> m.optString("from") == from && m.optJSONObject("anhang")?.let { it.optString("art") == "sprache" && !it.optBoolean("einmal") } == true &&
+            !m.optBoolean("angehoert") && !m.has("geloescht") && !m.optBoolean("zurueckgerufen") }
+    }
+
     /** Who invited this account – set right after register, for opening the conversation with them (not stored). */
     @Volatile var invitedBy: String? = null
 
@@ -1995,7 +2048,8 @@ class Account(val folder: File, private val key: ByteArray) {
                 try {
                     while (!openAttachmentTo(info, plain)) Thread.sleep(200)          // it is being opened for the person right now
                     return sendFile(toCid, plain, info.optString("name", "Datei"), info.optString("mime", "application/octet-stream"), kind,
-                        preview = preview, caption = message.optString("text"), changed = changed, forwarded = true)
+                        preview = preview, caption = message.optString("text"), changed = changed, forwarded = true,
+                        durationS = info.optDouble("dauer").takeIf { !it.isNaN() }, round = info.optBoolean("rund"))
                 } finally { plain.delete() }
             }
             val data = openAttachment(info)
@@ -2135,7 +2189,7 @@ class Account(val folder: File, private val key: ByteArray) {
         }
         if (message.optJSONObject("anhang")?.optString("id")?.startsWith(OUTBOX) == true) return upload(cid, message, changed)
         val content = message.optJSONObject("anhang")?.let { a ->
-            JSONObject(a.toString()).put("t", "anhang").also { c ->
+            Sprache.packed(a).also { c ->
                 message.optString("text").takeIf { it.isNotEmpty() }?.let { c.put("text", it) }
                 message.optJSONObject("album")?.let { c.put("album", it) }
             }
@@ -2549,7 +2603,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun sendAttachment(cid: String, data: ByteArray, name: String, mime: String, kind: String, durationS: Double? = null,
                        preview: ByteArray? = null, once: Boolean = false, secret: Boolean = false, caption: String = "",
                        album: JSONObject? = null, defer: Boolean = false, wave: List<Int>? = null, changed: () -> Unit = onChange,
-                       forwarded: Boolean = false, pack: JSONObject? = null, effect: String? = null): JSONObject {
+                       forwarded: Boolean = false, pack: JSONObject? = null, effect: String? = null, round: Boolean = false): JSONObject {
         lichatOnly(cid)
         if (kind == "sticker") {
             // 32c97057: transparency and animation stay – only metadata goes; no preview, it is small anyway
@@ -2562,21 +2616,21 @@ class Account(val folder: File, private val key: ByteArray) {
         val clean = if (mime != "audio/mp4" && mime != "video/mp4") data else try { Mp4.withoutMetadata(data) }
             catch (_: RuntimeException) { throw LiChatException("${if (kind == "video") "Das Video" else "Die Aufnahme"} lässt sich nicht ohne Zusatzdaten verschicken") }
         return sendPlain(cid, clean, name, mime, kind, durationS, preview, once, secret, caption, album, defer,
-            wave, changed, forwarded, null)
+            wave, changed, forwarded, null, round = round)
     }
 
     /** A video or a file out of [file], sealed piece by piece – 100 MB do not fit into a phone's memory several times (52726d8e). */
     fun sendFile(cid: String, file: File, name: String, mime: String, kind: String, preview: ByteArray? = null, caption: String = "",
-                 changed: () -> Unit = onChange, forwarded: Boolean = false): JSONObject =
-        sendPlain(cid, null, name, mime, kind, preview = preview, caption = caption, changed = changed, forwarded = forwarded, file = file)
+                 changed: () -> Unit = onChange, forwarded: Boolean = false, durationS: Double? = null, round: Boolean = false): JSONObject =
+        sendPlain(cid, null, name, mime, kind, durationS, preview = preview, caption = caption, changed = changed, forwarded = forwarded, file = file, round = round)
 
     private fun sendPlain(cid: String, data: ByteArray?, name: String, mime: String, kind: String, durationS: Double? = null,
                           preview: ByteArray? = null, once: Boolean = false, secret: Boolean = false, caption: String = "",
                           album: JSONObject? = null, defer: Boolean = false, wave: List<Int>? = null, changed: () -> Unit = onChange,
-                          forwarded: Boolean = false, pack: JSONObject? = null, effect: String? = null, file: File? = null): JSONObject {
+                          forwarded: Boolean = false, pack: JSONObject? = null, effect: String? = null, file: File? = null, round: Boolean = false): JSONObject {
         lichatOnly(cid)
         if (kind !in KINDS) throw LiChatException("unbekannte Art von Anhang")
-        if ((once || secret) && kind != "bild") throw LiChatException("Einmal-Ansicht und Verpixeln gibt es nur für Fotos")
+        if (once && kind !in setOf("bild", "sprache") || secret && kind != "bild") throw LiChatException("Das geht mit dieser Art Anhang nicht")
         chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException(if (cid == CALLS) "Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." else "$it hat dich aus dem Gespräch entfernt") }
         val size = data?.size?.toLong() ?: file!!.length()
         if (size > ATTACHMENT_MAX) throw LiChatException("Anhang zu groß (höchstens 100 MB)")
@@ -2606,6 +2660,7 @@ class Account(val folder: File, private val key: ByteArray) {
         durationS?.let { info.put("dauer", Math.round(it * 10) / 10.0) }
         // A voice message's real wave (1a682a79, like Signal): ~50 bars 0…31 measured while recording.
         if (kind == "sprache" && !wave.isNullOrEmpty()) info.put("welle", JSONArray(wave.take(WAVE_MAX).map { it.coerceIn(0, 31) }))
+        if (round && kind == "video") info.put("rund", true)
         if (once) info.put("einmal", true)            // no preview, nothing kept – the sender cannot open it either
         else preview?.let { info.put("vorschau", b64(it)) }
         if (secret) info.put("geheim", true)
@@ -2617,7 +2672,8 @@ class Account(val folder: File, private val key: ByteArray) {
         }
         val at = System.currentTimeMillis() / 1000
         // The caption lives in the same message as the picture (2fcc3eef, like Messages) – one bubble, one delivery.
-        val message = JSONObject().put("from", username).put("text", caption.trim()).put("at", at).put("anhang", info).put("mid", mid).put("status", "wartet")
+        val message = JSONObject().put("from", username).put("text", if (once && kind == "sprache") "" else caption.trim()).put("at", at)          // the sentence for an older LiChat has that place
+            .put("anhang", info).put("mid", mid).put("status", "wartet")
         if (forwarded) message.put("weitergeleitet", true)
         if (chat(cid).optBoolean("schutz")) message.put("schutz", true)
         // Several photos picked together stay together (5749ebd0): collage for 2–3, a stack from 4 – one-time and secret ones alone.
@@ -2697,7 +2753,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 changed()
             }
         }
-        val content = JSONObject(info.toString()).put("t", "anhang").put("at", message.optLong("at")).put("mid", mid)
+        val content = Sprache.packed(info).put("at", message.optLong("at")).put("mid", mid)
         FLAGS.forEach { if (message.optBoolean(it)) content.put(it, true) }
         message.optString("text").takeIf { it.isNotEmpty() }?.let { content.put("text", it) }
         message.optJSONObject("album")?.let { content.put("album", it) }
@@ -2792,32 +2848,48 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** The one-time picture's bytes – only in memory, once: then marked opened here, my other devices drop it, the sender
      *  sees „Geöffnet“, and the server deletes it when every other person has opened it. */
-    fun openOnce(cid: String, mid: String): ByteArray {
+    fun openOnce(cid: String, mid: String): ByteArray = fetchOnce(cid, mid).also { onceOpened(cid, mid) }
+
+    /** The bytes, not opened yet: a voice message counts as opened when it starts to play ([markOpened], [onceOpened]). */
+    fun fetchOnce(cid: String, mid: String): ByteArray {
         lichatOnly(cid)
         val message = findMessage(cid, mid)
-        if (message == null || onceState(message) != "neu") throw LiChatException("Dieses Einmal-Bild lässt sich nicht mehr öffnen")
-        synchronized(lock) { if (!openingOnce.add(mid)) throw LiChatException("Das Einmal-Bild wird schon geöffnet") }
-        try { return openOnceNow(cid, mid, message) } finally { synchronized(lock) { openingOnce.remove(mid) } }
+        if (message == null || onceState(message) != "neu") throw LiChatException("Das lässt sich nicht mehr öffnen")
+        synchronized(lock) { if (!openingOnce.add(mid)) throw LiChatException("Das wird schon geöffnet") }
+        try { return fetchOnceNow(message) } finally { synchronized(lock) { openingOnce.remove(mid) } }
+    }
+
+    /** Here at once, before the first sound. → may it be opened? Not a second time, and not if another device was quicker. */
+    fun markOpened(cid: String, mid: String): Boolean = synchronized(lock) {
+        val message = chats.optJSONObject(cid)?.let { findMessage(cid, mid) }
+        if (message == null || onceState(message) != "neu") return false
+        message.put("geoeffnet", System.currentTimeMillis() / 1000)
+        save()
+        true
+    }
+
+    /** Opened: said to the server, my other devices and the sender. */
+    fun onceOpened(cid: String, mid: String) {
+        markOpened(cid, mid)
+        val info = findMessage(cid, mid)?.optJSONObject("anhang") ?: return
+        runCatching { server.call("POST", fern.keptAt(info, "/gesehen"), JSONObject()) }   // lapses after 14 days anyway
+        groupMessage(cid, JSONObject().put("t", "einmal_geoeffnet").put("mid", mid), null)
     }
 
     private val openingOnce = mutableSetOf<String>()
 
-    private fun openOnceNow(cid: String, mid: String, message: JSONObject): ByteArray {
+    private fun fetchOnceNow(message: JSONObject): ByteArray {
         val info = message.getJSONObject("anhang")
         val sealed = try { server.raw("GET", fern.keptAt(info)) } catch (e: LiChatException) {
             if (e.status !in setOf(404, 410)) throw e        // offline: try again later
             synchronized(lock) { message.put("geoeffnet", System.currentTimeMillis() / 1000); save() }
-            throw LiChatException("Dieses Einmal-Bild ist nicht mehr da")
+            throw LiChatException("Das ist nicht mehr da")
         }
         if (sha256(sealed) != info.getString("sha256")) throw LiChatException("Anhang beschädigt oder verändert")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(unb64(info.getString("schluessel")), "AES"), GCMParameterSpec(128, sealed, 0, 12))
         cipher.updateAAD(ATTACHMENT_MAGIC)
-        val data = cipher.doFinal(sealed, 12, sealed.size - 12)
-        synchronized(lock) { message.put("geoeffnet", System.currentTimeMillis() / 1000); save() }
-        runCatching { server.call("POST", fern.keptAt(info, "/gesehen"), JSONObject()) }   // lapses after 14 days anyway
-        groupMessage(cid, JSONObject().put("t", "einmal_geoeffnet").put("mid", mid), null)
-        return data
+        return cipher.doFinal(sealed, 12, sealed.size - 12)
     }
 
     /** The phone saw a screenshot while a one-time picture was open: a fixed line for everyone in the chat. */
@@ -3234,7 +3306,7 @@ class Account(val folder: File, private val key: ByteArray) {
         }
     }
 
-    private fun take(received: Incoming, at: Double, epoch: Long = Long.MAX_VALUE, before: Set<Pair<String, String>> = emptySet()): List<News> {
+    internal fun take(received: Incoming, at: Double, epoch: Long = Long.MAX_VALUE, before: Set<Pair<String, String>> = emptySet()): List<News> {
         val conversation = when (received) {
             is Incoming.Message -> received.conversation
             is Incoming.Changed -> received.conversation
@@ -3266,8 +3338,10 @@ class Account(val folder: File, private val key: ByteArray) {
             is Incoming.Message -> {
                 val sender = received.sender
                 if (lists.isStranger(cid, sender, received.key)) return emptyList()       // under somebody's name, but not from a device of theirs
-                val data = runCatching { cleaned(JSONObject(String(received.payload))) as JSONObject }.getOrNull()?.let { fern.inward(cid, it) }
+                val told = runCatching { cleaned(JSONObject(String(received.payload))) as JSONObject }.getOrNull()?.let { fern.inward(cid, it) }
                     ?: return listOf(News(cid, News.Kind.Problem, text = "unlesbare Nachricht von $sender"))
+                val once = if (told.optString("t") == "text") Sprache.once(told.opt("einmal_ton")) else null
+                val data = once?.let { Sprache.unpacked(told, it) } ?: told          // to be heard once: from here on an attachment like the one-time picture
                 if (chat.optBoolean("intern") || data.optBoolean("intern")) {
                     // My devices' own group: only I may write in it (MLS says who sent it).
                     if (sender != username) return listOf(News(cid, News.Kind.Problem, text = "fremde Nachricht in der Gerätegruppe – verworfen"))
@@ -3515,8 +3589,8 @@ class Account(val folder: File, private val key: ByteArray) {
                         for (k in listOf("id", "schluessel", "sha256", "name", "mime", "groesse", "art", "dauer", "vorschau")) if (data.has(k)) info.put(k, data.get(k))
                         tidyAttachment(info)
                         // the wave only as it should be: a voice message, at most WAVE_MAX numbers 0…31
-                        data.optJSONArray("welle")?.takeIf { w -> data.optString("art") == "sprache" && w.length() in 1..WAVE_MAX &&
-                            (0 until w.length()).all { w.opt(it) is Int && w.getInt(it) in 0..31 } }?.let { info.put("welle", it) }
+                        if (data.optString("art") == "sprache") Sprache.wave(data.opt("welle"))?.let { info.put("welle", it) }
+                        if (Sprache.isRound(data)) info.put("rund", true)
                         val good = Regex("[0-9a-f]{32}").matches(info.optString("id")) &&
                             runCatching { unb64(info.optString("schluessel")).size == 32 }.getOrDefault(false) &&
                             Regex("[0-9a-f]{64}").matches(info.optString("sha256")) && info.optString("art") in KINDS &&
@@ -3525,6 +3599,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         info.put("name", info.optString("name", "Datei").take(200).replace('/', '_'))
                         if (far(sender)) info.put("ort", sender.substringAfter('@'))        // never what the message says: only their own server
                         for (flag in listOf("einmal", "geheim")) if (data.optBoolean(flag) && info.optString("art") == "bild") info.put(flag, true)
+                        if (once != null) info.put("einmal", true)
                         if (info.optBoolean("einmal")) info.remove("vorschau")
                         if (info.optString("art") == "sticker" && data.optString("effekt") in STICKER_EFFECTS) info.put("effekt", data.getString("effekt"))
                         // 32c97057: which pack a sticker is from – a Signal pack only with a well-formed id and key

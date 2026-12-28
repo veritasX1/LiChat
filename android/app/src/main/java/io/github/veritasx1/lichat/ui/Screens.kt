@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.combinedClickable
@@ -63,6 +62,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -669,13 +669,15 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { Effects.play(mid, kind) }.padding(horizontal = 12.dp, vertical = 2.dp)
                             .semantics { contentDescription = "Effekt ${io.github.veritasx1.lichat.core.EFFECTS[kind]} wiedergeben" })
                 }
+                if (m.has("verfaellt_um")) BasicText("Wird gleich gelöscht · Behalten", style = style(11f, 600, colors.accent),
+                    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { actions.keepVoice(mid) }.padding(horizontal = 12.dp, vertical = 4.dp))
                 if (versions != null) {
                     BasicText(if (versionsOf == mid) "Frühere Versionen ausblenden" else "Bearbeitet", style = style(11f, 600, colors.accent).copy(textAlign = if (mine) TextAlign.End else TextAlign.Start),
                         modifier = Modifier.fillMaxWidth().clickable { versionsOf = if (versionsOf == mid) null else mid }.padding(horizontal = 12.dp, vertical = 2.dp))
                 }
                 // a voice message carries time and ticks inside its bubble like Signal (1a682a79) – only „Nicht gesendet“ stays below
                 if (fedi && mine && m.optString("status") == "fehler") FediFailed(m, account.fedi.canWrite(cid)) { actions.retry(mid) }
-                else if (mine && !m.optBoolean("morse") && (info?.optString("art") != "sprache" || account.tick(cid, m).first == "fehler"))
+                else if (mine && !m.optBoolean("morse") && (info?.optString("art") != "sprache" || info.optBoolean("einmal") || account.tick(cid, m).first == "fehler"))
                     TickLine(account.tick(cid, m), m.optLong("at")) { actions.retry(m.optString("mid")) }
             } }
             item { Spacer(Modifier.height(8.dp)) }
@@ -684,7 +686,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
         val firstVisible by remember(firstUnread) { androidx.compose.runtime.derivedStateOf { firstUnread != null && listState.layoutInfo.visibleItemsInfo.any { it.key == firstUnread } } }
         if (firstUnread != null && !firstDone && !firstVisible && unreadCount > 0) {
             BasicText(if (unreadCount == 1) "↑ 1 ungelesene Nachricht" else "↑ $unreadCount ungelesene Nachrichten", style = style(15f, 600, colors.onMine),
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp).clip(RoundedCornerShape(18.dp)).background(colors.mine)
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = if (actions.playing != null) 62.dp else 10.dp).clip(RoundedCornerShape(18.dp)).background(colors.mine)
                     .clickable {
                         firstDone = true
                         val i = list.indexOfFirst { it.optString("mid") == firstUnread }
@@ -1023,9 +1025,12 @@ fun Bubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modifier, interact
     val info = m.optJSONObject("anhang")
     io.github.veritasx1.lichat.core.Umfrage.of(m)?.let { poll -> PollBubble(m, poll, mine, polls ?: PollActions(), modifier.then(interact)); return }
     if (info != null) Column(modifier.then(interact), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        if (info.optBoolean("einmal")) OnceBubble(m, mine) { actions?.openOnce?.invoke(m.optString("mid")) }
+        if (info.optBoolean("einmal")) OnceBubble(m, mine, playing, actions?.paused ?: false, if (mine) actions?.uploading?.invoke(m.optString("mid")) else null, { actions?.cancelUpload?.invoke(m.optString("mid")) }) {
+            if (info.optString("art") == "sprache") open(info) else actions?.openOnce?.invoke(m.optString("mid")) }
         else if (album != null && album.size >= 2) AlbumBubble(album, load, open,
             uploading = { mid -> if (mine) actions?.uploading?.invoke(mid) else null }, onCancel = { mid -> actions?.cancelUpload?.invoke(mid) })
+        else if (info.optBoolean("rund")) RoundBubble(info, playing, actions?.paused ?: false, actions?.progress ?: { null }, actions?.videoShape ?: { 1f }, actions?.show ?: {},
+            uploading = if (mine) actions?.uploading?.invoke(m.optString("mid")) else null, opening = actions?.opening?.invoke(info.optString("id")), onCancel = { actions?.cancelUpload?.invoke(m.optString("mid")) }) { open(info) }
         else AttachmentBubble(info, mine, playing, load, actions?.paused ?: false, actions?.progress ?: { null }, actions?.seek ?: {},
             uploading = if (mine) actions?.uploading?.invoke(m.optString("mid")) else null, opening = actions?.opening?.invoke(info.optString("id")),
             onCancel = { actions?.cancelUpload?.invoke(m.optString("mid")) }, speed = actions?.speed ?: 1f, onSpeed = { actions?.cycleSpeed?.invoke() },
@@ -1559,6 +1564,18 @@ class AttachmentActions(
     val recorded: Pair<Double, Boolean>? = null,
     /** ▶/⏸ on the recording kept. */
     val previewToggle: () -> Unit = {},
+    /** f086: the recording rests, and ⏸/● on it. f095: this one to be heard once, and ① to choose it. */
+    val recordRests: Boolean = false,
+    /** The phone's microphone is not there yet. */
+    val recordWaits: Boolean = false,
+    val micPause: () -> Unit = {},
+    val recordOnce: Boolean = false,
+    val onRecordOnce: () -> Unit = {},
+    /** „Behalten“ under a voice message that is about to go (f096): its mid. */
+    val keepVoice: (String) -> Unit = {},
+    /** Where the round video playing is seen (f097), null when it is out of sight. */
+    val show: (android.view.Surface?) -> Unit = {},
+    val videoShape: () -> Float = { 1f },
     /** The voice message playing now (its id). */
     val playing: String? = null,
     /** „Nicht gesendet“ tapped: send that message (its mid) again. */
@@ -1629,24 +1646,34 @@ fun onceState(m: JSONObject, mine: Boolean, nowS: Long = System.currentTimeMilli
 
 /** A one-time picture in the chat: never a preview, only what it is and where it stands (fe9f2029). */
 @Composable
-fun OnceBubble(m: JSONObject, mine: Boolean, onOpen: () -> Unit) {
+fun OnceBubble(m: JSONObject, mine: Boolean, playing: Boolean = false, paused: Boolean = false, uploading: Float? = null, onCancel: () -> Unit = {}, onOpen: () -> Unit) {
     val colors = palette()
     val state = onceState(m, mine)
-    val note = when (state) {
+    // a voice message to be heard once (f095): the sender cannot hear it either; while it plays a tap rests it
+    val info = m.optJSONObject("anhang")
+    val voice = info?.optString("art") == "sprache"
+    val note = if (voice) when {
+        playing -> if (paused) "Weiter anhören" else "Anhalten"
+        state == "geoeffnet" || state == "eigen" && (m.optJSONObject("geoeffnet_von")?.length() ?: 0) > 0 -> "Angehört"
+        state == "abgelaufen" -> "Abgelaufen"
+        else -> "Einmal anhören"
+    } else when (state) {
         "eigen" -> if ((m.optJSONObject("geoeffnet_von")?.length() ?: 0) > 0) "Geöffnet" else "Einmal-Ansicht"
         "neu" -> "Tippen zum Ansehen"
         "geoeffnet" -> "Geöffnet"
         else -> "Abgelaufen"
     }
-    val active = state == "neu"
+    val active = state == "neu" || playing
+    val seconds = info?.optDouble("dauer", 0.0)?.let { kotlin.math.round(it).toInt() } ?: 0
     val foreground = if (mine) colors.onMine else if (active) colors.label else colors.secondary
     Row(Modifier.clip(RoundedCornerShape(18.dp)).background(if (mine) colors.mine else colors.theirs)
-        .tapOrMenu(active, onOpen).semantics { contentDescription = "Foto, Einmal-Ansicht, $note" }
+        .tapOrMenu(active, onOpen).semantics { contentDescription = if (voice) "Sprachnachricht, $seconds Sekunden, $note" else "Foto, Einmal-Ansicht, $note" }
         .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(22.dp).border(2.dp, if (active) colors.accent.takeIf { !mine } ?: colors.onMine else foreground, CircleShape),
+        if (uploading != null) UploadRing(uploading, foreground, Modifier.size(22.dp), onCancel)
+        else Box(Modifier.size(22.dp).border(2.dp, if (active) colors.accent.takeIf { !mine } ?: colors.onMine else foreground, CircleShape),
             contentAlignment = Alignment.Center) { BasicText("1", style = style(12f, 700, if (active && !mine) colors.accent else foreground)) }
         Column(Modifier.padding(start = 10.dp)) {
-            BasicText("Foto", style = style(16f, 600, foreground))
+            BasicText(if (voice) "Sprachnachricht  %d:%02d".format(seconds / 60, seconds % 60) else "Foto", style = style(16f, 600, foreground))
             BasicText(note, style = style(13f, 400, if (mine) colors.quiet(true, 0.85f) else colors.secondary))
         }
     }
@@ -1928,16 +1955,33 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
     androidx.compose.runtime.SideEffect { optionen?.let { it.text = text.trim(); it.send = ::sendWith } }
     // f0-12, like Messages: holding the microphone records, letting go keeps it to hear first; a short tap records until ■ or ↑.
     // The microphone gives way to the recording row at once – so the letting go is watched here, on the row that stays.
+    // Drawn to the left it is thrown away, as on Ubuntu; back again it is not.
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
     var armed by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf<Boolean?>(null) }            // null: not held; true: letting go throws it away
     val holding by androidx.compose.runtime.rememberUpdatedState(actions)
-    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(horizontal = 12.dp, vertical = 8.dp)
+    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+        // The microphone lies where Android's „Zurück“ begins: drawing it to the left is mine here (Michelle 28.12.). Only at that end, and only while it is there.
+        .systemGestureExclusion { all -> if (actions.micStart == null || actions.recording == null && (text.isNotBlank() || actions.staged.isNotEmpty() || actions.recorded != null)) androidx.compose.ui.geometry.Rect.Zero
+            else androidx.compose.ui.geometry.Rect(all.size.width - 96 * density, 0f, all.size.width.toFloat(), all.size.height.toFloat()) }
+        .padding(horizontal = 12.dp, vertical = 8.dp)
         .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                val up = waitForUpOrCancellation()
-                val onMic = armed
-                armed = false
-                if (up != null && onMic && up.uptimeMillis - down.uptimeMillis >= HOLD_MS && holding.recording != null) holding.micPreview()
+                try {
+                    var left = HOLD_MS           // until it counts as held
+                    while (true) {
+                        val event = if (held != null) awaitPointerEvent() else withTimeoutOrNull(left.coerceAtLeast(1)) { awaitPointerEvent() }
+                        val speaks = armed && holding.recording != null
+                        if (event == null) { if (!speaks) break; held = false; continue }          // break: it was not the microphone
+                        val finger = event.changes.firstOrNull { it.id == down.id } ?: break
+                        left = HOLD_MS - (finger.uptimeMillis - down.uptimeMillis)
+                        if (finger.pressed) { if (held != null) held = finger.position.x - down.position.x < -DROP_AWAY.toPx(); continue }
+                        // Taken away by Android (it says so with an up that is consumed already): kept, never thrown away for that.
+                        if (speaks && (held != null || left <= 0)) if (held == true && !finger.isConsumed) holding.micStop(false) else holding.micPreview()
+                        break
+                    }
+                } finally { armed = false; held = null }
             }
         },
         verticalAlignment = Alignment.Bottom) {
@@ -1949,37 +1993,47 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
         }
         val kept = actions.recorded
         if (kept != null) {
-            Row(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(18.dp)).background(colors.theirs).padding(start = 6.dp, end = 4.dp),
+            Row(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(22.dp)).background(colors.theirs),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(28.dp).clip(CircleShape).clickable(role = Role.Button) { actions.micStop(false) }
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { actions.micStop(false) }
                     .semantics { contentDescription = "Aufnahme löschen" }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, colors.secondary, 16.dp) }
-                Box(Modifier.padding(start = 4.dp).size(28.dp).clip(CircleShape).clickable(role = Role.Button) { actions.previewToggle() }
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { actions.previewToggle() }
                     .semantics { contentDescription = if (kept.second) "Anhalten" else "Anhören" }, contentAlignment = Alignment.Center) {
                     GlyphIcon(if (kept.second) Glyph.Pause else Glyph.Play, colors.accent, 16.dp)
                 }
                 val whole = kotlin.math.round(kept.first).toInt()
-                BasicText("Sprachnachricht  %d:%02d".format(whole / 60, whole % 60), style = style(17f, 400, colors.label),
-                    modifier = Modifier.weight(1f).padding(start = 6.dp))
-                Box(Modifier.size(28.dp).clip(CircleShape).background(colors.mine).clickable(role = Role.Button) { actions.micStop(true) }
-                    .semantics { contentDescription = "Sprachnachricht senden" }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.ArrowUp, colors.onMine, 18.dp) }
+                BasicText("%d:%02d".format(whole / 60, whole % 60), style = style(17f, 400, colors.label), maxLines = 1,
+                    modifier = Modifier.weight(1f).padding(start = 6.dp).semantics { contentDescription = "Sprachnachricht, $whole Sekunden" })
+                OnceChoice(actions)
+                SendVoice(actions)
             }
             return@Row
         }
         val seconds = actions.recording
         if (seconds != null) {
-            Row(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(18.dp)).background(colors.theirs).padding(start = 6.dp, end = 4.dp),
+            Row(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(22.dp)).background(colors.theirs),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(28.dp).clip(CircleShape).clickable(role = Role.Button) { actions.micStop(false) }
-                    .semantics { contentDescription = "Aufnahme verwerfen" }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, colors.secondary, 16.dp) }
-                Box(Modifier.padding(start = 6.dp).size(8.dp).clip(CircleShape).background(colors.red))
-                BasicText("Aufnahme  %d:%02d".format(seconds / 60, seconds % 60), style = style(17f, 400, colors.label),
-                    modifier = Modifier.weight(1f).padding(start = 8.dp))
-                Box(Modifier.size(28.dp).clip(CircleShape).clickable(role = Role.Button) { actions.micPreview() }
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { actions.micStop(false) }
+                    .semantics { contentDescription = "Aufnahme verwerfen" }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, if (held == true) colors.red else colors.secondary, 16.dp) }
+                Box(Modifier.padding(start = 6.dp).size(8.dp).clip(CircleShape).background(colors.red.copy(alpha = if (actions.recordRests || actions.recordWaits) 0.3f else 1f)))
+                BasicText(if (actions.recordWaits) "Einen Moment …" else "%d:%02d".format(seconds / 60, seconds % 60), style = style(17f, 400, if (actions.recordRests || actions.recordWaits) colors.secondary else colors.label), maxLines = 1,
+                    modifier = (if (held == null || actions.recordWaits) Modifier.weight(1f) else Modifier).padding(start = 8.dp).semantics { contentDescription = if (actions.recordWaits) "Das Mikrofon startet" else "${if (actions.recordRests) "Pausiert" else "Aufnahme"}, $seconds Sekunden" })
+                if (actions.recordWaits) return@Row          // nothing to hear or to send yet, only to give up
+                if (held != null) {          // letting go decides, there is nothing to press
+                    BasicText(if (held == true) "Loslassen zum Verwerfen" else "‹ Nach links zum Verwerfen", style = style(15f, 400, if (held == true) colors.red else colors.secondary), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                    return@Row
+                }
+                OnceChoice(actions)
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { actions.micPause() }
+                    .semantics { contentDescription = if (actions.recordRests) "Weiter aufnehmen" else "Aufnahme pausieren" }, contentAlignment = Alignment.Center) {
+                    if (actions.recordRests) Box(Modifier.size(14.dp).clip(CircleShape).background(colors.red)) else GlyphIcon(Glyph.Pause, colors.secondary, 16.dp)
+                }
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { actions.micPreview() }
                     .semantics { contentDescription = "Aufnahme beenden und anhören" }, contentAlignment = Alignment.Center) {
                     Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(colors.red))
                 }
-                Box(Modifier.size(28.dp).clip(CircleShape).background(colors.mine).clickable(role = Role.Button) { actions.micStop(true) }
-                    .semantics { contentDescription = "Sprachnachricht senden" }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.ArrowUp, colors.onMine, 18.dp) }
+                SendVoice(actions)
             }
             return@Row
         }
@@ -2015,6 +2069,52 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
     }
 }
 
+/** ↑ for a recording: looks like the one for text, but as large as everything one has to hit here (Michelle 28.12.). */
+@Composable
+private fun SendVoice(actions: AttachmentActions) {
+    val colors = palette()
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { actions.micStop(true) }.semantics { contentDescription = "Sprachnachricht senden" }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).background(colors.mine, CircleShape), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.ArrowUp, colors.onMine, 18.dp) }
+    }
+}
+
+/** ① on a recording (f095): the others can hear it once, then it is gone. */
+@Composable
+private fun OnceChoice(actions: AttachmentActions) {
+    val colors = palette()
+    val on = actions.recordOnce
+    Box(Modifier.size(44.dp).clip(CircleShape).toggleable(on, role = Role.Switch) { actions.onRecordOnce() }.semantics { contentDescription = "Einmal anhören, danach ist sie weg" }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(20.dp).then(if (on) Modifier.background(colors.accent, CircleShape) else Modifier.border(1.5.dp, colors.secondary, CircleShape)), contentAlignment = Alignment.Center) {
+            BasicText("1", style = style(12f, 700, if (on) colors.onMine else colors.secondary).copy(fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toSp() }))      // a sign in its ring: it does not grow with the letters
+        }
+    }
+}
+
+/** While something plays or rests midway (f091): on top of the conversation, at the bottom of the other pages – ⏸, whose it is (a tap goes there), the time left, the speed, ✕. It lies
+ *  over what is there, so nothing moves. */
+@Composable
+fun VoiceBar(name: String, paused: Boolean, speed: Float, progress: () -> Pair<Int, Int>?, soft: Boolean = false, below: Boolean = false, onToggle: () -> Unit, onThere: () -> Unit, onSpeed: () -> Unit, onClose: () -> Unit) {
+    val colors = palette()
+    val left by androidx.compose.runtime.produceState(0, paused, name) {
+        while (true) { progress()?.let { (at, length) -> value = maxOf(0, length - at + 999) / 1000 }; if (paused) break; kotlinx.coroutines.delay(200) }
+    }
+    val top = 58.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 11.sp.toDp() } * 1.4f          // below the head of a conversation
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)).padding(top = top, bottom = 76.dp, start = 12.dp, end = 12.dp).alpha(if (soft) 0f else 1f),
+        contentAlignment = if (below) Alignment.BottomCenter else Alignment.TopCenter) {          // the other pages have their title there
+        Row(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(colors.theirs).border(0.5.dp, colors.separator, RoundedCornerShape(22.dp)), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onToggle).semantics { contentDescription = if (paused) "Weiter anhören" else "Wiedergabe anhalten" },
+                contentAlignment = Alignment.Center) { GlyphIcon(if (paused) Glyph.Play else Glyph.Pause, colors.accent, 20.dp) }
+            Row(Modifier.weight(1f, fill = false).clickable(role = Role.Button, onClick = onThere).padding(vertical = 10.dp).semantics(mergeDescendants = true) { contentDescription = "Zum Gespräch, $name" }) {
+                BasicText(name, style = style(15f, 600, colors.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 200.dp))
+                BasicText("%d:%02d".format(left / 60, left % 60), style = style(15f, 400, colors.secondary), maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+            }
+            BasicText(if (speed == 1.5f) "1,5×" else "${speed.toInt()}×", style = style(15f, 600, colors.accent), maxLines = 1,
+                modifier = Modifier.clickable(role = Role.Button, onClick = onSpeed).padding(horizontal = 10.dp, vertical = 10.dp).semantics { contentDescription = "Geschwindigkeit ${if (speed == 1.5f) "1,5" else speed.toInt().toString()}-fach" })
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Wiedergabe beenden" }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, colors.secondary, 16.dp) }
+        }
+    }
+}
+
 /** The formats offered for a selection (f005–f011): what the chip says, the sign around the text, how the chip looks. */
 val TEXT_FORMATS: List<Triple<String, String, (androidx.compose.ui.text.TextStyle) -> androidx.compose.ui.text.TextStyle>> = listOf(
     Triple("Fett", "*", { it.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }),
@@ -2030,6 +2130,7 @@ const val PEEK_DP = 64
 
 /** Holding the microphone this long and letting go keeps the recording to hear first (f0-12); shorter is a tap. */
 const val HOLD_MS = 400L
+private val DROP_AWAY = 80.dp
 
 /** A photo or video as its picture (rounded like a bubble), a voice message with ▶ and its length, a file with its name. */
 @Composable
@@ -2120,7 +2221,7 @@ fun sizeText(size: Long): String = when {
 @Composable
 fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Unit, onCamera: (() -> Unit)? = null,
                     onAudio: (() -> Unit)? = null, onSticker: (() -> Unit)? = null, onSound: (() -> Unit)? = null, onRadio: (() -> Unit)? = null,
-                    onMesh: (() -> Unit)? = null, onLight: (() -> Unit)? = null, onMorse: (() -> Unit)? = null, onMorseTone: (() -> Unit)? = null,
+                    onMesh: (() -> Unit)? = null, onLight: (() -> Unit)? = null, onMorse: (() -> Unit)? = null, onMorseTone: (() -> Unit)? = null, onRound: (() -> Unit)? = null,
                     onPoll: (() -> Unit)? = null,
                     /** „Rundruf“: only the ways to everybody. */
                     calls: Boolean = false,
@@ -2157,6 +2258,7 @@ fun AttachmentSheet(onPhotos: () -> Unit, onFile: () -> Unit, onCancel: () -> Un
             entry("Fotos", Glyph.Photo, Color(0xFF0A84FF), onClick = onPhotos)
             onSticker?.let { entry("Sticker", Glyph.Sticker, Color(0xFFFF2D55), onClick = it) }
             onAudio?.let { entry("Audio", Glyph.Mic, Color(0xFFFF9500), onClick = it) }
+            onRound?.let { entry("Videonachricht", Glyph.Camera, Color(0xFFFF3B30), onClick = it) }
             entry("Dateien", Glyph.Document, Color(0xFF5856D6), onClick = onFile)
             onPoll?.let { entry("Umfrage", Glyph.Poll, Color(0xFF34C759), onClick = it) }
             onRadio?.let { entry("Bluetooth", Glyph.Bluetooth, Color(0xFF0A84FF), "Schnell, verschlüsselt", onClick = it) }
@@ -2585,6 +2687,7 @@ const val UPDATE_SUCHT = "Suche nach Update …"
 fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, onPreview: (Boolean) -> Unit, onPicture: () -> Unit,
                    onUnrestrict: () -> Unit, onBack: () -> Unit, look: String = "Automatisch · Blau", onLook: () -> Unit = {}, notifying: Boolean = true, onNotifications: () -> Unit = {},
                    receipts: Boolean = false, onReceipts: (Boolean) -> Unit = {}, ownName: Pair<String, String>? = null, onName: (String, String) -> Unit = { _, _ -> },
+                   voiceExpires: Boolean = false, onVoiceExpires: (Boolean) -> Unit = {},
                    typing: Boolean = false, onTyping: (Boolean) -> Unit = {}, sound: Boolean = false, onSound: (Boolean) -> Unit = {},
                    requests: Boolean? = null, onRequests: (Boolean) -> Unit = {}, blockedServers: List<String> = emptyList(), onAllowServer: (String) -> Unit = {},
                    radio: String = "", radioPossible: Boolean = true, onRadio: (String) -> Unit = {},
@@ -2673,6 +2776,9 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
             SwitchRow("Lesebestätigungen senden", receipts, onReceipts)
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             SwitchRow("Tipp-Anzeige senden", typing, onTyping)
+        }
+        Section("SPRACHNACHRICHTEN", footer = "Gilt nur auf diesem Gerät und nur für empfangene Nachrichten, die du ganz angehört hast. „Behalten“ unter der Nachricht hebt sie auf.") {
+            SwitchRow("2 Minuten nach dem Anhören löschen", voiceExpires, onVoiceExpires)
         }
         status?.invoke()
         fediverse?.invoke()

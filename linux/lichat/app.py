@@ -42,8 +42,10 @@ from .einladen_view import InviteUI  # noqa: E402
 from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
 from .umfrage_view import SIGN as POLL_SIGN, PollUI  # noqa: E402
 from .player import NO_SOUND, Player, get_ready  # noqa: E402
-from .recorder import Recorder  # noqa: E402
 from .verlauf import MOST, PAGE, TranscriptUI, frozen, snug  # noqa: E402
+from .kamera_view import CameraUI  # noqa: E402
+from .rund_view import RoundUI  # noqa: E402
+from .sprache_view import VoiceUI  # noqa: E402
 from .status_view import StatusUI  # noqa: E402
 from .sticker_view import StickerUI, hang, menu_key, reachable  # noqa: E402
 
@@ -712,7 +714,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, InviteUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -765,6 +767,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
     def on_close(self, *_):
         """Closing keeps LiChat listening (like Messages on the Mac keeps receiving); „LiChat beenden“ ends it."""
         self.leave_sound()
+        for maker in (self.round_maker, self.photo_maker):
+            if maker is not None:
+                maker.dialog.force_close()            # no camera without a window
+        self.pause_voice()            # nothing plays on without a window to stop it in
         if self.account is not None and self.settings["hintergrund"]:
             self.set_visible(False)
             return True
@@ -1466,6 +1472,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
         menu.append("Darstellung …", "win.darstellung")
         menu.append("Fotos in hoher Qualität senden", "win.fotos_hoch")
         menu.append("Lesebestätigungen senden", "win.lesebestaetigungen")
+        menu.append("Sprachnachrichten 2 Minuten nach dem Anhören löschen", "win.sprache_verfaellt")
         menu.append("Tipp-Anzeige senden", "win.tippanzeige")
         self.main_menu = menu
         menu.append("Wege ohne Netz unter „+“ anbieten", "win.koppler")
@@ -1488,6 +1495,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
         typing = Gio.SimpleAction.new_stateful("tippanzeige", None, GLib.Variant.new_boolean(self.account.typing_indicator))
         typing.connect("change-state", self.on_typing_setting)
         self.add_action(typing)
+        expires = Gio.SimpleAction.new_stateful("sprache_verfaellt", None, GLib.Variant.new_boolean(self.account.voice_expires))
+        expires.connect("change-state", self.on_expiry_setting)
+        self.add_action(expires)
         # Requests from other servers (8cfc426b): on by default; in the menu once my server is connected with others.
         wanted = Gio.SimpleAction.new_stateful("anfragen", None, GLib.Variant.new_boolean(self.account.requests_wanted))
         wanted.connect("change-state", self.on_requests_setting)
@@ -1628,9 +1638,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
         self.first_pill = Gtk.Button(css_classes=["lichat-new-pill"], halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=10, visible=False)
         self.first_pill.connect("clicked", lambda *_: self.to_first_unread())
         overlay.add_overlay(self.first_pill)
+        overlay.add_overlay(self.voice_bar())
         self.shown_unread_for = None
         self.pane.append(overlay)
-        self.notice = Gtk.Label(css_classes=["lichat-notice"], visible=False, margin_bottom=4)
+        self.notice = Gtk.Label(css_classes=["lichat-notice"], visible=False, margin_bottom=4, margin_start=16, margin_end=16, wrap=True, justify=Gtk.Justification.CENTER)
         self.pane.append(self.notice)
         self.offline = False
         self.sound_offer = Gtk.Box(spacing=10, margin_start=16, margin_end=16, margin_top=4, margin_bottom=2, visible=False, css_classes=["lichat-sound-bar"])
@@ -1686,14 +1697,15 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
                               tooltip_text="Sprachnachricht aufnehmen")
         self.mic.update_property([Gtk.AccessibleProperty.LABEL], ["Sprachnachricht aufnehmen"])
         self.mic.connect("clicked", lambda *_: self.record())
+        self.mic_held()
         self.input.connect("changed", lambda *_: self.show_mic())
+        line.append(self.recording_line())          # before the microphone, so it stays under the finger while it is held
         line.append(self.mic)
         self.sound_send = Gtk.Button(icon_name="lichat-akustik-symbolic", css_classes=["lichat-sound-send", "circular"], valign=Gtk.Align.CENTER,
                                      tooltip_text="Als Ton senden", visible=False)           # f0e9923d: only while this chat sounds
         self.sound_send.update_property([Gtk.AccessibleProperty.LABEL], ["Als Ton senden"])
         self.sound_send.connect("clicked", lambda *_: self.send_by_sound())
         line.append(self.sound_send)
-        line.append(self.recording_line())
         self.input_line = line
         # „@…“ in a group: the members that fit, as buttons above the input; a click writes „@name “ (card d54175ed).
         self.suggestions = Gtk.Box(spacing=6, margin_start=16, margin_end=16, margin_top=4, visible=False)
@@ -1738,6 +1750,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
         self.sticker_setup(menu)          # 32c97057: keeping time in the settings, tidying, drop and paste
         if not getattr(self, "due_timer", 0):
             self.due_timer = GLib.timeout_add_seconds(15, self.send_due)
+        GLib.idle_add(self.look_for_expired)
         if not self.settings["erklaert"]:
             GLib.idle_add(self.explain_background)
 
@@ -2357,6 +2370,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
         line.append(piece)
         line.append(stamp)
         block.append(line)
+        if m.get("verfaellt_um"):
+            block.append(self.expiry_line(m, mine))
         if m.get("markiert"):
             block.append(Gtk.Label(label="★ Markiert", css_classes=["lichat-starred"], halign=Gtk.Align.END if mine else Gtk.Align.START))
         effect = m.get("effekt") if m.get("effekt") in EFFECTS else None
@@ -3137,13 +3152,46 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
             note.set_body("Neue Erwähnung" if item.get("mention") else "Neue Nachricht")
         if self.account.is_fedi(item["chat"]):
             note.set_title(f"LiChat: {OPEN_LINE}")
-        note.set_default_action_and_target("app.oeffnen", GLib.Variant.new_string(item["chat"]))
+        target = GLib.Variant.new_string(item["chat"])
+        note.set_default_action_and_target("app.oeffnen", target)
+        for label, action in self.note_buttons(item["chat"]):
+            note.add_button_with_target(label, action, target)
         if item.get("lautlos") and not item.get("mention"):
             note.set_priority(Gio.NotificationPriority.LOW)        # f021: sent „lautlos“ – no sound
         self.last_notification = note
         self.get_application().send_notification(f"lichat-{item['chat']}", note)
         if self.notified is not None:
             self.notified.add(item["chat"])
+
+    def note_buttons(self, cid):
+        """f133, f134: [(label, action)] under a notification – none for a request, no „Antworten“ where nobody can write. GNOME has no
+        text field there, so „Antworten“ opens the conversation, ready to type."""
+        account = self.account
+        chat = account.chats.get(cid)
+        if chat is None or chat.get("anfrage") or account.question(cid):
+            return []
+        fedi = account.is_fedi(cid)
+        can = account.fedi_can_write(cid) if fedi else cid != CALLS and not chat.get("removed")
+        return ([("Antworten", "app.antworten")] if can else []) + [("Als gelesen markieren", "app.gelesen")]
+
+    def answer_from_note(self, cid):
+        self.open_chat(cid)
+        if cid == self.current:
+            self.input.grab_focus()
+
+    def read_from_note(self, cid):
+        """Without opening LiChat. The others learn of it only where read receipts are on, as always (mark_read)."""
+        account = self.account
+        if account is None or cid not in account.chats:
+            return
+        self.get_application().withdraw_notification(f"lichat-{cid}")
+
+        def done(*_):
+            self.update_dock()
+            self.fill_list()
+            if cid == self.current:
+                self.show_conversation()
+        self.worker.do(lambda: account.mark_read(cid), done)
 
     def open_chat(self, cid):
         if cid in self.account.chats:
@@ -3798,6 +3846,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
 
     def once_bubble(self, message, mine, box):
         """A one-time picture: never a preview, only what it is and where it stands (fe9f2029)."""
+        if message["anhang"].get("art") == "sprache":
+            return self.once_voice_bubble(message, mine, box)
         state = self.account.once_state(message)
         if state == "eigen":
             seen = message.get("geoeffnet_von") or {}
@@ -3850,6 +3900,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
             return self.once_bubble(message, mine, box)
         if kind == "sticker":
             return self.with_upload(self.sticker_bubble(info, mine, message, box), message)     # 32c97057: no bubble
+        if info.get("rund") and message is not None:
+            return self.round_bubble(message, mine, box)
         hidden = info.get("geheim") and info.get("id") not in self.revealed
         button = Gtk.Button(css_classes=["lichat-attachment", "flat"], tooltip_text="Antippen zum Aufdecken" if hidden else info.get("name"))
         if kind in ("bild", "video") and info.get("vorschau") and hidden:
@@ -4001,242 +4053,6 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
         """Plain copies only for showing them: in the session's private folder in memory, gone at logout or the next start."""
         return klartext.private()
 
-    # ------------------------------------------------------------------------------------------ voice messages (864041bf)
-    # Like Messages: ▶ ⇄ ⏸, the wave fills as it plays, the time left counts down, a pause keeps the place, a click or drag
-    # on the wave jumps, at the end it is back at the start. Played here (player.py), not in another app.
-
-    WAVE = (6, 12, 18, 10, 16, 8, 14, 20, 12, 6, 10, 16, 8, 12)
-
-    # f0-12 – recording like Messages on the Mac: the microphone runs with a red dot and the time; ■ ends it and the
-    # recording can be heard first (▶), ✕ throws it away, ↑ sends it (also straight from recording).
-
-    def show_mic(self):
-        recording = getattr(self, "recorded", None) is not None or self.recorder_running()
-        self.mic.set_visible(getattr(self, "sound_bar", None) is None and not recording and not self.input.get_text() and not getattr(self, "staged", None) and not self.composing and self.current not in (None, CALLS) and not self.fedi_here())
-        self.input.set_visible(not recording)
-        self.record_box.set_visible(recording)
-
-    def recorder_running(self):
-        return getattr(self, "recorder", None) is not None and self.recorder.running
-
-    def recording_line(self):
-        box = Gtk.Box(spacing=8, hexpand=True, visible=False, css_classes=["lichat-recording"])
-        drop = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"], tooltip_text="Aufnahme verwerfen")
-        drop.connect("clicked", lambda *_: self.end_recording(send=False))
-        self.record_dot = Gtk.Label(label="●", css_classes=["lichat-record-dot"])
-        self.record_label = Gtk.Label(xalign=0, hexpand=True)
-        self.record_play = Gtk.Button(css_classes=["flat", "circular"])
-        self.record_play.connect("clicked", lambda *_: self.recording_pressed())
-        send = Gtk.Button(label="↑", css_classes=["circular", "lichat-send"], tooltip_text="Sprachnachricht senden",
-                          valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
-        send.update_property([Gtk.AccessibleProperty.LABEL], ["Sprachnachricht senden"])
-        send.connect("clicked", lambda *_: self.end_recording(send=True))
-        for child in (drop, self.record_dot, self.record_label, self.record_play, send):
-            box.append(child)
-        self.record_box = box
-        return box
-
-    def record(self):
-        if self.current is None or self.recorder_running():
-            return
-        if getattr(self, "recorder", None) is None:
-            self.recorder = Recorder()
-        self.recorded = None
-        if not self.recorder.start():
-            self.show_notice("Kein Mikrofon gefunden – ist eines angeschlossen und freigegeben?")
-            return
-        self.recording_for = self.current
-        self.record_dot.set_visible(True)
-        self.record_play.set_icon_name("media-playback-stop-symbolic")
-        self.record_play.set_tooltip_text("Aufnahme beenden und anhören")
-        self.show_mic()
-        self.record_tick()
-        GLib.timeout_add(250, self.record_tick)
-
-    def record_tick(self):
-        if not self.recorder_running():
-            return False
-        seconds = int(self.recorder.seconds)
-        self.record_says(f"Aufnahme  {seconds // 60}:{seconds % 60:02d}")
-        return True
-
-    def record_says(self, words=None):
-        """[words] None: the same as before. With another conversation open it says whom the recording is for."""
-        self.record_words = words = words or getattr(self, "record_words", "")
-        cid = getattr(self, "recording_for", None)
-        self.record_label.set_label(words if cid == self.current or cid not in self.account.chats else f"{words}, für {self.account.title(cid)}")
-
-    def recording_pressed(self):
-        """■ while recording: stop and keep it for listening; ▶/⏸ afterwards: hear it first."""
-        if self.recorder_running():
-            self.recorded = self.recorder.stop(keep=True)
-            if self.recorded is None:
-                self.show_notice("Die Aufnahme war zu kurz.")
-                self.show_mic()
-                return
-            data, seconds, _bars = self.recorded
-            fd, name = klartext.file(".m4a", len(data))
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            self.record_preview_path = Path(name)
-            media = self.record_preview = Player(name, on_ended=lambda: (media.set_playing(False), media.seek(0), self.record_play.set_icon_name("media-playback-start-symbolic")))
-            self.record_dot.set_visible(False)
-            self.record_says(f"Sprachnachricht  {int(seconds) // 60}:{int(round(seconds)) % 60:02d}")
-            self.record_play.set_icon_name("media-playback-start-symbolic")
-            self.record_play.set_tooltip_text("Anhören")
-            self.show_mic()
-            return
-        media = getattr(self, "record_preview", None)
-        if media is not None:
-            if media.get_error():
-                self.show_notice(NO_SOUND)
-                return
-            media.set_playing(not media.get_playing())
-            self.record_play.set_icon_name("media-playback-pause-symbolic" if media.get_playing() else "media-playback-start-symbolic")
-
-    def end_recording(self, send):
-        if self.recorder_running():
-            self.recorded = self.recorder.stop(keep=send)
-        recorded, self.recorded = getattr(self, "recorded", None), None
-        media = getattr(self, "record_preview", None)
-        if media is not None:
-            media.close()
-            self.record_preview = None
-            self.record_preview_path.unlink(missing_ok=True)
-        cid = getattr(self, "recording_for", None)
-        self.show_mic()
-        self.input.grab_focus()
-        if not send or recorded is None or cid is None:
-            if send:
-                self.show_notice("Die Aufnahme war zu kurz.")
-            return
-        data, seconds, bars = recorded
-        account = self.account
-
-        def job():
-            account.send_attachment(cid, data, "Sprachnachricht.m4a", "audio/mp4", "sprache", duration=seconds, wave=bars,
-                                    changed=self.upload_moved)
-            return cid
-
-        def done(_cid, error):
-            self.show_notice(error)
-            self.fill_list()
-            self.show_conversation()
-
-        self.uploader.do(job, done)
-
-    def voice_bubble(self, info, mine, box, message=None):
-        bubble = Gtk.Box(spacing=8, css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs", "lichat-voice"])
-        toggle = Gtk.Button(css_classes=["flat", "lichat-voice-button"], tooltip_text="Abspielen")
-        # the message's real wave when it brought one (1a682a79, like Signal), else the fixed one
-        bars = [max(1, min(31, int(v))) for v in info.get("welle") or []] or [h * 31 // 20 for h in self.WAVE]
-        wave = Gtk.DrawingArea(content_width=200, content_height=26, valign=Gtk.Align.CENTER)
-        time_label = Gtk.Label(css_classes=["lichat-voice-time"])
-        bubble.append(toggle)
-        bubble.append(wave)
-        bubble.append(time_label)
-        unheard = message is not None and not mine and not message.get("angehoert")
-        if unheard:
-            # never heard: a dot beside the time, like Signal
-            bubble.append(Gtk.Label(label="●", css_classes=["lichat-unheard"], tooltip_text="Noch nicht angehört"))
-        key = info.get("id")
-
-        def state():
-            voice = getattr(self, "voice", None)
-            if not voice or voice["id"] != key:
-                return None, 0.0, int(round(info.get("dauer") or 0))
-            media = voice["media"]
-            length = media.get_duration() or 1
-            return media, media.get_timestamp() / length, max(0, (length - media.get_timestamp() + 999_999) // 1_000_000)
-
-        # the button holds pressed() and the wave its gestures – neither may hold them back, or the bubble never goes
-        weak = [w.weak_ref() for w in (toggle, time_label, wave)]
-
-        def refresh():
-            toggle, time_label, wave = (w() for w in weak)
-            if toggle is None or time_label is None or wave is None:
-                return False
-            media, fraction, left = state()
-            playing = media is not None and media.get_playing()
-            toggle.set_label("⏸" if playing else "▶")
-            toggle.set_tooltip_text("Anhalten" if playing else "Abspielen")
-            time_label.set_label(f"{left // 60}:{left % 60:02d}")
-            wave.queue_draw()
-            return media is not None and wave.get_root() is not None and not media.get_ended()
-
-        def draw(_area, cr, width, height):
-            media, fraction, _left = state()
-            step = width / len(bars)
-            for i, h in enumerate(bars):
-                done = media is not None and (i + 0.5) / len(bars) <= fraction
-                alpha = 0.8 if media is None else (1.0 if done else 0.4)
-                cr.set_source_rgba(*((1, 1, 1) if self.light_text(mine) else (0.11, 0.11, 0.12)), alpha)
-                tall = max(2.0, height * h / 31)
-                cr.rectangle(i * step + step * 0.2, (height - tall) / 2, max(1.5, step * 0.6), tall)
-                cr.fill()
-        wave.set_draw_func(draw)
-
-        def jump(x):
-            media, _f, _l = state()
-            wave = weak[2]()
-            if wave is not None and media is not None and media.get_duration():
-                media.seek(int(media.get_duration() * max(0.0, min(1.0, x / max(1, wave.get_width())))))
-                refresh()
-        click = Gtk.GestureClick()
-        click.connect("pressed", lambda _g, _n, x, _y: jump(x))
-        drag = Gtk.GestureDrag()
-        drag.connect("drag-update", lambda g, dx, _dy: jump(g.get_start_point()[1] + dx))
-        wave.add_controller(click)
-        wave.add_controller(drag)
-
-        def pressed(*_):
-            media, _f, _l = state()
-            if media is not None:
-                if media.get_ended():
-                    media.seek(0)
-                media.set_playing(not media.get_playing())
-                refresh()
-                GLib.timeout_add(100, refresh)
-                return
-            account = self.account
-            folder = self.private_folder()
-
-            cid = self.current
-
-            def job():
-                if cid and message is not None and not mine:
-                    account.mark_listened(cid, key)      # the dot goes (1a682a79)
-                path = folder / f"{key[:8]}-sprache.m4a"
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "wb") as f:
-                    f.write(account.open_attachment(info))
-                return path
-
-            def loaded(path, error):
-                self.show_notice(error)
-                if path is None:
-                    return
-                old = getattr(self, "voice", None)
-                if old:
-                    old["media"].close()
-                media = Player(path, on_ended=lambda: (media.set_playing(False), media.seek(0), refresh()))
-                if media.get_error():
-                    media.close()
-                    self.voice = None
-                    self.show_notice(NO_SOUND)
-                    return
-                self.voice = {"id": key, "media": media}
-                media.play()
-                GLib.timeout_add(100, refresh)
-            Worker.wait(job, loaded)          # a download holds up neither texts nor uploads
-        toggle.connect("clicked", pressed)
-        refresh()
-        if state()[0] is not None:
-            GLib.timeout_add(100, refresh)
-        bubble.update_property([Gtk.AccessibleProperty.LABEL], [f"Sprachnachricht, {int(round(info.get('dauer') or 0))} Sekunden"])
-        box.append(bubble)
-        return box
-
     def open_attachment(self, info):
         if info.get("art") == "bild" and self.view_photo(info):
             return              # c9aeff7c: here, not in another program
@@ -4294,11 +4110,15 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, InviteU
             self.plus_menu = popover
             popover.popup()
             return popover
+        if not self.composing:
+            entry("Kamera", "camera-photo-symbolic", "gray", self.make_photo)          # f082
         entry("Fotos", "image-x-generic-symbolic", "blue", lambda: self.choose_attachment(photos=True))
         if not self.composing:
             entry("Sticker", "emoji-people-symbolic", "green", lambda: self.sticker_drawer(button))     # 32c97057
             entry("Audio", "audio-input-microphone-symbolic", "orange", self.record)
         entry("Dateien", "x-office-document-symbolic", "indigo", self.choose_attachment)
+        if not self.composing:
+            entry("Videonachricht", "camera-video-symbolic", "teal", self.make_round)          # f097
         if not self.composing and getattr(self, "sound_bar", None) is None:            # the ways without a network carry only text
             entry("Umfrage", POLL_SIGN, "orange", self.make_poll)          # f076
         two = not self.composing and self.account.sound_possible(self.current, "funk")          # the other ways only link two
@@ -4772,9 +4592,10 @@ class App(Adw.Application):
         self.background = background
         self.again = False
         self.window = None
-        opening = Gio.SimpleAction.new("oeffnen", GLib.VariantType.new("s"))
-        opening.connect("activate", lambda _a, cid: self.window and self.window.open_chat(cid.get_string()))
-        self.add_action(opening)
+        for name, what in (("oeffnen", "open_chat"), ("antworten", "answer_from_note"), ("gelesen", "read_from_note")):          # from a notification
+            action = Gio.SimpleAction.new(name, GLib.VariantType.new("s"))
+            action.connect("activate", lambda _a, cid, what=what: self.window and self.window.account and getattr(self.window, what)(cid.get_string()))
+            self.add_action(action)
 
     def do_activate(self):
         if self.window is None:

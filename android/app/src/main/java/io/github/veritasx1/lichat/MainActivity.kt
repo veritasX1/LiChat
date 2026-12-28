@@ -307,10 +307,17 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var recorded by remember { mutableStateOf<Triple<ByteArray, Double, List<Int>>?>(null) }
     var recordingFor by remember { mutableStateOf<String?>(null) }        // the conversation it is spoken for: nowhere else is it shown or sent
     var previewPlaying by remember { mutableStateOf(false) }
-    var playing by remember { mutableStateOf<String?>(null) }
-    var paused by remember { mutableStateOf(false) }
-    var voiceSpeed by remember { mutableStateOf(1f) }        // 1× / 1,5× / 2× like Signal (1a682a79)
+    var recordOnce by remember { mutableStateOf(false) }           // f095: this one to be heard once
+    var recordRests by remember { mutableStateOf(false) }          // f086
+    var recordWaits by remember { mutableStateOf(false) }          // the phone's microphone takes its time
+    var take by remember { mutableStateOf<Recording?>(null) }      // the one that runs, or is being ended
+    DisposableEffect(Unit) { onDispose { take?.end(null) } }       // nothing goes on listening
     val media = remember { Media(context) }
+    // What came and plays, in whatever conversation (Stimme.kt)
+    val voices = remember { Voices(context, later = { job, done -> waitWork(job) { _, error -> done(error) } }, problem = { problem = it }) }
+    fun previewQuiet() { if (previewPlaying) { media.stopPlaying(); previewPlaying = false } }
+    fun playVoice(info: JSONObject) { val acc = account; val cid = (page as? Page.Chat)?.cid ?: (page as? Page.Info)?.cid; if (acc != null && cid != null) { previewQuiet(); voices.press(acc, cid, info) } }
+    DisposableEffect(Unit) { onDispose { voices.close() } }
     var notifying by remember { mutableStateOf(runCatching { Settings.notifying(context) }.getOrDefault(true)) }
     // Back from Android's settings: look again (the person may have switched notifications on or off there).
     val lifecycle = (context as? ComponentActivity)?.lifecycle
@@ -650,14 +657,20 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     }
     fun startRecording() {
         val cid = chatId() ?: return
+        voices.pause()                    // it would be in the recording
         if (recordingFor != cid) recorded = null          // one kept in another conversation gives way
-        if (media.startRecording()) {
-            recording = 0; recordingFor = cid
-            main.postDelayed(object : Runnable {
-                // every 100 ms: the seconds shown, and the loudness for the voice message's wave (1a682a79)
-                override fun run() { if (recording != null) { recording = media.recordedSeconds(); media.sampleLevel(); main.postDelayed(this, 100) } }
-            }, 100)
-        } else problem = "Aufnahme nicht möglich"
+        take?.end(null)
+        val mine = media.record { failed -> if (take === failed) { take = null; recording = null; problem = Recording.NOT_READY } }
+        take = mine
+        recording = 0; recordingFor = cid; recordOnce = false; recordRests = false; recordWaits = false
+        main.postDelayed(object : Runnable {
+            override fun run() { if (take === mine) { recording = mine.seconds; recordWaits = mine.waits; main.postDelayed(this, 100) } }
+        }, 100)
+    }
+    /** What was spoken so far waits to be heard. The row stays until it is there. */
+    fun keepRecording() {
+        val mine = take ?: return
+        mine.end { spoken, why -> if (take === mine) { take = null; recording = null; recorded = spoken; if (spoken == null) problem = why } }
     }
     // Scanning a new device's QR code (Olaf: „per QR-Code koppeln“): the camera only for that moment.
     var scanning by remember { mutableStateOf(false) }
@@ -790,12 +803,24 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     val radio = remember { io.github.veritasx1.lichat.core.Bluetooth.there(context) }
     // Gone to another conversation while speaking: it ends there and waits where it belongs, to be heard and sent.
     LaunchedEffect(chatId()) {
-        if (recording != null && chatId() != recordingFor) { recording = null; recorded = media.stopRecording(true) }
+        if (recording != null && chatId() != recordingFor) keepRecording()
         if (previewPlaying && chatId() != recordingFor) { media.stopPlaying(); previewPlaying = false }
     }
     var speakFor by remember { mutableStateOf<String?>(null) }           // asked for the microphone there
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { problem = null; if (chatId() == speakFor) startRecording() } else problem = "LiChat darf das Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
+    }
+    // f097: a round video message – camera and microphone are asked for when it is opened
+    var rounding by remember { mutableStateOf<String?>(null) }
+    val roundAllowed = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.all { it }) { if (chatId() == speakFor) rounding = speakFor } else problem = "LiChat darf Kamera oder Mikrofon nicht benutzen – in den Android-Einstellungen erlauben."
+    }
+    val eye = remember { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY) }
+    fun startRound() {
+        problem = null
+        previewQuiet(); voices.pause()
+        val needed = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        if (needed.all { androidx.core.content.ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) rounding = chatId() else { speakFor = chatId(); roundAllowed.launch(needed) }
     }
     val actions = AttachmentActions(
         contact = { offered = it },
@@ -806,8 +831,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         load = { info -> account?.openAttachment(info) ?: throw LiChatException("kein Konto") },
         uploading = { mid -> account?.uploads?.get(mid) },
         opening = { id -> account?.openings?.get(id) },
-        speed = voiceSpeed,
-        cycleSpeed = { voiceSpeed = media.cycleSpeed() },
+        speed = voices.speed,
+        cycleSpeed = { voices.nextSpeed() },
         tick = { m -> chatId()?.let { cid -> account?.tick(cid, m) } },
         staged = staged,
         unstage = { index -> if (index in staged.indices) staged.removeAt(index) },
@@ -830,24 +855,26 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 android.content.pm.PackageManager.PERMISSION_GRANTED) startRecording() else { speakFor = chatId(); microphone.launch(Manifest.permission.RECORD_AUDIO) }
         },
         micStop = { send ->
-            val voice = if (recording != null) media.stopRecording(send) else recorded?.takeIf { send }
-            if (recording == null && previewPlaying) { media.stopPlaying(); previewPlaying = false }
+            val mine = take
+            val kept = recorded
+            if (mine == null) previewQuiet()
+            val once = recordOnce
+            take = null
             recording = null
             recorded = null
             val acc = account
             val cid = recordingFor
-            if (voice != null && acc != null && cid != null) uploadWork({
-                acc.sendAttachment(cid, voice.first, "Sprachnachricht.m4a", "audio/mp4", "sprache", voice.second, wave = voice.third)
-            }) { _, error -> problem = error; Hub.changed() }
+            fun go(voice: Spoken) { if (acc != null && cid != null) uploadWork({
+                acc.sendAttachment(cid, voice.first, "Sprachnachricht.m4a", "audio/mp4", "sprache", voice.second, wave = voice.third, once = once)
+            }) { _, error -> problem = error; Hub.changed() } }
+            if (mine != null) mine.end(if (send) { spoken, why -> if (spoken != null) go(spoken) else problem = why } else null)
+            else if (send && kept != null) go(kept)
         },
         open = { info ->
             val acc = account
             if (acc != null) {
-                // The same voice message again: pause / go on from the same place (864041bf)
                 if (info.optString("art") == "sticker") stickerTapped = info      // 32c97057: keep it, take over its pack
-                else if (info.optString("art") == "sprache" && playing == info.optString("id")) {
-                    if (media.isPlaying) { media.pause(); paused = true } else { media.resume(); paused = false }
-                }
+                else if (info.optString("art") == "sprache" || info.optBoolean("rund") && page is Page.Chat) playVoice(info)       // in the info it has no circle to play in
                 // Olaf 12.11. (Erika, a 67 MB APK): files that are neither pictures nor voice go through a file, never all in memory.
                 // 8abf9eea: a photo opens the viewer at once (it loads itself, the preview shows meanwhile), with all the chat's photos
                 else if (info.optString("art") == "bild") {
@@ -857,42 +884,34 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     val stelle = alle.indexOfFirst { it.info?.optString("id") == info.optString("id") }
                     photo = if (stelle >= 0) alle to stelle else listOf(io.github.veritasx1.lichat.ui.Foto(info)) to 0
                 }
-                else if (info.optString("art") != "sprache")
-                    waitWork({ media.fileFor(info).takeIf { acc.openAttachmentTo(info, it) } }) { file, error ->
+                else waitWork({ media.fileFor(info).takeIf { acc.openAttachmentTo(info, it) } }) { file, error ->
                         problem = error
                         if (file != null) media.viewFile(file, info)?.let { problem = it }
                     }
-                else waitWork({ acc.openAttachment(info) }) { bytes, error ->     // a download holds up nothing either
-                    problem = error
-                    if (bytes != null) when (info.optString("art")) {
-                        "sprache" -> {
-                            playing = info.optString("id"); paused = false; media.play(bytes) { playing = null; paused = false }
-                            val length = media.progress()?.second?.takeIf { it > 0 }?.let { it / 1000.0 }
-                            chatId()?.let { cid -> acc.markListened(cid, info.optString("id"), length); Hub.changed() }      // the dot goes (1a682a79)
-                        }
-                        else -> media.view(bytes, info)?.let { problem = it }
-                    }
-                }
             }
         },
         recording = recording.takeIf { chatId() == recordingFor },
         micPreview = {
-            if (recording != null) {
-                recording = null
-                recorded = media.stopRecording(true)
-                if (recorded == null) problem = "Die Aufnahme war zu kurz."
-            }
+            keepRecording()
         },
         recorded = recorded?.takeIf { chatId() == recordingFor }?.let { it.second to previewPlaying },
+        recordRests = recordRests,
+        micPause = { take?.let { mine -> mine.pause { if (take === mine) recordRests = mine.rests } } },
+        recordWaits = recordWaits,
+        recordOnce = recordOnce,
+        onRecordOnce = { recordOnce = !recordOnce },
         previewToggle = {
             val kept = recorded
-            if (previewPlaying) { media.stopPlaying(); previewPlaying = false }
-            else if (kept != null) { playing = null; media.play(kept.first) { previewPlaying = false }; previewPlaying = true }
+            if (previewPlaying) previewQuiet()
+            else if (kept != null) { voices.pause(); media.play(kept.first) { previewPlaying = false }; previewPlaying = true }
         },
-        playing = playing,
-        paused = paused,
-        progress = { media.progress() },
-        seek = { fraction -> media.seek(fraction) },
+        playing = voices.now?.id,
+        paused = voices.paused,
+        progress = { voices.progress() },
+        seek = { fraction -> voices.seek(fraction) },
+        show = { surface -> voices.show(surface) },
+        videoShape = { voices.shape() },
+        keepVoice = { mid -> val acc = account; val cid = chatId(); if (acc != null && cid != null) work({ acc.keepVoice(cid, mid) }) { _, error -> problem = error; Hub.changed() } },
         retry = { mid ->
             val acc = account
             val cid = chatId()
@@ -1182,6 +1201,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             Page.Settings -> {
                 LaunchedEffect(Unit) { work({ acc.askInviting() }) { _, _ -> Hub.changed() } }
                 var requestsOn by remember(version) { mutableStateOf(acc.requests.wanted) }
+                var expires by remember { mutableStateOf(acc.voiceExpires) }
                 SettingsScreen(acc, preview, unrestricted, failed = problem, onFailedSeen = { problem = null }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onPreview = { preview = it; Settings.setPreview(context, it) },
                     status = if (acc.profiles.optBoolean("status_server")) { { io.github.veritasx1.lichat.ui.StatusSettings(acc, version, onAudience = { statusCard = "auswahl" }, onOff = { statusCard = "aus" }) } } else null,
                     fediverse = if (acc.fedi.possible || acc.fedi.on) { {
@@ -1223,6 +1243,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         ownName = typed
                         work({ acc.setName(first, last) }) { _, error -> if (ownName === typed) ownName = null; problem = error; Hub.changed() }
                     },
+                    voiceExpires = expires, onVoiceExpires = { on -> expires = on; work({ acc.voiceExpires = on }) { _, error -> problem = error; Hub.changed() } },
                     typing = typingOn, onTyping = { on -> typingOn = on; work({ acc.typingIndicator = on }) { _, _ -> Hub.changed() } },
                     requests = requestsOn.takeIf { acc.fern.connected },
                     blockedServers = remember(version) { acc.requests.blockedServers },
@@ -1239,12 +1260,16 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             }
         } }
         }
+        LaunchedEffect(version, account) { voices.check(account) }
+        voices.now?.let { n -> io.github.veritasx1.lichat.ui.VoiceBar(if (n.from == acc.username) "Du" else if (n.from.isEmpty()) "Sprachnachricht" else acc.display(n.from), voices.paused, voices.speed,
+            progress = { voices.progress() }, soft = sheet, below = page !is Page.Chat, onToggle = { previewQuiet(); voices.toggle() }, onThere = { page = Page.Chat(n.cid) }, onSpeed = { voices.nextSpeed() }, onClose = { voices.close() }) }
         val calls = chatId() == io.github.veritasx1.lichat.core.CALLS
         li.material.LiErscheinen(sheet, li.material.LiAuftrittArt.MENUE) { AttachmentSheet(
             onPhotos = { sheet = false; pickFor = chatId(); pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             onFile = { sheet = false; pickFor = chatId(); pickFile.launch(arrayOf("*/*")) }, onCancel = { sheet = false },
             onCamera = { sheet = false; startCamera() },
             onAudio = { sheet = false; actions.micStart?.invoke() },
+            onRound = if (eye) ({ sheet = false; startRound() }) else null,
             onSticker = { sheet = false; stickers = true },
             onPoll = { sheet = false; pollIn = chatId() },
             onSound = chatId()?.takeIf { cid -> calls || account?.soundPossible(cid) == true }?.let { cid -> {
@@ -1262,6 +1287,11 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         LaunchedEffect(chatId()) { sheet = false; stickers = false }          // opened for the conversation before
         LaunchedEffect(page) { if ((page as? Page.Chat)?.cid != koppler) koppler = null; if ((page as? Page.Chat)?.cid != funk) funk = null; if ((page as? Page.Chat)?.cid != mesh) mesh = null; if ((page as? Page.Chat)?.cid != licht) licht = null; if ((page as? Page.Chat)?.cid != morsen) morsen = null; if ((page as? Page.Chat)?.cid != morseton) morseton = null }       // only in its own conversation
         account?.let { acc ->
+            li.material.LiErscheinen(rounding) { cid -> io.github.veritasx1.lichat.ui.RoundMaker(onClose = { rounding = null }, onSend = { clip ->
+                val bytes = runCatching { clip.file.readBytes() }.getOrNull()          // the file goes with the maker
+                rounding = null
+                if (bytes != null) uploadWork({ acc.sendAttachment(cid, bytes, "Videonachricht.mp4", "video/mp4", "video", clip.seconds, preview = clip.still, round = true) }) { _, error -> problem = error; Hub.changed() }
+            }) }
             li.material.LiErscheinen(pollIn) { cid -> io.github.veritasx1.lichat.ui.PollCreator(onCancel = { pollIn = null }) { question, answers, several ->
                 pollIn = null
                 work({ acc.sendPoll(cid, question, answers, several) }) { _, error -> problem = error; Hub.changed() }

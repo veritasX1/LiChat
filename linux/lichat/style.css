@@ -13,6 +13,7 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-tool { background: none; box-shadow: none; border-radius: 6px; min-height: 28px; min-width: 32px; color: @lc_tool; }
 .lichat-tool:hover { background-color: rgba(120, 120, 128, 0.14); }
 .lichat-search { border-radius: 7px; min-height: 28px; background-color: rgba(120, 120, 128, 0.12); box-shadow: none; margin: 0 10px 8px 10px; }
+window.lichat { -gtk-icon-size: 12pt; }      /* 16 px, and with „Großer Text“ more */
 .lichat-title { font-weight: 600; font-size: 9.75pt; }
 .lichat-subtitle { font-size: 8.25pt; color: @lc_quiet; }
 .lichat-hairline { background-color: rgba(60, 60, 67, 0.18); min-height: 1px; }
@@ -97,6 +98,15 @@ button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 22px; padd
 .lichat-voice-button { min-width: 28px; min-height: 28px; padding: 0; font-size: 11.25pt; color: inherit; }
 .lichat-voice-time { font-size: 9.75pt; font-feature-settings: "tnum"; }
 .lichat-unheard { font-size: 6.75pt; color: @accent_color; margin-left: -2px; }   /* never heard (1a682a79) */
+
+.lichat-voice-bar { background-color: @lc_raised; color: @lc_text; border-radius: 22px; padding: 4px 8px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25); }
+.lichat-round { border-radius: 999px; background-color: #1c1c1e; }
+.lichat-camera { border-radius: 12px; background-color: #1c1c1e; }
+.lichat-round-time { color: #ffffff; font-size: 8.25pt; font-weight: 600; background-color: rgba(0, 0, 0, 0.55); border-radius: 9px; padding: 1px 7px; }
+.lichat-round-dot { color: @lc_red; font-size: 11.25pt; }
+.lichat-record-once { font-size: 12pt; min-width: 26px; min-height: 26px; padding: 0; color: inherit; }
+.lichat-record-once:checked { background-color: @lc_mine; color: @lc_on_mine; }
+.lichat-voice-rate { font-size: 9.75pt; font-weight: 600; min-width: 34px; padding: 0 4px; }
 
 /* ---------- voice recording (f0-12) ---------- */
 .lichat-recording { border-radius: 16px; min-height: 30px; padding: 0 4px; background-color: rgba(120, 120, 128, 0.12); }
@@ -214,7 +224,7 @@ button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 22px; padd
 .lichat-status-ring { border-radius: 999px; padding: 3px; border: 2px solid transparent; }
 .lichat-status-new { border-color: @lc_accent; }
 .lichat-status-seen { border-color: rgba(120, 120, 128, 0.45); }
-.lichat-status-plus { background-color: @lc_mine; color: @lc_on_mine; border-radius: 999px; min-width: 18px; min-height: 18px; padding: 0; -gtk-icon-size: 12px; }
+.lichat-status-plus { background-color: @lc_mine; color: @lc_on_mine; border-radius: 999px; min-width: 18px; min-height: 18px; padding: 0; -gtk-icon-size: 9pt; }
 .lichat-status-view { background-color: #000000; color: #ffffff; }
 .lichat-status-view button.lichat-status-tool { color: #ffffff; background-color: rgba(0, 0, 0, 0.35); box-shadow: none; }
 .lichat-status-view button.lichat-status-tool:hover { background-color: rgba(60, 60, 60, 0.7); }
@@ -242,7 +252,7 @@ button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 22px; padd
 /* ---------- photos: waiting in the input, the viewer, marking up (607207cd, c9aeff7c, 4fb76dfd) ---------- */
 .lichat-input.lichat-drop { border-color: @lc_accent; box-shadow: 0 0 0 2px @lc_accent; }
 .lichat-staged { padding: 0; border-radius: 12px; min-width: 72px; min-height: 72px; background-color: rgba(120, 120, 128, 0.2); }
-.lichat-staged-away { min-width: 22px; min-height: 22px; padding: 0; margin: 3px; -gtk-icon-size: 12px; color: #ffffff; background-image: none; background-color: rgba(0, 0, 0, 0.6); box-shadow: none; }
+.lichat-staged-away { min-width: 22px; min-height: 22px; padding: 0; margin: 3px; -gtk-icon-size: 9pt; color: #ffffff; background-image: none; background-color: rgba(0, 0, 0, 0.6); box-shadow: none; }
 .lichat-staged-once { margin: 4px; padding: 0 6px; border-radius: 8px; font-size: 8.25pt; font-weight: 700; color: #ffffff; background-color: rgba(0, 0, 0, 0.6); }
 .lichat-viewer { background-color: #000000; color: #ffffff; }
 .lichat-viewer-bar { background-color: #1c1c1e; color: #ffffff; box-shadow: none; }

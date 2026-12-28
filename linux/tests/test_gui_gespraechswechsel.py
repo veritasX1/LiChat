@@ -18,6 +18,7 @@ from gi.repository import Adw, Gdk, Gio, GObject, Gtk  # noqa: E402
 
 from lichat import app as app_module  # noqa: E402
 from lichat.account import Account  # noqa: E402
+from lichat.recorder import Overload  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
 BLUE = (0, 0, 255)
@@ -180,7 +181,7 @@ def main():
     def recording():
         """A pretended microphone. Changed while it runs, and once more after it stopped."""
         class Pretended:
-            running, seconds = False, 3.0
+            running, paused, seconds, overload = False, False, 3.0, Overload()
             def start(self): self.running = True; return True
             def stop(self, keep=True): self.running = False; return (tone.read_bytes(), 3.0, [5] * 20) if keep else None
         real, win.recorder = getattr(win, "recorder", None), Pretended()

@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LiChat im Detail</title>
+<meta name="description" content="Alles, was LiChat kann, ausführlich erklärt und mit Bildern: Einrichten, Schreiben, Fotos, Gruppen, Status, ohne Netz, Mastodon, Geräte, Sicherheit und Grenzen.">
+<link rel="icon" href="lichat.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<style>
+.docs figure { margin: 10px 0 26px; } .docs .shot { width: 100%; height: auto; border-radius: 14px; box-shadow: var(--shadow); }
+.docs .shot.klein { width: auto; max-width: min(100%, 460px); }
+.docs .handys { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: 28px; margin: 22px 0 28px; }
+.docs .handys .phone { border-radius: 30px; padding: 6px; } .docs .handys .phone img { border-radius: 25px; width: 100%; height: auto; } .docs .handys .phone::before { top: 11px; height: 14px; }
+.docs article p, .docs article li { max-width: 68ch; font-size: 18px; } .docs article p { margin: 0 0 14px; }
+.docs article h3 { margin-top: 30px; }
+.docs article table { width: max-content; max-width: 100%; border-collapse: collapse; margin: 14px 0 22px; font-size: 16.5px; }
+.docs article th { text-align: left; color: var(--text); font-weight: 600; } .docs article td { color: var(--muted); }
+.docs article th, .docs article td { padding: 9px 22px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.docs article td:first-child { color: var(--text); }
+@media (max-width: 560px) { .docs .handys { gap: 14px; } .docs article table { font-size: 15px; } .docs article th, .docs article td { padding-right: 12px; } }
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="lichat.svg" alt="">LiChat</a>
+    <nav class="links">
+      <a href="./">Start</a>
+      <a href="rundgang.html" aria-current="page">Im Detail</a>
+      <a href="hilfe.html">Hilfe</a>
+      <a href="server.html">Eigener Server</a>
+      <a href="transparenz.html">Transparenz</a>
+      <a href="https://github.com/veritasX1/LiChat">GitHub</a>
+    </nav>
+    <a class="btn small cta" href="./#laden">Laden</a>
+  </div>
+</header>
+<main>
+<div class="wrap docs">
+  <nav class="toc">
+    <a href="#idee">Was LiChat ist</a>
+    <a href="#anfangen">Einrichten</a>
+    <a href="#leute">Leute finden und einladen</a>
+    <a href="#liste">Die Gesprächsliste</a>
+    <a href="#schreiben">Schreiben</a>
+    <a href="#nachricht">Was du mit einer Nachricht machen kannst</a>
+    <a href="#fotos">Fotos, Videos und Dateien</a>
+    <a href="#sprache">Sprach- und Videonachrichten</a>
+    <a href="#sticker">Sticker</a>
+    <a href="#gruppen">Gruppen und Umfragen</a>
+    <a href="#status">Status für einen Tag</a>
+    <a href="#ohne-netz">Wenn kein Netz da ist</a>
+    <a href="#andere">Leute auf anderen LiChat-Servern</a>
+    <a href="#fediverse">Mit Mastodon schreiben</a>
+    <a href="#aussehen">Farben und Aussehen</a>
+    <a href="#mitteilungen">Mitteilungen</a>
+    <a href="#geraete">Mehrere Geräte</a>
+    <a href="#sicherheit">Sicherheit und Datenschutz</a>
+    <a href="#server">Der eigene Server</a>
+    <a href="#vergleich">Handy oder Rechner</a>
+    <a href="#grenzen">Was LiChat nicht kann</a>
+  </nav>
+  <article>
+<h1>LiChat im Detail</h1>
+<p class="lead">Alles, was die App kann, wie du dorthin kommst und wo sie aufhört. Such dir im Inhaltsverzeichnis heraus, was du wissen willst, oder lies einfach von oben nach unten.</p>
+<p>Stand: Version 1.0.62. Die Personen auf den Bildern sind erfunden.</p>
+<section><h2 id="idee">Was LiChat ist</h2>
+<p>Ein Messenger für Android und Ubuntu. Der Server dazu steht nicht bei einer Firma, sondern bei jemandem, den du kennst, vielleicht auf einem Raspberry Pi bei dir im Flur. Die App bringt die Nachrichten dorthin, und wer angeschrieben ist, holt sie ab.</p>
+<p>Mitlesen kann der Server nicht. Verschlüsselt wird schon auf deinem Gerät, öffnen können es nur die Geräte der anderen. Eine Ausnahme gibt es: Nachrichten an Leute im Fediverse, zum Beispiel auf Mastodon. Die sind unverschlüsselt, und LiChat schreibt das auch dran.</p>
+<h3>Was brauche ich?</h3>
+<ul><li>Ein Handy mit Android 8 oder neuer, oder einen Rechner mit Ubuntu 26.04 oder neuer.</li><li>Eine Einladung von jemandem, der schon auf einem LiChat-Server ist. Oder einen <a href="server.html">eigenen Server</a>.</li></ul>
+<p>Hier auf der Seite kannst du kein Konto anlegen. Wir betreiben keinen Server für alle.</p>
+<h3>Was kostet das?</h3>
+<p>Die App ist gratis, ohne Werbung und ohne Abo. Das bleibt so. Wer einen Server betreibt, zahlt Strom und Gerät, je nach Anbieter auch die Internetadresse.</p>
+<h3>Was will LiChat über mich wissen?</h3>
+<p>Nur einen Namen, und den suchst du dir selbst aus. Telefonnummer, E-Mail-Adresse und Adressbuch braucht es nicht.</p></section>
+<section><h2 id="anfangen">Einrichten</h2>
+<h3>Android</h3>
+<p>Lade die APK von <a href="./#laden">dieser Seite</a> und öffne sie. Beim ersten Mal will Android wissen, ob dein Browser Apps installieren darf. Im Play Store steht LiChat nicht.</p>
+<p>Danach tippst du auf „Einladung scannen“ und hältst die Kamera auf den QR-Code, den man dir zeigt. Die Adresse des Servers steckt schon darin. Du tippst nur noch deinen Namen ein. Ohne Kamera schreibst du Serveradresse und Code von Hand ab.</p>
+<p>Zum Schluss fragt Android nach zwei Dingen: ob LiChat Mitteilungen zeigen darf und ob es vom Akkusparen ausgenommen wird. Sag am besten zweimal ja. LiChat benutzt keinen Google-Dienst für Mitteilungen, es hält die Verbindung selbst offen. Schläfert Android die App ein, trudeln Nachrichten erst später ein.</p>
+<h3>Ubuntu</h3>
+<p>Die Befehle zum Kopieren stehen auf der Startseite unter <a href="./#laden">Laden</a>. LiChat liegt danach bei deinen Programmen. Wenn du willst, startet es beim Anmelden mit und empfängt im Hintergrund, auch bei geschlossenem Fenster. Den Schalter dafür findest du im Menü ⋮. Ganz beendet wird es dort über „LiChat beenden“.</p>
+<h3>Name und Benutzername</h3>
+<p>Aus „Erna Berg“ macht LiChat den Benutzernamen erna.berg. Den angezeigten Namen und dein Profilbild änderst du später, so oft du magst. Der Benutzername bleibt.</p>
+<h3>Neue Versionen</h3>
+<p>Auf Android fragt LiChat höchstens alle zwölf Stunden bei lisoftware.de nach und sagt Bescheid, wenn es etwas Neues gibt. Dabei schickt es keine Kennung mit. Vor dem Einspielen prüft es, ob die Datei wirklich von uns ist. Wer das nicht möchte, schaltet es unter Einstellungen, „Updates“ ab. Auf Ubuntu lädst du neue Versionen selbst von dieser Seite.</p></section>
+<section><h2 id="leute">Leute finden und einladen</h2>
+<figure><img class="shot" src="img/detail-mein-kontakt.webp?v=d1" width="1400" height="900" alt="Der eigene Kontakt als QR-Code, darunter weitere Wege zum Teilen" loading="lazy"></figure>
+<h3>Jemand hat noch kein LiChat</h3>
+<p>Unter „Neue Nachricht“ gibt es „Jemanden einladen“. Dort erscheint ein QR-Code. Die andere Person installiert LiChat, scannt ihn, tippt ihren Namen ein und landet direkt im Gespräch mit dir. Eine Einladung gilt sieben Tage und nur für eine Person. Fünf dürfen gleichzeitig offen sein.</p>
+<p>Fehlt der Punkt, lädt auf deinem Server nur der Betreiber ein. Wer das ist, steht an derselben Stelle.</p>
+<h3>Jemand ist schon auf deinem Server</h3>
+<p>Tipp auf das Stift-Symbol und fang an, den Namen zu schreiben. Leute, die du kennst, schlägt LiChat vor. Bei allen anderen reicht der Benutzername.</p>
+<p>Zum Weitergeben hast du mehrere Wege:</p>
+<ul><li><b>QR-Code:</b> Auf dem einen Gerät „Meinen Kontakt teilen“, mit dem anderen scannen.</li><li><b>PIN:</b> acht Zeichen, gut am Telefon durchzusagen. Sie gilt zehn Minuten und genau einmal.</li><li><b>Karte oder Link:</b> im Gespräch verschicken oder kopieren.</li><li><b>Akustisch:</b> Die Geräte piepen sich den Kontakt zu.</li></ul>
+<p>Hinzugefügt wird niemand heimlich, LiChat fragt immer vorher. Geteilt werden Benutzername, Server und ein Fingerabdruck der Schlüssel, sonst nichts.</p>
+<h3>Woran erkenne ich, dass es die richtige Person ist?</h3>
+<p>Am sichersten scannst du ihren QR-Code von Gerät zu Gerät. Geht das nicht, vergleicht den Sicherheitscode. Er steht in den Infos des Gesprächs und muss bei euch beiden gleich sein.</p>
+<h3>Jemand nervt</h3>
+<p>In den Infos eines Gesprächs kannst du die Person blockieren. Von da an kommt nichts mehr von ihr an, und Zustell- oder Lesebestätigungen bekommt sie auch keine. Eine Meldung, dass sie blockiert ist, gibt es für sie nicht. Aufheben lässt sich das an derselben Stelle.</p></section>
+<section><h2 id="liste">Die Gesprächsliste</h2>
+<p>Die neuesten Gespräche stehen oben. Hältst du eins gedrückt (auf Ubuntu: Rechtsklick), kannst du es anheften, als ungelesen markieren, stummschalten oder löschen. Ein angefangener Text steht rot als „Entwurf“ dabei.</p>
+<p><b>Suchen:</b> Das Suchfeld findet Namen und Wörter aus den Nachrichten. Gesucht wird nur auf deinem Gerät, der Server bekommt davon nichts mit.</p>
+<p><b>Filtern:</b> Du kannst dir nur ungelesene Gespräche zeigen lassen oder bekannte und unbekannte Absender trennen.</p>
+<h3>Aus Versehen gelöscht?</h3>
+<p>Gelöschtes liegt noch dreißig Tage unter „Zuletzt gelöscht“, das ist einer der Filter. Bei den anderen bleibt das Gespräch in jedem Fall stehen, denn löschen kannst du es nur bei dir.</p></section>
+<section><h2 id="schreiben">Schreiben</h2>
+<figure><picture><source srcset="img/detail-gespraech-dunkel.webp?v=d1" media="(prefers-color-scheme: dark)"><img class="shot" src="img/detail-gespraech-hell.webp?v=d1" width="1400" height="900" alt="Gespräch mit fettem, kursivem und durchgestrichenem Text, einem Foto, einer Antwort und Reaktionen" loading="lazy"></picture></figure>
+<p>Auf dem Handy schickt der blaue Pfeil die Nachricht ab, auf Ubuntu die Eingabetaste. Eine neue Zeile gibt es dort mit Umschalt+Enter.</p>
+<h3>Text gestalten</h3>
+<p>Auf dem Handy markierst du den Text, und eine Leiste erscheint. Auf Ubuntu gehen Strg+B, Strg+I und Strg+U oder ein Rechtsklick. Wer lieber tippt, nimmt diese Zeichen:</p>
+<table><thead><tr><th scope="col">Du schreibst</th><th scope="col">Es wird</th></tr></thead><tbody><tr><td>*Wort*</td><td><b>fett</b></td></tr><tr><td>_Wort_</td><td><i>kursiv</i></td></tr><tr><td>__Wort__</td><td><u>unterstrichen</u></td></tr><tr><td>~Wort~</td><td><s>durchgestrichen</s></td></tr><tr><td>`Wort`</td><td><code>Code</code></td></tr><tr><td>||Wort||</td><td>verdeckt, bis man darauf tippt</td></tr><tr><td>[Titel](https://…)</td><td>ein Link mit eigenem Titel</td></tr><tr><td>> am Zeilenanfang</td><td>Zitat</td></tr><tr><td>- am Zeilenanfang</td><td>Liste</td></tr></tbody></table>
+<p>Führt ein Link unter einem Titel irgendwohin, zeigt LiChat dir vor dem Öffnen die echte Adresse. Vorschaubilder von Webseiten lädt es nicht, sonst wüsste der fremde Server, dass du die Nachricht gelesen hast.</p>
+<h3>Rechnen</h3>
+<p>Schreib „87,60/4 =“, und LiChat bietet dir 21,90 an. Ein Tipp übernimmt das Ergebnis, auf Ubuntu die Tabulatortaste. Praktisch, wenn vier Leute eine Restaurantrechnung teilen.</p>
+<h3>Mit Effekt, lautlos oder später</h3>
+<p>Halte den Pfeil gedrückt. Auf Ubuntu ist es ein Rechtsklick ins Eingabefeld.</p>
+<ul><li><b>Mit Effekt:</b> Die Blase knallt, wird laut oder kommt ganz sanft. Oder es fliegen Konfetti, Ballons, Herzen und Feuerwerk über den Bildschirm. Du siehst eine Vorschau, bevor etwas rausgeht.</li><li><b>Lautlos:</b> Beim anderen gibt es weder Ton noch Vibration.</li><li><b>Später:</b> in einer Stunde, heute Abend, morgen früh oder zu deiner eigenen Uhrzeit. Bis dahin wartet die Nachricht auf deinem Gerät. Es muss zu dem Zeitpunkt also an sein und Netz haben. Ein Tipp auf „Geplant“ schickt sie sofort.</li></ul>
+<figure><img class="shot" src="img/detail-konfetti.webp?v=d1" width="1400" height="900" alt="Eine Nachricht mit Konfetti, das über das Gespräch fällt" loading="lazy"></figure>
+<h3>Unsichtbare Tinte</h3>
+<p>Für Filmenden und Geschenkideen. Der Text liegt unter einem Punktmuster, bis jemand darauf tippt. Nach ein paar Sekunden deckt er sich wieder zu. Das geht für die ganze Nachricht oder nur für ein Wort. In Mitteilungen und in der Liste stehen drei Punkte.</p>
+<figure><picture><source srcset="img/detail-tinte-dunkel.webp?v=d1" media="(prefers-color-scheme: dark)"><img class="shot" src="img/detail-tinte-hell.webp?v=d1" width="1400" height="900" alt="Zwei Nachrichten mit verdecktem Text" loading="lazy"></picture></figure>
+<h3>Muss ich warten, bis etwas verschickt ist?</h3>
+<p>Nein. Schreib einfach weiter, auch wenn noch ein Video hochlädt. Halbe Sätze, angefangene Antworten und ausgesuchte Fotos hebt LiChat auf, sogar über einen Neustart hinweg.</p></section>
+<section><h2 id="nachricht">Was du mit einer Nachricht machen kannst</h2>
+<div class="handys"><div class="phone"><img src="img/android-aktionen.webp" width="640" height="1387" alt="Menü einer Nachricht am Handy" loading="lazy"></div><div class="phone"><img src="img/android-formatiert.webp" width="640" height="1387" alt="Gespräch am Handy mit Datei, Sprachnachricht und verdeckter Stelle" loading="lazy"></div></div>
+<p>Halte die Nachricht gedrückt oder tippe zweimal darauf. Auf Ubuntu geht ein Rechtsklick.</p>
+<table><thead><tr><th scope="col">Eintrag</th><th scope="col">Was passiert</th></tr></thead><tbody><tr><td>Emoji</td><td>Du reagierst. Das Plus führt zu allen Emojis.</td></tr><tr><td>Antworten</td><td>Die Nachricht wird zitiert. Auf dem Handy genügt es, sie nach rechts zu wischen.</td></tr><tr><td>Privat antworten</td><td>Aus einer Gruppe heraus schreibst du nur der Person, von der die Nachricht kam.</td></tr><tr><td>Weiterleiten</td><td>Sie geht in ein anderes Gespräch.</td></tr><tr><td>Kopieren, Text auswählen, Teilen</td><td>Alles oder nur ein Stück davon, auch in eine andere App.</td></tr><tr><td>Anheften</td><td>Sie steht für alle oben im Gespräch.</td></tr><tr><td>Markieren</td><td>Ein Stern, den nur du siehst.</td></tr><tr><td>Info</td><td>Wann sie verschickt wurde, bei wem sie angekommen ist, wer sie gelesen hat.</td></tr><tr><td>Bearbeiten</td><td>Fünfzehn Minuten lang, höchstens fünfmal. Alle sehen „Bearbeitet“.</td></tr><tr><td>Senden widerrufen</td><td>Zwei Minuten lang. Bei allen bleibt eine graue Zeile zurück.</td></tr><tr><td>Löschen</td><td>Nur bei dir.</td></tr></tbody></table>
+<h3>Was bedeuten die Häkchen?</h3>
+<table><thead><tr><th scope="col">Zeichen</th><th scope="col">Bedeutung</th></tr></thead><tbody><tr><td>◷</td><td>wartet noch auf deinem Gerät</td></tr><tr><td>✓</td><td>liegt beim Server</td></tr><tr><td>✓✓</td><td>auf dem Gerät der anderen Person angekommen</td></tr><tr><td>✓✓ in Farbe</td><td>gelesen</td></tr></tbody></table>
+<p>Lesebestätigungen und „schreibt gerade“ sind ab Werk aus. Du siehst sie bei anderen nur, wenn du sie selbst auch einschaltest.</p>
+<h3>Wann kam das eigentlich?</h3>
+<p>Wisch im Gespräch nach links, dann steht neben jeder Nachricht die Uhrzeit. Auf Ubuntu nimmst du zwei Finger auf dem Touchpad.</p>
+<h3>Unter meiner Nachricht steht „Nicht gesendet“</h3>
+<p>Dann war der Server nicht erreichbar. LiChat probiert es einen Tag lang von allein weiter. Mit einem Tipp darauf stößt du es selbst an.</p></section>
+<section><h2 id="fotos">Fotos, Videos und Dateien</h2>
+<figure><img class="shot" src="img/detail-foto-optionen.webp?v=d1" width="1400" height="900" alt="Vor dem Senden: Schalter für Einmal-Ansicht und Verpixeln" loading="lazy"></figure>
+<p>Das Plus neben dem Eingabefeld öffnet Kamera, Fotos und Dateien. Ein Foto landet zuerst über dem Eingabefeld, dort kannst du noch etwas dazuschreiben. Bis zu zehn Fotos auf einmal werden zu einem Album. Videos und andere Dateien gehen sofort raus.</p>
+<p>Am Rechner ziehst du Fotos ins Fenster oder fügst sie mit Strg+V ein. Auf dem Handy geht es auch aus der Galerie oder dem Browser über „Teilen“.</p>
+<h3>Wie groß darf etwas sein?</h3>
+<p>100 MB je Datei. Für längere Videos ist das knapp, das wissen wir. Wir arbeiten daran, die Grenze auf 2 GB anzuheben.</p>
+<p>Fotos verkleinert LiChat auf höchstens 4096 Pixel an der langen Seite. Schaltest du „Fotos in hoher Qualität senden“ aus, sind es 2048, das spart Daten. Soll die Auflösung bleiben, wie sie ist, schick das Foto über „Dateien“.</p>
+<h3>Kann ich am Rechner die Webcam benutzen?</h3>
+<p>Ja. „+“, dann „Kamera“: aufnehmen, ansehen, bei Bedarf noch einmal. „Foto verwenden“ legt das Bild über das Eingabefeld, abgeschickt ist damit noch nichts. Die Vorschau siehst du gespiegelt wie im Badezimmer, das fertige Foto ist richtig herum. Schließt du das Fenster, geht die Kamera aus.</p>
+<h3>Zeichnen und zuschneiden</h3>
+<figure><img class="shot" src="img/detail-foto-bearbeiten.webp?v=d1" width="1400" height="900" alt="Foto mit Pfeil, Kreis und Text im Editor" loading="lazy"></figure>
+<p>Tipp auf das wartende Foto. Du kannst es zuschneiden, drehen, mit Stift und Marker bemalen, Pfeile, Kreise, Text und Emojis daraufsetzen. Rückgängig geht immer.</p>
+<h3>Stehen in meinen Fotos noch Ort und Kamera?</h3>
+<p>Nein. Ort, Kameradaten und Aufnahmezeit nimmt LiChat vor dem Senden heraus, bei Videos genauso. Das gilt auch für Fotos, die du über „Dateien“ schickst. Dokumente wie PDFs gehen dagegen unverändert raus. Was in ihnen steht, etwa der Name des Verfassers, bleibt drin.</p>
+<h3>Bilder, die nicht liegen bleiben sollen</h3>
+<ul><li><b>Einmal-Ansicht:</b> Das Bild lässt sich ein einziges Mal öffnen und ist dann weg. Ansehen kann man es nur auf dem Handy, am Rechner nicht. Öffnet es niemand, verfällt es nach 14 Tagen.</li><li><b>Verpixelt:</b> Es zeigt sich erst nach einem Tipp, falls im Bus jemand neben dir sitzt.</li></ul>
+<p>Bildschirmfotos sperrt LiChat bei der Einmal-Ansicht, und ab Android 14 steht es im Gespräch, wenn es jemand versucht. Mit einem zweiten Handy abfotografieren lässt sich trotzdem alles.</p>
+<h3>Wo finde ich ein altes Bild wieder?</h3>
+<figure><img class="shot" src="img/detail-medien.webp?v=d1" width="1280" height="1120" alt="Übersicht aller Fotos, Links, Dokumente und Sprachnachrichten eines Gesprächs" loading="lazy"></figure>
+<p>In den Infos des Gesprächs, sortiert nach Fotos, Links, Dokumenten und Sprache. Auf dem Server bleiben Anhänge höchstens dreißig Tage. Sichere wichtige Dateien deshalb bald auf deinem Gerät.</p></section>
+<section><h2 id="sprache">Sprach- und Videonachrichten</h2>
+<p>Tipp auf das Mikrofon und rede. Das Quadrat beendet die Aufnahme, danach kannst du sie anhören, abschicken oder wegwerfen. Brauchst du einen Moment zum Nachdenken, halt sie mit ⏸ an und sprich später weiter.</p>
+<p>Schneller geht es, wenn du das Mikrofon gedrückt hältst und zum Schluss loslässt. Hast du dich verhaspelt, zieh nach links, dann ist die Aufnahme weg.</p>
+<h3>Anhören</h3>
+<p>Tipp auf die Welle, um an eine andere Stelle zu springen. Die Geschwindigkeit wechselt zwischen 1×, 1,5× und 2×, falls jemand gern ausholt.</p>
+<p>Du musst dafür nicht im Gespräch bleiben. Die Nachricht läuft weiter, und eine kleine Leiste zeigt, wer gerade spricht. Hat dir jemand mehrere geschickt, kommt danach die nächste, die du noch nicht gehört hast.</p>
+<p>Hältst du das Handy ans Ohr, hörst nur du mit. Nimmst du es weg, hält die Nachricht an.</p>
+<h3>Kann ich etwas schicken, das nur einmal zu hören ist?</h3>
+<p>Ja. Tipp vor dem Senden auf ①. Die andere Person kann die Nachricht dann ein einziges Mal anhören, auch du selbst kommst nicht mehr heran. Hört sie niemand an, verfällt sie nach 14 Tagen. Mit einem zweiten Gerät mitschneiden kann man natürlich trotzdem.</p>
+<h3>Muss ich alte Sprachnachrichten selbst aufräumen?</h3>
+<p>Nein, wenn du „2 Minuten nach dem Anhören löschen“ einschaltest. Auf dem Handy steht das in den Einstellungen unter „Sprachnachrichten“, auf Ubuntu im Menü ⋮. Es betrifft nur dein Gerät und nur Nachrichten, die du bis zum Ende gehört hast. Willst du eine aufheben, tipp darunter auf „Behalten“. Ab Werk ist die Funktion aus.</p>
+<h3>Runde Videonachrichten</h3>
+<p>Unter dem Plus steht „Videonachricht“. Du nimmst dich bis zu 60 Sekunden lang auf und siehst dir das runde Video an, bevor es rausgeht. Am Rechner nimmt LiChat dafür die Webcam.</p>
+<h3>Was passiert, wenn ich mitten in der Aufnahme das Gespräch wechsle?</h3>
+<p>Auf dem Handy endet eine Sprachaufnahme dann und wartet im ersten Gespräch auf dich. Auf Ubuntu läuft sie weiter, und in der Leiste steht, für wen sie bestimmt ist.</p></section>
+<section><h2 id="sticker">Sticker</h2>
+<figure><img class="shot" src="img/detail-sticker-foto.webp?v=d1" width="1400" height="900" alt="Aus einem Foto wird ein runder Sticker" loading="lazy"></figure>
+<p>Unter dem Plus liegt eine Ablage mit zuletzt benutzten, eigenen und gesammelten Stickern. Mitgeliefert wird kein Paket, du füllst sie selbst.</p>
+<ul><li><b>Aus einem Foto:</b> LiChat schneidet es quadratisch oder rund aus oder stellt es frei. Auf Wunsch kommt ein Effekt dazu, etwa eine Kontur oder ein Comic-Look.</li><li><b>Pakete aus WhatsApp oder Telegram:</b> als Datei importieren, auch ganze Ordner und ZIP-Archive.</li><li><b>Pakete von Signal:</b> den Link einfügen. LiChat lädt das Paket dann einmal bei Signal herunter und fragt vorher.</li><li><b>Von anderen:</b> Tipp auf einen Sticker, den du bekommen hast, und leg ihn zu deinen.</li></ul>
+<p>Eigene Sticker aus Fotos räumt LiChat nach einer Weile weg, wenn du sie nicht benutzt. Wie lange sie bleiben, stellst du ein, von einem Tag bis „Immer“. Was du mit dem Stern anheftest, bleibt auf jeden Fall. Telegrams bewegte TGS-Sticker laufen nur auf dem Handy.</p></section>
+<section><h2 id="gruppen">Gruppen und Umfragen</h2>
+<figure><picture><source srcset="img/detail-gruppe-dunkel.webp?v=d1" media="(prefers-color-scheme: dark)"><img class="shot" src="img/detail-gruppe-hell.webp?v=d1" width="1400" height="900" alt="Gruppe mit Foto und einer Umfrage, was zum Essen mitkommt" loading="lazy"></picture></figure>
+<p>Trag mehrere Leute in eine neue Nachricht ein, schon hast du eine Gruppe. Name und Bild legst du in den Infos fest.</p>
+<figure><img class="shot" src="img/detail-neue-nachricht.webp?v=d1" width="1400" height="900" alt="Eine neue Nachricht an zwei Personen" loading="lazy"></figure>
+<h3>Wer hat in der Gruppe das Sagen?</h3>
+<p>Alle gleich viel, einen Admin gibt es nicht. Jedes Mitglied kann den Namen ändern und Leute hinzufügen oder entfernen. Gehen kann jeder selbst.</p>
+<h3>Sehen neue Leute, was vorher geschrieben wurde?</h3>
+<p>Nein. Wer dazukommt, liest ab diesem Moment mit. Alles davor bleibt verborgen.</p>
+<h3>Es ist zu viel los</h3>
+<p>Stell in den Infos „Nur bei Erwähnung benachrichtigen“ ein. Dann meldet sich die Gruppe nur, wenn jemand deinen Namen mit einem @ davor schreibt.</p>
+<h3>Umfragen</h3>
+<p>Bevor zwanzig Nachrichten hin und her gehen, ob nun gegrillt wird, stell lieber eine Umfrage. Sie steckt unter dem Plus, hat zwei bis zwölf Antworten und erlaubt auf Wunsch mehrere Kreuze. Umentscheiden darf sich jeder bis zum Schluss. Beenden kann sie nur, wer gefragt hat.</p>
+<figure><img class="shot" src="img/detail-umfrage-stimmen.webp?v=d1" width="1400" height="900" alt="Ergebnis einer Umfrage mit den Namen zu jeder Antwort" loading="lazy"></figure>
+<p>Geheim ist die Wahl nicht. Alle sehen, wer was angekreuzt hat.</p></section>
+<section><h2 id="status">Status für einen Tag</h2>
+<figure><img class="shot" src="img/detail-status-neu.webp?v=d1" width="1400" height="900" alt="Ein neuer Status mit Farbe, Text und Auswahl der Leute" loading="lazy"></figure>
+<p>Oben über den Gesprächen stehen kleine runde Bilder. Ein farbiger Ring heißt, dass dort jemand etwas Neues eingestellt hat: bis zu 700 Zeichen Text, ein Foto oder ein Video bis dreißig Sekunden. Längere Clips kürzt LiChat. Nach 24 Stunden ist alles wieder fort.</p>
+<h3>Wer sieht meinen Status?</h3>
+<p>Das fragt LiChat beim ersten Mal: alle, mit denen du ein Einzelgespräch hast, alle außer einigen oder nur bestimmte. Die Auswahl steht danach immer neben „Teilen“. Wen du ausgesucht hast, erfahren die anderen nicht.</p>
+<h3>Sehe ich, wer ihn angeschaut hat?</h3>
+<p>Ja, wenn ihr beide Lesebestätigungen eingeschaltet habt. Öffne dazu deinen eigenen Status. Dort kannst du ihn auch vorzeitig löschen.</p>
+<h3>Und wenn mich das nicht interessiert?</h3>
+<p>Schalte den Status in den Einstellungen aus, dann ist auch die Reihe weg. Willst du nur eine Person nicht sehen, halte ihr Bild gedrückt. Sie merkt davon nichts. Mitteilungen gibt es für Status ohnehin nicht. Antwortest du auf einen, landet das als normale Nachricht in eurem Gespräch.</p></section>
+<section><h2 id="ohne-netz">Wenn kein Netz da ist</h2>
+<p>Auf der Berghütte, im Keller, im Flugzeug: Zwei Geräte nebeneinander kommen auch ohne Internet ins Gespräch. Voraussetzung ist, dass ihr in LiChat schon ein Gespräch habt. Beide öffnen es und wählen unter dem Plus denselben Weg.</p>
+<table><thead><tr><th scope="col">Weg</th><th scope="col">Verschlüsselt</th><th scope="col">Wie lang</th><th scope="col">Wie schnell</th><th scope="col">Wie weit</th></tr></thead><tbody><tr><td>Bluetooth</td><td>ja</td><td>300 Zeichen</td><td>etwa eine Sekunde</td><td>im selben Raum</td></tr><tr><td>Akustikkopplung</td><td>ja</td><td>300 Zeichen</td><td>Sekunden bis eine Minute</td><td>direkt nebeneinander</td></tr><tr><td>Lichtkopplung</td><td>ja</td><td>40 Zeichen</td><td>„Hallo“ braucht 55 Sekunden</td><td>in Sichtweite der Kamera</td></tr><tr><td>Meshtastic (Versuch)</td><td>ja</td><td>300 Zeichen</td><td>Sekunden bis eine Minute</td><td>je nach Funkgerät Kilometer</td></tr><tr><td>Morsen</td><td><b>nein</b></td><td>kurze Texte</td><td>„SOS“ mit Ton in drei Sekunden</td><td>so weit man sieht oder hört</td></tr><tr><td>Rundruf</td><td><b>nein</b></td><td>132 Zeichen</td><td>je nach Weg</td><td>alle in der Nähe</td></tr></tbody></table>
+<h3>Bluetooth</h3>
+<p>Meistens die beste Wahl, schnell und leise. In den Android-Einstellungen koppeln musst du nichts. Zwei Rechner finden sich so nicht, zwei Handys mit Android 11 oder älter ebenso wenig.</p>
+<h3>Akustikkopplung</h3>
+<figure><img class="shot" src="img/detail-tonkopplung.webp?v=d1" width="1400" height="900" alt="Nachrichten per Akustikkopplung, darunter die Leiste mit dem Knopf Fertig" loading="lazy"></figure>
+<p>Die Geräte piepen sich an, fast wie früher ein Modem. Stell die Lautstärke hoch und leg sie nah zusammen. Das klappt auch in Gruppen bis acht Personen. Jeder in Hörweite hört die Töne, lesen kann sie nur euer Gespräch.</p>
+<h3>Lichtkopplung</h3>
+<figure><img class="shot" src="img/detail-lichtkopplung.webp?v=d1" width="1400" height="900" alt="Lichtkopplung: Die Kamera schaut auf das blinkende Gerät (Bild nachgestellt)" loading="lazy"></figure>
+<p>Die Lampe des Handys blinkt, die Kamera des anderen liest mit. Ein Rechner blinkt mit dem Bildschirm. Für längere Gespräche ist das viel zu langsam, Spaß macht es trotzdem. Wer empfindlich auf flackerndes Licht reagiert, sollte nicht hinsehen.</p>
+<h3>Meshtastic</h3>
+<p>Das sind kleine Funkgeräte, die Texte ohne Handynetz weitergeben. Jeder von euch braucht eins. LiChat kann sie ansprechen, erprobt haben wir es bisher nur mit einem nachgebildeten Gerät. Betrachte es als Versuch.</p>
+<h3>Morsen und Rundruf</h3>
+<p>Beim Morsen sendet LiChat deinen Text als echte Morsezeichen, mit Licht oder Ton. Der Rundruf geht an alle in der Nähe, die ihren Rundruf auch geöffnet haben, selbst wenn ihr euch nicht kennt. Beides ist offen: Wer zuhört, liest mit, und niemand kann sicher sagen, wer da sendet. Vertrauliches gehört nicht hinein.</p>
+<h3>Hört LiChat dann ständig mit?</h3>
+<p>Nein. Mikrofon, Kamera und Bluetooth gehen erst an, wenn du einen dieser Wege antippst. „Fertig“ schaltet sie wieder ab, ein Wechsel des Gesprächs auch, und nach einer Weile Ruhe passiert es von selbst. Aufgezeichnet wird nichts.</p></section>
+<section><h2 id="andere">Leute auf anderen LiChat-Servern</h2>
+<figure><img class="shot" src="img/detail-anfragen.webp?v=d1" width="1400" height="900" alt="Zwei Anfragen von einem anderen Server mit Annehmen, Löschen und Blockieren" loading="lazy"></figure>
+<p>Hat dein Bruder seinen eigenen LiChat-Server, muss deshalb niemand umziehen. Beide Betreiber schalten die Verbindung ein, dann schreibt ihr euch wie gewohnt und weiterhin verschlüsselt. Adressen sehen aus wie bei E-Mail, zum Beispiel max@example.org.</p>
+<h3>So kommt ihr zusammen</h3>
+<p>Am einfachsten scannst du den Kontakt-Code. Kennst du nur die Adresse, tipp sie unter „Neue Nachricht“ ein. LiChat schickt dann eine Anfrage. Ob sie abgelehnt wurde, erfährst du nicht.</p>
+<h3>Können mir jetzt Fremde schreiben?</h3>
+<p>Sie können anfragen. Du siehst Name und Adresse, aber noch keinen Text, und entscheidest in Ruhe. Den Namen denkt sich jeder selbst aus, achte also auf die Adresse. Ganze Server lassen sich aussperren, und Anfragen kannst du komplett abschalten.</p>
+<p class="note">Bisher lief das nur zwischen unseren Testservern. Rechne mit Kinderkrankheiten.</p></section>
+<section><h2 id="fediverse">Mit Mastodon schreiben</h2>
+<figure><picture><source srcset="img/detail-fediverse-dunkel.webp?v=d1" media="(prefers-color-scheme: dark)"><img class="shot" src="img/detail-fediverse-hell.webp?v=d1" width="1400" height="900" alt="Gespräch mit jemandem auf Mastodon, orange und mit dem Hinweis unverschlüsselt" loading="lazy"></picture></figure>
+<p>Das Fediverse besteht aus vielen einzelnen Servern, die miteinander reden. Mastodon ist der bekannteste Teil davon. Hat dein Betreiber die Brücke eingeschaltet, kannst du dort jemandem schreiben, ohne dir ein zweites Konto zuzulegen.</p>
+<p class="note">Diese Nachrichten sind unverschlüsselt. Dein Server und der andere können sie lesen. Solche Gespräche sind deshalb orange, und unter dem Namen steht es die ganze Zeit.</p>
+<h3>So geht es los</h3>
+<ul><li>Einstellungen, „Fediverse“, einschalten. Dein Name und deine Adresse sind ab dann öffentlich zu finden.</li><li>Unter „Neue Nachricht“ oben „Fediverse“ wählen und die Adresse eintragen, zum Beispiel max@b.example.</li><li>Schreiben. LiChat wechselt nie von sich aus das Netz.</li></ul>
+<figure><img class="shot" src="img/detail-fediverse-neu.webp?v=d1" width="1400" height="900" alt="Neue Nachricht ins Fediverse mit dem Hinweis auf gefilterte Benachrichtigungen" loading="lazy"></figure>
+<h3>Es kommt keine Antwort</h3>
+<p>Das liegt oft an Mastodon. Private Nachrichten von Leuten, denen man nicht folgt, sortiert es unter „Gefilterte Benachrichtigungen“ ein, ohne sich zu melden. Sag der Person beim ersten Mal auf anderem Weg Bescheid.</p>
+<h3>Was geht dort, was nicht?</h3>
+<table><thead><tr><th scope="col">Geht</th><th scope="col">Geht nicht</th></tr></thead><tbody><tr><td>Text bis 5000 Zeichen senden und empfangen</td><td>Fotos, Sprachnachrichten und Dateien senden</td></tr><tr><td>Umfragen als Text lesen</td><td>Gruppen, Reaktionen, abstimmen</td></tr><tr><td>Bilder als Link sehen und im Browser öffnen</td><td>gesendete Nachrichten ändern oder zurückholen</td></tr><tr><td>Personen und ganze Server blockieren</td><td>öffentlich posten oder Beiträge anderer lesen</td></tr></tbody></table>
+<h3>Kann ich damit wieder aufhören?</h3>
+<p>Ja, jederzeit. Nach dem Ausschalten findet dich dort niemand mehr, deine Gespräche bleiben lesbar. Du kannst dein Profil auch endgültig löschen. Was andere Server schon gespeichert haben, bekommt man allerdings nicht sicher zurück.</p>
+<p>Ausprobiert haben wir die Brücke mit mastodon.social. Sie gilt weiter als Erprobung.</p></section>
+<section><h2 id="aussehen">Farben und Aussehen</h2>
+<figure><picture><source srcset="img/detail-darstellung-dunkel.webp?v=d1" media="(prefers-color-scheme: dark)"><img class="shot" src="img/detail-darstellung-hell.webp?v=d1" width="1400" height="900" alt="Einstellungen zur Darstellung mit sieben Farben und vielen Paletten" loading="lazy"></picture></figure>
+<p>Ab Werk ist LiChat blau und richtet sich nach deinem System, hell am Tag, dunkel am Abend. Du kannst es auch fest einstellen. Sechs weitere Farben liegen bereit, dazu 244 Paletten aus dem Terminal Ptyxis, in denen sich suchen lässt. Die anderen bekommen davon nichts mit, jeder sieht seine eigenen Farben.</p>
+<p>Große Schrift übernimmt LiChat aus den Einstellungen deines Geräts.</p></section>
+<section><h2 id="mitteilungen">Mitteilungen</h2>
+<p>Ab Werk steht in der Mitteilung nur „Neue Nachricht“, damit auf dem Sperrbildschirm niemand mitliest. Magst du es lieber ausführlich, schalte in den Einstellungen „Absender und Text zeigen“ ein.</p>
+<p>Einzelne Gespräche schaltest du in ihren Infos stumm. Verdeckter Text bleibt auch in der Mitteilung verdeckt.</p>
+<h3>Nachrichten kommen verspätet</h3>
+<p>Fast immer steckt das Akkusparen dahinter. Öffne in LiChat Einstellungen, „Verbindung“ und schalte die Akku-Einschränkung aus. Manche Hersteller haben zusätzlich einen eigenen Schalter in den Android-Einstellungen.</p></section>
+<section><h2 id="geraete">Mehrere Geräte</h2>
+<figure><img class="shot" src="img/detail-geraete.webp?v=d1" width="1400" height="900" alt="Die Liste der eigenen Geräte" loading="lazy"></figure>
+<p>Handy und Rechner benutzen dasselbe Konto. Wähl auf dem neuen Gerät „Mit vorhandenem Gerät verbinden“, es zeigt einen QR-Code. Auf dem alten gehst du in den Einstellungen zu den Geräten, tippst auf „Gerät hinzufügen“ und scannst ihn. Danach erscheint auf beiden eine sechsstellige Zahl. Ist sie gleich, tippst du auf „Verbinden“. Ist sie verschieden, brich ab.</p>
+<p>Der bisherige Verlauf zieht dabei verschlüsselt mit um. Danach kommt jede Nachricht auf allen Geräten an.</p>
+<h3>Mein Handy ist weg</h3>
+<p>Nimm dein anderes Gerät und entferne das verlorene aus der Liste. Ab dann bekommt es nichts Neues mehr. Hattest du nur dieses eine, brauchst du eine neue Einladung, und die alten Gespräche sind verloren. Eine Kopie beim Server gibt es nicht.</p>
+<p class="note">Deshalb unser Rat: Kopple ein zweites Gerät, wenn dir der Verlauf wichtig ist.</p></section>
+<section><h2 id="sicherheit">Sicherheit und Datenschutz</h2>
+<figure><img class="shot klein" src="img/detail-gespraech-info.webp?v=d1" width="900" height="765" alt="Infos zu einem Gespräch mit dem Sicherheitscode" loading="lazy"></figure>
+<h3>Wie ist das verschlüsselt?</h3>
+<p>Mit MLS, einem offenen Standard (RFC 9420). Auf deinem Gerät liegen Gespräche und Schlüssel ebenfalls verschlüsselt. In die Google-Sicherung wandert nichts.</p>
+<h3>Was sieht der Betreiber des Servers?</h3>
+<p>Ein paar Dinge muss er wissen, sonst könnte er nichts zustellen.</p>
+<table><thead><tr><th scope="col">Sieht er</th><th scope="col">Sieht er nicht</th></tr></thead><tbody><tr><td>Benutzernamen und angemeldete Geräte</td><td>Texte, Fotos und Sprachnachrichten</td></tr><tr><td>dass und wann ein Gerät etwas verschickt, und wie groß es ist</td><td>Namen und Bilder von Gruppen</td></tr><tr><td>an welche Geräte es geht</td><td>deine Kontaktliste</td></tr></tbody></table>
+<p>Nachrichten löscht er, sobald sie abgeholt sind, spätestens nach dreißig Tagen.</p>
+<h3>Und wenn sich jemand einschleicht?</h3>
+<p>Bekommt eine Person plötzlich ein neues Gerät, prüft LiChat, ob ihre anderen Geräte es bestätigt haben. Falls nicht, steht über dem Eingabefeld eine Frage, und deine Nachricht wartet so lange. Oft hat die Person LiChat nur neu eingerichtet. Ruf sie trotzdem kurz an, bevor du zustimmst.</p>
+<h3>Kann ich die App sperren?</h3>
+<p>Auf Android ja, mit Fingerabdruck oder Bildschirmsperre, sofort oder nach einer Minute, einer Viertelstunde oder einer Stunde. Solange sie gesperrt ist, zeigen auch Mitteilungen keinen Inhalt. Auf Ubuntu gibt es das nicht.</p>
+<h3>Steckt KI darin?</h3>
+<p>Nein, in der App steckt keine, und sie schickt auch nichts an einen KI-Dienst.</p>
+<p>Welche Berechtigungen die App braucht und mit wem sie sich verbindet, steht Zeile für Zeile im <a href="transparenz.html">Transparenzbericht</a>. Den Quelltext findest du auf <a href="https://github.com/veritasX1/LiChat">GitHub</a>.</p></section>
+<section><h2 id="server">Der eigene Server</h2>
+<p>Du brauchst einen kleinen Rechner, der durchläuft, eine Internetadresse und zwei freigegebene Ports im Router. Ein Raspberry Pi 4 mit einer Festplatte oder SSD reicht aus. Auf der SD-Karte sollten die Daten nicht liegen.</p>
+<p>Zurzeit gehört ein Terminal dazu. Plane eine halbe Stunde ein, beim ersten Mal vielleicht etwas mehr. Das soll deutlich einfacher werden, daran arbeiten wir. Bis dahin führt dich die <a href="server.html">Anleitung</a> durch jeden Befehl.</p>
+<h3>Wer darf auf meinen Server?</h3>
+<p>Nur wer eine Einladung hat. Auf einem neuen Server verschickst allein du sie. Sollen auch die anderen Leute einladen dürfen, schaltest du in deinen Einstellungen unter „Dein Server“ den Schalter „Nur der Betreiber lädt ein“ aus.</p>
+<p>Lief dein Server schon vor Version 1.0.61, können dort weiterhin alle einladen, bis du den Schalter umlegst. Offene Einladungen von anderen gelten dann nicht mehr. Wer schon dabei ist, bleibt dabei.</p>
+<p>Als Betreiber trägst du dich einmal am Server ein. Der Befehl dafür steht in der <a href="server.html">Anleitung</a>.</p></section>
+<section><h2 id="vergleich">Handy oder Rechner</h2>
+<p>Beide Fassungen können fast dasselbe. Hier sind sie verschieden:</p>
+<table><thead><tr><th scope="col"></th><th scope="col">Android</th><th scope="col">Ubuntu</th></tr></thead><tbody><tr><td>Einmal-Bilder ansehen</td><td>ja</td><td>nein, nur verschicken</td></tr><tr><td>App-Sperre</td><td>ja</td><td>nein</td></tr><tr><td>Update-Suche</td><td>ja, abschaltbar</td><td>nein</td></tr><tr><td>Aus anderen Apps teilen</td><td>ja</td><td>Ziehen oder Strg+V</td></tr><tr><td>Bewegte TGS-Sticker</td><td>ja</td><td>nein</td></tr><tr><td>Rundruf an andere per Bluetooth</td><td>ja, ab Android 12</td><td>ja, nur an Handys</td></tr></tbody></table>
+<h3>Tasten auf Ubuntu</h3>
+<table><thead><tr><th scope="col">Taste</th><th scope="col">Wirkung</th></tr></thead><tbody><tr><td>Strg+N</td><td>neue Nachricht</td></tr><tr><td>Strg+F</td><td>suchen</td></tr><tr><td>Strg+E</td><td>letzte Nachricht bearbeiten</td></tr><tr><td>Strg+R</td><td>auf die letzte antworten</td></tr><tr><td>Strg+T</td><td>Menü der letzten empfangenen Nachricht</td></tr><tr><td>Strg+Umschalt+U</td><td>als ungelesen markieren</td></tr><tr><td>Strg+Alt+I</td><td>Infos zum Gespräch</td></tr><tr><td>Strg+Tab</td><td>nächstes Gespräch</td></tr><tr><td>Strg+1 bis 9</td><td>angeheftete Gespräche</td></tr></tbody></table></section>
+<section><h2 id="grenzen">Was LiChat nicht kann</h2>
+<ul><li>Telefonieren und Videoanrufe. Beides soll noch kommen.</li><li>iPhone, Windows und Mac. Eine Fassung dafür gibt es nicht.</li><li>Mit WhatsApp, Signal oder Telegram schreiben.</li><li>Nachrichten in der Cloud aufheben. Sie liegen auf deinen Geräten und nirgends sonst.</li><li>Dateien über 100 MB verschicken.</li><li>Ein Bildschirmfoto in jedem Fall verhindern.</li></ul>
+<p>Fehlt dir hier eine Antwort, schreib uns auf <a href="https://github.com/veritasX1/LiChat/issues">GitHub</a>, dann ergänzen wir sie. Die Bedienung Schritt für Schritt steht in der <a href="hilfe.html">Hilfe</a>.</p></section>
+</article>
+</div>
+</main>
+<footer>
+  <div class="wrap made">
+    <img src="lichat.svg" alt="" width="34" height="34">
+    <p>Ein privates, nichtkommerzielles Projekt von LiSoftware aus Schleswig-Holstein.</p>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

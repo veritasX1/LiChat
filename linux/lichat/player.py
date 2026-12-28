@@ -68,7 +68,7 @@ class Player:
         self.owner, self.was_there = owner.weak_ref() if owner is not None else None, False
         self.playing = self.ended = self.ready = self.muted = False
         self.error = self.pipeline = self.pictures = self.seek_to = None
-        self.last, self.resting = 0, False
+        self.last, self.resting, self.rate = 0, False, 1.0
         self._build(sound)
         self.timer = GLib.timeout_add(TICK_MS, self._tick)
 
@@ -87,6 +87,11 @@ class Player:
         pipeline.set_property("flags", (WITH_PICTURE if self.on_picture else 0) | (WITH_SOUND if sound else 0))
         # both always named, also what is switched off: playbin tries every one it finds even then
         pipeline.set_property("audio-sink", speaker or Gst.ElementFactory.make("fakesink"))
+        if sound:
+            try:            # faster without a higher voice
+                pipeline.set_property("audio-filter", Gst.parse_bin_from_description("audioconvert ! scaletempo ! audioconvert ! audioresample", True))
+            except GLib.Error:
+                pass
         self.pictures = None
         if self.on_picture:
             try:
@@ -196,7 +201,15 @@ class Player:
             self.seek_to = to
             return
         self.seek_to = None
-        self.pipeline.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE, max(0, int(to)) * 1000)
+        self.pipeline.seek(self.rate, Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE, Gst.SeekType.SET, max(0, int(to)) * 1000,
+                           Gst.SeekType.NONE, 0)
+
+    def set_rate(self, rate):
+        """1.0 as recorded, 2.0 in half the time, from where it is."""
+        if rate != self.rate:
+            at = self.seek_to if self.seek_to is not None else self.get_timestamp()
+            self.rate = rate
+            self.seek(at)
 
     def get_timestamp(self):
         if self.pipeline is not None and self.ready and not self.ended and self.seek_to is None:

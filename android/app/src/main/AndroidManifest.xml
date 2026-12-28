@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Voice messages (card 9780f3a0) – asked only when the microphone is tapped. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- a voice message held to the ear: the screen goes dark, like in a call (f093) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Only to scan a new device's QR code (Einstellungen › Geräte); asked at that moment, nothing is recorded. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Android 14+: a screenshot while a one-time picture is open becomes a line in the chat (fe9f2029); nothing else. -->

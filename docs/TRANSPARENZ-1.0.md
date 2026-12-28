@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.61) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 28. Dezember 2026 (Android, Ubuntu und Server 1.0.62) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
@@ -36,9 +36,10 @@ Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbi
 | Mitteilungen | neue Nachrichten anzeigen | beim ersten Start |
 | Vordergrunddienst, Start nach Neustart | die Verbindung halten, auch nach einem Neustart | nie gefragt (Systemrecht) |
 | Akku-Optimierung ausnehmen | damit Nachrichten im Ruhezustand ankommen | einmal, du kannst ablehnen |
-| Mikrofon | Sprachnachrichten, „Akustisch empfangen“ (höchstens 60 Sekunden, ohne Aufnahme), Akustikkopplung, Rundruf mit Tönen und Morsen mit Ton (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme) | erst beim Tippen darauf |
-| Kamera | QR-Code scannen, Foto aufnehmen, Lichtkopplung und Morsen mit Licht (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme) | erst bei Benutzung, Kamera ist optional |
+| Mikrofon | Sprachnachrichten, Videonachrichten (nur während der Aufnahme), „Akustisch empfangen“ (höchstens 60 Sekunden, ohne Aufnahme), Akustikkopplung, Rundruf mit Tönen und Morsen mit Ton (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme) | erst beim Tippen darauf |
+| Kamera | QR-Code scannen, Foto aufnehmen, Videonachricht (nur solange die Aufnahmeansicht offen ist), Lichtkopplung und Morsen mit Licht (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme) | erst bei Benutzung, Kamera ist optional |
 | Geräte in der Nähe (Android 12+), Bluetooth (bis Android 11) | kurze Nachrichten und Rundrufe per Bluetooth und die Verbindung zu einem Meshtastic-Funkgerät, nur solange es im Gespräch eingeschaltet ist; nie zur Ortsbestimmung | erst beim Tippen darauf |
+| Bildschirm steuern (WAKE_LOCK) | den Bildschirm dunkel schalten, solange du eine Sprachnachricht am Ohr anhörst | nie gefragt (Systemrecht) |
 | Bildschirmfoto erkennen (Android 14+) | Hinweis, wenn jemand ein Einmal-Bild abfotografiert | nie gefragt (Systemrecht) |
 | Pakete installieren, Updates ohne Rückfrage | eine neue LiChat-Version einspielen, sonst nichts | beim ersten Update fragt Android nach |
 | Biometrie | App-Sperre mit Fingerabdruck oder Bildschirmsperre | nur wenn du die App-Sperre einschaltest |
