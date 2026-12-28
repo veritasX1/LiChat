@@ -104,7 +104,7 @@ internal fun filling(shape: Float, width: Float, height: Float): Matrix = Matrix
 @Composable
 fun RoundBubble(info: JSONObject, playing: Boolean, paused: Boolean, progress: () -> Pair<Int, Int>?, shape: () -> Float, show: (Surface?) -> Unit, uploading: Float?, opening: Float?, onCancel: () -> Unit, onOpen: () -> Unit) {
     val id = info.optString("id")
-    val still = remember(id) { info.optString("vorschau").takeIf { it.isNotEmpty() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+    val still = remember(id) { info.optString("vorschau").takeIf { it.isNotEmpty() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }?.let { io.github.veritasx1.lichat.core.Pictures.small(it, 640)?.asImageBitmap() } }
     val whole = kotlin.math.round(info.optDouble("dauer", 0.0).takeIf { !it.isNaN() } ?: 0.0).toInt()
     var at by remember(id) { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(playing, paused) {

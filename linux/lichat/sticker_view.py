@@ -10,17 +10,19 @@ import gzip
 import io
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .player import Player
-from . import sticker as core
+from . import sticker as core, tgs_zeichnen
 from .fedi_view import NOT_HERE as FEDI_NOT
 from .photo_view import is_photo
 
 SIZE = 160              # in the transcript (about 160 pt on the iPhone)
 THUMB = 64              # in the drawer
+PIXELS_MAX = 4096 * 4096   # what a sticker may unpack to; one is at most 512 px, others' programs may make larger ones
 FRAMES_MAX = 120        # a long animation is cut there (memory: 320 × 320 × 4 bytes a frame)
 CACHE_MAX = 40          # stickers kept ready while LiChat runs
 PHOTO_MAX = 1024        # a photo is made this small before „Freistellen“ (the result is 512 anyway)
@@ -37,11 +39,16 @@ SIGNAL_QUESTION = "Lädt das Paket einmal von Signal (cdn.signal.org). Danach bl
 
 # ---------------------------------------------------------------------------------------------- without a display
 
+tgs_missing = False        # no rlottie here: not asked again until LiChat starts anew
+
+
 def frames(data, box=SIZE * 2, still=False, limit=FRAMES_MAX):
     """[(RGBA bytes, width, height, milliseconds)] – every frame of a WebP/APNG/GIF (Pillow puts them together), or only
     the first. Made at twice the size for sharp HiDPI screens."""
     from PIL import Image
     image = Image.open(io.BytesIO(data))
+    if image.width * image.height > PIXELS_MAX:
+        raise ValueError("Bild zu groß")
     count = 1 if still else max(1, min(getattr(image, "n_frames", 1), limit))
     out = []
     for number in range(count):
@@ -53,47 +60,26 @@ def frames(data, box=SIZE * 2, still=False, limit=FRAMES_MAX):
 
 
 def tgs_frames(data, box=SIZE * 2, still=False, limit=180):
-    """A TGS (Lottie) sticker as frames through the system's rlottie (package librlottie0-1, LGPL) – or None when it
-    is not installed; then the calm stand-in stays. Frames as (RGBA, w, h, ms) like frames()."""
-    import ctypes
-    import ctypes.util
-    path = ctypes.util.find_library("rlottie") or "librlottie.so.0-1"
-    try:
-        lib = ctypes.CDLL(path)
-    except OSError:
-        return None
-    lib.lottie_animation_from_data.restype = ctypes.c_void_p
-    lib.lottie_animation_from_data.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
-    lib.lottie_animation_get_totalframe.restype = ctypes.c_size_t
-    lib.lottie_animation_get_totalframe.argtypes = [ctypes.c_void_p]
-    lib.lottie_animation_get_framerate.restype = ctypes.c_double
-    lib.lottie_animation_get_framerate.argtypes = [ctypes.c_void_p]
-    lib.lottie_animation_render.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t,
-                                            ctypes.c_size_t, ctypes.c_size_t]
-    lib.lottie_animation_destroy.argtypes = [ctypes.c_void_p]
-    try:
-        json_text = gzip.decompress(data)
-    except OSError:
-        return None
-    animation = lib.lottie_animation_from_data(json_text, f"tgs-{core.sticker_id(data)}".encode(), b"")
-    if not animation:
+    """A TGS (Lottie) sticker as frames through the system's rlottie (package librlottie0-1, LGPL) – or None when it is not installed, or cannot
+    draw it in time; then the calm stand-in stays. Frames as (RGBA, w, h, ms) like frames(). Drawn by tgs_zeichnen.py, in a process of its own."""
+    global tgs_missing
+    if tgs_missing:
         return None
     from PIL import Image
     try:
-        total = max(1, lib.lottie_animation_get_totalframe(animation))
-        rate = lib.lottie_animation_get_framerate(animation) or 30.0
-        step = max(1, total // limit)
-        numbers = [0] if still else range(0, total, step)
-        buffer = (ctypes.c_uint32 * (box * box))()
-        out = []
-        for number in numbers:
-            lib.lottie_animation_render(animation, number, buffer, box, box, box * 4)
-            # rlottie draws premultiplied ARGB32 (BGRA in memory) – Pillow turns it into plain RGBA
-            image = Image.frombuffer("RGBA", (box, box), bytes(buffer), "raw", "BGRa", 0, 1)
-            out.append((image.tobytes(), box, box, max(16, int(1000 * step / rate))))
-        return out
-    finally:
-        lib.lottie_animation_destroy(animation)
+        json_text = gzip.decompress(core.clean(data)[0])          # what came in is held to the same limits as what goes out (b48db666)
+        drawn = subprocess.run([sys.executable, "-I", str(Path(tgs_zeichnen.__file__)), str(box), "1" if still else str(limit)],
+                               input=json_text, capture_output=True, timeout=tgs_zeichnen.SECONDS)
+    except (core.StickerError, OSError, subprocess.TimeoutExpired):
+        return None
+    if drawn.returncode:
+        tgs_missing = drawn.returncode == tgs_zeichnen.NO_LIBRARY
+        return None
+    head, _, pictures = drawn.stdout.partition(b"\n")
+    count, pause = map(int, head.split())
+    size = box * box * 4
+    # rlottie draws premultiplied ARGB32 (BGRA in memory) – Pillow turns it into plain RGBA
+    return [(Image.frombuffer("RGBA", (box, box), pictures[n * size:(n + 1) * size], "raw", "BGRa", 0, 1).tobytes(), box, box, pause) for n in range(count)]
 
 
 def webm_still(data, box=SIZE * 2):

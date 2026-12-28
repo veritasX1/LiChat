@@ -182,6 +182,26 @@ class Marks(unittest.TestCase):
         self.assertIn(b"Testkamera", out.getvalue())
         self.assertNotIn(b"Testkamera", bilder.Drawing.of(out.getvalue()).finish())
 
+    def test_words_in_the_file_stay_here(self):
+        """Pillow writes a picture's comment into every JPEG made from it, unasked (Michelle 28.12.)."""
+        from lichat import sticker
+        from PIL.PngImagePlugin import PngInfo
+        secret, text = b"Zuhause bei Erika", PngInfo()
+        text.add_text("Comment", secret.decode())
+        text.add_text("comment", secret.decode())
+        image = Image.new("RGB", (3000, 2000), "orange")
+        ways = {"Foto": lambda d: b"".join(Account.prepare_photo(d)), "hohe Qualität": lambda d: b"".join(Account.prepare_photo(d, high=True)),
+                "Profilbild": lambda d: Account.prepare_picture(io.BytesIO(d)), "ohne Metadaten": Account.picture_without_metadata,
+                "Markieren": lambda d: bilder.Drawing.of(d).finish(), "jpeg": lambda d: bilder.jpeg(Image.open(io.BytesIO(d)).convert("RGB")),
+                "Sticker": sticker.as_sticker_picture, "Sticker aus Foto": sticker.from_photo}
+        for kind, more in (("JPEG", {"comment": secret}), ("GIF", {"comment": secret}), ("PNG", {"pnginfo": text})):
+            out = io.BytesIO()
+            image.save(out, kind, **more)
+            self.assertIn(secret, out.getvalue())
+            for name, way in ways.items():
+                with self.subTest(kind=kind, way=name):
+                    self.assertNotIn(secret, way(out.getvalue()))
+
 
 class Plain(unittest.TestCase):
     """Unencrypted copies: in the session's folder in memory, and nothing stays when LiChat was ended in between."""

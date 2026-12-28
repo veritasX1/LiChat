@@ -26,6 +26,26 @@ object Pictures {
             Matrix().apply { postRotate(rotation.toFloat()) }, true)
     }
 
+    /** Whatever somebody sent, to be shown at about [longest] px: never unpacked larger than twice that, and null when it is no picture. */
+    fun small(source: ByteArray, longest: Int): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longest) sample *= 2
+        if (bounds.outWidth <= 0) null else BitmapFactory.decodeByteArray(source, 0, source.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+
+    /** The same for what may move (Android 9+). Something this large is no sticker and no GIF of a conversation. */
+    @androidx.annotation.RequiresApi(28)
+    fun moving(source: ByteArray, longest: Int): android.graphics.drawable.Drawable? = try {
+        android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(source))) { decoder, info, _ ->
+            val wide = info.size.width; val high = info.size.height; val scale = longest.toFloat() / maxOf(wide, high)
+            if (wide.toLong() * high > MOVING_MAX) throw java.io.IOException("zu groß")
+            if (scale < 1f) decoder.setTargetSize((wide * scale).toInt().coerceAtLeast(1), (high * scale).toInt().coerceAtLeast(1))
+        }
+    } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+    private const val MOVING_MAX = 4096L * 4096
+
     private fun fit(bitmap: Bitmap, longest: Int): Bitmap {
         val scale = minOf(1f, longest.toFloat() / maxOf(bitmap.width, bitmap.height))
         return if (scale >= 1f) bitmap else Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),

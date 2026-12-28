@@ -126,7 +126,7 @@ def for_bubble(data):
             image.thumbnail((BUBBLE_PIXELS, BUBBLE_PIXELS))
             out = io.BytesIO()
             if kind == "JPEG":
-                image.save(out, "JPEG", quality=92, icc_profile=profile)
+                image.save(out, "JPEG", quality=92, icc_profile=profile, comment=b"")
             else:
                 image.save(out, "PNG", icc_profile=profile)
             return out.getvalue()

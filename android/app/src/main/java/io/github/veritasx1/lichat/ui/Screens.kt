@@ -123,7 +123,7 @@ fun initials(name: String) = name.substringBefore('@').split('.', '_', '-', ' ')
 @Composable
 fun Avatar(name: String, picture: ByteArray?, size: Dp) {
     val colors = palette()
-    val bitmap = remember(picture) { picture?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+    val bitmap = remember(picture) { picture?.let { io.github.veritasx1.lichat.core.Pictures.small(it, 512)?.asImageBitmap() } }
     Box(Modifier.size(size).clip(CircleShape).background(Brush.verticalGradient(listOf(colors.avatarTop, colors.avatarBottom))),
         contentAlignment = Alignment.Center) {
         if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -941,7 +941,7 @@ fun AlbumTile(info: JSONObject, load: ((JSONObject) -> ByteArray)?, modifier: Mo
     val id = info.optString("id")
     val small = remember(id) {
         info.optString("vorschau").takeIf { it.isNotEmpty() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
-            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+            ?.let { io.github.veritasx1.lichat.core.Pictures.small(it, 640)?.asImageBitmap() }
     }
     val full by androidx.compose.runtime.produceState(FullImages.cache.get(id), id) {
         if (value == null && load != null && info.optLong("groesse") <= 15L * 1024 * 1024) {
@@ -2143,7 +2143,7 @@ fun AttachmentBubble(info: JSONObject, mine: Boolean, playing: Boolean, load: ((
     val id = info.optString("id")
     val small = remember(id) {
         info.optString("vorschau").takeIf { it.isNotEmpty() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
-            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+            ?.let { io.github.veritasx1.lichat.core.Pictures.small(it, 640)?.asImageBitmap() }
     }
     val hidden = info.optBoolean("geheim") && id !in SecretShown.ids
     // Uncovered, it is covered again after a few seconds like on the iPhone (Michelle: it stayed sharp)
@@ -2596,7 +2596,7 @@ fun MediaSections(account: Account, cid: String, version: Int, group: GroupActio
                     val info = m.getJSONObject("anhang")
                     val bitmap = remember(info.optString("id")) {
                         info.optString("vorschau").takeIf { it.isNotEmpty() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
-                            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+                            ?.let { io.github.veritasx1.lichat.core.Pictures.small(it, 640)?.asImageBitmap() }
                             ?.let { if (info.optBoolean("geheim")) pixelated(it) else it }
                     }
                     Box(Modifier.weight(1f).aspectRatio(1f).background(colors.fill).clickable { group.openAttachment(info) }
@@ -3247,7 +3247,7 @@ fun GifView(bytes: ByteArray, modifier: Modifier = Modifier) {
         runCatching { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
     }
     val drawable = remember(bytes) {
-        runCatching { android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) }.getOrNull()
+        io.github.veritasx1.lichat.core.Pictures.moving(bytes, 1024)
     }
     androidx.compose.ui.viewinterop.AndroidView({ c -> android.widget.ImageView(c).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP } }, modifier,
         update = { view ->

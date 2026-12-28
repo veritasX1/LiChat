@@ -1044,13 +1044,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 failed = problem, onFailedSeen = { problem = null })
             is Page.Chat -> {
                 // opened = read (2e35e6a3); so is what came while LiChat was in the background, once it is back on the screen
-                val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
-                DisposableEffect(p.cid, lifecycle) {
-                    val seenAgain = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) Notifications.cancel(context, p.cid) }
-                    lifecycle.addObserver(seenAgain)          // says it at once if it is on the screen already
-                    onDispose { lifecycle.removeObserver(seenAgain) }
-                }
-                LaunchedEffect(version, p.cid) {
+                WhileLookedAt(version, p.cid) {
+                    Notifications.cancel(context, p.cid)
                     seen[p.cid] = synchronized(acc.lock) { acc.chat(p.cid).getJSONArray("messages").length() }
                     // On screen = read (only reported with read receipts on, card db70d358).
                     // read up to here on all my devices; receipts only if on for this chat (inside markRead)

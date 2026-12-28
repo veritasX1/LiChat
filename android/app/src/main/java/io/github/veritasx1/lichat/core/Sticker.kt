@@ -75,6 +75,21 @@ object Sticker {
     private fun be32(b: ByteArray, at: Int) = ((b[at].toInt() and 255) shl 24) or ((b[at + 1].toInt() and 255) shl 16) or
         ((b[at + 2].toInt() and 255) shl 8) or (b[at + 3].toInt() and 255)
 
+    // What a picture needs to be shown; all else goes, also what nobody knows yet.
+    private val WEBP_KEEP = setOf("VP8X", "VP8 ", "VP8L", "ALPH", "ANIM", "ICCP")
+    private val PNG_KEEP = setOf("IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "sBIT", "bKGD", "pHYs", "acTL", "fcTL", "fdAT")
+
+    private fun webpPieces(data: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(); var pos = 0
+        while (pos + 8 <= data.size) {
+            val size = le32(data, pos + 4)
+            if (size < 0 || size > data.size - pos - 8) throw StickerException("WebP unvollständig")
+            if (String(data, pos, 4, Charsets.ISO_8859_1) in setOf("ALPH", "VP8 ", "VP8L")) { out.write(data, pos, 8 + size); if (size and 1 == 1) out.write(0) }
+            pos += 8 + size + (size and 1)
+        }
+        return out.toByteArray()
+    }
+
     private fun webpClean(data: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
         var pos = 12
@@ -85,7 +100,11 @@ object Sticker {
             val padded = size + (size and 1)
             val chunk = data.copyOfRange(pos, minOf(data.size, pos + 8 + padded))
             if (tag == "VP8X") chunk[8] = (chunk[8].toInt() and (0x08 or 0x04).inv()).toByte()     // no EXIF, no XMP
-            if (tag != "EXIF" && tag != "XMP ") out.write(chunk)
+            if (tag == "ANMF") {                              // a frame: its place and time, then pieces like these
+                if (size < 16) throw StickerException("WebP unvollständig")
+                val inner = webpPieces(chunk.copyOfRange(24, 8 + size)); val whole = inner.size + 16
+                out.write("ANMF".toByteArray()); for (i in 0 until 4) out.write(whole ushr (8 * i)); out.write(chunk, 8, 16); out.write(inner)
+            } else if (tag in WEBP_KEEP) out.write(chunk)
             pos += 8 + padded
         }
         val body = out.toByteArray()
@@ -95,7 +114,6 @@ object Sticker {
             "WEBP".toByteArray() + body
     }
 
-    private val PNG_DROP = setOf("tEXt", "zTXt", "iTXt", "eXIf", "tIME", "dSIG")
     private val PNG_END = byteArrayOf(73, 69, 78, 68, -82, 66, 96, -126)          // IEND + CRC
 
     private fun pngClean(data: ByteArray): ByteArray {
@@ -106,7 +124,7 @@ object Sticker {
             val size = be32(data, pos)
             val tag = String(data, pos + 4, 4, Charsets.ISO_8859_1)
             if (size < 0 || pos + 12 + size > data.size) throw StickerException("PNG unvollständig")
-            if (tag !in PNG_DROP) out.write(data, pos, 12 + size)
+            if (tag in PNG_KEEP) out.write(data, pos, 12 + size)
             pos += 12 + size
             if (tag == "IEND") break
         }
@@ -116,16 +134,210 @@ object Sticker {
         return result
     }
 
-    private fun tgsClean(data: ByteArray): ByteArray {
-        val plain = try {
-            GZIPInputStream(ByteArrayInputStream(data)).use { input -> readLimited(input, TGS_MAX) }
-        } catch (e: java.io.IOException) { throw StickerException("TGS kaputt") }
+    // What a TGS needs to be drawn: these fields and no others, and words only where the drawing knows them. No names, marks, scripts, texts or pictures.
+    private val TGS_KEYS = ("a ao b bm c closed ct d ddd e eo fr g h hasMask hd i id ind inv ip ir is it k ks l layers lc lj m masksProperties ml ml2 mm " +
+        "mode n o op or os p parent pt r refId rx ry rz s sa sc sh shapes sk so sr st sw sy t td tm to ti tp tr tt ty v w x y z").split(' ').toSet()
+    private val TGS_WORDS = mapOf("ty" to Regex("gr|sh|rc|el|sr|fl|st|gf|gs|tr|tm|rd|rp|mm|op|pb|zz|tw"), "mode" to Regex("[nasildf]"), "n" to Regex("[dgo]|[0-9p_]{1,48}"),          // of a movement: the name of its curve, made of its numbers
+        "sc" to Regex("#[0-9a-fA-F]{3,8}"))
+    private const val TGS_DEEP = 100
+    private const val TGS_PARTS = 10                   // how deep parts may stand in parts
+    private const val TGS_NODES = 60_000.0            // how much may be drawn at once, everything repeated counted each time
+    private const val TGS_CHAIN = 60                   // how many layers may hang on one another
+    private const val TGS_THINGS = 200_000             // how many values and lists there may be in all, over all its movements
+    private const val TGS_FAR = 100_000.0              // no place, size or width is further out
+    private fun tgsStill() = JSONObject("""{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[0,0,0]},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}}""")
+
+    /** How long a dash and its gap are together, at their shortest. */
+    private fun tgsDash(marks: Any?): Double = (0 until ((marks as? JSONArray)?.length() ?: 0)).mapNotNull { (marks as JSONArray).optJSONObject(it) }.filter { it.opt("n") != "o" }.sumOf { mark ->
+        val values = when (val k = (mark.opt("v") as? JSONObject)?.opt("k")) {
+            is JSONArray -> (0 until k.length()).flatMap { i -> val s = (k.opt(i) as? JSONObject)?.optJSONArray("s"); if (s == null) listOf(k.opt(i)) else (0 until s.length()).map { s.opt(it) } }
+            else -> listOf(k)
+        }
+        values.filterIsInstance<Number>().minOfOrNull { Math.abs(it.toDouble()) } ?: 0.0
+    }
+
+    /** Refuses what never ends or draws without measure: parts inside themselves, or repeated over and over. */
+    private fun tgsWeight(lottie: JSONObject) {
+        fun all(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.opt(it) }
+        val parts = all(lottie.getJSONArray("assets")).associate { (it as JSONObject).getString("id") to it.getJSONArray("layers") }; val known = mutableMapOf<String, Double>()
+        fun most(value: Any?): Double {
+            val found = when (val k = (value as? JSONObject)?.opt("k")) {
+                is Number -> listOf(k)
+                is JSONArray -> all(k).flatMap { x -> if (x is JSONObject) all(x.optJSONArray("s")) + all(x.optJSONArray("e")) else listOf(x) }
+                else -> emptyList()
+            }
+            return found.filterIsInstance<Number>().maxOfOrNull { Math.abs(it.toDouble()) }?.coerceAtLeast(1.0) ?: 1.0
+        }
+        /** Roughly how long the lines in it are, at most. */
+        fun length(node: Any?): Double {
+            if (node is JSONArray) return all(node).sumOf { length(it) }
+            if (node !is JSONObject) return 0.0
+            var inner = node.keys().asSequence().sumOf { length(node.opt(it)) }; val kind = node.opt("ty")
+            if (kind == "el" || kind == "rc") inner += 4 * most(node.opt("s"))
+            if (kind == "sr") inner += 2 * most(node.opt("pt")) * (most(node.opt("or")) + most(node.opt("ir")))
+            (node.opt("v") as? JSONArray)?.let { v ->                 // a path: its points and the handles beside them
+                fun pair(p: JSONArray, i: Int) = (p.opt(i) as? Number)?.toDouble() ?: 0.0
+                val points = all(v).filterIsInstance<JSONArray>()
+                points.forEachIndexed { n, p -> val before = points[if (n == 0) points.size - 1 else n - 1]; inner += Math.abs(pair(p, 0) - pair(before, 0)) + Math.abs(pair(p, 1) - pair(before, 1)) }
+                for (side in listOf("i", "o")) for (p in all(node.opt(side) as? JSONArray).filterIsInstance<JSONArray>()) inner += Math.abs(pair(p, 0)) + Math.abs(pair(p, 1))
+            }
+            return inner
+        }
+        /** How many things it draws. A repeater repeats what stands in the same list. */
+        fun look(node: Any?): Double = when (node) {
+            is JSONObject -> 1 + (if (node.opt("ty") == "sr") most(node.opt("pt")) else 0.0) + node.keys().asSequence().sumOf { look(node.opt(it)) }
+            is JSONArray -> all(node).fold(all(node).sumOf { x -> look(x) +          // each stroke of a dashed line is drawn on its own
+                (if (x is JSONObject && (x.opt("ty") == "st" || x.opt("ty") == "gs") && (x.optJSONArray("d")?.length() ?: 0) > 0) length(node) / tgsDash(x.opt("d")) else 0.0) }) { n, x -> if (x is JSONObject && x.opt("ty") == "rp") minOf(n * most(x.opt("c")), 10 * TGS_NODES) else n }
+            else -> 0.0
+        }
+        fun weigh(layers: JSONArray, deep: Int): Double {
+            if (deep > TGS_PARTS) throw StickerException("TGS kaputt")
+            var total = 0.0
+            for (layer in all(layers)) {
+                total += look(layer)
+                (layer as JSONObject).optString("refId").takeIf { it.isNotEmpty() }?.let { about -> total += known.getOrPut(about) { weigh(parts.getValue(about), deep + 1) } }
+                if (total > TGS_NODES) throw StickerException("TGS zu aufwendig")
+            }
+            return total
+        }
+        weigh(lottie.getJSONArray("layers"), 0)
+    }
+
+    /** Refuses layers that hang on one another in a circle, or in a chain without measure: who draws follows it up to its end. */
+    private fun tgsChain(layers: List<JSONObject>) {
+        val above = mutableMapOf<Long?, MutableSet<Long?>>(); val known = mutableMapOf<Long, Int>()          // number → the numbers its layers hang on (one may be there twice)
+        fun number(value: Any?) = (value as? Number)?.toDouble()?.toLong()
+        for (layer in layers) above.getOrPut(number(layer.opt("ind"))) { mutableSetOf() }.add(number(layer.opt("parent")))
+        fun height(which: Long?, deep: Int): Int {
+            val up = above[which ?: return 0] ?: return 0
+            if (deep > TGS_CHAIN) throw StickerException("TGS kaputt")
+            return known[which] ?: (1 + up.maxOf { height(it, deep + 1) }).also { known[which] = it }
+        }
+        if (above.keys.any { height(it, 1) > TGS_CHAIN }) throw StickerException("TGS kaputt")
+    }
+
+    private fun tgsClean(data: ByteArray): ByteArray = ByteArrayOutputStream().also { packed -> GZIPOutputStream(packed).use { it.write(tgsPlain(data).toByteArray()) } }.toByteArray()
+
+    private fun tgsPlain(data: ByteArray): String {
+        val plain = try { GZIPInputStream(ByteArrayInputStream(data)).use { input -> readLimited(input, TGS_MAX) } } catch (e: java.io.IOException) { throw StickerException("TGS kaputt") }
+        var deep = 0; var things = 0; var inside = false; var escaped = false            // looked at first: what is nested without end, or too much, is never unpacked
+        for (b in plain) {
+            val c = b.toInt()
+            if (inside) { val before = escaped; inside = before || c != 34; escaped = !before && c == 92 }
+            else if (c == 44 || c == 91 || c == 123) {
+                if (++things > TGS_THINGS) throw StickerException("TGS zu aufwendig")
+                if (c != 44 && ++deep > TGS_DEEP) throw StickerException("TGS kaputt")
+            } else when (c.toChar()) { '"' -> inside = true; ']', '}' -> deep-- }
+        }
         val lottie = try { JSONObject(String(plain, Charsets.UTF_8)) } catch (e: org.json.JSONException) { throw StickerException("TGS kaputt") }
-        if (!lottie.has("layers")) throw StickerException("Kein Lottie-Sticker")
-        lottie.remove("meta")
-        val out = ByteArrayOutputStream()
-        GZIPOutputStream(out).use { it.write(lottie.toString().toByteArray()) }
-        return out.toByteArray()
+        val drawn = lottie.optJSONArray("layers") ?: throw StickerException("Kein Lottie-Sticker")
+        fun each(all: JSONArray?) = (0 until (all?.length() ?: 0)).mapNotNull { all!!.optJSONObject(it) }
+        val assets = each(lottie.optJSONArray("assets"))
+        val parts = mutableMapOf<String, String>()
+        assets.forEachIndexed { n, a -> (a.opt("id") as? String)?.let { if (a.optJSONArray("layers") != null) parts[it] = "c$n" } }
+
+        fun fits(key: String, value: Any?) = value !is String || TGS_WORDS[key]?.matches(value) == true
+        fun bare(node: Any?, key: String = ""): Any? = when (node) {
+            is JSONArray -> JSONArray().also { out -> for (i in 0 until node.length()) if (fits(key, node.opt(i))) out.put(bare(node.opt(i))) }
+            is JSONObject -> JSONObject().also { out -> for (k in node.keys()) { val v = node.opt(k); if (k in TGS_KEYS && fits(k, v)) out.put(k, bare(v, k)) }
+                if ((out.opt("ty") == "st" || out.opt("ty") == "gs") && out.has("d") && tgsDash(out.opt("d")) < 1) out.remove("d") }          // too fine to be seen
+            is Number -> if (Math.abs(node.toDouble()) <= TGS_FAR) node else throw StickerException("TGS kaputt")
+            else -> node
+        }
+        fun layers(all: JSONArray) = JSONArray(each(all).map { layer ->
+            val kept = bare(layer) as JSONObject; val about = layer.opt("refId") as? String; val kind = (layer.opt("ty") as? Number)?.toDouble()
+            kept.remove("refId")
+            if (kind == 0.0 && about in parts) kept.put("refId", parts[about])
+            else if (kind != 1.0 && kind != 3.0 && kind != 4.0) kept.put("ty", 3)          // a text, a picture or nothing: it draws nothing, but others may move with it
+            if (kept.optJSONObject("ks") == null) kept.put("ks", tgsStill())
+            kept
+        }.also(::tgsChain))
+        fun value(name: String) = (lottie.opt(name) as? Number)?.toDouble() ?: if (name == "ip" && !lottie.has("ip")) 0.0 else Double.NaN
+        if (value("fr") !in 1.0..240.0 || value("w") !in 1.0..10000.0 || value("h") !in 1.0..10000.0 || value("ip") !in 0.0..36000.0 || value("op") !in value("ip") + 1..36000.0) throw StickerException("TGS kaputt")
+        val out = JSONObject()
+        for (k in listOf("fr", "ip", "op", "w", "h", "ddd", "tgs")) (lottie.opt(k) as? Number)?.let { out.put(k, it) }
+        (lottie.opt("v") as? String)?.takeIf { it.matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){1,2}")) }?.let { out.put("v", it) }
+        out.put("assets", JSONArray(assets.filter { a -> (a.opt("id") as? String) in parts && a.optJSONArray("layers") != null }.map { a -> JSONObject().put("id", parts[a.getString("id")]).put("layers", layers(a.getJSONArray("layers"))) }))
+        out.put("layers", layers(drawn))
+        tgsWeight(out)
+        val text: String? = out.toString()           // null: a number without end
+        return text ?: throw StickerException("TGS kaputt")
+    }
+
+    // What a WebM needs to be shown, by the element it stands in: „>“ is looked into, „*“ may be long (everything else is a number of at most eight
+    // bytes), „_“ has to be there, but its text becomes blanks. All that is not named here goes: titles, tags, dates, fonts, unknown things, old gaps.
+    private val WEBM: Map<Long, Map<Long, Char>> = mapOf(
+        0L to "1A45DFA3> 18538067>",
+        0x1A45DFA3L to "4286 42F7 42F2 42F3 4282 4287 4285",
+        0x18538067L to "114D9B74> 1549A966> 1654AE6B> 1F43B675> 1C53BB6B>",
+        0x114D9B74L to "4DBB>", 0x4DBBL to "53AB 53AC",
+        0x1549A966L to "2AD7B1 4489 4D80_ 5741_",
+        0x1654AE6BL to "AE>", 0xAEL to "D7 73C5 83 B9 88 55AA 9C 6DE7 6DF8 23E383 234E7A 55EE 86 63A2* 56AA 56BB E0> 6D80> 41E4>",
+        0xE0L to "9A 53B8 53C0 B0 BA 54AA 54BB 54CC 54DD 54B0 54BA 54B2 54B3 55B0>",
+        0x55B0L to "55B1 55B2 55B3 55B4 55B5 55B6 55B7 55B8 55B9 55BA 55BB 55BC 55BD 55D0>",
+        0x55D0L to "55D1 55D2 55D3 55D4 55D5 55D6 55D7 55D8 55D9 55DA",
+        0x41E4L to "41F0 41E7", 0x6D80L to "6240>", 0x6240L to "5031 5032 5033 5034>", 0x5034L to "4254 4255",
+        0x1F43B675L to "E7 A7 AB A3* A0>", 0xA0L to "A1* 9B FA FB 75A2 75A1>", 0x75A1L to "A6>", 0xA6L to "EE A5*",
+        0x1C53BB6BL to "BB>", 0xBBL to "B3 B7>", 0xB7L to "F7 F1 F0 B2 5378 EA",
+    ).mapValues { (_, names) -> names.split(' ').associate { it.trimEnd('>', '*', '_').toLong(16) to it.last() } }
+    private const val WEBM_SEGMENT = 0x18538067L
+    private const val WEBM_CLUSTER = 0x1F43B675L
+
+    /** A WebM of the same length: whatever is not needed becomes „Void“ full of zeros, so every place named in it stays right. Only the picture stays, a sticker makes no sound. */
+    private fun webmClean(data: ByteArray): ByteArray {
+        val out = data.copyOf(); val pictures = mutableSetOf<Long>()          // the numbers of the tracks that stay
+        var codec = ""; var track = 0L; var block = -1L
+        /** → value and how many bytes: with its marker for an element's name, without for a length. */
+        fun number(at: Int, end: Int, whole: Boolean): Pair<Long, Int> {
+            val first = if (at < end) data[at].toInt() and 255 else 0
+            val length = Integer.numberOfLeadingZeros(first) - 23
+            if (first == 0 || length > end - at) throw StickerException("WebM kaputt")
+            var value = 0L
+            for (i in 0 until length) value = (value shl 8) or (data[at + i].toLong() and 255)
+            return (if (whole) value else value and ((1L shl 7 * length) - 1)) to length
+        }
+        fun blank(start: Int, end: Int) {
+            val whole = end - start
+            out.fill(0, start, end); out[start] = 0xEC.toByte()
+            if (whole < 129) out[start + 1] = (0x80 or (whole - 2)).toByte()
+            else { out[start + 1] = 1; for (i in 0 until 4) out[start + 8 - i] = ((whole - 9) ushr (8 * i)).toByte() }
+        }
+        /** → where it ended. Never deeper than the table, nothing in it stands in itself. */
+        fun walk(from: Int, end: Int, parent: Long, openEnd: Boolean = false): Int {
+            var at = from
+            while (at < end) {
+                val start = at
+                val (name, used) = number(at, end, true); at += used
+                val (size, more) = number(at, end, false); at += more
+                if (openEnd && parent == WEBM_CLUSTER && WEBM[WEBM_SEGMENT]!![name] == '>') return start          // a cluster of unknown length ends where the next part begins
+                val kind = WEBM[parent]!![name]
+                if (size == (1L shl 7 * more) - 1) {
+                    if (kind != '>' || name != WEBM_SEGMENT && name != WEBM_CLUSTER) throw StickerException("WebM kaputt")
+                    at = walk(at, end, name, true)
+                    continue
+                }
+                if (size > end - at) throw StickerException("WebM unvollständig")
+                val stop = at + size.toInt()
+                when {
+                    kind == '>' -> {
+                        walk(at, stop, name)
+                        if (name == 0xAEL) { if (codec in setOf("V_VP8", "V_VP9", "V_AV1")) pictures += track else blank(start, stop); codec = ""; track = 0 }
+                        else if (name == 0xA0L) { if (block !in pictures) blank(start, stop); block = -1 }
+                    }
+                    kind == '_' -> out.fill(' '.code.toByte(), at, stop)
+                    kind == null || size > 8 && kind != '*' -> blank(start, stop)
+                    name == 0x86L -> codec = String(data, at, size.toInt(), Charsets.ISO_8859_1).trimEnd('\u0000')
+                    name == 0xD7L -> { track = 0; for (i in at until stop) track = (track shl 8) or (data[i].toLong() and 255) }
+                    name == 0xA1L -> block = number(at, stop, false).first
+                    name == 0xA3L && number(at, stop, false).first !in pictures -> blank(start, stop)
+                }
+                at = stop
+            }
+            return at
+        }
+        walk(0, data.size, 0)
+        if (pictures.isEmpty()) throw StickerException("WebM ohne Bild")
+        return out
     }
 
     private fun readLimited(input: java.io.InputStream, limit: Int): ByteArray {
@@ -140,6 +352,12 @@ object Sticker {
         return out.toByteArray()
     }
 
+    /** What a TGS says, ready to be drawn: cleaned like one that goes out, so nothing somebody sends reaches the drawing as it came. */
+    fun tgsText(data: ByteArray): String {
+        if (data.size > STICKER_MAX) throw StickerException("Sticker zu groß (höchstens 1 MB)")
+        return tgsPlain(data)
+    }
+
     /** (bytes without metadata, mime) – or StickerException for anything that is no sticker. */
     fun clean(data: ByteArray): Pair<ByteArray, String> {
         if (data.size > STICKER_MAX) throw StickerException("Sticker zu groß (höchstens 1 MB)")
@@ -147,7 +365,8 @@ object Sticker {
             "image/webp" -> webpClean(data) to mime
             "image/png" -> pngClean(data) to mime
             "application/x-tgsticker" -> tgsClean(data) to mime
-            "video/webm", "image/gif" -> data to mime
+            "video/webm" -> webmClean(data) to mime
+            "image/gif" -> try { Gif.withoutMetadata(data) to mime } catch (e: LiChatException) { throw StickerException("GIF kaputt") } catch (e: IndexOutOfBoundsException) { throw StickerException("GIF kaputt") }
             else -> throw StickerException("Kein Sticker (WebP, PNG, APNG, TGS oder WebM)")
         }
     }

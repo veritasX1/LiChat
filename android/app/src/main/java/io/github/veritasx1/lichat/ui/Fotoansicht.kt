@@ -233,7 +233,7 @@ private fun ZoomBild(foto: Foto, laden: ((JSONObject) -> ByteArray)?, aktiv: Boo
                      tipp: () -> Unit, ziehen: (Float) -> Unit, loslassen: (Float) -> Unit) {
     val vorschau = remember(foto.schluessel) {
         foto.info?.optString("vorschau")?.takeIf { it.isNotEmpty() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
-            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+            ?.let { io.github.veritasx1.lichat.core.Pictures.small(it, 640)?.asImageBitmap() }
     }
     var fehler by remember(foto.schluessel) { mutableStateOf(false) }
     val bild by produceState<ImageBitmap?>(null, foto.schluessel) {

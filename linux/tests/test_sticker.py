@@ -28,6 +28,78 @@ def webp(color=(255, 0, 0, 255), size=32):
 
 
 class SameAsAndroid(unittest.TestCase):
+    def test_nothing_else_goes_along(self):
+        """b48db666: shared/bilder/faelle.json, byte for byte as on Android."""
+        import base64
+        cases = json.loads((ROOT / "shared/bilder/faelle.json").read_text())
+        for name, case in cases["sticker"].items():
+            with self.subTest(name):
+                before, after = base64.b64decode(case["vorher"]), base64.b64decode(case["nachher"])
+                self.assertIn(cases["wort"].encode(), before)
+                self.assertEqual(sticker.clean(before)[0], after)
+                self.assertNotIn(cases["wort"].encode(), after)
+                self.assertEqual(sticker.clean(after)[0], after)
+                with self.assertRaises(sticker.StickerError):
+                    sticker.clean(before[:len(before) // 3])
+        packed = gzip.compress(json.dumps(cases["tgs"]["vorher"]).encode())
+        self.assertEqual(json.loads(gzip.decompress(sticker.clean(packed)[0])), cases["tgs"]["nachher"])
+        self.assertNotIn(cases["wort"], json.dumps(cases["tgs"]["nachher"]))
+        for name, broken in cases["kaputt"].items():
+            with self.subTest(name), self.assertRaises(sticker.StickerError):
+                sticker.clean(base64.b64decode(broken))
+        for name, picture in cases["bilder"].items():
+            self.assertNotIn(cases["wort"].encode(), sticker.as_sticker_picture(base64.b64decode(picture))[0], name)
+
+    def test_what_came_in_has_limits_too(self):
+        """Before it is drawn, a sticker somebody sent is held to the same limits as one of one's own."""
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from unittest import mock
+        from lichat import sticker_view
+        lottie = {"fr": 60, "ip": 0, "op": 60, "w": 512, "h": 512, "layers": []}
+        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=1)) as drawing:
+            sticker_view.tgs_frames(gzip.compress(json.dumps({**lottie, "nm": "Name"}).encode()))
+            given = drawing.call_args.kwargs["input"]
+            self.assertEqual(json.loads(given)["w"], 512)
+            self.assertNotIn(b"Name", given)
+            for broken in (gzip.compress(json.dumps({**lottie, "nm": "a" * (4 << 20)}).encode()), gzip.compress(json.dumps(lottie).encode())[:-12], b"\x1f\x8b"):
+                self.assertIsNone(sticker_view.tgs_frames(broken))
+            self.assertEqual(drawing.call_count, 1)
+        out = io.BytesIO()
+        Image.new("1", (5000, 5000)).save(out, "PNG")
+        with self.assertRaises(ValueError):
+            sticker_view.frames(out.getvalue())
+
+    def test_drawing_can_be_ended(self):
+        """rlottie draws in a process of its own: it gets its time and its memory and no more, and nothing of it is left."""
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        import os
+        import subprocess
+        import time
+        from unittest import mock
+        from lichat import sticker_view, tgs_zeichnen
+        packed = gzip.compress(json.dumps({"fr": 60, "ip": 0, "op": 60, "w": 512, "h": 512, "layers": []}).encode())
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "zeichnen.py"
+
+            def draws(code):
+                script.write_text(code)
+                with mock.patch.object(tgs_zeichnen, "__file__", str(script)), mock.patch.object(sticker_view, "tgs_missing", False):
+                    return sticker_view.tgs_frames(packed, box=2, limit=2), sticker_view.tgs_missing
+            pictures, _ = draws("import sys; sys.stdin.read(); sys.stdout.buffer.write(b'2 16\\n' + bytes([0, 0, 255, 255]) * 8)")
+            self.assertEqual(pictures, [(bytes([255, 0, 0, 255]) * 4, 2, 2, 16)] * 2)
+            with mock.patch.object(tgs_zeichnen, "SECONDS", 1):
+                began = time.monotonic()
+                self.assertEqual(draws(f"import os, time; open({str(folder)!r} + '/nr', 'w').write(str(os.getpid())); time.sleep(60)"), (None, False))
+                self.assertLess(time.monotonic() - began, 5)
+                self.assertFalse(os.path.exists(f"/proc/{Path(folder, 'nr').read_text()}"))
+            self.assertEqual(draws("raise SystemExit(3)"), (None, True))
+        greedy = f"import sys; sys.path.insert(0, {str(Path(tgs_zeichnen.__file__).parent)!r}); import tgs_zeichnen as t; t.limits(); bytearray(2 << 30)"
+        self.assertIn(b"MemoryError", subprocess.run([sys.executable, "-c", greedy], capture_output=True, timeout=20).stderr)
+
     def test_cleaning(self):
         for case in CASES["saeubern"]:
             with self.subTest(case["name"]):

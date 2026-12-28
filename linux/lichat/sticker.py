@@ -21,6 +21,7 @@ import os
 import re
 import time
 import zipfile
+import zlib
 
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -75,6 +76,22 @@ def animated(data):
     return mime in ("application/x-tgsticker", "video/webm", "image/gif")
 
 
+# What a picture needs to be shown; all else goes, also what nobody knows yet.
+WEBP_KEEP = (b"VP8X", b"VP8 ", b"VP8L", b"ALPH", b"ANIM", b"ANMF", b"ICCP")
+PNG_KEEP = (b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"cICP", b"sBIT", b"bKGD", b"pHYs", b"acTL", b"fcTL", b"fdAT")
+
+
+def _webp_pieces(data):
+    pos = 0
+    while pos + 8 <= len(data):
+        size = int.from_bytes(data[pos + 4:pos + 8], "little")
+        if pos + 8 + size > len(data):
+            raise StickerError("WebP unvollständig")
+        if data[pos:pos + 4] in (b"ALPH", b"VP8 ", b"VP8L"):
+            yield data[pos:pos + 8 + size] + bytes(size & 1)
+        pos += 8 + size + (size & 1)
+
+
 def _webp_clean(data):
     out, pos = bytearray(), 12
     while pos + 8 <= len(data):
@@ -86,7 +103,12 @@ def _webp_clean(data):
             chunk = bytearray(chunk)
             chunk[8] &= ~(0x08 | 0x04) & 0xFF          # no EXIF, no XMP
             chunk = bytes(chunk)
-        if tag not in (b"EXIF", b"XMP "):
+        if tag == b"ANMF":                             # a frame: its place and time, then pieces like these
+            if size < 16:
+                raise StickerError("WebP unvollständig")
+            inner = b"".join(_webp_pieces(chunk[24:8 + size]))
+            chunk = b"ANMF" + (16 + len(inner)).to_bytes(4, "little") + chunk[8:24] + inner
+        if tag in WEBP_KEEP:
             out += chunk
         pos += 8 + size + (size & 1)
     if bytes(out[:4]) not in (b"VP8 ", b"VP8L", b"VP8X"):
@@ -101,7 +123,7 @@ def _png_clean(data):
         tag = data[pos + 4:pos + 8]
         if pos + 12 + size > len(data):
             raise StickerError("PNG unvollständig")
-        if tag not in (b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME", b"dSIG"):
+        if tag in PNG_KEEP:
             out += data[pos:pos + 12 + size]
         pos += 12 + size
         if tag == b"IEND":
@@ -111,22 +133,283 @@ def _png_clean(data):
     return bytes(out)
 
 
+# What a TGS needs to be drawn: these fields and no others, and words only where the drawing knows them. No names, marks, scripts, texts or pictures.
+TGS_KEYS = frozenset(("a ao b bm c closed ct d ddd e eo fr g h hasMask hd i id ind inv ip ir is it k ks l layers lc lj m masksProperties ml ml2 mm "
+                      "mode n o op or os p parent pt r refId rx ry rz s sa sc sh shapes sk so sr st sw sy t td tm to ti tp tr tt ty v w x y z").split())
+# („n“ of a movement is the name of its curve, made of its numbers.)
+TGS_WORDS = {"ty": re.compile(r"gr|sh|rc|el|sr|fl|st|gf|gs|tr|tm|rd|rp|mm|op|pb|zz|tw"), "mode": re.compile("[nasildf]"), "n": re.compile("[dgo]|[0-9p_]{1,48}"), 
+             "sc": re.compile("#[0-9a-fA-F]{3,8}")}
+TGS_DEEP = 100
+TGS_PARTS, TGS_NODES = 10, 60_000        # how deep parts may stand in parts, and how much may be drawn at once, everything repeated counted each time
+TGS_CHAIN = 60                           # how many layers may hang on one another
+TGS_THINGS = 200_000                      # how many values and lists there may be in all, over all its movements
+TGS_FAR = 100_000                         # no place, size or width is further out
+TGS_STILL = {"o": {"a": 0, "k": 100}, "r": {"a": 0, "k": 0}, "p": {"a": 0, "k": [0, 0, 0]}, "a": {"a": 0, "k": [0, 0, 0]}, "s": {"a": 0, "k": [100, 100, 100]}}
+
+
+def _tgs_dash(marks):
+    """How long a dash and its gap are together, at their shortest."""
+    total = 0
+    for mark in marks if isinstance(marks, list) else ():
+        if not isinstance(mark, dict) or mark.get("n") == "o":
+            continue
+        k = mark["v"].get("k") if isinstance(mark.get("v"), dict) else None
+        values = [k] if not isinstance(k, list) else [n for x in k for n in (x.get("s") if isinstance(x, dict) and isinstance(x.get("s"), list) else [x])]
+        values = [abs(n) for n in values if isinstance(n, (int, float)) and not isinstance(n, bool)]
+        total += min(values, default=0)
+    return total
+
+
+def _tgs_weight(lottie):
+    """Refuses what never ends or draws without measure: parts inside themselves, or repeated over and over."""
+    parts, known = {a["id"]: a["layers"] for a in lottie["assets"]}, {}
+
+    def number(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+    def most(value):
+        k = value.get("k") if isinstance(value, dict) else None
+        found = [k] if number(k) else [n for x in k if isinstance(x, (dict, int, float))
+                                       for n in ([x] if number(x) else [*(x.get("s") or []), *(x.get("e") or [])] if isinstance(x, dict)
+                                                 and all(isinstance(x.get(e) or [], list) for e in "se") else [])] if isinstance(k, list) else []
+        return max([1, *(abs(n) for n in found if number(n))])
+
+    def length(node):
+        """Roughly how long the lines in it are, at most."""
+        if isinstance(node, list):
+            return sum(length(x) for x in node)
+        if not isinstance(node, dict):
+            return 0
+        kind, inner = node.get("ty"), sum(length(x) for x in node.values())
+        if kind in ("el", "rc"):
+            return inner + 4 * most(node.get("s"))
+        if kind == "sr":
+            return inner + 2 * most(node.get("pt")) * (most(node.get("or")) + most(node.get("ir")))
+        if isinstance(node.get("v"), list):                    # a path: its points and the handles beside them
+            points = [[n if number(n) else 0 for n in p[:2]] for p in node["v"] if isinstance(p, list)]
+            inner += sum(abs(a - b) for one, two in zip(points, points[-1:] + points) for a, b in zip(one, two))
+            for side in (node.get("i"), node.get("o")):
+                inner += sum(abs(n) for p in side if isinstance(p, list) for n in p[:2] if number(n)) if isinstance(side, list) else 0
+        return inner
+
+    def look(node):
+        """How many things it draws. A repeater repeats what stands in the same list."""
+        if isinstance(node, dict):
+            return 1 + (most(node.get("pt")) if node.get("ty") == "sr" else 0) + sum(look(x) for x in node.values())
+        if not isinstance(node, list):
+            return 0
+        things = sum(look(x) for x in node)
+        for x in node:                                         # each stroke of a dashed line is drawn on its own
+            if isinstance(x, dict) and x.get("ty") in ("st", "gs") and x.get("d"):
+                things += length(node) / _tgs_dash(x["d"])
+        for x in node:
+            if isinstance(x, dict) and x.get("ty") == "rp":
+                things = min(things * most(x.get("c")), 10 * TGS_NODES)
+        return things
+
+    def weigh(layers, deep):
+        if deep > TGS_PARTS:
+            raise StickerError("TGS kaputt")
+        total = 0
+        for layer in layers:
+            total += look(layer)
+            about = layer.get("refId")
+            if about:
+                if about not in known:
+                    known[about] = weigh(parts[about], deep + 1)
+                total += known[about]
+            if total > TGS_NODES:
+                raise StickerError("TGS zu aufwendig")
+        return total
+    weigh(lottie["layers"], 0)
+
+
+def _tgs_chain(layers):
+    """Refuses layers that hang on one another in a circle, or in a chain without measure: who draws follows it up to its end."""
+    above, known = {}, {}                                      # number → the numbers its layers hang on (one may be there twice)
+
+    def number(value):
+        return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    for layer in layers:
+        above.setdefault(number(layer.get("ind")), set()).add(number(layer.get("parent")))
+
+    def height(which, deep):
+        if which is None or which not in above:
+            return 0
+        if deep > TGS_CHAIN:
+            raise StickerError("TGS kaputt")
+        if which not in known:
+            known[which] = 1 + max(height(up, deep + 1) for up in above[which])
+        return known[which]
+    if any(height(which, 1) > TGS_CHAIN for which in above):
+        raise StickerError("TGS kaputt")
+
+
 def _tgs_clean(data):
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as f:
             plain = f.read(TGS_MAX + 1)
-    except OSError as error:
-        raise StickerError("TGS kaputt") from error
-    if len(plain) > TGS_MAX:
-        raise StickerError("TGS zu groß")
-    try:
+        if len(plain) > TGS_MAX:
+            raise StickerError("Sticker zu groß")
+        deep, things, inside, escaped = 0, 0, False, False     # looked at first: what is nested without end, or too much, is never unpacked
+        for c in plain:
+            if inside:
+                inside, escaped = escaped or c != 34, not escaped and c == 92
+            elif c == 34:
+                inside = True
+            elif c in b"[{,":
+                things += 1
+                if things > TGS_THINGS:
+                    raise StickerError("TGS zu aufwendig")
+                deep += c != 44
+                if deep > TGS_DEEP:
+                    raise StickerError("TGS kaputt")
+            elif c in b"]}":
+                deep -= 1
         lottie = json.loads(plain)
-    except ValueError as error:
+    except (OSError, EOFError, zlib.error, ValueError, RecursionError) as error:
         raise StickerError("TGS kaputt") from error
-    if not isinstance(lottie, dict) or "layers" not in lottie:
+    if not isinstance(lottie, dict) or not isinstance(lottie.get("layers"), list):
         raise StickerError("Kein Lottie-Sticker")
-    lottie.pop("meta", None)
-    return gzip.compress(json.dumps(lottie, separators=(",", ":"), ensure_ascii=False).encode(), mtime=0)
+    assets = [a for a in lottie["assets"] if isinstance(a, dict)] if isinstance(lottie.get("assets"), list) else []
+    parts = {a["id"]: f"c{n}" for n, a in enumerate(assets) if isinstance(a.get("id"), str) and isinstance(a.get("layers"), list)}
+
+    def fits(key, value):
+        return not isinstance(value, str) or key in TGS_WORDS and TGS_WORDS[key].fullmatch(value)
+
+    def bare(node, key=""):
+        if isinstance(node, list):
+            return [bare(x) for x in node if fits(key, x)]
+        if not isinstance(node, dict):
+            if isinstance(node, (int, float)) and not abs(node) <= TGS_FAR:
+                raise StickerError("TGS kaputt")
+            return node
+        kept = {k: bare(v, k) for k, v in node.items() if k in TGS_KEYS and fits(k, v)}
+        if kept.get("ty") in ("st", "gs") and "d" in kept and _tgs_dash(kept["d"]) < 1:
+            del kept["d"]                                      # too fine to be seen
+        return kept
+
+    def layers(all_):
+        found = []
+        for layer in all_:
+            if not isinstance(layer, dict):
+                continue
+            kept, about = bare(layer), layer.get("refId")
+            kept.pop("refId", None)
+            if layer.get("ty") == 0 and isinstance(about, str) and about in parts:
+                kept["refId"] = parts[about]
+            elif layer.get("ty") not in (1, 3, 4):
+                kept["ty"] = 3                                 # a text, a picture or nothing: it draws nothing, but others may move with it
+            if not isinstance(kept.get("ks"), dict):
+                kept["ks"] = TGS_STILL
+            found.append(kept)
+        _tgs_chain(found)
+        return found
+
+    def between(least, value, highest):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and least <= value <= highest
+    if not (between(1, lottie.get("fr"), 240) and between(1, lottie.get("w"), 10000) and between(1, lottie.get("h"), 10000)
+            and between(0, lottie.get("ip", 0), 36000) and between(lottie.get("ip", 0) + 1, lottie.get("op"), 36000)):
+        raise StickerError("TGS kaputt")
+    out = {k: lottie[k] for k in ("fr", "ip", "op", "w", "h", "ddd", "tgs") if isinstance(lottie.get(k), (int, float))}
+    if isinstance(lottie.get("v"), str) and re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){1,2}", lottie["v"]):
+        out["v"] = lottie["v"]
+    out["assets"] = [{"id": parts[a["id"]], "layers": layers(a["layers"])} for a in assets
+                     if isinstance(a.get("id"), str) and a["id"] in parts and isinstance(a.get("layers"), list)]
+    out["layers"] = layers(lottie["layers"])
+    _tgs_weight(out)
+    try:
+        return gzip.compress(json.dumps(out, separators=(",", ":"), allow_nan=False).encode(), mtime=0)
+    except ValueError as error:                                # a number without end
+        raise StickerError("TGS kaputt") from error
+
+
+# What a WebM needs to be shown, by the element it stands in: „>“ is looked into, „*“ may be long (everything else is a number of at most eight
+# bytes), „_“ has to be there, but its text becomes blanks. All that is not named here goes: titles, tags, dates, fonts, unknown things, old gaps.
+WEBM = {parent: {int(entry.rstrip(">*_"), 16): entry[-1] for entry in names.split()} for parent, names in {
+    0: "1A45DFA3> 18538067>",
+    0x1A45DFA3: "4286 42F7 42F2 42F3 4282 4287 4285",
+    0x18538067: "114D9B74> 1549A966> 1654AE6B> 1F43B675> 1C53BB6B>",
+    0x114D9B74: "4DBB>", 0x4DBB: "53AB 53AC",
+    0x1549A966: "2AD7B1 4489 4D80_ 5741_",
+    0x1654AE6B: "AE>", 0xAE: "D7 73C5 83 B9 88 55AA 9C 6DE7 6DF8 23E383 234E7A 55EE 86 63A2* 56AA 56BB E0> 6D80> 41E4>",
+    0xE0: "9A 53B8 53C0 B0 BA 54AA 54BB 54CC 54DD 54B0 54BA 54B2 54B3 55B0>",
+    0x55B0: "55B1 55B2 55B3 55B4 55B5 55B6 55B7 55B8 55B9 55BA 55BB 55BC 55BD 55D0>",
+    0x55D0: "55D1 55D2 55D3 55D4 55D5 55D6 55D7 55D8 55D9 55DA",
+    0x41E4: "41F0 41E7", 0x6D80: "6240>", 0x6240: "5031 5032 5033 5034>", 0x5034: "4254 4255",
+    0x1F43B675: "E7 A7 AB A3* A0>", 0xA0: "A1* 9B FA FB 75A2 75A1>", 0x75A1: "A6>", 0xA6: "EE A5*",
+    0x1C53BB6B: "BB>", 0xBB: "B3 B7>", 0xB7: "F7 F1 F0 B2 5378 EA",
+}.items()}
+WEBM_SEGMENT, WEBM_CLUSTER, WEBM_TRACK, WEBM_GROUP = 0x18538067, 0x1F43B675, 0xAE, 0xA0
+
+
+def _webm_clean(data):
+    """A WebM of the same length: whatever is not needed becomes „Void“ full of zeros, so every place named in it stays right. Only the picture
+    stays, a sticker makes no sound."""
+    out = bytearray(data)
+    pictures, now = set(), {}                                  # the numbers of the tracks that stay; codec and number of the one being read
+
+    def number(at, end, whole):
+        """→ (value, how many bytes): with its marker for an element's name, without for a length."""
+        first = data[at] if at < end else 0
+        length = 9 - first.bit_length()
+        if first == 0 or at + length > end:
+            raise StickerError("WebM kaputt")
+        value = int.from_bytes(data[at:at + length], "big")
+        return (value if whole else value & ((1 << 7 * length) - 1)), length
+
+    def blank(start, end):
+        whole = end - start
+        head = b"\xec" + bytes([0x80 | whole - 2]) if whole < 129 else b"\xec\x01" + (whole - 9).to_bytes(7, "big")
+        out[start:end] = head + bytes(whole - len(head))
+
+    def walk(at, end, parent, open_end=False):
+        """→ where it ended. Never deeper than the table, nothing in it stands in itself."""
+        while at < end:
+            start = at
+            name, used = number(at, end, True)
+            at += used
+            size, used = number(at, end, False)
+            at += used
+            if open_end and parent == WEBM_CLUSTER and WEBM[WEBM_SEGMENT].get(name) == ">":
+                return start                                   # a cluster of unknown length ends where the next part begins
+            kind = WEBM[parent].get(name)
+            if size == (1 << 7 * used) - 1:
+                if kind != ">" or name not in (WEBM_SEGMENT, WEBM_CLUSTER):
+                    raise StickerError("WebM kaputt")
+                at = walk(at, end, name, True)
+                continue
+            stop = at + size
+            if stop > end:
+                raise StickerError("WebM unvollständig")
+            if kind == ">":
+                walk(at, stop, name)
+                if name == WEBM_TRACK:
+                    if now.pop("codec", b"") in (b"V_VP8", b"V_VP9", b"V_AV1"):
+                        pictures.add(now.pop("track", 0))
+                    else:
+                        blank(start, stop)
+                    now.clear()
+                elif name == WEBM_GROUP and now.pop("block", None) not in pictures:
+                    blank(start, stop)
+            elif kind == "_":
+                out[at:stop] = b" " * size
+            elif kind is None or size > 8 and kind != "*":
+                blank(start, stop)
+            elif name == 0x86:
+                now["codec"] = data[at:stop].rstrip(b"\0")
+            elif name == 0xD7:
+                now["track"] = int.from_bytes(data[at:stop], "big")
+            elif name == 0xA1:
+                now["block"] = number(at, stop, False)[0]
+            elif name == 0xA3 and number(at, stop, False)[0] not in pictures:
+                blank(start, stop)
+            at = stop
+        return at
+    walk(0, len(data), 0)
+    if not pictures:
+        raise StickerError("WebM ohne Bild")
+    return bytes(out)
 
 
 def clean(data):
@@ -140,8 +423,14 @@ def clean(data):
         return _png_clean(data), mime
     if mime == "application/x-tgsticker":
         return _tgs_clean(data), mime
-    if mime in ("video/webm", "image/gif"):
-        return data, mime
+    if mime == "video/webm":
+        return _webm_clean(data), mime
+    if mime == "image/gif":
+        from .account import LiChatError, gif_without_metadata
+        try:
+            return gif_without_metadata(data), mime
+        except (LiChatError, IndexError) as error:
+            raise StickerError("GIF kaputt") from error
     raise StickerError("Kein Sticker (WebP, PNG, APNG, TGS oder WebM)")
 
 

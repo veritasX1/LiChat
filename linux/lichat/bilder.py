@@ -155,7 +155,14 @@ def _unpack(data, folder):
 
 
 def read_picture(data):
-    """Any photo as an upright RGB picture in memory – whatever Pillow reads, and HEIC/AVIF."""
+    """Any photo as an upright RGB picture in memory – whatever Pillow reads, and HEIC/AVIF. Only its pixels: what else stood in the file
+    (a comment, for one) Pillow would write into every JPEG made from it (Michelle 28.12.)."""
+    picture = _pixels(data)
+    picture.info = {}
+    return picture
+
+
+def _pixels(data):
     from PIL import Image, ImageOps
     try:
         with Image.open(io.BytesIO(data)) as image:
@@ -177,7 +184,7 @@ def read_picture(data):
 def jpeg(picture, quality=95):
     """A new file, so nothing of the original's metadata is left."""
     out = io.BytesIO()
-    picture.save(out, "JPEG", quality=quality)
+    picture.save(out, "JPEG", quality=quality, comment=b"")        # else Pillow takes over the original's
     return out.getvalue()
 
 

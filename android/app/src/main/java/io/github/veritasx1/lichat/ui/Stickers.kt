@@ -1,6 +1,9 @@
 package io.github.veritasx1.lichat.ui
 
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import li.material.liZoomFlaeche
 import li.material.liAbdunkeln
@@ -88,7 +91,7 @@ fun reduceMotion(): Boolean {
 /** First frame as a picture (for the drawer, and when motion is reduced) – null for TGS/WebM. */
 fun stickerStill(key: String, bytes: ByteArray): ImageBitmap? {
     stillCache.get(key)?.let { return it }
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return null
+    val bitmap = io.github.veritasx1.lichat.core.Pictures.small(bytes, 512)?.asImageBitmap() ?: return null
     stillCache.put(key, bitmap)
     return bitmap
 }
@@ -100,19 +103,22 @@ fun StickerView(bytes: ByteArray, mime: String, key: String, modifier: Modifier 
     when (mime) {
         "application/x-tgsticker" -> {
             // entpackt im Hintergrund, nie beim Zeichnen (card 14ef7de1: Chat öffnen ruckelte, 99 % = 300–350 ms)
-            val json by produceState<String?>(null, key) {
-                value = withContext(Dispatchers.Default) {
-                    runCatching { String(java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes(), Charsets.UTF_8) }.getOrNull()
-                }
+            if (still) {          // a picture is enough: a drawer full of them does not hold every movement
+                val first by produceState<ImageBitmap?>(null, key) { value = withContext(Dispatchers.Default) { TgsShelf.first(bytes) } }
+                first?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier) } ?: StickerPlaceholder(modifier)
+                return
             }
-            if (json == null) { StickerPlaceholder(modifier); return }
+            val drawing by produceState<com.airbnb.lottie.LottieComposition?>(null, key) { value = withContext(Dispatchers.Default) { TgsShelf.drawing(bytes) } }
+            var broken by remember(key) { mutableStateOf(false) }
+            val shown = drawing
+            if (shown == null || broken) { StickerPlaceholder(modifier); return }
             androidx.compose.ui.viewinterop.AndroidView({ c ->
-                com.airbnb.lottie.LottieAnimationView(c).apply {
-                    setAnimationFromJson(json, "sticker-$key")
+                TgsView(c) { broken = true }.apply {
+                    show(shown)
                     repeatCount = com.airbnb.lottie.LottieDrawable.INFINITE
                     scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                 }
-            }, modifier, update = { view -> if (still) { view.pauseAnimation(); view.progress = 0f } else if (!view.isAnimating) view.playAnimation() })
+            }, modifier, update = { view -> if (!view.isAnimating) view.playAnimation() })
         }
         "video/webm" -> WebmSticker(bytes, still, modifier)
         else -> {
@@ -120,7 +126,7 @@ fun StickerView(bytes: ByteArray, mime: String, key: String, modifier: Modifier 
             val drawable by produceState<android.graphics.drawable.Drawable?>(null, key) {
                 value = withContext(Dispatchers.Default) {
                     if (android.os.Build.VERSION.SDK_INT >= 28)
-                        runCatching { android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) }.getOrNull()
+                        io.github.veritasx1.lichat.core.Pictures.moving(bytes, 512)
                     else null
                 }
             }
@@ -137,6 +143,75 @@ fun StickerView(bytes: ByteArray, mime: String, key: String, modifier: Modifier 
                 ?: StickerPlaceholder(modifier)
         }
     }
+}
+
+private const val SLOW_MS = 150L          // of this thread's own work: a phone that is busy with something else does not make a sticker slow
+
+/**
+ * A TGS ready to be drawn, or null: cleaned as if it went out, read, and drawn once out of sight at a few places – what somebody made to fail
+ * fails here and not in the conversation.
+ */
+internal fun tgsDrawing(bytes: ByteArray): com.airbnb.lottie.LottieComposition? = tgsRead(bytes)?.first
+
+/** The drawing and how long its text is, as a measure of the room it takes. */
+private fun tgsRead(bytes: ByteArray, onSlow: () -> Unit = {}): Pair<com.airbnb.lottie.LottieComposition, Int>? = try {
+    val text = io.github.veritasx1.lichat.core.Sticker.tgsText(bytes)
+    val read = com.airbnb.lottie.LottieCompositionFactory.fromJsonStringSync(text, null).value
+    if (read != null) {
+        val drawing = com.airbnb.lottie.LottieDrawable().apply { composition = read; setBounds(0, 0, 256, 256) }
+        val canvas = android.graphics.Canvas(android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888))
+        val took = (0..4).map { at -> val from = android.os.Debug.threadCpuTimeNanos(); drawing.progress = at / 4f; drawing.draw(canvas); (android.os.Debug.threadCpuTimeNanos() - from) / 1_000_000 }
+        if (took.sorted()[2] > SLOW_MS) { onSlow(); null } else read to text.length          // else the conversation would stand still while it is on the screen
+    } else null
+} catch (_: Exception) { null } catch (_: StackOverflowError) { null } catch (_: OutOfMemoryError) { null }
+
+/**
+ * Reads one TGS at a time, however many come into sight at once, and keeps the last few: reading takes many times the room of the file.
+ * What is scrolled past while it waits is never read.
+ */
+internal object TgsShelf {
+    private val turn = kotlinx.coroutines.sync.Mutex()
+    private val kept = object : android.util.LruCache<String, Pair<com.airbnb.lottie.LottieComposition, Int>>(1_500_000) {
+        override fun sizeOf(key: String, value: Pair<com.airbnb.lottie.LottieComposition, Int>) = value.second
+    }
+    private val refused = android.util.LruCache<String, Boolean>(500)          // not tried again until LiChat starts anew; what was only slow is
+    private fun read(name: String, bytes: ByteArray): Pair<com.airbnb.lottie.LottieComposition, Int>? {
+        if (refused.get(name) != null) return null
+        var slow = false
+        return tgsRead(bytes) { slow = true }.also { if (it == null && !slow) refused.put(name, true) }
+    }
+    private fun name(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    suspend fun drawing(bytes: ByteArray): com.airbnb.lottie.LottieComposition? {
+        val name = name(bytes)
+        return kept.get(name)?.first ?: turn.withLock { currentCoroutineContext().ensureActive(); kept.get(name)?.first ?: read(name, bytes)?.also { kept.put(name, it) }?.first }
+    }
+
+    /** Its first moment as a picture. */
+    suspend fun first(bytes: ByteArray): ImageBitmap? {
+        val plain = name(bytes); val name = "tgs $plain"
+        return stillCache.get(name) ?: turn.withLock {
+            currentCoroutineContext().ensureActive()
+            stillCache.get(name) ?: read(plain, bytes)?.first?.let { read ->
+                try {
+                    val scale = 256f / maxOf(read.bounds.width(), read.bounds.height(), 1); val wide = (read.bounds.width() * scale).toInt().coerceAtLeast(1); val high = (read.bounds.height() * scale).toInt().coerceAtLeast(1)
+                    val picture = android.graphics.Bitmap.createBitmap(wide, high, android.graphics.Bitmap.Config.ARGB_8888)
+                    com.airbnb.lottie.LottieDrawable().apply { composition = read; setBounds(0, 0, wide, high); progress = 0f; draw(android.graphics.Canvas(picture)) }
+                    picture.asImageBitmap().also { stillCache.put(name, it) }
+                } catch (_: Exception) { null } catch (_: StackOverflowError) { null } catch (_: OutOfMemoryError) { null }
+            }
+        }
+    }
+}
+
+/** Lottie's view, but whatever goes wrong while it draws ends with the stand-in and never with LiChat. */
+private class TgsView(context: android.content.Context, private val onBroken: () -> Unit) : com.airbnb.lottie.LottieAnimationView(context) {
+    private var broken = false
+    init { setFailureListener { fail() } }
+    private fun fail() { if (!broken) { broken = true; post { cancelAnimation(); onBroken() } } }
+    private inline fun safely(job: () -> Unit) { if (!broken) try { job() } catch (_: Exception) { fail() } catch (_: StackOverflowError) { fail() } }
+    fun show(drawing: com.airbnb.lottie.LottieComposition) = safely { setComposition(drawing) }
+    override fun onDraw(canvas: android.graphics.Canvas) { val before = canvas.saveCount; safely { super.onDraw(canvas) }; canvas.restoreToCount(before) }
 }
 
 @Composable
@@ -202,7 +277,7 @@ fun StickerBubble(info: JSONObject, load: ((JSONObject) -> ByteArray)?, uploadin
         val b = bytes
         val effect = info.optString("effekt").takeIf { it in EFFECT_NAMES && it.isNotEmpty() }
         val still by produceState<android.graphics.Bitmap?>(null, id, b, effect) {
-            value = if (b != null && effect != null) withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size) } else null
+            value = if (b != null && effect != null) withContext(Dispatchers.Default) { io.github.veritasx1.lichat.core.Pictures.small(b, 512) } else null
         }
         val standbild = still
         if (effect != null && b != null) {   // a still frame: the effect stops its motion, like Apple
@@ -297,7 +372,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
                             entry.optString("emoji").let { if (it.isNotEmpty()) ", $it" else "" } + (if (entry.optBoolean("angeheftet")) ", angeheftet" else "") +
                             ", tippen sendet, lange drücken zeigt ihn groß" }, contentAlignment = Alignment.Center) {
                         val effect = entry.optString("effekt").takeIf { it.isNotEmpty() && it in EFFECT_NAMES }
-                        val still = remember(sid, effect) { if (bytes != null && effect != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null }
+                        val still = remember(sid, effect) { if (bytes != null && effect != null) io.github.veritasx1.lichat.core.Pictures.small(bytes, 512) else null }
                         if (still != null && effect != null) EffectSticker(still, effect, Modifier.fillMaxSize(), live = false)
                         else if (bytes != null) StickerView(bytes, entry.optString("mime"), sid, Modifier.fillMaxSize(), animate = false)
                         if (entry.optBoolean("angeheftet")) BasicText("★", style = style(13f, 600, colors.accent), modifier = Modifier.align(Alignment.TopEnd))
