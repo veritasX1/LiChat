@@ -71,7 +71,7 @@ for line in sys.stdin:
 
     private fun person(name: String, folder: String = name): Account {
         val file = File(root, folder)
-        return Account.register(file, url, serverSide("store.create_invite()"), name, KeyVault.Plain.create(file))
+        return Account.register(file, url, serverSide("store.create_invite()"), name) { KeyVault.Plain.create(file) }
     }
 
     private fun reopen(a: Account) = Account(a.folder, KeyVault.Plain.load(a.folder)!!)

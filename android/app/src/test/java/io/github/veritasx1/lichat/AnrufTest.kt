@@ -59,7 +59,7 @@ print(httpd.server_port, *[app.store.create_invite() for _ in range(3)], flush=T
 httpd.serve_forever()
 """).redirectErrorStream(true).start()
         val first = server.inputStream.bufferedReader().readLine().split(" ")
-        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:${first[0]}", invite, "$name.mustermann", KeyVault.Plain.create(it)) }
+        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:${first[0]}", invite, "$name.mustermann") { KeyVault.Plain.create(it) } }
             .also { it.setName(name.replaceFirstChar(Char::uppercase), "Mustermann"); it.readReceipts = true; it.fetch() }
         erika = person("erika", first[1]); max = person("max", first[2]); lena = person("lena", first[3])
         for (other in listOf(max, lena)) {

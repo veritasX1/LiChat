@@ -189,6 +189,7 @@ pub struct Device {
     conversations: HashMap<Vec<u8>, MlsGroup>,
     /// The signature key of whoever let this device in last ([`Device::join`]); not kept.
     inviter: Vec<u8>,
+    not_followed: Vec<u8>,
 }
 
 impl Device {
@@ -201,7 +202,7 @@ impl Device {
             credential: BasicCredential::new(identity.as_bytes().to_vec()).into(),
             signature_key: signer.to_public_vec().into(),
         };
-        Ok(Self { home: None, provider, signer, credential, identity: identity.to_string(), conversations: HashMap::new(), inviter: Vec::new() })
+        Ok(Self { home: None, provider, signer, credential, identity: identity.to_string(), conversations: HashMap::new(), inviter: Vec::new(), not_followed: Vec::new() })
     }
 
     pub fn identity(&self) -> &str {
@@ -422,21 +423,20 @@ impl Device {
         // devices committed at once – everything after it was unreadable, and „GroupAlreadyExists“ kept the repair out).
         // Allowed only forward (a newer epoch: no replayed old welcome turns the clock back) and only from someone who was
         // already in it (the server cannot hand this device a group of its own under a known conversation).
-        let mut earlier: Option<Vec<Vec<u8>>> = None;
+        // … and nothing in it that this person could not have changed (rollen.rs).
+        let mut earlier: Option<rollen::Earlier> = None;
         if let Some(old) = self.conversations.get_mut(&id) {
             if processed.unverified_group_info().epoch() <= old.epoch() {
                 return Err(Error::Mls("GroupAlreadyExists".into()));
             }
-            earlier = Some(old.members().map(|m| m.signature_key).collect());
+            earlier = Some(rollen::Earlier::of(old));
             old.delete(self.provider.storage()).map_err(mls)?;
             self.conversations.remove(&id);
         }
         let staged = processed.into_staged_welcome(&self.provider, None).map_err(mls)?;
         let sender = staged.welcome_sender().map_err(mls)?.signature_key().as_slice().to_vec();
-        if let Some(keys) = earlier {
-            if !keys.contains(&sender) {
-                return Err(Error::Mls("Wiederaufnahme von jemandem, der nicht im Gespräch war".into()));
-            }
+        if earlier.as_ref().is_some_and(|was| was.person(&sender).is_none()) {
+            return Err(Error::Mls("Wiederaufnahme von jemandem, der nicht im Gespräch war".into()));
         }
         let group = staged.into_group(&self.provider).map_err(mls)?;
         // Whoever invited me by my whole address may be from anywhere: then everybody has to say where they are from.
@@ -446,6 +446,13 @@ impl Device {
             return Err(Error::Malformed("kurzer Name in einer Einladung an die ganze Adresse".into()));
         }
         self.unmixed(&names)?;
+        if !rollen::sound(&group, self.home.as_deref()) {
+            return Err(Error::Malformed("Rollen".into()));
+        }
+        if let Some(who) = earlier.filter(|was| !was.follows(&group, &sender)).and_then(|was| was.person(&sender)) {
+            self.not_followed = id;
+            return Err(Error::NotAllowed(shown(self.home.as_deref(), &who)));
+        }
         let conversation = group.group_id().as_slice().to_vec();
         self.conversations.insert(conversation.clone(), group);
         self.inviter = sender;
@@ -455,6 +462,11 @@ impl Device {
     /// Whose device let this one in with the last [`Device::join`] (signature key).
     pub fn inviter(&self) -> Vec<u8> {
         self.inviter.clone()
+    }
+
+    /// The conversation the last [`Device::join`] that said [`Error::NotAllowed`] was about: it stays as it was, an administrator can take me in again.
+    pub fn not_followed(&self) -> Vec<u8> {
+        self.not_followed.clone()
     }
 
     /// Encrypts [payload] for everyone in the conversation.
@@ -798,7 +810,7 @@ impl Device {
             group.set_configuration(provider.storage(), &Self::join_config()).map_err(mls)?;
             conversations.insert(id, group);
         }
-        Ok(Self { home, provider, signer, credential, identity, conversations, inviter: Vec::new() })
+        Ok(Self { home, provider, signer, credential, identity, conversations, inviter: Vec::new(), not_followed: Vec::new() })
     }
 
     /// The conversations this device is in.

@@ -787,6 +787,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_members(
     ): Int
+    external fun uniffi_lichat_core_checksum_method_device_not_followed(
+    ): Int
     external fun uniffi_lichat_core_checksum_method_device_receive(
     ): Int
     external fun uniffi_lichat_core_checksum_method_device_remove_device(
@@ -1008,6 +1010,8 @@ internal object UniffiLib {
     external fun uniffi_lichat_core_fn_method_device_last_resort_key_package_for_others(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_members(`ptr`: Long,`conversation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_lichat_core_fn_method_device_not_followed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_lichat_core_fn_method_device_receive(`ptr`: Long,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1460,6 +1464,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_members() and 0xFFFF) != 56700) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_lichat_core_checksum_method_device_not_followed() and 0xFFFF) != 58132) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_lichat_core_checksum_method_device_receive() and 0xFFFF) != 13956) {
@@ -3070,6 +3077,11 @@ public interface DeviceInterface {
     
     fun `members`(`conversation`: kotlin.ByteArray): List<kotlin.String>
     
+    /**
+     * lib.rs, not_followed: which conversation the last join was about that said NotAllowed.
+     */
+    fun `notFollowed`(): kotlin.ByteArray
+    
     fun `receive`(`data`: kotlin.ByteArray): Incoming
     
     fun `removeDevice`(`conversation`: kotlin.ByteArray, `signatureKey`: kotlin.ByteArray): kotlin.ByteArray
@@ -3638,6 +3650,22 @@ open class Device: Disposable, AutoCloseable, DeviceInterface
         it,
         
         FfiConverterByteArray.lower(`conversation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * lib.rs, not_followed: which conversation the last join was about that said NotAllowed.
+     */override fun `notFollowed`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_lichat_core_fn_method_device_not_followed(
+        it,
+        _status)
 }
     }
     )

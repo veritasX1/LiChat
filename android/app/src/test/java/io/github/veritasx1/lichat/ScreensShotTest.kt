@@ -100,7 +100,7 @@ httpd.serve_forever()
         server = ProcessBuilder("python3", "-c", script).redirectErrorStream(true).start()
         val first = server.inputStream.bufferedReader().readLine().split(" ")
         val url = "http://127.0.0.1:${first[0]}"
-        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, url, invite, name, KeyVault.Plain.create(it)) }
+        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, url, invite, name) { KeyVault.Plain.create(it) } }
         erika = person("erika", first[1]); bernd = person("bernd", first[2]); val erna = person("erna", first[3])
         cid = bernd.start(listOf("erika"))
         bernd.send(cid, "Hallo! Kommst du Samstag zum Grillen?")

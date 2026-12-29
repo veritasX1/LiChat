@@ -272,7 +272,19 @@ class StartUI:
             entry.get_parent().remove(entry)
         return entry
 
+    def show_unopened(self):
+        """There is an account, it only does not open right now (the keyring is locked, a file cannot be read)."""
+        box = column("LiChat kann dein Konto gerade nicht öffnen", "Es ist noch da.")
+        again = Gtk.Button(label="Noch einmal versuchen", css_classes=["lichat-blue"], halign=Gtk.Align.CENTER)
+        again.connect("clicked", lambda *_: self.begin())
+        box.append(again)
+        self.open_again = again
+        self.show_page(box, focus=again)
+
     def show_setup(self, said_now=""):
+        if self.unopened:
+            self.show_unopened()
+            return
         self.start_fields()
         box = column("Willkommen bei LiChat", "Wie möchtest du anfangen?")
         ways = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
@@ -287,7 +299,7 @@ class StartUI:
         ways.connect("row-activated", lambda _l, row: there[row.get_index()]())
         self.start_ways = ways
         said = problem()
-        say(said, said_now or getattr(self, "problem", ""))        # an account that could not be opened
+        say(said, said_now)
         box.append(said)
         if (waiting := self.link_waits()) is not None:
             box.append(waiting)
@@ -311,6 +323,9 @@ class StartUI:
 
     def show_invitation(self, said="", ask=None):
         """The link or the code; for a code alone also the server. [ask]: show the server field."""
+        if self.unopened:                      # a link from outside
+            self.show_unopened()
+            return
         self.start_fields()
         box = column("Deine Einladung", "Füge den Link oder Code ein, den du bekommen hast.")
         box.append(self.take(self.f_invite))
@@ -388,9 +403,8 @@ class StartUI:
         folder, store = self.folder, self.key_store
 
         def job():
-            key = store.create(folder) if store else None
             try:
-                account = Account.register(folder, server, invite, name, key, first, last)
+                account = Account.register(folder, server, invite, name, (lambda: store.create(folder)) if store else None, first, last)
             except LiChatError as error:
                 if error.suggestions:
                     return error.suggestions

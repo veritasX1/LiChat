@@ -58,7 +58,7 @@ httpd.serve_forever()
         port = first[0].toInt(); invites.clear(); invites += first.drop(1)
     }
     private fun crash() { server!!.destroyForcibly().waitFor(); Thread { Thread.sleep(700); start() }.start() }
-    private fun person(name: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:$port", invites.removeAt(0), name, KeyVault.Plain.create(it)) }
+    private fun person(name: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:$port", invites.removeAt(0), name) { KeyVault.Plain.create(it) } }
     private fun two(): Triple<Account, Account, String> {
         val erika = person("erika"); val max = person("max"); val cid = erika.start(listOf("max")); max.fetch()
         return Triple(erika, max, cid)

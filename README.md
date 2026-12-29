@@ -5,15 +5,15 @@
 <h1 align="center">LiChat</h1>
 
 <p align="center">
-  <b>Ein Messenger wie Nachrichten am iPhone – auf deinem eigenen Server, immer Ende-zu-Ende verschlüsselt.</b><br>
+  <b>Ein Messenger wie Nachrichten am iPhone – auf deinem eigenen Server. Zwischen LiChat-Nutzern immer Ende-zu-Ende verschlüsselt.</b><br>
   Android und Ubuntu · ohne Telefonnummer · ohne Werbung · GPL-3.0<br>
   <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.71/LiChat-1.0.71.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.71<br>
-  <sub>SHA-256 0a8448504dc9992db4afc1ab54873c333699840a4fa8f7e58880cd6e48eaa42c</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.72"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.72<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.73/LiChat-1.0.73.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.73<br>
+  <sub>SHA-256 b91db6d03984f0006dff7a5d80a1a90451ba0f89db02d6684358c06ac88e5d76</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.73"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.73<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 

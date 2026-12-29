@@ -26,7 +26,8 @@ class ServiceTest {
     @After
     fun stop() { Hub.account = null; Hub.connected.value = false; server?.destroy(); root.deleteRecursively() }
 
-    private fun two(): Triple<Account, Account, String> {
+    /** [says]: seconds until the next look instead of a waiting fetch; 0: only a refusal. Every one of them is a line in „waits“. */
+    private fun two(says: Int? = null): Triple<Account, Account, String> {
         val repo = File(System.getProperty("lichat.server")).parentFile
         server = ProcessBuilder("python3", "-c", """
 import sys
@@ -39,12 +40,18 @@ class T(ThreadingMixIn, WSGIServer):
 class Q(WSGIRequestHandler):
     def log_message(self, *a): pass
 app = create_app("${File(root, "server").absolutePath}")
-httpd = make_server("127.0.0.1", 0, app, server_class=T, handler_class=Q)
+import json, time
+def serve(e, s):
+    if ${if (says == null) "False" else "True"} and "warten=" in e.get("QUERY_STRING", ""):
+        with open("${File(root, "waits").absolutePath}", "a") as f: print(e["QUERY_STRING"], file=f)
+        s("${if (says == 0) "503 voll" else "200 OK"}", [("Content-Type", "application/json")]); return [json.dumps({"messages": [], "pause": ${says ?: 0}} if ${says ?: 0} else {"error": "voll"}).encode()]
+    return app(e, s)
+httpd = make_server("127.0.0.1", 0, serve, server_class=T, handler_class=Q)
 print(httpd.server_port, *[app.store.create_invite() for _ in range(2)], flush=True)
 httpd.serve_forever()
 """).redirectErrorStream(true).start()
         val first = server!!.inputStream.bufferedReader().readLine().split(" ")
-        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:${first[0]}", invite, name, KeyVault.Plain.create(it)) }
+        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:${first[0]}", invite, name) { KeyVault.Plain.create(it) } }
         val erika = person("erika", first[1]); val max = person("max", first[2])
         val cid = erika.start(listOf("max"))
         max.fetch(); erika.fetch(); max.fetch(); erika.fetch()
@@ -70,6 +77,33 @@ httpd.serve_forever()
             assertTrue("verbunden und gesendet nach $took ms", Hub.connected.value && took < 3_000)
             assertEquals(listOf("Liegengeblieben"), max.fetch().filter { it.kind == News.Kind.Text }.map { it.text })
         } finally { service.destroy() }
+    }
+
+    /** Runs the service for [ms] and counts the waiting fetches. */
+    private fun waits(says: Int, ms: Long, then: (() -> Int) -> Unit = {}): Int {
+        val (erika) = two(says); val file = File(root, "waits"); fun seen() = if (file.exists()) file.readLines().size else 0
+        Hub.account = erika; val service = Robolectric.buildService(LiChatService::class.java).create(); service.startCommand(0, 1)
+        try { Thread.sleep(ms); val n = seen(); then(::seen); assertTrue(file.readLines().all { "pause=1" in it }); return n } finally { service.destroy() }
+    }
+
+    /** A server that takes no waiting fetch, but answers the others: the pauses grow all the same – at 0, 2 and 6 s, not every 2 s. */
+    @Test
+    fun no_room_and_refused() { val n = waits(0, 7_000); assertTrue("$n", n in 2..3) }
+
+    /** It says when to come again: connected all the same, and opening LiChat asks at once. */
+    @Test
+    fun no_room_and_told_when() {
+        val n = waits(30, 2_500) { seen -> assertTrue(Hub.connected.value); val before = seen(); Hub.lookAgain(); Thread.sleep(1_000); assertEquals(before + 1, seen()) }
+        assertEquals(1, n)
+    }
+
+    /** The process ended while it rang: the next one makes it quiet, and so do its buttons. */
+    @Test
+    fun a_call_left_over_rings_no_more() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>(); val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        fun left() { AnrufDienst.channel(context); manager.notify(7401, AnrufDienst.ringing(context, Anruf("", "", "Erika", false, "klingelt"))); assertEquals(1, manager.activeNotifications.size) }
+        left(); (context as LiChatApplication).onCreate(); assertEquals(0, manager.activeNotifications.size)
+        for (what in listOf("ablehnen", "auflegen")) { left(); Robolectric.buildService(AnrufDienst::class.java, android.content.Intent(what)).create().startCommand(0, 1); assertEquals(what, 0, manager.activeNotifications.size) }
     }
 
     /** Every tone has a channel of its own, with its vibration (c7726964, ed4e0eea). */

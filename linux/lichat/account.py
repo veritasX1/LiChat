@@ -264,11 +264,99 @@ def find_links(text):
     return sorted(found)
 
 
+# What stands beside the pictures inside a film's track and is not needed to show it: some camcorders write time, place and model there (930e680d).
+# VP8 and VP9 have no room for it. A track of any other kind is written anew from its pictures.
+BESIDE_PICTURES = {"h264": "6", "hevc": "39-40", "mjpeg": "225-237|239|254", "mpeg2video": "178", "av1": "5", "vp8": "", "vp9": ""}
+
+
+def bare_head(path):
+    """An HEVC film's head (hvcC) may hold such notes too, and filter_units leaves them there. They go; an empty box („free“) takes their place,
+    so nothing else in the file moves."""
+    with open(path, "r+b") as file:
+        at, end = 0, path.stat().st_size
+        while at + 8 <= end:                                        # the boxes of the file, up to the one that says what is where
+            file.seek(at)
+            size, kind = int.from_bytes(file.read(4), "big"), file.read(4)
+            if size == 1:
+                size = int.from_bytes(file.read(8), "big")
+            if size < 8:
+                return
+            if kind == b"moov":
+                break
+            at += size
+        else:
+            return
+        file.seek(at)
+        moov = bytearray(file.read(size))
+        found = moov.find(b"hvcC")
+        while found >= 0:
+            start, whole = found - 4, int.from_bytes(moov[found - 4:found], "big")
+            box = moov[start:start + whole]
+            if whole > 31 and len(box) == whole and box[8] == 1:    # 8: version 1, 22 bytes on: how many lists follow
+                kept, place = [], 31
+                for _ in range(box[30]):
+                    first, place = place, place + 3
+                    for _ in range(int.from_bytes(box[first + 1:first + 3], "big")):
+                        place += 2 + int.from_bytes(box[place:place + 2], "big")
+                    if place > whole:
+                        raise CannotClean("Video/Aufnahme lässt sich nicht ohne Metadaten verschicken")
+                    if box[first] & 0x3F not in (39, 40):
+                        kept.append(bytes(box[first:place]))
+                bare = bytes(box[4:30]) + bytes([len(kept)]) + b"".join(kept) + bytes(box[place:])
+                free = whole - 4 - len(bare)
+                if free:                                            # a list with anything in it has at least the 8 bytes a box needs
+                    moov[start:start + whole] = (4 + len(bare)).to_bytes(4, "big") + bare + free.to_bytes(4, "big") + b"free" + bytes(free - 8)
+            found = moov.find(b"hvcC", found + 4)
+        file.seek(at)
+        file.write(moov)
+
+
+class CannotClean(LiChatError):
+    """What a file says about whoever took it could not be taken out of it."""
+
+
+class NotClean(LiChatError):
+    """Place, camera and time do not come out of this one ([thing]: „diesem Video“ …): whether it goes all the same the person decides, before anything
+    left (930e680d)."""
+
+    def __init__(self, thing):
+        super().__init__(f"LiChat kann Ort, Kamera und Uhrzeit nicht sicher aus {thing} entfernen.")
+        self.thing = thing
+
+
+PLAIN = {"video": ("diesem Video", "Video"), "image": ("diesem Foto", "Foto"), "audio": ("dieser Aufnahme", "Aufnahme")}
+
+
+def really(data, mime):
+    """The type by what is in a file (its first bytes), else [mime]: „urlaub.dat“ may be a photo with its place in it (Michelle 29.12.)."""
+    head = bytes(data[:16])
+    if head[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if head[:4] == b"RIFF" and head[8:12] in (b"WEBP", b"AVI "):
+        return "image/webp" if head[8:12] == b"WEBP" else "video/x-msvideo"
+    if head[:4] in (b"II*\0", b"MM\0*"):
+        return mime if mime.startswith("image/") else "image/tiff"
+    if head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in (b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis"):
+            return "image/avif" if brand[:3] == b"avi" else "image/heic"
+        return mime if mime.startswith(("video/", "audio/")) else "audio/mp4" if brand[:3] == b"M4A" else "video/mp4"
+    if head[:4] == b"\x1aE\xdf\xa3":
+        return mime if mime.startswith(("video/", "audio/")) else "video/x-matroska"
+    if head[:3] == b"ID3":
+        return "audio/mpeg"
+    return mime
+
+
 def gif_without_metadata(data):
     """A GIF block by block (Michelle 999f37be): frames, colour tables, timing (graphic control) and the loop
     (NETSCAPE2.0 / ANIMEXTS1.0) stay; comments, XMP and every other application or text block go. Not a GIF: refused."""
     if data[:6] not in (b"GIF87a", b"GIF89a") or len(data) < 13:
-        raise LiChatError("Kein GIF")
+        raise CannotClean("Kein GIF")
     out = bytearray(data[:13])
     flags = data[10]
     pos = 13
@@ -280,7 +368,7 @@ def gif_without_metadata(data):
     def sub_blocks(at):
         while True:
             if at >= len(data):
-                raise LiChatError("GIF unvollständig")
+                raise CannotClean("GIF unvollständig")
             length = data[at]
             at += 1 + length
             if length == 0:
@@ -308,7 +396,7 @@ def gif_without_metadata(data):
                 out += data[pos:end]
             pos = end
         else:
-            raise LiChatError("GIF beschädigt")
+            raise CannotClean("GIF beschädigt")
     out.append(0x3B)
     return bytes(out)
 
@@ -402,12 +490,59 @@ def plain_folder(size):
 def write_private(path, data):
     """Written whole or not at all, readable only by the owner."""
     tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as f:
+    write_down(tmp, data)
+    os.replace(tmp, path)
+
+
+def write_down(path, data):
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+
+
+def folder_down(folder):
+    """What was renamed in it stays so, whatever happens to the power."""
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+SET_MARK = "stand.fertig"
+# Packets ahead of a change that cannot be fetched right now. Nobody has checked yet what they say about themselves, so there is an end to them:
+# per conversation, and (in base64) per conversation and for all together – as on Android.
+AHEAD_S, AHEAD_DAYS, AHEAD_MAX, AHEAD_BYTES, AHEAD_BYTES_ALL = 60, 14, 200, 512 << 10, 2 << 20
+
+
+def write_set(folder, files):
+    """Several files of one state, all of them or none (715c1e55): first each lies whole beside its old one, then the mark says so, then
+    they take their places. Ended before the mark: all as it was. After it: finish_set() goes on. The mark names what it is about
+    (SHA-256) – a file beside from another time takes no place."""
+    finish_set(folder)
+    for name, data in files:
+        write_down(folder / (name + ".neu"), data)
+    write_private(folder / SET_MARK, json.dumps({name: hashlib.sha256(data).hexdigest() for name, data in files}).encode())
+    folder_down(folder)
+    _take_places(folder, [name for name, _ in files])
+
+
+def _take_places(folder, names):
+    for name in names:
+        os.replace(folder / (name + ".neu"), folder / name)
+    folder_down(folder)
+    (folder / SET_MARK).unlink()
+
+
+def finish_set(folder):
+    """Under the lock of the profile: what an ended LiChat had not brought to its end."""
+    try:
+        names = json.loads((folder / SET_MARK).read_text())
+    except FileNotFoundError:
+        return
+    beside = [n for n in names if (folder / (n + ".neu")).is_file()]
+    _take_places(folder, [n for n in beside if hashlib.sha256((folder / (n + ".neu")).read_bytes()).hexdigest() == names[n]])
 
 
 def complete_server(text):
@@ -552,6 +687,14 @@ def invite_code(plain):
     return "-".join(plain[i:i + 4] for i in range(0, len(plain), 4))
 
 
+def key_for_new(folder, key):
+    """[key] for an account about to begin in [folder]: bytes, None, or what makes one – called only here, once it is certain that there is
+    none yet. Made before, it took the place of the key of the account that was there (Michelle 29.12.)."""
+    if (folder / "account.json").exists():
+        raise LiChatError(f"In {folder} gibt es schon ein Konto")
+    return key() if callable(key) else key
+
+
 class LinkStopped(LiChatError):
     """The person pressed „Abbrechen“ while two devices were being linked."""
 
@@ -649,9 +792,9 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             self.key = key if key is not None else (self.folder / "key").read_bytes()
         except FileNotFoundError:
             raise LiChatError("Noch kein Konto – erst „register“") from None
-        self.device = lichat_core.Device.load((self.folder / "state.bin").read_bytes(), self.key)
-        self.chats = self._unseal("chats.bin", CHATS_MAGIC, {})
-        self.profiles = self._unseal("profile.bin", PROFILE_MAGIC, {"me": None, "people": {}})
+        with open(os.open(self.folder / ".sperre", os.O_CREAT | os.O_RDWR, 0o600)) as held:       # nobody else is in the middle of saving
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self._load()
         self._fresh()
         token = self.info.get("token")
         if token:
@@ -700,6 +843,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self._aside = []            # news from changes caught up beside the mailbox – the next fetch tells them
         self.standing = None        # set by whoever keeps the standing connection and tells its news; called when I am back sooner than it noticed
         self._up_to_date = None     # when the mailbox was last seen to its end (time.time()); None: not since the last break
+        self.crowded = 0            # seconds until the next look, when my server has no room for one more waiting fetch
+        self._lists_due, self._lists_pause = set(), {}        # whose list is still to be looked at; name or server → not before (monotonic)
         self._list_asked = 0        # when my list of devices was last compared with the server's
         self._address_asked = 0     # when my server was last asked for its address (adressen.py)
         self._addresses_taken = self._leaves_renewed = 0
@@ -707,6 +852,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self._supply_asked = 0
         self._owe_whole = 0         # of _owe_packages: those with the whole address
         self._address_later = {}    # chat → when changing over to the address did not work there
+        self._ahead_next = {}       # chat → when to look again for the change its packets wait for (monotonic)
+        self._ahead_since = None    # since when the packet being read has waited
         self._leaf_later = {}       # the same for the roles (rollen.py)
         self._own_making, self._own_group_tried = threading.Lock(), 0
         self._own_tried = 0         # when a device of mine was last taken into the conversations it is missing in
@@ -774,8 +921,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     @classmethod
     def register(cls, folder, server, invite, username, key=None, first="", last=""):
         folder = Path(folder)
-        if (folder / "account.json").exists():
-            raise LiChatError(f"In {folder} gibt es schon ein Konto")
+        key = key_for_new(folder, key)
         folder.mkdir(parents=True, exist_ok=True)
         os.chmod(folder, 0o700)
         anonymous = Server(server)
@@ -871,8 +1017,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def link_finish(cls, folder, link, name="", key=None, wait=600, poll=1.0, stopped=lambda: False):
         """New device, step 3: once the existing device said „Verbinden“ – signed in with the key whose number was shown."""
         folder = Path(folder)
-        if (folder / "account.json").exists():
-            raise LiChatError(f"In {folder} gibt es schon ein Konto")
+        key = key_for_new(folder, key)
         cls.link_wait(link.server, link.code, "bestaetigt", wait, poll, stopped, link.gone)
         device, username = link.device, link.username
         answer = link.step("geraet", {})
@@ -1154,7 +1299,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 "fediverse": self._fedi_history(),
                 "profile": {k: v for k, v in self.profiles.items() if k not in (
                     "sicherung", "rueckkehr", "rueckkehrer", "wiederhergestellt", "gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt",
-                    "verfrueht", "koppler", "koppler_an", "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "geraete_weg",
+                    "verfrueht", "voraus", "koppler", "koppler_an", "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "geraete_weg",
                     "adressen", "adresse_vorrat", "vorrat_kann", "ganz_kann", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu",
                     "anfrage_warten", "lesemarken", "ohne_schluessel", "fern_personen", "stand_gefragt", "stand_schuldig", "anhang_grenze", *STATUS_HERE,
                     *FEDI_HERE)}}
@@ -1349,11 +1494,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def _reload_if_changed(self):
         """Another process saved since we last looked: take its state (device, chats, pictures) before changing anything."""
-        if self._disk_mark() == getattr(self, "_seen", None):
+        if self._disk_mark() == getattr(self, "_seen", None) and not (self.folder / SET_MARK).exists():
             return
         self._load()
 
     def _load(self):
+        finish_set(self.folder)
         self.device = lichat_core.Device.load((self.folder / "state.bin").read_bytes(), self.key)
         self.chats = self._unseal("chats.bin", CHATS_MAGIC, {})
         self.profiles = self._unseal("profile.bin", PROFILE_MAGIC, {"me": None, "people": {}})
@@ -1389,12 +1535,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         write_private(self.folder / name, self._sealed(magic, data))
 
     def save(self):
-        """The core's state first, then the chats – both before anything is acknowledged on the server. All three are sealed
-        before the first is written: a state ahead of its chats would lose the messages in between."""
+        """The core's state first, then the chats – both before anything is acknowledged on the server. All three or none
+        (write_set): a state ahead of its chats would lose the messages in between."""
         files = (("state.bin", bytes(self.device.save(self.key))), ("chats.bin", self._sealed(CHATS_MAGIC, self.chats)),
                  ("profile.bin", self._sealed(PROFILE_MAGIC, self.profiles)))
-        for name, data in files:
-            write_private(self.folder / name, data)
+        write_set(self.folder, files)
 
     # ------------------------------------------------------------------------------------------ conversations
 
@@ -1661,7 +1806,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self._know(blob)          # it still comes by mail, too
         self._aside += self._take(received)
         if received["kind"] == "changed":
-            self._complete_roster(cid, received["sender"])
+            try:
+                self._complete_roster(cid, received["sender"])
+            except LiChatError:
+                self._owe_roster.add(cid)        # the change itself is taken: only the list is still to come
+                raise
         return True
 
     def _catch_up(self, cid, strict=False):
@@ -1707,7 +1856,9 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 self._aside.append({"chat": cid, "system": line["text"]})
             chat["roster"][name] = devices
 
-    TAKEN_IN_AGAIN = "Wieder ins Gespräch aufgenommen – neue Nachrichten sind ab hier lesbar."
+    TAKEN_IN_AGAIN = "hat dich wieder ins Gespräch aufgenommen – neue Nachrichten sind ab hier lesbar."
+    NOT_FOLLOWED = ("wollte dich wieder ins Gespräch aufnehmen. LiChat hat das nicht übernommen, denn die Gruppe hat sich seitdem geändert. "
+                    "Ein Verwalter kann dich wieder aufnehmen.")
 
     def take_in_again(self, cid, username, devices=None):
         """A member whose device reads nothing here any more – its state split off when two devices changed the group at
@@ -2473,7 +2624,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         return not (message.get("netz") or message.get("zurueckgerufen") or message.get("morse") or (message.get("anhang") or {}).get("einmal")
                     or (message.get("schutz") and message.get("from") != self.username) or message.get("system"))
 
-    def forward(self, from_cid, mid, to_cid, changed=None):
+    def forward(self, from_cid, mid, to_cid, changed=None, anyway=False):
         """f043: the message once more in another chat, marked „Weitergeleitet“ – an attachment opened here and sent anew
         (its own key), never the same server copy."""
         message = self.find_message(from_cid, mid)
@@ -2485,15 +2636,15 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             if kind in ("video", "datei") and not str(info.get("mime")).startswith("image/"):
                 size = info["groesse"] if type(info.get("groesse")) is int else 0
                 with plain_folder(size) as folder:
-                    return self._forward(to_cid, message, info, kind, self.open_into(info, Path(folder) / "ein"), changed)
-            return self._forward(to_cid, message, info, kind, self.open_attachment(info), changed)
+                    return self._forward(to_cid, message, info, kind, self.open_into(info, Path(folder) / "ein"), changed, anyway)
+            return self._forward(to_cid, message, info, kind, self.open_attachment(info), changed, anyway)
         if message.get("umfrage"):
             return self.send_poll(to_cid, message["umfrage"], changed=changed, forwarded=True)         # a new one, without votes
         return self.send(to_cid, message.get("text", ""), changed=changed, forwarded=True, preview=message.get("vorschau"))
 
-    def _forward(self, to_cid, message, info, kind, data, changed):
+    def _forward(self, to_cid, message, info, kind, data, changed, anyway=False):
         return self.send_attachment(to_cid, data, info.get("name") or "Datei", info.get("mime") or "application/octet-stream",
-                                    kind, duration=info.get("dauer"), caption=message.get("text", ""), changed=changed,
+                                    kind, duration=info.get("dauer"), caption=message.get("text", ""), changed=changed, anyway=anyway,
                                     secret=kind == "bild" and bool(info.get("geheim")),         # pixelated there too
                                     wave=info.get("welle"), forwarded=True, round_=bool(info.get("rund")),
                                     preview=unb64(info["vorschau"]) if info.get("rund") and info.get("vorschau") else None,
@@ -3380,7 +3531,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         try:
             return read_picture(data)
         except PictureError as error:
-            raise LiChatError(str(error)) from None
+            raise CannotClean(str(error)) from None
 
     @staticmethod
     def clean_media(data, suffix):
@@ -3393,29 +3544,49 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     @staticmethod
     def clean_media_file(source, target):
+        """No cover picture either (V): that is a photo of its own. And nothing of what stands beside the pictures (BESIDE_PICTURES)."""
         import subprocess
         try:
-            result = subprocess.run(["ffmpeg", "-v", "error", "-y", "-protocol_whitelist", "file", "-i", "file:" + str(source), "-map", "0:v?", "-map", "0:a?",
-                                     "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy",
+            told = subprocess.run(["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-select_streams", "V", "-show_entries", "stream=codec_name", "-of", "csv=p=0",
+                                   "file:" + str(source)], capture_output=True, text=True, timeout=60).stdout.split()
+            inside, known = [], [codec.strip(",") for codec in told]
+            for n, codec in enumerate(known):
+                if BESIDE_PICTURES.get(codec):
+                    inside += [f"-bsf:v:{n}", "filter_units=remove_types=" + BESIDE_PICTURES[codec]]
+                elif codec not in BESIDE_PICTURES:
+                    inside += [f"-c:v:{n}", "libx264", f"-crf:v:{n}", "20", f"-preset:v:{n}", "veryfast", f"-pix_fmt:v:{n}", "yuv420p",
+                               f"-filter:v:{n}", "pad=ceil(iw/2)*2:ceil(ih/2)*2", f"-bsf:v:{n}", "filter_units=remove_types=6"]
+            anew = any(codec not in BESIDE_PICTURES for codec in known)
+            result = subprocess.run(["ffmpeg", "-v", "error", "-y", "-protocol_whitelist", "file", "-i", "file:" + str(source), "-map", "0:V?", "-map", "0:a?",
+                                     "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", *inside,
                                      "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
-                                     "-movflags", "+faststart", str(target)], capture_output=True, timeout=300 + source.stat().st_size // 5_000_000)
+                                     "-movflags", "+faststart", str(target)], capture_output=True, timeout=(1200 if anew else 300) + source.stat().st_size // (200_000 if anew else 5_000_000))
         except subprocess.TimeoutExpired:
-            raise LiChatError("Das Bereinigen dieses Videos dauert zu lange") from None
+            raise CannotClean("Das Bereinigen dieses Videos dauert zu lange") from None
         except OSError:
             raise LiChatError("Zum Bereinigen von Videos und Aufnahmen fehlt ffmpeg") from None
         if result.returncode != 0 or not target.exists():
-            raise LiChatError("Video/Aufnahme lässt sich nicht ohne Metadaten verschicken")
+            raise CannotClean("Video/Aufnahme lässt sich nicht ohne Metadaten verschicken")
+        if "hevc" in known:
+            bare_head(Path(target))
 
     def send_attachment(self, cid, data, name, mime, kind, duration=None, preview=None, once=False, secret=False, changed=None,
                         caption="", album=None, defer=False, wave=None, forwarded=False, pack=None, effect=None, high=False, round_=False,
-                        reply_to=None, quote=None):
-        """Encrypts [data] with its own key, uploads the encrypted bytes, then announces it end-to-end in the chat.
+                        reply_to=None, quote=None, anyway=False):
+        """NotClean: nothing happened yet. [anyway]: then it goes as it is, as a file; only its name stays here.
+        Encrypts [data] with its own key, uploads the encrypted bytes, then announces it end-to-end in the chat.
         [once]: a one-time picture (fe9f2029) or voice message (f095), [secret]: a photo pixelated until tapped (f9e3f055), [round_]: a round
         video message (f097), [reply_to], [quote]: as with send. [data] may be a file: a video, a recording or any file is then never whole in memory (a7f06566)."""
+        if kind in ("datei", "video"):
+            if isinstance(data, Path):
+                with open(data, "rb") as given:
+                    mime = really(given.read(16), mime)
+            else:
+                mime = really(data, mime)
+            if mime.startswith("image/"):
+                kind = "datei"
         if isinstance(data, Path):
-            with open(data, "rb") as given:
-                small = kind in ("bild", "sticker") or mime.startswith("image/") or given.read(6) in (b"GIF87a", b"GIF89a")
-            if small:
+            if kind in ("bild", "sticker") or mime.startswith("image/"):
                 if data.stat().st_size > ATTACHMENT_MAX:
                     raise LiChatError(TOO_LARGE)
                 data = data.read_bytes()
@@ -3428,6 +3599,23 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                               else self.out_of(self.chats[cid]["removed"]))
         if self.chats[cid].get("wartet") is not None:
             raise LiChatError(self.waiting_text(cid))
+        if anyway:
+            if once or secret:             # as a file it would be neither
+                raise LiChatError("Das geht mit dieser Art Anhang nicht")
+            word = PLAIN.get(mime.partition("/")[0], ("", "Datei"))[1]
+            ending = re.sub(r"[^a-z0-9]", "", str(name).rpartition(".")[2].lower())[:5] if "." in str(name) else ""
+            return self._send_sealed(cid, data, f"{word}.{ending}" if ending else word, mime, "datei", None, None, False, False, changed, caption, None, defer, None,
+                                     forwarded, None, effect, False, reply_to, quote)
+        try:
+            return self._send_clean(cid, data, name, mime, kind, duration, preview, once, secret, changed, caption, album, defer, wave, forwarded, pack, effect, high, round_,
+                                    reply_to, quote)
+        except CannotClean as error:
+            if once or secret or kind == "sticker" or round_ or wave:
+                raise LiChatError(str(error)) from None
+            thing = "video" if mime.startswith("video/") else "audio" if mime.startswith("audio/") or kind == "sprache" else "image"
+            raise NotClean(PLAIN[thing][0]) from error
+
+    def _send_clean(self, cid, data, name, mime, kind, duration, preview, once, secret, changed, caption, album, defer, wave, forwarded, pack, effect, high, round_, reply_to, quote):
         if kind == "sticker":
             # 32c97057: transparency and animation stay – only metadata goes; no preview, it is small anyway
             from .sticker import clean, file_name, sticker_id
@@ -3435,22 +3623,25 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             name, preview = file_name(mime, sticker_id(data)), None
         elif kind in ("bild", "datei") and not isinstance(data, Path) and (mime == "image/gif" or data[:6] in (b"GIF87a", b"GIF89a")):
             # A GIF stays a GIF – animated, looping (Michelle 999f37be): only comments, XMP and other extra blocks go.
-            data, mime, kind = gif_without_metadata(data), "image/gif", "bild"
-            name = (name.rsplit(".", 1)[0] or "Bild") + ".gif"
+            try:
+                data, mime, kind = gif_without_metadata(data), "image/gif", "bild"
+            except IndexError:
+                raise CannotClean("GIF unvollständig") from None
+            name = "Foto.gif"
             preview = self.prepare_photo(data)[1]          # the first frame as the preview
         elif kind == "bild":
             data, preview = self.prepare_photo(data, high)
-            mime, name = "image/jpeg", (name.rsplit(".", 1)[0] or "Foto") + ".jpg"
+            mime, name = "image/jpeg", "Foto.jpg"          # never the file's own name (930e680d): it tells the time, often more
         elif kind == "datei" and mime.startswith("image/") and mime not in ("image/gif", "image/svg+xml"):
             # Sent as a file: full size – but never with its metadata (Michelle: place, camera, time); shown as a picture
             # like on the iPhone (with its preview).
-            data, mime, name = self.picture_without_metadata(data), "image/jpeg", name.rsplit(".", 1)[0] + ".jpg"
+            data, mime, name = self.picture_without_metadata(data), "image/jpeg", "Foto.jpg"
             preview, kind = self.prepare_photo(data)[1], "bild"
         elif kind in ("video", "sprache") or kind == "datei" and mime.startswith(("video/", "audio/")):
             # Without the container's metadata: an MP4 carries the place (©xyz) and the time of recording (Michelle).
             video = kind == "video" or kind == "datei" and mime.startswith("video/")
             suffix, mime = ("mp4", "video/mp4") if video else ("m4a", "audio/mp4")
-            name = name.rsplit(".", 1)[0] + "." + suffix
+            name = "Video.mp4" if video else "Sprachnachricht.m4a" if name == "Sprachnachricht.m4a" else "Aufnahme.m4a"          # recorded here, or a file somebody chose
             if isinstance(data, Path):
                 with plain_folder(data.stat().st_size) as folder:
                     clean_one = Path(folder) / f"aus.{suffix}"
@@ -3805,8 +3996,9 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     # ------------------------------------------------------------------------------------------ mailbox
 
-    def fetch(self, wait=0):
-        """Fetches the mailbox, decrypts, keeps – and only then acknowledges. Returns what is new for the user:
+    def fetch(self, wait=0, tell=None):
+        """[tell]: gets what arrived at once – what the packets left to do may take long (35cda9c6); returned is then only what that brought.
+        Fetches the mailbox, decrypts, keeps – and only then acknowledges. Returns what is new for the user:
         [{"chat", "from", "text", "at"} | {"chat", "joined": True} | {"chat", "problem"}].
         [wait] seconds: the server answers as soon as something arrives (the app's standing connection, no push
         service). Only one fetch at a time per account – the app's listener thread."""
@@ -3817,12 +4009,19 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             raise
         self._up_to_date = time.time()
         news += self._history_due()
+
+        def told(news):
+            if tell and news:
+                tell(news)
+                return []
+            return news
+        news = told(news)
         while more:            # stopped at a history: it stands in front of what comes behind it
             try:
                 part, more = self._fetch_packets()
             except LiChatError:
                 break          # what is here already gets reported; the rest waits at the server
-            news += part + self._history_due()
+            news += told(part + self._history_due())
         self._follow_ups()
         with self.lock:
             news, self._aside = news + self._aside, []
@@ -3842,7 +4041,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def _follow_ups(self):
         """What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own –
         one that fails stays owed for the next fetch and never costs the news."""
-        for step in (self._keep_coming_back, self._phone_answer, self._keep_sound_keys, self._owed_vanish_words, self._owed_changes, self._owed_rosters, self._owed_returns, self._owed_packages, self._check_supply, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_own_state, self._keep_addresses, self._keep_roles, self._keep_elsewhere, self._keep_joins, self._keep_status, self._keep_fedi):
+        for step in (self._owed_ahead, self._keep_coming_back, self._phone_answer, self._keep_sound_keys, self._owed_vanish_words, self._owed_changes, self._owed_rosters, self._owed_returns, self._owed_packages, self._check_supply, self._owed_removals, self._send_out, self._owed_receipts, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_own_state, self._keep_addresses, self._keep_roles, self._keep_elsewhere, self._keep_joins, self._keep_status, self._keep_fedi):
             try:
                 step()
             except (LiChatError, ValueError, OSError):
@@ -4013,8 +4212,9 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             # profile never handle (and acknowledge) the same packets twice.
             # The marks I know go along: who asked since the last answer is not waited for.
             known = (f"&beitritte={self._joining or ''}" if self._links() else "") + (f"&anfragen={self._asked or ''}" if self.connected else "")
-            answer = self.server.call("GET", f"/v1/messages?warten={int(wait)}{known}", timeout=TIMEOUT + wait)
+            answer = self.server.call("GET", f"/v1/messages?warten={int(wait)}&pause=1{known}", timeout=TIMEOUT + wait)
             self._heard_time(answer.get("zeit"))
+            self.crowded = min(max(answer["pause"], 1), 60) if type(answer.get("pause")) is int else 0
             if not answer["messages"]:
                 self._asked, self._joining = answer.get("anfragen"), answer.get("beitritte")
                 return [], False
@@ -4045,12 +4245,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                         cid = bytes(self.device.join(body)).hex()
                         if cid in self.chats:
                             # taken in again (take_in_again, Michelle 02.11.): the same conversation, readable from here on
-                            self.chats[cid].pop("removed", None)
+                            out = self.chats[cid].pop("removed", None) is not None
                             if self.chats[cid].pop("wartet", None) is not None:
                                 self.chats[cid]["roster"] = {}          # who is in it now, they say
                             if not self.chats[cid].get("roster"):
                                 self.chats[cid]["ordnung_offen"] = b64(bytes(self.device.inviter()))          # came with the history
-                            line = self._system(self.chats[cid], self.TAKEN_IN_AGAIN)
+                            line = self._system(self.chats[cid], self._again_text(cid, out))
                             news.append({"chat": cid, "system": line["text"]})
                         else:
                             self.chats[cid] = {"title": "", "roster": {}, "messages": [], "ordnung_offen": b64(bytes(self.device.inviter()))}      # fern.py
@@ -4123,14 +4323,84 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 early = [e for e in self.profiles.get("verfrueht") or [] if e["at"] > time.time() - 7 * 86400]
                 self.profiles["verfrueht"] = early[-99:] + [{"chat": cid, "blob": b64(blob), "at": int(time.time())}]
                 return []
-            if epoch <= self.device.turn(bytes(conversation))[1] or not self._catch_up(cid):
+            if epoch <= self.device.turn(bytes(conversation))[1]:
                 raise
+            if time.monotonic() < self._ahead_next.get(cid, 0):
+                return self._keep_ahead(cid, blob)
+            try:
+                caught = self._catch_up(cid, strict=True)
+            except LiChatError:
+                # No way to the list right now. Left unacknowledged, the packet would be back at once, round after round, and one server out
+                # of reach would hold up every conversation – so it waits here (715c1e55).
+                self._ahead_next[cid] = time.monotonic() + AHEAD_S
+                if self.device.turn(bytes(conversation))[1] < epoch:
+                    return self._keep_ahead(cid, blob)
+                caught = 1
+            if not caught:
+                raise
+            self.chats.get(cid, {}).pop("voraus_voll", None)
+            self._aside += self._ahead_ones(cid)           # what waited for the same change comes first
             if mark in (self.profiles.get("nachgeholt") or []):
                 return []
             received = self._read(blob[1:])
         self._know(blob)
         # (a change that comes in here takes the place of one of mine under way: _settle sees the new epoch)
-        return self._take(received, lichat_core.Device.about(blob[1:])[1])
+        news = self._take(received, lichat_core.Device.about(blob[1:])[1])
+        if received["kind"] == "changed":
+            self.chats.get(bytes(received["conversation"]).hex(), {}).pop("voraus_voll", None)
+            news += self._ahead_ones(bytes(received["conversation"]).hex())           # the change came by mail after all
+        return news
+
+    def _keep_ahead(self, cid, blob):
+        """A packet that waits for a change. Without room for it the conversation says so – once, until the change is there. → news"""
+        kept, text = self.profiles.setdefault("voraus", []), b64(blob)
+        here = [len(e["blob"]) for e in kept if e["chat"] == cid]
+        if len(here) >= AHEAD_MAX or sum(here) + len(text) > AHEAD_BYTES or sum(len(e["blob"]) for e in kept) + len(text) > AHEAD_BYTES_ALL:
+            chat = self.chats.get(cid)
+            if chat is None or chat.get("voraus_voll"):
+                return []
+            chat["voraus_voll"] = True
+            return [{"chat": cid, "system": self._system(chat, self.UNREADABLE)["text"]}]
+        kept.append({"chat": cid, "blob": text, "at": self._arrived, "seit": self._ahead_since or int(time.time())})
+        return []
+
+    def _ahead_ones(self, cid):
+        """What waited for a change of this conversation, in its order (under the lock)."""
+        kept = self.profiles.get("voraus") or []
+        mine = [e for e in kept if e["chat"] == cid]
+        if not mine:
+            return []
+        self.profiles["voraus"] = [e for e in kept if e["chat"] != cid]
+        self._ahead_next.pop(cid, None)
+        news, arrived, since = [], self._arrived, self._ahead_since
+        try:
+            for item in mine:
+                blob = unb64(item["blob"])
+                self._arrived, self._ahead_since = item["at"], item["seit"]
+                try:
+                    if item["seit"] < time.time() - AHEAD_DAYS * 86400:
+                        raise ValueError("Die Änderung davor ist nicht mehr gekommen")
+                    news += self._receive(blob)
+                except Exception as error:
+                    line = self._unreadable(blob[:1], blob[1:], error)
+                    if line:
+                        news.append(line)
+        finally:
+            self._arrived, self._ahead_since = arrived, since
+        return news
+
+    def _owed_ahead(self):
+        for cid in dict.fromkeys(e["chat"] for e in self.profiles.get("voraus") or []):
+            if time.monotonic() < self._ahead_next.get(cid, 0):
+                continue
+            with self.lock:
+                news = self._ahead_ones(cid)
+                try:
+                    self.save()
+                except Exception:
+                    self._load()
+                    raise
+                self._aside += news
 
     def _early_ones(self, cid):
         """What came before the invitation into this conversation. From before my time in it: not for me, no word about it."""
@@ -4586,7 +4856,21 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             chat["abgelehnt"] = {"von": by, "zeile": int(time.time())}
         return {"chat": cid, "system": self._system(chat, text)["text"]}
 
+    def _again_text(self, cid, out):
+        """Who took me in again. After a time outside ([out]) it may have other administrators: said, since nobody saw it happen here."""
+        key = bytes(self.device.inviter())
+        by = next((name for name, k in self.device.identities(bytes.fromhex(cid)) if bytes(k) == key), None)
+        text = (f"{self.display(by)} {self.TAKEN_IN_AGAIN}" if by not in (None, self.username)
+                else "Du bist wieder im Gespräch – neue Nachrichten sind ab hier lesbar.")
+        roles = self.roles(cid) if out else None
+        return text + (f" Verwalter: {', '.join('du' if n == self.username else self.display(n) for n in roles['verwalter'])}." if roles else "")
+
     def _unreadable(self, tag, body, error):
+        if tag == WELCOME and isinstance(error, lichat_core.NotAllowed):
+            kept = bytes(self.device.not_followed()).hex()
+            if kept in self.chats:
+                line = self._system(self.chats[kept], f"{self.display(str(error))} {self.NOT_FOLLOWED}")
+                return {"chat": kept, "system": line["text"]}
         try:
             cid = bytes(lichat_core.Device.conversation_of(body)).hex() if tag == MLS else None
         except Exception:

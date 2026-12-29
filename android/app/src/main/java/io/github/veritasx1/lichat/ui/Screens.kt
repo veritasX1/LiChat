@@ -3288,6 +3288,22 @@ fun LockScreen(onUnlock: () -> Unit) {
     }
 }
 
+/** The account is there, but could not be opened (too little memory, a key the phone does not give just now). [again]: whether it worked. */
+@Composable
+fun ShutScreen(again: () -> Boolean) {
+    val colors = palette(); var tried by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        AppIcon(72.dp)
+        BasicText("LiChat kann dein Konto gerade nicht öffnen", style = style(22f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 24.dp))
+        BasicText("Es ist noch da.", style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 6.dp))
+        Box(Modifier.padding(top = 28.dp).clip(RoundedCornerShape(14.dp)).background(colors.mine).clickable(role = Role.Button) { if (!again()) tried = true }
+            .padding(horizontal = 32.dp, vertical = 14.dp)) { BasicText("Noch einmal versuchen", style = style(17f, 600, colors.onMine)) }
+        if (tried) BasicText("Das hat noch nicht geklappt. Starte dein Handy neu und öffne LiChat noch einmal.", style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
+            modifier = Modifier.padding(top = 20.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+    }
+}
+
 /** Apple's switch: green when on, 51 × 31 dp (Li-Gestaltung) – only drawn; the row around it is what is tapped. */
 @Composable
 fun Switch(on: Boolean) {

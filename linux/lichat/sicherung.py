@@ -20,7 +20,7 @@ import time
 import zlib
 from pathlib import Path
 
-from .account import (ABLE, CHATS_MAGIC, PROFILE_MAGIC, SUPPLY, TOKEN_MAGIC, LiChatError, Server, b64, check_server, cleaned, lichat_core, refused, seal_file, unb64,
+from .account import (ABLE, CHATS_MAGIC, PROFILE_MAGIC, SUPPLY, TOKEN_MAGIC, LiChatError, Server, b64, check_server, cleaned, key_for_new, lichat_core, refused, seal_file, unb64,
                       write_private)      # account.py has them ready when it imports this
 from .adressen import OlderLiChat
 from .fern import far
@@ -308,8 +308,7 @@ class Backup:
     def come_back(cls, folder, source, code, key=None, progress=None):
         """The account out of a backup, on a device without LiChat. LiChatError.grund „used“: only the history can be had from it."""
         folder = Path(folder)
-        if (folder / "account.json").exists():
-            raise LiChatError(f"In {folder} gibt es schon ein Konto")
+        key = key_for_new(folder, key)
         opened = Opened(source, code)
         konto = opened.konto
         try:

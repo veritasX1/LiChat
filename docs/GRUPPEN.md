@@ -37,6 +37,11 @@ Absender nicht darf. Eine Spaltung kann daraus nicht entstehen.
 **Nie ohne Verwalter.** Keine Änderung darf eine Gruppe mit Rollen ohne Verwalter zurücklassen. Es rückt niemand von selbst nach: Wer nachrückt,
 könnte sonst durch die Reihenfolge der Plätze bestimmt werden, und die kann ein Mitglied beeinflussen.
 
+**Wiederaufnahme.** Hat ein Gerät den Anschluss verloren, nimmt es jemand mit neuen Schlüsseln wieder auf. Das Gerät hat die Änderungen seitdem
+nicht gesehen. Es folgt deshalb nur einem Verwalter von damals, einem eigenen Gerät oder einer Gruppe, die noch dieselben Verwalter, Rechte und
+Mitglieder hat; anders sein darf nur, was die aufnehmende Person allein durfte. Sonst behält es seinen Stand, und im Gespräch steht, dass ein
+Verwalter helfen kann. Wer entfernt war, wird wie jede andere Person eingeladen und sieht, von wem und wer Verwalter ist.
+
 **Gehen.** Zuerst gibt ein Verwalter sein Amt ab. Hat es sonst niemand, bekommt es die Person, die er aussucht, oder die erste im Alphabet. Der
 Server ordnet die Änderungen, darum können auch zwei zugleich gehen. Danach kommt die Nachricht „verlassen“ mit einer Erklärung: Schlüssel und
 Unterschrift über die Gruppe und den eigenen Platz darin. Damit darf jeder die Person herausnehmen, und jeder Kern prüft die Erklärung selbst.

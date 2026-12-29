@@ -127,7 +127,8 @@ private const val SOUND_EPOCHS = 4
 private const val SOUND_KEEP_S = 7 * 86_400
 const val UNREADABLE = "Eine Nachricht konnte nicht entschlüsselt werden."
 const val FROM_OUTSIDE = "Ein fremdes Gerät wollte ohne Einladung in dieses Gespräch. LiChat hat das nicht zugelassen."
-const val TAKEN_IN_AGAIN = "Wieder ins Gespräch aufgenommen – neue Nachrichten sind ab hier lesbar."
+const val TAKEN_IN_AGAIN = "hat dich wieder ins Gespräch aufgenommen – neue Nachrichten sind ab hier lesbar."
+const val NOT_FOLLOWED = "wollte dich wieder ins Gespräch aufnehmen. LiChat hat das nicht übernommen, denn die Gruppe hat sich seitdem geändert. Ein Verwalter kann dich wieder aufnehmen."
 const val EDIT_WINDOW_S = 15 * 60L   // like iOS: edit for 15 minutes …
 const val EDIT_MAX = 5               // … at most five times
 const val UNSEND_WINDOW_S = 2 * 60L  // and call back for two minutes
@@ -406,6 +407,36 @@ internal fun writePrivate(file: File, data: ByteArray) {
     if (!tmp.renameTo(file)) throw LiChatException("${file.name} nicht gespeichert")
 }
 
+private fun sumOf(data: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(data).hex()
+
+/** Several files that belong together: all of them or none, wherever the app ends in between. Written beside the old ones first; [READY] says that they are
+ *  whole, with the sum of each: after a power cut an old one may still lie there beside half of the next. */
+internal fun writeTogether(folder: File, files: List<Pair<String, ByteArray>>) {
+    finishTogether(folder, files.map { it.first })          // one that could not be finished the last time
+    for ((name, data) in files) writePrivate(File(folder, name + FRESH), data)
+    writePrivate(File(folder, READY), files.joinToString("\n") { (name, data) -> "$name ${sumOf(data)}" }.toByteArray())
+    finishTogether(folder, files.map { it.first })
+}
+
+/** Before these files are read: what was whole takes its place, what was not goes. */
+internal fun finishTogether(folder: File, names: List<String>) {
+    val ready = File(folder, READY); val there = names.map { File(folder, it) to File(folder, it + FRESH) }
+    if (!ready.exists()) { there.forEach { (_, fresh) -> fresh.delete() }; return }
+    val sums = ready.readText().lines().associate { it.substringBefore(' ') to it.substringAfter(' ') }
+    val whole = there.all { (old, fresh) -> (if (fresh.exists()) fresh else old).let { it.isFile && sumOf(it.readBytes()) == sums[old.name] } }
+    for ((old, fresh) in there) if (!whole) fresh.delete() else if (fresh.exists() && !fresh.renameTo(old)) throw LiChatException("${old.name} nicht gespeichert")
+    if (!ready.delete()) throw LiChatException("Stand nicht gespeichert")
+}
+/** How long it waits before asking an unreachable server again for a change. */
+internal var AHEAD_MS = 60_000L
+/** What waits for a change, of one conversation and of all: the state is written with every save. */
+internal const val AHEAD_COUNT = 200
+internal const val AHEAD_CHAT = 512 * 1024
+internal const val AHEAD_ALL = 2 * 1024 * 1024
+private const val FRESH = ".neu"
+private const val READY = "stand.fertig"
+private val TOGETHER = listOf("state.bin", "chats.bin", "profile.bin")
+
 internal fun seal(key: ByteArray, magic: ByteArray, plain: ByteArray): ByteArray {
     val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -509,6 +540,8 @@ class Account(val folder: File, private val key: ByteArray) {
     internal val aside = mutableListOf<News>()
     /** Set by the standing connection, which tells the news of every fetch; called when I am back sooner than it noticed. */
     @Volatile var standing: (() -> Unit)? = null
+    /** Seconds until the next look, when my server has no room for one more waiting fetch. */
+    @Volatile var crowded = 0
     /** When the mailbox was last seen to its end; 0: not since the last break. */
     @Volatile private var upToDate = 0L
     /** Held while the mailbox is worked through – never taken under [lock] or [changing]. */
@@ -528,6 +561,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val accountFile = File(folder, "account.json")
         if (!accountFile.exists()) throw LiChatException("Noch kein Konto")
         info = JSONObject(accountFile.readText())
+        finishTogether(folder, TOGETHER)
         device = try { Device.load(File(folder, "state.bin").readBytes(), key) } catch (e: CoreException) {
             throw LiChatException("Gerätezustand lässt sich nicht öffnen")
         }
@@ -599,9 +633,10 @@ class Account(val folder: File, private val key: ByteArray) {
     val deviceId: String get() = info.getString("device")
 
     companion object {
-        fun register(folder: File, server: String, invite: String, username: String, key: ByteArray, first: String = "", last: String = ""): Account {
+        fun register(folder: File, server: String, invite: String, username: String, first: String = "", last: String = "", newKey: () -> ByteArray): Account {
             if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon ein Konto")
             folder.mkdirs()
+            val key = newKey()
             val anonymous = Server(server)
             val device = Device(username)
             // The real name only for suggestions when the user name is taken (ebc3d629) – the server keeps none of it.
@@ -996,7 +1031,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 .put("stumm", chat.optBoolean("stumm")).apply { for (k in listOf("verschwinden", "verschwinden_kann")) if (chat.has(k)) put(k, chat.get(k)) }
                 .put("messages", JSONArray(objects(chat.getJSONArray("messages")).filter { !it.optBoolean("morse") })))
         }
-        val profile = JSONObject(profiles.toString()).apply { remove("sicherung"); remove("rueckkehr"); remove("rueckkehrer"); remove("wiederhergestellt"); remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("koppler"); remove("koppler_an")
+        val profile = JSONObject(profiles.toString()).apply { remove("sicherung"); remove("rueckkehr"); remove("rueckkehrer"); remove("wiederhergestellt"); remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("voraus"); remove("koppler"); remove("koppler_an")
             remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove("fraglich"); remove("listen_fragen"); remove("geraete_weg")
             remove("anhang_grenze"); remove("lesemarken"); remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("vorrat_kann"); remove("ganz_kann"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("fern_personen"); remove("stand_gefragt"); remove("stand_schuldig"); (STATUS_HERE + FEDI_HERE).forEach { remove(it) } }
         return JSONObject().put("chats", list).put("fediverse", fedi.history()).put("profile", profile)
@@ -1034,6 +1069,9 @@ class Account(val folder: File, private val key: ByteArray) {
                 if (profiles.optJSONObject("verlauf_offen") !== data) return emptyList()
                 takeHistory(data, sealed).also { profiles.remove("verlauf_offen"); save() }
             }
+        } catch (e: OutOfMemoryError) {          // it would end LiChat again at every start
+            synchronized(lock) { profiles.remove("verlauf_offen"); save() }
+            listOf(News(null, News.Kind.Problem, text = "Der Verlauf vom anderen Gerät ist zu groß für dieses Handy"))
         } catch (e: Exception) {
             val gone = e is LiChatException && e.status in setOf(404, 410)
             if (e is LiChatException && e !is HistoryBroken && !gone) return emptyList()    // no connection, server trouble: later
@@ -1187,14 +1225,12 @@ class Account(val folder: File, private val key: ByteArray) {
         if (missing) { ownTried = System.currentTimeMillis(); syncOwnDevices() }
     }
 
-    /** All three are sealed before the first is written: a state ahead of its chats would lose the messages in between. */
+    /** All three or none: a state ahead of its chats would lose the messages in between. */
     fun save() {
         val state = device.save(key)
         val sealedChats = seal(key, CHATS_MAGIC, chats.toString().toByteArray())
         val sealedProfile = seal(key, PROFILE_MAGIC, profiles.toString().toByteArray())
-        writePrivate(File(folder, "state.bin"), state)
-        writePrivate(File(folder, "chats.bin"), sealedChats)
-        writePrivate(File(folder, "profile.bin"), sealedProfile)
+        writeTogether(folder, TOGETHER.zip(listOf(state, sealedChats, sealedProfile)))
     }
 
     // ------------------------------------------------------------------------------------------ conversations
@@ -2228,6 +2264,11 @@ class Account(val folder: File, private val key: ByteArray) {
     fun canForward(message: JSONObject): Boolean = !(message.has("netz") || message.optBoolean("zurueckgerufen") || message.optBoolean("morse") || message.optJSONObject("anhang")?.optBoolean("einmal") == true ||
         (message.optBoolean("schutz") && message.optString("from") != username) || message.optBoolean("system"))
 
+    /** The same for an attachment out of the overview of a conversation. */
+    fun stays(attachment: String): Boolean = synchronized(lock) {
+        chats.keys().asSequence().any { cid -> chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).any { i -> a.getJSONObject(i).let { m -> m.optJSONObject("anhang")?.optString("id") == attachment && !canForward(m) } } } }
+    }
+
     /** f043: the message once more in another chat, marked „Weitergeleitet“ – an attachment opened here and sent anew. */
     fun forward(fromCid: String, mid: String, toCid: String, changed: () -> Unit = onChange): JSONObject {
         lichatOnly(fromCid, toCid)
@@ -2865,7 +2906,7 @@ class Account(val folder: File, private val key: ByteArray) {
             if (!tmp.renameTo(target)) { tmp.delete(); throw LiChatException("Anhang nicht gespeichert") }
             made.hex()
         }
-        val info = JSONObject().put("id", local).put("schluessel", b64(key)).put("sha256", sum).put("name", name.take(200))
+        val info = JSONObject().put("id", local).put("schluessel", b64(key)).put("sha256", sum).put("name", Anhangart.name(name, mime, kind, true).take(200))
             .put("mime", mime.take(100)).put("groesse", size).put("art", kind)
         durationS?.let { info.put("dauer", Math.round(it * 10) / 10.0) }
         // A voice message's real wave (1a682a79, like Signal): ~50 bars 0…31 measured while recording.
@@ -3208,7 +3249,8 @@ class Account(val folder: File, private val key: ByteArray) {
     @Volatile private var tokenSettled = false
 
     /** Fetches the mailbox, a history in front of what comes behind it, then what the packets left to do. */
-    fun fetch(waitS: Int = 0): List<News> {
+    /** [first] gets the news before everything that is still to do with other servers: that may take long. What comes after it is returned. */
+    fun fetch(waitS: Int = 0, first: ((List<News>) -> Unit)? = null): List<News> {
         // something to tell already: no waiting
         var (news, more) = try { fetchPackets(if (synchronized(lock) { aside.isEmpty() }) waitS else 0) } catch (e: Exception) { upToDate = 0; throw e }
         upToDate = System.currentTimeMillis()
@@ -3218,6 +3260,7 @@ class Account(val folder: File, private val key: ByteArray) {
             more = part.second
             news = news + part.first + historyDue()
         }
+        if (first != null) { val now = synchronized(lock) { (news + aside).also { aside.clear() } }; news = emptyList(); if (now.isNotEmpty()) first(now) }
         followUps()
         return synchronized(lock) { (news + aside).also { aside.clear() } }
     }
@@ -3236,7 +3279,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() {
-        for (step in listOf(backups::keepOn, phone::answer, ::keepSoundKeys, ::owedChanges, ::owedRosters, backups::owedReturns, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, ::keepOwnState, addresses::keep, roles::keep, vanishing::keep, fern::keep, links::keep, status::keep, fedi::keep))
+        for (step in listOf(backups::keepOn, phone::answer, ::keepSoundKeys, ::owedChanges, ::owedAhead, ::owedRosters, backups::owedReturns, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, ::keepOwnState, addresses::keep, roles::keep, vanishing::keep, fern::keep, links::keep, status::keep, fedi::keep))
             try { step() } catch (_: Exception) { }
     }
 
@@ -3362,10 +3405,10 @@ class Account(val folder: File, private val key: ByteArray) {
     /** One round at the mailbox → (news, whether packets are left behind a history that has to come first). */
     private fun fetchPackets(waitS: Int): Pair<List<News>, Boolean> {
         renewTokenIfDue()
-        val path = if (waitS > 0) "/v1/messages?warten=$waitS" + (if (links.any) "&beitritte=${links.mark.orEmpty()}" else "") + (if (fern.connected) "&anfragen=${requests.mark.orEmpty()}" else "") else "/v1/messages"     // who asked since the last answer is not waited for
+        val path = if (waitS > 0) "/v1/messages?warten=$waitS&pause=1" + (if (links.any) "&beitritte=${links.mark.orEmpty()}" else "") + (if (fern.connected) "&anfragen=${requests.mark.orEmpty()}" else "") else "/v1/messages"     // who asked since the last answer is not waited for
         val before = synchronized(emptying) { emptied }
         fun waiting(answer: JSONObject): JSONArray { requests.mark = answer.opt("anfragen") as? String; links.mark = answer.opt("beitritte") as? String; status.heardTime(answer.opt("zeit")); return answer.getJSONArray("messages") }
-        val first = waiting(server.call("GET", path, timeoutS = TIMEOUT_S + waitS))
+        val first = waiting(server.call("GET", path, timeoutS = TIMEOUT_S + waitS).also { if (waitS > 0) crowded = (it.opt("pause") as? Number)?.toInt()?.coerceIn(1, 60) ?: 0 })
         // Another one worked through it meanwhile: once more, so that nothing is read twice.
         return synchronized(emptying) {
             workThrough(if (emptied == before) first else waiting(server.call("GET", "/v1/messages"))).also { emptied++ }
@@ -3380,7 +3423,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val done = JSONArray()
         var joined = 0
         var more = false
-        var behind: String? = null
+        var behind: String? = null; var ahead: JSONObject? = null
         synchronized(lock) {
             val handled = profiles.optJSONArray("erledigt")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()
             val owed = profiles.has("verlauf_offen")      // one the server could not give before holds up nothing
@@ -3402,11 +3445,15 @@ class Account(val folder: File, private val key: ByteArray) {
                         WELCOME -> {
                             val cid = device.join(blob.copyOfRange(1, blob.size)).hex()
                             if (chats.has(cid)) {          // taken in again: the same conversation, readable from here on
-                                chat(cid).remove("removed")
+                                val out = chat(cid).remove("removed") != null
                                 if (chat(cid).remove("wartet") != null) chat(cid).put("roster", JSONObject())          // who is in it now, they say
                                 if (chat(cid).getJSONObject("roster").length() == 0) chat(cid).put("ordnung_offen", b64(device.inviter()))       // came with the history
-                                system(chat(cid), TAKEN_IN_AGAIN)
-                                news.add(News(cid, News.Kind.System, text = TAKEN_IN_AGAIN, received = received))
+                                val by = device.inviter().let { key -> device.identities(cid.unhex()).firstOrNull { it.key.contentEquals(key) }?.user }
+                                // after a time outside it may have other administrators: said, since nobody saw it happen here
+                                val rule = if (out) roles.of(cid)?.admins?.joinToString(", ") { if (it == username) "du" else display(it) }?.let { " Verwalter: $it." }.orEmpty() else ""
+                                val text = (if (by == null || by == username) "Du bist wieder im Gespräch – neue Nachrichten sind ab hier lesbar." else "${display(by)} $TAKEN_IN_AGAIN") + rule
+                                system(chat(cid), text)
+                                news.add(News(cid, News.Kind.System, text = text, received = received))
                             } else {
                                 chats.put(cid, newChat().put("ordnung_offen", b64(device.inviter())))          // Elsewhere.takeOrder
                                 joined++
@@ -3428,12 +3475,17 @@ class Account(val folder: File, private val key: ByteArray) {
                     // whatever one packet does, the mailbox goes on: noted, acknowledged, never tried again. Not swallowed (Michelle 09.10.): its
                     // conversation shows a grey line, so nobody believes a message never came.
                     val cid = if (blob.firstOrNull() == MLS) runCatching { conversationOf(blob.copyOfRange(1, blob.size)).hex() }.getOrNull() else null
-                    if (cid != null && chats.has(cid)) { if (!saidAlready(cid)) {
+                    val kept = if (blob.firstOrNull() == WELCOME && e is CoreException.NotAllowed) device.notFollowed().hex().takeIf(chats::has) else null
+                    if (kept != null) {
+                        val text = "${display((e as CoreException.NotAllowed).by)} $NOT_FOLLOWED"
+                        system(chat(kept), text)
+                        news.add(News(kept, News.Kind.System, text = text, received = received))
+                    } else if (cid != null && chats.has(cid)) { if (!saidAlready(cid)) {
                         system(chat(cid), UNREADABLE)
                         news.add(News(cid, News.Kind.System, text = UNREADABLE, received = received))
                     } } else news.add(News(null, News.Kind.Problem, text = "Paket verworfen"))
                 }
-                if (behind != null) { marks.remove(marks.length() - 1); break }      // it stays at the server until I am there
+                if (behind != null) { ahead = item; marks.remove(marks.length() - 1); break }      // it stays at the server until I am there
                 done.put(item.getLong("id"))
                 if ((lists.doubtful || !owed && profiles.has("verlauf_offen")) && i < waiting.length() - 1) { more = true; break }
             }
@@ -3449,9 +3501,49 @@ class Account(val folder: File, private val key: ByteArray) {
         if (done.length() > 0) try { server.call("POST", "/v1/messages/ack", JSONObject().put("ids", done)) }
         catch (e: LiChatException) { return news to false }       // they come once more and are only acknowledged then
         behind?.let { cid ->
-            try { catchUp(cid); more = true } catch (e: LiChatException) { triedAhead.clear() }     // next time
+            try {
+                if (System.currentTimeMillis() - aheadTried < AHEAD_MS) throw LiChatException("gerade nicht erreichbar")          // asked a moment ago
+                catchUp(cid, strict = true); aheadTried = 0; more = true
+            } catch (e: LiChatException) {
+                triedAhead.clear()
+                // It waits on the phone, everything after it goes on. Left at the server, every waiting fetch would come back at once.
+                ahead?.let { item -> keepAhead(cid, item); more = true; try { server.call("POST", "/v1/messages/ack", JSONObject().put("ids", JSONArray().put(item.getLong("id")))) } catch (_: LiChatException) { more = false } }
+            }
         }
         return news to more
+    }
+
+    private var aheadTried = 0L
+    private fun ahead(): List<JSONObject> = profiles.optJSONArray("voraus")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+
+    /** Written after a change this device cannot get just now. */
+    private fun keepAhead(cid: String, item: JSONObject) = synchronized(lock) {
+        val blob = item.getString("blob"); val mark = sha256(blob.toByteArray()).take(32)
+        val all = ahead(); val here = all.filter { it.optString("chat") == cid }; fun size(of: List<JSONObject>) = of.sumOf { it.optString("blob").length } + blob.length
+        if (here.size < AHEAD_COUNT && size(here) <= AHEAD_CHAT && size(all) <= AHEAD_ALL)
+            profiles.put("voraus", JSONArray(all + JSONObject().put("chat", cid).put("blob", blob).put("at", item.optDouble("received", 0.0)).put("seit", System.currentTimeMillis() / 1000)))
+        else if (chat(cid).getJSONArray("messages").let { m -> m.optJSONObject(m.length() - 1)?.optString("text") != UNREADABLE }) { system(chat(cid), UNREADABLE); aside.add(News(cid, News.Kind.System, text = UNREADABLE)) }
+        profiles.put("erledigt", (profiles.optJSONArray("erledigt") ?: JSONArray()).put(mark))
+        aheadTried = System.currentTimeMillis(); save()
+    }
+
+    /** What had to wait for a change is read once it is there, in its order; after two weeks the conversation says that something is missing. */
+    private fun owedAhead() {
+        if (System.currentTimeMillis() - aheadTried < AHEAD_MS) return
+        for (cid in synchronized(lock) { ahead().map { it.optString("chat") }.distinct() }) {
+            val there = synchronized(lock) { chats.has(cid) && turnOf(cid) != null }
+            val old = try { if (there) catchUp(cid, strict = true); 0L } catch (e: LiChatException) { aheadTried = System.currentTimeMillis(); System.currentTimeMillis() / 1000 - 14 * 86400 }
+            synchronized(lock) {
+                val (mine, rest) = ahead().partition { it.optString("chat") == cid && (old == 0L || it.optLong("seit") < old) }
+                if (mine.isEmpty()) return@synchronized
+                if (rest.isEmpty()) profiles.remove("voraus") else profiles.put("voraus", JSONArray(rest))
+                var lost = false
+                for (one in mine) { val at = one.optDouble("at")
+                    try { arrived = at; aside.addAll((receivePacket(unb64(one.getString("blob")), at = at) as Got.News).news.map { it.copy(received = at) }) } catch (_: Exception) { lost = true } finally { arrived = 0.0 } }
+                if (lost && there) { system(chat(cid), UNREADABLE); aside.add(News(cid, News.Kind.System, text = UNREADABLE)) }
+                save()
+            }
+        }
     }
 
     /** The core did not take over a change (lib.rs, Rejected): another name for the member [by], or "" from outside; or [roles] do not allow it. One line; the

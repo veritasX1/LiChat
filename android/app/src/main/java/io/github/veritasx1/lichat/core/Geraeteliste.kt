@@ -24,6 +24,7 @@ import java.net.URLEncoder
 
 private const val TOLD = 100          // entries that go along in a conversation – more is asked from the server
 private const val AGAIN_MS = 24 * 3600_000L
+private const val LATER_MS = 10 * 60_000L
 
 internal fun leftOut(name: String) = "Ein Gerät von $name ist nicht bestätigt und wurde nicht aufgenommen. Frag $name, ob ein neues Gerät dazugekommen ist."
 internal fun takenOut(by: String, name: String) = "Über $by kam ein Gerät unter dem Namen von $name in die Gruppe. $name hat es nicht bestätigt, LiChat hat es entfernt."
@@ -339,19 +340,34 @@ class DeviceLists internal constructor(private val a: Account) {
     internal fun keep() {
         if (older) return
         if (System.currentTimeMillis() - asked > AGAIN_MS) {
-            ownList()
-            val people = synchronized(a.lock) { mine().flatMap { a.chat(it).getJSONObject("roster").keys().asSequence().toList() }.toSortedSet() - a.username }
-            people.forEach { refresh(it) }
             asked = System.currentTimeMillis()
+            if (tried { ownList() } == null) later.add(a.username)
+            val people = synchronized(a.lock) { mine().flatMap { a.chat(it).getJSONObject("roster").keys().asSequence().toList() }.toSortedSet() - a.username }
+            later += people.filter { !reached(it) }; laterAt = asked
+        } else if (later.isNotEmpty() && System.currentTimeMillis() - laterAt > LATER_MS) {
+            silent.clear(); laterAt = System.currentTimeMillis()
+            later.removeAll(later.filter { if (it == a.username) tried { ownList() } != null else reached(it) }.toSet())
         }
         for (name in synchronized(a.lock) { a.strings(a.profiles.optJSONArray("listen_fragen")) }) {
-            refresh(name)
+            if (!reached(name)) continue
             synchronized(a.lock) { a.profiles.put("listen_fragen", JSONArray(a.strings(a.profiles.optJSONArray("listen_fragen")) - name)); a.save() }
         }
-        for (cid in synchronized(a.lock) { a.visibleChats() }) if (unasked(cid)) askAgain(cid)
-        for (cid in synchronized(a.lock) { a.visibleChats().filter { c -> strangersIn(a.chat(c)).values.any { it.getString("art") == "neu" } } }) lookAfter(cid)
-        tell()
+        for (cid in synchronized(a.lock) { a.visibleChats() }) if (unasked(cid)) tried { askAgain(cid) }
+        for (cid in synchronized(a.lock) { a.visibleChats().filter { c -> strangersIn(a.chat(c)).values.any { it.getString("art") == "neu" } } }) tried { lookAfter(cid) }
+        tried { tell() }
         sayDevicesOut()
+    }
+
+    /** Whose list gave no answer – asked again after a while. One server that is gone holds up nobody else. */
+    private val later = sortedSetOf<String>()
+    private var laterAt = 0L
+    /** Servers that did not answer: nobody else there is asked before [LATER_MS]. */
+    private val silent = mutableMapOf<String, Long>()
+    private fun <T> tried(step: () -> T): T? = try { step() } catch (_: Exception) { null }
+    private fun reached(name: String): Boolean {
+        val host = name.substringAfter('@', ""); val now = System.currentTimeMillis()
+        if (host.isNotEmpty() && now - (silent[host] ?: 0L) < LATER_MS) return false
+        return (tried { refresh(name) } != null).also { if (it) silent.remove(host) else if (host.isNotEmpty()) silent[host] = now }
     }
 
     /** 52532800: somebody took out a device of another member who stays – nobody would see why nothing arrives there any more. Under
@@ -388,14 +404,14 @@ class DeviceLists internal constructor(private val a: Account) {
     private fun tell() {
         val mine = synchronized(a.lock) { a.strings(a.profiles.optJSONArray("liste")) }
         if (mine.isEmpty()) return
-        for (cid in synchronized(a.lock) { a.visibleChats() }) {
+        for (cid in synchronized(a.lock) { a.visibleChats() }) tried {
             val mark = synchronized(a.lock) {
                 val chat = a.chat(cid)
                 if (chat.optString("removed").isNotEmpty() || a.turnOf(cid) == null || chat.getJSONObject("roster").length() < 2 || held(cid) != null) null else {
                     val who = a.device.identities(cid.unhex()).filter { it.user != a.username }.map { it.key.hex() }.sorted()
                     "${mine.size}:${a.sha256(who.joinToString("").toByteArray()).take(16)}".takeIf { it != chat.optString("liste_gesagt") }
                 }
-            } ?: continue
+            } ?: return@tried
             a.groupMessage(cid, JSONObject().put("t", "geraete").put("liste", JSONArray(mine.takeLast(TOLD))), null)
             synchronized(a.lock) { a.chat(cid).put("liste_gesagt", mark); a.save() }
         }

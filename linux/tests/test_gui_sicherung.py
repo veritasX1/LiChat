@@ -92,6 +92,7 @@ def main():
         assert sicherung_view.first_folder(None) == str(documents) and sicherung_view.first_folder({"ordner": str(folder)}) == str(folder)
         assert sicherung_view.first_folder({"ordner": str(root / "fehlt")}) == str(documents)
     assert sicherung_view.folder_name(Path.home()) == "Persönlicher Ordner" and sicherung_view.folder_name(folder) == "Sicherungen"
+    time.sleep(1.001 - time.time() % 1)          # the worst case for the next one, see below
     win.backup_folder_chosen(str(folder))
     until(lambda: win.backup_said[0])
     settle(0.3)
@@ -108,6 +109,7 @@ def main():
     win.backup_look()
     assert not win.backup_doing and len(list(folder.iterdir())) == 1
     max_.backup.update(zuletzt=int(time.time()) - 2 * 86400, versucht=0)
+    time.sleep(1.001 - time.time() % 1)          # its name says the second: within the same one it would take the place of the first
     win.backup_look()
     until(lambda: not win.backup_doing)
     assert len(list(folder.iterdir())) == 2

@@ -39,6 +39,19 @@ class WartenderLinkTest : WithServer() {
     private fun tap(text: String) { compose.waitForIdle(); compose.onNodeWithText(text).performClick(); compose.waitForIdle() }
     private fun open(link: String) { compose.runOnIdle { incoming.value = Intent(Intent.ACTION_VIEW, Uri.parse(link)) }; compose.waitForIdle() }
 
+    /** It cannot be opened just now: no „Willkommen“, nothing replaces its key, and once it opens everything is there. */
+    @Test
+    fun an_account_that_cannot_be_opened_is_not_a_missing_one() {
+        val folder = Hub.folder(app); io.github.veritasx1.lichat.core.Account.register(folder, url, serverSide("store.create_invite()"), "erika") { KeyVault.Plain.create(folder) }; Hub.account = null
+        val chats = File(folder, "chats.bin"); val good = chats.readBytes(); chats.writeBytes(ByteArray(3)); val key = File(folder, "key").readBytes()
+        compose.setContent { LiChatApp(mutableStateOf(null), KeyVault.Plain, incoming = incoming) }
+        until("LiChat kann dein Konto gerade nicht öffnen"); until("Es ist noch da."); assertFalse(there("Willkommen")); shot("5-nicht-offen")
+        assertThrows(io.github.veritasx1.lichat.core.LiChatException::class.java) { KeyVault.Plain.create(folder) }
+        assertThrows(io.github.veritasx1.lichat.core.LiChatException::class.java) { io.github.veritasx1.lichat.core.Account.register(folder, url, "x", "max") { KeyVault.Plain.create(folder) } }
+        assertArrayEquals(key, File(folder, "key").readBytes())
+        tap("Noch einmal versuchen"); until("Starte dein Handy neu"); chats.writeBytes(good); tap("Noch einmal versuchen"); until("Noch keine Unterhaltungen"); assertEquals("erika", Hub.account!!.username)
+    }
+
     @Test
     fun waitsForAnAccount() {
         val (cid, people) = group("max", "lena", "bernd"); val link = people[0].links.make(cid); val contact = people[1].contactLink()

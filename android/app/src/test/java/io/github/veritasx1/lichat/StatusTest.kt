@@ -104,7 +104,7 @@ for line in sys.stdin:
 
     private fun person(name: String, address: String = a): Account {
         val file = File(root, "geraete/$name-$address")
-        return Account.register(file, url.getValue(address), serverSide("apps['$address'].store.create_invite()"), name, KeyVault.Plain.create(file)).also { it.fetch() }
+        return Account.register(file, url.getValue(address), serverSide("apps['$address'].store.create_invite()"), name) { KeyVault.Plain.create(file) }.also { it.fetch() }
     }
 
     private fun link(account: Account, name: String): Account {

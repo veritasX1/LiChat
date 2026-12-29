@@ -18,7 +18,7 @@ tries = []
 class Gone:
     standing = None
 
-    def fetch(self, wait):
+    def fetch(self, wait, tell=None):
         tries.append(time.monotonic())
         raise app.LiChatError("Server nicht erreichbar")
 
@@ -43,7 +43,7 @@ class Quiet:
     """A server that answers – and nobody writes."""
     standing, waits, sent, down = None, [], [], False
 
-    def fetch(self, wait):
+    def fetch(self, wait, tell=None):
         if self.down:
             raise app.LiChatError("Server nicht erreichbar")
         self.waits.append(wait)
@@ -66,5 +66,40 @@ time.sleep(1.5)
 quiet.down, back = False, len(quiet.waits)
 time.sleep(1.5)
 assert quiet.waits[back] == 0 and len(quiet.sent) == 2, "the same after an outage"
+listener.running = False
+
+
+class NoRoom:
+    """A server that answers, but takes no waiting fetch: an older one, or one in front of it, says no; mine says when to come again (323e61fa)."""
+    standing, crowded = None, 0
+
+    def __init__(self, says):
+        self.says, self.waits = says, []
+
+    def fetch(self, wait, tell=None):
+        if wait:
+            self.waits.append(time.monotonic())
+            if not self.says:
+                raise app.LiChatError("Server: gerade warten zu viele Geräte (503)")
+            self.crowded = self.says
+        return []
+
+    def resend_failed(self):
+        return 0
+
+
+refused, errors = NoRoom(0), []
+listener = app.Listener(refused, lambda n: None, errors.append, seen=lambda: False)
+time.sleep(7)
+assert len(refused.waits) == 3, f"at 0, 2 and 6 s, not every 2 s: {len(refused.waits)}"
+listener.running = False
+listener.soon()
+crowded, errors = NoRoom(2), []
+listener = app.Listener(crowded, lambda n: None, errors.append, seen=lambda: True)
+time.sleep(5)
+assert len(crowded.waits) == 3 and not errors and listener.connected, "every 2 s as told, and that is no error"
+listener.soon()
+time.sleep(0.3)
+assert len(crowded.waits) == 4, "opened: at once"
 listener.running = False
 print("ALLES OK")

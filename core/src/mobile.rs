@@ -200,6 +200,11 @@ impl Device {
         self.inner.lock().unwrap_or_else(|p| p.into_inner()).inviter()
     }
 
+    /// lib.rs, not_followed: which conversation the last join was about that said NotAllowed.
+    pub fn not_followed(&self) -> Vec<u8> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).not_followed()
+    }
+
     pub fn encrypt(&self, conversation: Vec<u8>, payload: Vec<u8>) -> Result<Vec<u8>, CoreError> {
         self.with(|d| d.encrypt(&conversation, &payload))
     }

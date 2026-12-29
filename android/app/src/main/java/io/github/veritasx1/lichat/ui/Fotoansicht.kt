@@ -87,10 +87,10 @@ import kotlin.math.min
 
 /**
  * One photo in the viewer: a chat photo by its attachment [info] (loaded when its page shows), or plain [bytes]
- * (a profile picture). [von] and [zeit] go into the bar on top, like Messages.
+ * (a profile picture). [fest]: stays in LiChat. [von] and [zeit] go into the bar on top, like Messages.
  */
 class Foto(val info: JSONObject? = null, val bytes: ByteArray? = null, val von: String = "", val zeit: Long = 0,
-           val nachricht: JSONObject? = null, val worte: String = "", val klein: ImageBitmap? = null) {
+           val nachricht: JSONObject? = null, val worte: String = "", val klein: ImageBitmap? = null, val fest: Boolean = false) {
     val schluessel: String = info?.optString("id") ?: bytes.hashCode().toString()
 }
 
@@ -179,7 +179,7 @@ fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray
             Row(Modifier.fillMaxWidth().height(50.dp)
                 .padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 val nachricht = foto.nachricht
-                val weiter = nachricht == null || darfWeiter(nachricht)
+                val weiter = !foto.fest && (nachricht == null || darfWeiter(nachricht))
                 if (weiter) Knopf(Glyph.Share, "Teilen", colors.accent) {
                     scope.launch {
                         val fehler = runCatching { withContext(Dispatchers.IO) { teilen(context, foto.info, laden) } }.exceptionOrNull()
@@ -188,7 +188,7 @@ fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray
                 }
                 if (weiter && nachricht != null && weiterleiten != null) Knopf(Glyph.Forward, "Weiterleiten", colors.accent) { weiterleiten(nachricht) }
                 if (nachricht != null && antworten != null) Knopf(Glyph.Reply, "Antworten", colors.accent) { antworten(nachricht) }
-                Knopf(Glyph.Save, "In Fotos sichern", colors.accent) {
+                if (weiter) Knopf(Glyph.Save, "In Fotos sichern", colors.accent) {
                     scope.launch {
                         hinweis = if (runCatching { withContext(Dispatchers.IO) { sichern(context, foto.info, laden(foto.info)) } }.isSuccess)
                             "In Fotos gesichert" else "Sichern nicht möglich"
@@ -363,7 +363,7 @@ private fun teilen(context: android.content.Context, info: JSONObject, laden: (J
 private fun sichern(context: android.content.Context, info: JSONObject, bytes: ByteArray) {
     check(Build.VERSION.SDK_INT >= 29) { "Sichern ab Android 10" }   // older ones would need a storage permission
     val werte = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, dateiname(info))
+        put(MediaStore.Images.Media.DISPLAY_NAME, gesichert(info))
         put(MediaStore.Images.Media.MIME_TYPE, info.optString("mime", "image/jpeg"))
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LiChat")
         put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -376,7 +376,10 @@ private fun sichern(context: android.content.Context, info: JSONObject, bytes: B
     }.onFailure { aufloeser.delete(uri, null, null); throw it }
 }
 
+/** 930e680d: every photo is called „Foto.jpg“ now, so a saved one gets a number of its own – by chance, no time in it. */
+internal fun gesichert(info: JSONObject): String = "LiChat-Foto-${java.security.SecureRandom().nextInt(90_000_000) + 10_000_000}." + dateiname(info).substringAfterLast('.')
+
 private fun dateiname(info: JSONObject): String {
     val name = info.optString("name").replace('/', '_').trim()
-    return if (name.isNotEmpty() && name.contains('.')) name else "LiChat_${System.currentTimeMillis() / 1000}.jpg"
+    return if (name.isNotEmpty() && name.contains('.')) name else "Foto.jpg"
 }

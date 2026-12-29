@@ -10,6 +10,7 @@ open class LiChatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         sweepPlain(this)
+        runCatching { AnrufDienst.quiet(this) }
         io.github.veritasx1.lichat.ui.Font.files = assets
         io.github.veritasx1.lichat.core.Vanishing.wentAway = { io.github.veritasx1.lichat.ui.FullImages.cache.remove(it); Klartext.gone(this, it) }
         // A large attachment on its way: the processor stays awake with the screen off – each for two hours at most.

@@ -198,7 +198,7 @@ impl Reader {
         input.read_exact(&mut head)?;
         let sealed = input.metadata()?.len() - HEAD as u64;
         let pieces = sealed.div_ceil((PIECE + TAG) as u64);
-        let all = sealed.checked_sub(pieces * TAG as u64).filter(|_| pieces > 0 && pieces <= u32::MAX as u64).ok_or(FileError::Altered)?;
+        let all = sealed.checked_sub(pieces * TAG as u64).filter(|all| pieces > 0 && pieces <= u32::MAX as u64 && (pieces == 1 || *all > (pieces - 1) * PIECE as u64)).ok_or(FileError::Altered)?;
         let mut reader = Self { input, cipher: cipher(key, &head), head, all, open: None, entries: Vec::new() };
         for n in 0..pieces {
             reader.piece(n)?;
@@ -565,5 +565,17 @@ mod tests {
         body.extend(package);
         let signature = max.signer.sign(&[DOMAIN, &body].concat()).unwrap();
         assert!(check_return(&[body, signature].concat()).is_err());
+    }
+
+    /// Longer by less than a piece may be: said, not a crash.
+    #[test]
+    fn longer_than_it_was() {
+        for more in [1, 16, 17, 40] {
+            let f = folder(&format!("laenger{more}"));
+            whole(&f, &[5; 32], &[PIECE - 34]);
+            let mut o = std::fs::OpenOptions::new().append(true).open(f.join("s")).unwrap();
+            std::io::Write::write_all(&mut o, &vec![9; more]).unwrap();
+            assert!(Reader::new(File::open(f.join("s")).unwrap(), &[5; 32]).is_err(), "{more}");
+        }
     }
 }

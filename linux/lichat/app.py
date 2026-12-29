@@ -41,7 +41,7 @@ from .bilder import PictureError, is_heif, jpeg, read_heif  # noqa: E402
 from .calc import suggestion  # noqa: E402
 from .formatting import contact_name, formatted, group_invited, preview_text  # noqa: E402
 from .ink import InkBubble, seconds_shown  # noqa: E402
-from .photo_view import PhotoUI, in_size, is_media  # noqa: E402
+from .photo_view import PhotoUI, in_size, is_media, or_not_clean  # noqa: E402
 from .einladen_view import InviteUI  # noqa: E402
 from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
 from . import rundruf_view  # noqa: E402
@@ -70,7 +70,7 @@ from .verschwinden_view import VanishUI  # noqa: E402
 from .sicherung_view import BackupUI  # noqa: E402
 from .sticker_view import StickerUI, hang, menu_key, reachable  # noqa: E402
 
-from .account import (CALLS, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, UNREACHABLE, Account, LiChatError,  # noqa: E402
+from .account import (CALLS, EFFECTS, MENTION, SCREEN_EFFECTS, TEXT_EFFECTS, TYPING_FRESH, UNREACHABLE, Account, LiChatError, NotClean,  # noqa: E402
                       complete_server, emoji_only, find_links, short, unb64)
 from .fern import CodeNeeded  # noqa: E402
 from .stuecke import size_text  # noqa: E402 – after account.py, they need each other
@@ -239,10 +239,11 @@ class Listener:
     def run(self):
         pause = 2
         while self.running:
+            waiting = self.connected
             try:
                 # First without waiting: connected at once, and what was left lying goes out now – not after the server's
                 # 50 s without news (Michelle 27.12.).
-                news = self.account.fetch(wait=WAIT_SECONDS if self.connected else 0)
+                news = self.account.fetch(wait=WAIT_SECONDS if self.connected else 0, tell=lambda news: GLib.idle_add(self.on_news, news))
             except Exception as error:
                 self.connected = False
                 GLib.idle_add(self.on_error, plainly(error))
@@ -252,12 +253,19 @@ class Listener:
                 self.back.clear()
                 pause = min(pause * 2, self.HIDDEN_PAUSE)
                 continue
-            pause = 2
+            if waiting:                  # only now it is all right again: a server that takes no waiting fetch still answers the others
+                pause = 2
             if not self.connected:
                 self.connected = True
                 # What failed while the server was out of reach goes now – beside the fetch, never holding it up (Android 72c8a716).
                 threading.Thread(target=self.resend, args=(self.account.resend_failed,), daemon=True).start()
             GLib.idle_add(self.on_news, news)
+            crowded = getattr(self.account, "crowded", 0)
+            if waiting and crowded:      # the server has no room for one more that waits: connected all the same, only looking now and then
+                self.waiting = True
+                self.back.wait(crowded)
+                self.waiting = False
+                self.back.clear()
 
     def soon(self):
         """No pause now: LiChat was opened, something is sent."""
@@ -791,10 +799,18 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         manager = Adw.StyleManager.get_default()
         manager.connect("notify::dark", lambda *_: self.follow_appearance())
         self.follow_appearance()
+        self.unopened = None          # why the account that is there cannot be opened
         if self.account is None:
-            self.account = self.with_masto(self.open_existing())
+            self.begin()
+        else:
+            self.show_main()
+
+    def begin(self):
+        """The account of this folder. Is there one that cannot be opened, nothing leads to a new one: it would take its place."""
+        lichat = self.open_existing()
+        self.account = None if self.unopened else self.with_masto(lichat)
         if self.account is None:
-            self.show_setup()
+            self.show_setup()             # or that it cannot be opened
         else:
             self.show_main()
 
@@ -967,13 +983,17 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     # ------------------------------------------------------------------------------------------ account
 
     def open_existing(self):
+        self.unopened = None
         if not (self.folder / "account.json").exists():
             return None
         try:
             key = self.key_store.load(self.folder) if self.key_store else None
+            if self.key_store and not key and not (self.folder / "key").exists():
+                raise LiChatError("Der Schlüsselbund gibt den Schlüssel gerade nicht her.")
             return Account(self.folder, key)
-        except (LiChatError, ValueError) as error:
-            self.problem = str(error)
+        except Exception as error:           # whatever it is (a file, the memory, the keyring): the account is still there
+            self.unopened = str(error) if isinstance(error, LiChatError) else type(error).__name__
+            print(f"Fehler: Konto öffnen – {type(error).__name__}", file=sys.stderr, flush=True)
             return None
 
     def show_link_setup(self):
@@ -1053,7 +1073,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 self.link_code.update_property([Gtk.AccessibleProperty.LABEL], [f"Prüfzahl {number}"])
                 self.link_note.set_label(f"Konto: {link.username}\n\nZeigt dein anderes Gerät dieselbe Zahl, wähle dort „Verbinden“. "
                                          "Ist die Zahl anders oder das Konto nicht deins, brich hier ab.")
-                Worker.wait(lambda: Account.link_finish(folder, link, "Ubuntu", store.create(folder) if store else None, stopped=stopped), finished)
+                Worker.wait(lambda: Account.link_finish(folder, link, "Ubuntu", (lambda: store.create(folder)) if store else None, stopped=stopped), finished)
 
             def finished(account, error):
                 if getattr(self, "linking", None) != code:
@@ -3704,8 +3724,17 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def forward(self, cid, message, target):
         account = self.account
         busy = self.uploader if message.get("anhang") else self.worker
-        busy.do(lambda: account.forward(cid, message["mid"], target, changed=self.upload_moved),
-                lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation()))
+
+        def go(anyway=False):
+            busy.do(lambda: or_not_clean(lambda: account.forward(cid, message["mid"], target, changed=self.upload_moved, anyway=anyway)), done)
+
+        def done(result, error):
+            if isinstance(result, NotClean):
+                return self.ask_unclean([(result.thing, lambda: go(True))])
+            self.show_notice(error)
+            self.fill_list()
+            self.show_conversation()
+        go()
 
     def private_reply(self, cid, message):
         """f036: out of the group into the 1:1 chat with the sender – the group message waits there as the quote."""
@@ -4583,11 +4612,12 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         answer = self.take_reply(cid)
 
         def job():
-            account.send_attachment(cid, path, path.name, mime, kind, once=bool(once), secret=secret,
-                                    changed=self.upload_moved, caption=caption, **answer)
-            return cid
+            return or_not_clean(lambda: account.send_attachment(cid, path, path.name, mime, kind, once=bool(once), secret=secret,
+                                                                changed=self.upload_moved, caption=caption, **answer))
 
-        def done(_cid, error):
+        def done(result, error):
+            if isinstance(result, NotClean):
+                return self.ask_unclean([(result.thing, lambda: self.send_as_it_is(cid, path, path.name, mime, caption, answer))])
             self.show_notice(error)
             self.fill_list()
             self.show_conversation()

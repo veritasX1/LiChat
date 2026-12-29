@@ -50,15 +50,20 @@ object Hub {
     @Volatile var playing: String? = null
 
     /** LiChat was opened or something is sent: a pause after an error ends now, not after up to a minute. */
-    fun lookAgain() { if (!connected.value) account?.standing?.invoke() }
+    fun lookAgain() { if (!connected.value || (account?.crowded ?: 0) > 0) account?.standing?.invoke() }
 
     fun folder(context: Context) = File(context.filesDir, "konto")
 
-    fun open(context: Context, vault: KeyVault = KeyVault.Keystore): Account? {
+    /** Is there an account, whether it can be opened or not? */
+    fun there(context: Context) = File(folder(context), "account.json").exists()
+
+    /** Null: there is none. One that is there and cannot be opened throws – it must never look like none.
+     *  Service, screen and the receiver of the notifications may ask at once: one account for all. */
+    @Synchronized fun open(context: Context, vault: KeyVault = KeyVault.Keystore): Account? {
         account?.let { return it }
         val folder = folder(context)
         if (!File(folder, "account.json").exists()) return null
-        val key = vault.load(folder) ?: return null
+        val key = vault.load(folder) ?: throw LiChatException("Der Schlüssel zu deinem Konto fehlt")
         return Account(folder, key).also { account = it }
     }
 
@@ -70,7 +75,7 @@ object Hub {
         set(value) { value?.onChange = ::changed; mastoNow.value = value }
     fun mastoFolder(context: Context): File = context.filesDir
     /** One that still has to be asked about (somebody else signed in) is not used yet: MastoFlow asks. */
-    fun openMasto(context: Context, vault: KeyVault = KeyVault.Keystore): io.github.veritasx1.lichat.core.Masto? = masto
+    @Synchronized fun openMasto(context: Context, vault: KeyVault = KeyVault.Keystore): io.github.veritasx1.lichat.core.Masto? = masto
         ?: io.github.veritasx1.lichat.core.Masto.all(mastoFolder(context), vault).minByOrNull { it.since }?.takeIf { it.otherThanTyped == null }?.also { masto = it }
 
     fun changed() {
@@ -270,7 +275,7 @@ class LiChatService : Service() {
         const val SEEN_PAUSE = 5_000L
 
         fun start(context: Context, vault: KeyVault = KeyVault.Keystore) {
-            if (Hub.open(context, vault) == null && Hub.openMasto(context, vault) == null) return
+            if (runCatching { Hub.open(context, vault) }.getOrNull() == null && Hub.openMasto(context, vault) == null) return
             context.startForegroundService(Intent(context, LiChatService::class.java))
         }
 
@@ -293,7 +298,7 @@ class LiChatService : Service() {
             Thread(::backups, "LiChat-Sicherung").start()
         }
         // Either account can come later than the service.
-        if (!listening && Hub.open(this) != null) { listening = true; Thread(::listen, "LiChat-Verbindung").start() }
+        if (!listening && runCatching { Hub.open(this) }.getOrNull() != null) { listening = true; Thread(::listen, "LiChat-Verbindung").start() }
         Hub.openMasto(this)?.takeIf { it !== heard }?.let { m -> heard = m; Thread({ m.listen({ !running || Hub.masto !== m }, { Hub.visible }) { news -> handleMasto(m, news) } }, "LiChat-Mastodon").start(); showMasto() }
         return START_STICKY
     }
@@ -356,10 +361,11 @@ class LiChatService : Service() {
             val account = Hub.open(this) ?: break
             // someone got through while this waits: go on at once
             account.standing = { synchronized(wake) { networkCame = true; wake.notifyAll() } }
+            val waiting = Hub.connected.value
             try {
                 // First without waiting: connected at once, and what was left lying goes out now – not after the
                 // server's 50 s without news (Michelle 27.12.).
-                val news = account.fetch(if (Hub.connected.value) WAIT_S else 0)
+                val news = account.fetch(if (waiting) WAIT_S else 0) { handle(account, it) }
                 if (!Hub.connected.value) {
                     connectedSince = System.currentTimeMillis()
                     setConnected(true)
@@ -367,8 +373,10 @@ class LiChatService : Service() {
                     Thread({ if (runCatching { account.resendFailed() }.getOrDefault(0) > 0) Hub.changed() }, "LiChat-Nachsenden").start()
                 }
                 Hub.problem.value = null
-                pause = 2_000L
+                if (waiting) pause = 2_000L          // only now it is all right again: a server that takes no waiting fetch still answers the others
                 if (news.isNotEmpty()) handle(account, news)
+                // No room for one more that waits: connected all the same, only looking now and then – until LiChat is opened or something is sent.
+                if (waiting && account.crowded > 0) synchronized(wake) { if (!networkCame) wake.wait(account.crowded * 1000L); networkCame = false }
             } catch (e: Exception) {
                 // Whatever goes wrong here – a server restart, no network, a broken answer – the connection waits and
                 // tries again; it never takes the app down (Michelle 09.10.: „wird wiederholt beendet“).

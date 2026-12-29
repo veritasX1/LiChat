@@ -21,9 +21,9 @@ class FileProbe : ComponentActivity() {
         Thread {
             try {
                 check(!File(Hub.folder(this), "account.json").exists()) { "Hier gibt es schon ein Konto" }
-                val mine = Account.register(Hub.folder(this), server, invites[0], "max", KeyVault.Keystore.create(Hub.folder(this)), "Max")
+                val mine = Account.register(Hub.folder(this), server, invites[0], "max", "Max") { KeyVault.Keystore.create(Hub.folder(this)) }
                 val other = File(cacheDir, "probe-erika").apply { deleteRecursively() }
-                val erika = Account.register(other, server, invites[1], "erika", KeyVault.Plain.create(other), "Erika")
+                val erika = Account.register(other, server, invites[1], "erika", "Erika") { KeyVault.Plain.create(other) }
                 val cid = erika.start(listOf("max"))
                 erika.send(cid, "Hallo Max")
                 mine.fetch()

@@ -109,7 +109,7 @@ class Large(Base):
         bernd.fetch()
         info = bernd.chats[cid]["messages"][-1]["anhang"]
         data = bernd.open_into(info, self.root / "da").read_bytes()
-        self.assertEqual((info["mime"], info["name"]), ("video/mp4", "clip.mp4"))
+        self.assertEqual((info["mime"], info["name"]), ("video/mp4", "Video.mp4"))
         self.assertTrue(b"ftyp" in data[:16] and b"Geheim" not in data and b"+48.1" not in data)
         self.assertIn(b"Geheim", clip.read_bytes(), "das Original bleibt, wie es ist")
 

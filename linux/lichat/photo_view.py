@@ -20,7 +20,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pang
 
 from . import bilder, film, klartext, schriften  # noqa: E402
 from .konten import is_masto  # noqa: E402
-from .account import ALBUM_MAX, ATTACHMENT_MAX, LiChatError, unb64  # noqa: E402
+from .account import ALBUM_MAX, ATTACHMENT_MAX, PLAIN, CannotClean, LiChatError, NotClean, unb64  # noqa: E402
 
 THUMB = 72
 SMALL_PX = 640          # what the input and the options show – the photo itself is never decoded in the window's thread
@@ -67,12 +67,20 @@ class Staged:
         return {k: v for k, v in vars(self).items() if k != "small" and (k not in ("alt", "path", "seconds") or v)}
 
 
+def or_not_clean(job):
+    """What [job] gives, or the NotClean it raised: that is no error to show but a question to ask."""
+    try:
+        return job()
+    except NotClean as question:
+        return question
+
+
 def take_in(data, name, as_file=False):
     """A picked photo → [Staged]: GIFs and what every program reads stay as they are, HEIC and AVIF become a JPEG at once."""
     try:
         return _taken(data, name, as_file).ready()
     except bilder.PictureError as error:
-        raise LiChatError(f"{name}: {error}") from None
+        raise CannotClean(f"{name}: {error}") from None
 
 
 def _taken(data, name, as_file):
@@ -89,7 +97,7 @@ def _taken(data, name, as_file):
     except bilder.PictureError:
         raise
     except Exception:
-        raise LiChatError(f"{name}: Dieses Foto lässt sich nicht lesen") from None
+        raise CannotClean(f"{name}: Dieses Foto lässt sich nicht lesen") from None
     return Staged(data, name, mime, as_file=as_file)
 
 
@@ -125,7 +133,7 @@ class PhotoUI:
         account = self.account
 
         def read():
-            found, problem = [], None
+            found, problem, unclean = [], None, []
             for path in paths:
                 try:
                     if film.is_video(path):
@@ -135,11 +143,17 @@ class PhotoUI:
                     if path.stat().st_size > ATTACHMENT_MAX:
                         raise LiChatError("Anhang zu groß (höchstens 100 MB)")
                     found.append(take_in(path.read_bytes(), path.name, as_file))
+                except CannotClean as error:
+                    if cid is not None and is_masto(cid):
+                        problem = problem or str(error)
+                    else:
+                        unclean.append(path)
                 except LiChatError as error:
                     problem = problem or str(error)
                 except OSError:
                     problem = problem or f"{path.name} lässt sich nicht lesen"
-            return found, problem
+            return found, problem, unclean
+        cid = cid or (None if self.composing else self.current)
         self.stage_after(read, cid)
 
     def stage_after(self, read, cid=None):
@@ -154,7 +168,7 @@ class PhotoUI:
             self.leave_sound()              # photos go over the network
 
         def done(result, error):
-            found, problem = result or ([], None)
+            found, problem, *unclean = result or ([], None)
             if self.account is None or cid not in self.account.chats:
                 return
             if cid == self.current and not self.composing:
@@ -175,6 +189,8 @@ class PhotoUI:
                 self.show_info(f"{waits if len(found) == 1 else many} im Gespräch „{account.title(cid)}“.", 10)
             if error or problem:
                 self.show_notice(error or problem)
+            self.ask_unclean([(PLAIN["image"][0], lambda p=path: self.send_as_it_is(cid, p, p.name, mimetypes.guess_type(p.name)[0] or "image/jpeg"))
+                              for path in (unclean[0] if unclean else [])])
         from .app import Worker
         Worker.wait(read, done)
 
@@ -346,7 +362,7 @@ class PhotoUI:
         def job():
             plain = [i for i in items if not i.once and not i.secret and not i.path]
             part = account.new_album(len(plain)) if len(plain) >= 2 else None
-            laid, problem, number = [], None, 0
+            laid, problem, number, unclean = [], None, 0, []
             for place, item in enumerate(items):
                 ordinary = not item.once and not item.secret and not item.path
                 number += ordinary
@@ -362,6 +378,9 @@ class PhotoUI:
                         cid, item.data, item.name, item.mime, "datei" if item.as_file and ordinary else "bild", once=item.once, secret=item.secret,
                         album=part(number) if part and ordinary else None, defer=True, caption=last,
                         changed=self.upload_moved, high=self.settings["fotos_hoch"], **({} if laid else answer)))
+                except NotClean as question:            # asked about below: the others still go
+                    given = Path(item.path) if item.path else item.data
+                    unclean.append((question.thing, lambda g=given, i=item, c=last, a={} if laid else answer: self.send_as_it_is(cid, g, i.name, i.mime, c, a)))
                 except (LiChatError, bilder.PictureError) as error:
                     problem = problem or error          # one not readable: the others still go
             if caption and begun:
@@ -371,14 +390,44 @@ class PhotoUI:
                     account.send_queued(cid, message, changed=self.upload_moved)
                 except LiChatError as error:
                     problem = problem or error
-            if problem:
-                raise LiChatError(str(problem))
+            return unclean, problem and str(problem)
+
+        def done(result, error):
+            unclean, problem = result or ([], None)
+            self.show_notice(error or problem)
+            self.ask_unclean(unclean)
+            self.fill_list()
+            self.show_conversation()
+        self.beside(sum(Path(i.path).stat().st_size for i in items if i.path and Path(i.path).is_file())).do(job, done)
+
+    def ask_unclean(self, waiting):
+        """[(„diesem Video“, what sends it)], one question after the other. Until the answer nothing left, and the conversation shows nothing."""
+        if not waiting:
+            return
+        (thing, send), *others = waiting
+        dialog = Adw.AlertDialog(heading="Trotzdem senden?", body=str(NotClean(thing)))
+        dialog.add_response("senden", "Trotzdem senden")
+        dialog.add_response("nicht", "Nicht senden")
+        dialog.set_response_appearance("nicht", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("nicht")
+        dialog.set_close_response("nicht")
+
+        def answered(_d, answer):
+            if answer == "senden":
+                send()
+            self.ask_unclean(others)
+        dialog.connect("response", answered)
+        dialog.present(self)
+
+    def send_as_it_is(self, cid, data, name, mime, caption="", answer=None):
+        account = self.account
 
         def done(_r, error):
             self.show_notice(error)
             self.fill_list()
             self.show_conversation()
-        self.beside(sum(Path(i.path).stat().st_size for i in items if i.path and Path(i.path).is_file())).do(job, done)
+        size = len(data) if isinstance(data, bytes) else data.stat().st_size if data.exists() else 0
+        self.beside(size).do(lambda: account.send_attachment(cid, data, name, mime, "datei", caption=caption, changed=self.upload_moved, anyway=True, **(answer or {})), done)
 
     # -------------------------------------------------------------------------- dropped and pasted
 
@@ -717,6 +766,8 @@ class PhotoViewer(Adw.Window):
             return
         dialog = Gtk.FileDialog(title="Foto sichern", initial_name=self.message["anhang"].get("name") or "Foto.jpg")
         folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+        if folder:
+            dialog.set_initial_name(free_name(folder, dialog.get_initial_name()))
         if folder and os.path.isdir(folder):
             dialog.set_initial_folder(Gio.File.new_for_path(folder))
 
@@ -741,6 +792,14 @@ class PhotoViewer(Adw.Window):
 
 
 # ------------------------------------------------------------------------------------------ marking up
+
+def free_name(folder, name):
+    """„Foto.jpg“, then „Foto 2.jpg“ …: they all come with the same name (930e680d), and none may take another's place."""
+    there, name, n = Path(folder), Path(str(name).replace("/", "_")), 1
+    while (there / (name.name if n == 1 else f"{name.stem} {n}{name.suffix}")).exists():
+        n += 1
+    return name.name if n == 1 else f"{name.stem} {n}{name.suffix}"
+
 
 def children(box):
     out, child = [], box.get_first_child()

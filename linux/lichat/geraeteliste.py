@@ -13,11 +13,12 @@ import hashlib
 import time
 import urllib.parse
 
-from .account import LiChatError, b64, lichat_core, refused, unb64      # account.py has them ready when it imports this
+from .account import UNREACHABLE, LiChatError, b64, lichat_core, refused, unb64      # account.py has them ready when it imports this
 from .fern import far, odd, understood
 
 TOLD = 100          # entries that go along in a conversation – more is asked from the server
 AGAIN_S = 24 * 3600
+LIST_PAUSE_S = 3600             # until somebody whose list could not be had is asked about again
 MOST_ENTRIES = 10000     # a server that never comes to an end is not listened to any longer
 LEFT_OUT = "Ein Gerät von {name} ist nicht bestätigt und wurde nicht aufgenommen. Frag {name}, ob ein neues Gerät dazugekommen ist."
 TAKEN_OUT = "Über {by} kam ein Gerät unter dem Namen von {name} in die Gruppe. {name} hat es nicht bestätigt, LiChat hat es entfernt."
@@ -306,24 +307,40 @@ class DeviceLists:
     def _keep_lists(self):
         """After each fetch: my list once a day, then who has not heard it yet, then what is odd in my groups."""
         if time.time() - self._list_asked > AGAIN_S:
-            self.own_list()
             with self.lock:
-                people = {name for cid, chat in self.visible_chats().items() if not chat.get("removed") for name in chat["roster"]}
-            for name in sorted(people - {self.username}):
-                self._refresh_list(name)
+                self._lists_due |= {name for cid, chat in self.visible_chats().items() if not chat.get("removed") for name in chat["roster"]} | {self.username}
             self._list_asked = time.time()
-        for name in list(self.profiles.get("listen_fragen") or []):
-            self._refresh_list(name)
+        for name in sorted(self._lists_due | set(self.profiles.get("listen_fragen") or []), key=lambda n: (n != self.username, n)):
+            place = name.rpartition("@")[2] if far(name) else name            # one server that is off costs one try, not one for everybody there
+            if time.monotonic() < self._lists_pause.get(place, 0):
+                continue
+            if not self._softly(self.own_list if name == self.username else lambda n=name: self._refresh_list(n)):
+                self._lists_pause[place] = time.monotonic() + LIST_PAUSE_S
+                continue
+            self._lists_due.discard(name)
             with self.lock:
-                self.profiles["listen_fragen"].remove(name)
-                self.save()
+                if name in (self.profiles.get("listen_fragen") or []):
+                    self.profiles["listen_fragen"].remove(name)
+                    self.save()
         self._tell_list()
-        self._say_devices_out()
+        self._softly(self._say_devices_out)
         for cid, chat in list(self.chats.items()):
             if chat.get("ungefragt"):
-                self._ask_again(cid)
+                self._softly(lambda c=cid: self._ask_again(c))
             if chat.get("fremd") and any(f["art"] == "neu" for f in chat["fremd"].values()):
-                self._look_after(cid)
+                self._softly(lambda c=cid: self._look_after(c))
+
+    @staticmethod
+    def _softly(job):
+        """Whether [job] went well. What does not work for one person or conversation holds up none of the others (35cda9c6) – only when my own
+        server is out of reach, there is no use in going on: raises."""
+        try:
+            job()
+            return True
+        except (LiChatError, ValueError, OSError) as error:
+            if str(error) in UNREACHABLE:
+                raise
+            return False
 
     def _tell_list(self):
         """My list, end-to-end, to everybody I write with: again when it grew or somebody (or a device) came in."""
@@ -337,7 +354,8 @@ class DeviceLists:
             who = sorted(bytes(k) for user, k in self.device.identities(bytes.fromhex(cid)) if user != self.username)
             mark = f"{len(mine)}:{hashlib.sha256(b''.join(who)).hexdigest()[:16]}"
             if chat.get("liste_gesagt") != mark:
-                self._group_message(cid, {"t": "geraete", "liste": mine if len(mine) <= TOLD else mine[-TOLD:]})
+                if not self._softly(lambda c=cid: self._group_message(c, {"t": "geraete", "liste": mine if len(mine) <= TOLD else mine[-TOLD:]})):
+                    continue
                 with self.lock:
                     self.chats[cid]["liste_gesagt"] = mark
                     self.save()

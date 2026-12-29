@@ -635,7 +635,7 @@ class Attachments(Base):
         self.assertIn(b"+52.5200", raw)
         erika.send_attachment(cid, raw, "urlaub.mov", "video/quicktime", "video")
         info = bernd.fetch()[0]["anhang"]
-        self.assertEqual((info["name"], info["mime"]), ("urlaub.mp4", "video/mp4"))
+        self.assertEqual((info["name"], info["mime"]), ("Video.mp4", "video/mp4"))
         got = bernd.open_attachment(info)
         for secret in (b"+52.5200", b"Geheimer Ort", b"2026-10-01"):
             self.assertNotIn(secret, got)
@@ -659,7 +659,7 @@ class Attachments(Base):
         bernd.fetch()
         erika.send_attachment(cid, raw, "tanz.gif", "image/gif", "bild")
         info = [n for n in bernd.fetch() if n.get("anhang")][0]["anhang"]
-        self.assertEqual((info["mime"], info["name"], info["art"]), ("image/gif", "tanz.gif", "bild"))
+        self.assertEqual((info["mime"], info["name"], info["art"]), ("image/gif", "Foto.gif", "bild"))
         arrived = bernd.open_attachment(info)
         self.assertNotIn(b"Bremen", arrived)
         image = Image.open(io.BytesIO(arrived))
@@ -1833,7 +1833,7 @@ class Devices(Base):
         news = bernd.fetch()
         self.assertNotIn("entfernt", " ".join(str(n.get("system", "")) for n in news))
         self.assertCountEqual(bernd.members(cid), ["erika", "bernd", "erna"])
-        self.assertIn(Account.TAKEN_IN_AGAIN, [n.get("system") for n in erna.fetch()])
+        self.assertIn("erika " + Account.TAKEN_IN_AGAIN, [n.get("system") for n in erna.fetch()])
         self.assertNotIn("removed", erna.chats[cid])
         bernd.send(cid, "Jetzt wieder?")
         self.assertEqual([n.get("text") for n in erna.fetch() if n.get("text")], ["Jetzt wieder?"])
@@ -1848,7 +1848,7 @@ class Devices(Base):
         with self.assertRaises(LiChatError):
             erika.take_in_again(cid, "erna", ["ffff"])
         self.assertEqual(erika.take_in_again(cid, "bernd"), [bernd.device_id])     # none named: all of theirs here
-        self.assertIn(Account.TAKEN_IN_AGAIN, [n.get("system") for n in bernd.fetch()])
+        self.assertIn("erika " + Account.TAKEN_IN_AGAIN, [n.get("system") for n in bernd.fetch()])
         erna.fetch()
         erika.send(cid, "Alle wieder da")
         for other in (bernd, erna):

@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import io.github.veritasx1.lichat.core.Account
 import io.github.veritasx1.lichat.core.LiChatException
+import io.github.veritasx1.lichat.core.NotClean
 import io.github.veritasx1.lichat.core.PLAIN
 import io.github.veritasx1.lichat.core.Pictures
 import org.json.JSONObject
@@ -16,26 +17,33 @@ import java.io.File
 /** Attachments on the phone (card 9780f3a0): what is picked, recorded, played and handed to other apps. Plain bytes only
  *  in LiChat's own folders, never in shared storage – and gone with the next start (LiChatApplication, MainActivity). */
 class Media(private val context: Context) {
+    /** What a file really is, by its first bytes; null: not to be read. Not on the main thread, it may lie in a cloud. */
+    fun typeOf(uri: Uri): String? = runCatching { context.contentResolver.openInputStream(uri)?.use { from ->
+        val b = ByteArray(io.github.veritasx1.lichat.core.Anhangart.HEAD); var n = 0
+        while (n < b.size) { val more = from.read(b, n, b.size - n); if (more < 0) break; n += more }
+        io.github.veritasx1.lichat.core.Anhangart.really(context.contentResolver.getType(uri), b.copyOf(n)) } }.getOrNull()
+
     private var player: MediaPlayer? = null
     /** Copies in between, all in one folder: what a killed process leaves there goes when the next one starts. */
     private fun plain(name: String) = File(File(Hub.folder(context), PLAIN).apply { mkdirs() }, name)
 
-    /** A picked photo, video or file → prepared and sent. Photos without EXIF and smaller; [asFile]: unchanged as a file. */
+    /** A picked photo, video or file → prepared and sent. Photos without EXIF and smaller; [asFile]: unchanged as a file.
+     *  What cannot be cleaned throws [NotClean]; [anyway]: the person wants it to go as it is. */
     fun send(account: Account, cid: String, uri: Uri, asFile: Boolean, once: Boolean = false, secret: Boolean = false, caption: String = "",
-             album: org.json.JSONObject? = null, defer: Boolean = false): org.json.JSONObject {
+             album: org.json.JSONObject? = null, defer: Boolean = false, anyway: Boolean = false): org.json.JSONObject {
         val resolver = context.contentResolver
-        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        val mime = typeOf(uri) ?: throw LiChatException("Datei nicht lesbar")
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         } ?: "Datei"
-        if (!mime.startsWith("image/")) return sendBig(account, cid, uri, name, mime, asFile)
+        if (!mime.startsWith("image/")) return sendBig(account, cid, uri, name, mime, asFile, anyway)
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw LiChatException("Datei nicht lesbar")
-        return send(account, cid, bytes, name, mime, asFile, once, secret, caption, album, defer)
+        return send(account, cid, bytes, name, mime, asFile, once, secret, caption, album, defer, anyway)
     }
 
     /** Videos, recordings and files of any kind: through files, never as a whole in memory (52726d8e, a7f06566: up to what my server takes).
      *  The unencrypted copies are gone before it goes up – that may take an hour. */
-    private fun sendBig(account: Account, cid: String, uri: Uri, name: String, mime: String, asFile: Boolean): org.json.JSONObject {
+    private fun sendBig(account: Account, cid: String, uri: Uri, name: String, mime: String, asFile: Boolean, anyway: Boolean): org.json.JSONObject {
         val resolver = context.contentResolver
         val folder = plain("senden-${java.util.UUID.randomUUID()}").apply { mkdirs() }
         val made = mime.startsWith("video/") || mime.startsWith("audio/")          // is copied once more, without its metadata
@@ -66,17 +74,15 @@ class Media(private val context: Context) {
                 mime.startsWith("video/") -> {
                     // Without the container's metadata (Michelle: an MP4 carries the place ©xyz and the recording time).
                     val clean = File(folder, "aus.mp4")
-                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { clean(plain, clean) }) throw LiChatException("Video lässt sich nicht ohne Ortsangaben verschicken")
-                    plain.delete()
-                    if (asFile) account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "datei", defer = true)
+                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { clean(plain, clean, anyway) }) { if (!anyway) throw NotClean(FILM); account.sendFile(cid, plain, name, mime, "datei", defer = true) }
+                    else if (plain.delete() && asFile) account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "datei", defer = true)
                     else account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "video", preview = Pictures.videoPreview(clean), defer = true)
                 }
                 mime.startsWith("audio/") -> {
                     val clean = File(folder, "aus.m4a")
-                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { clean(plain, clean) }) throw LiChatException("Aufnahme lässt sich nicht ohne Metadaten verschicken")
-                    plain.delete()
+                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { clean(plain, clean) }) { if (!anyway) throw NotClean(SOUND); account.sendFile(cid, plain, name, mime, "datei", defer = true) }
                     // what is too long to be played in its bubble goes as a file
-                    if (asFile || clean.length() > 2 * io.github.veritasx1.lichat.core.LARGE) account.sendFile(cid, clean, "$stem.m4a", "audio/mp4", "datei", defer = true)
+                    else if (asFile || clean.length() > 2 * io.github.veritasx1.lichat.core.LARGE) account.sendFile(cid, clean, "$stem.m4a", "audio/mp4", "datei", defer = true)
                     else account.sendAttachment(cid, clean.readBytes(), "$stem.m4a", "audio/mp4", "sprache", defer = true)
                 }
                 else -> account.sendFile(cid, plain, name, mime, "datei", defer = true)
@@ -86,43 +92,50 @@ class Media(private val context: Context) {
     }
 
     /** The same from bytes already read – a photo kept in the draft (f0-04) has no picker link any more after a restart. */
-    fun send(account: Account, cid: String, bytes: ByteArray, name: String, mime: String, asFile: Boolean, once: Boolean = false,
-             secret: Boolean = false, caption: String = "", album: org.json.JSONObject? = null, defer: Boolean = false): org.json.JSONObject {
+    fun send(account: Account, cid: String, bytes: ByteArray, name: String, said: String, asFile: Boolean, once: Boolean = false,
+             secret: Boolean = false, caption: String = "", album: org.json.JSONObject? = null, defer: Boolean = false, anyway: Boolean = false): org.json.JSONObject {
+        val mime = io.github.veritasx1.lichat.core.Anhangart.really(said, bytes.copyOf(minOf(bytes.size, io.github.veritasx1.lichat.core.Anhangart.HEAD)))
+        // A one-time or secret picture is never a file: without the picture itself it stays here.
+        fun asItIs(why: NotClean): org.json.JSONObject {
+            if (!anyway || once || secret) throw why
+            val file = plain("wie-es-ist-${java.util.UUID.randomUUID()}")
+            return try { file.writeBytes(bytes); account.sendFile(cid, file, name, mime, "datei", caption = caption, defer = defer) } finally { file.delete() }
+        }
         return when {
             mime == "image/gif" || io.github.veritasx1.lichat.core.Gif.isGif(bytes) -> {
                 // A GIF stays a GIF – animated, looping (Michelle 999f37be): only comments, XMP and other extra blocks go.
-                val gif = io.github.veritasx1.lichat.core.Gif.withoutMetadata(bytes)
+                val gif = try { io.github.veritasx1.lichat.core.Gif.withoutMetadata(bytes) } catch (_: Exception) { return asItIs(NotClean(PHOTO)) }
                 account.sendAttachment(cid, gif, name.substringBeforeLast('.') + ".gif", "image/gif", "bild", preview = Pictures.photo(gif).second, once = once, secret = secret, caption = caption,
                     album = album, defer = defer)
             }
             !asFile && mime.startsWith("image/") -> {
-                val (jpeg, preview) = Pictures.photo(bytes, hoch = io.github.veritasx1.lichat.Settings.highQuality(context))
+                val (jpeg, preview) = try { Pictures.photo(bytes, hoch = io.github.veritasx1.lichat.Settings.highQuality(context)) } catch (_: Exception) { return asItIs(NotClean(PHOTO)) }
                 account.sendAttachment(cid, jpeg, name.substringBeforeLast('.') + ".jpg", "image/jpeg", "bild", preview = preview, once = once, secret = secret, caption = caption,
                     album = album, defer = defer)
             }
             !asFile && mime.startsWith("video/") -> {
                 // Without the container's metadata (Michelle: an MP4 carries the place ©xyz and the recording time).
-                val clean = clean(bytes, "mp4") ?: throw LiChatException("Video lässt sich nicht ohne Ortsangaben verschicken")
+                val clean = clean(bytes, "mp4") ?: return asItIs(NotClean(FILM))
                 val temp = plain("vorschau-${java.util.UUID.randomUUID()}").apply { writeBytes(clean) }
                 val preview = try { Pictures.videoPreview(temp) } finally { temp.delete() }
                 account.sendAttachment(cid, clean, name.substringBeforeLast('.') + ".mp4", "video/mp4", "video", preview = preview)
             }
             !asFile && mime.startsWith("audio/") -> {
-                val clean = clean(bytes, "m4a") ?: throw LiChatException("Aufnahme lässt sich nicht ohne Metadaten verschicken")
+                val clean = clean(bytes, "m4a") ?: return asItIs(NotClean(SOUND))
                 account.sendAttachment(cid, clean, name.substringBeforeLast('.') + ".m4a", "audio/mp4", "sprache")
             }
             // Sent as a file the content stays as it is – but never its metadata (Michelle: an MP4 via „Datei“ kept its place).
             asFile && mime.startsWith("image/") && mime != "image/gif" && mime != "image/svg+xml" -> {
                 // Full size, only without EXIF – and shown as a picture with its preview, like on the iPhone (Michelle).
-                val full = Pictures.withoutMetadata(bytes)
+                val full = try { Pictures.withoutMetadata(bytes) } catch (_: Exception) { return asItIs(NotClean(PHOTO)) }
                 account.sendAttachment(cid, full, name.substringBeforeLast('.') + ".jpg", "image/jpeg", "bild", preview = Pictures.photo(full).second,
                     caption = caption, album = album, defer = defer)
             }
             asFile && mime.startsWith("video/") -> account.sendAttachment(cid,
-                clean(bytes, "mp4") ?: throw LiChatException("Video lässt sich nicht ohne Ortsangaben verschicken"),
+                clean(bytes, "mp4") ?: return asItIs(NotClean(FILM)),
                 name.substringBeforeLast('.') + ".mp4", "video/mp4", "datei")
             asFile && mime.startsWith("audio/") -> account.sendAttachment(cid,
-                clean(bytes, "m4a") ?: throw LiChatException("Aufnahme lässt sich nicht ohne Metadaten verschicken"),
+                clean(bytes, "m4a") ?: return asItIs(NotClean(SOUND)),
                 name.substringBeforeLast('.') + ".m4a", "audio/mp4", "datei")
             else -> account.sendAttachment(cid, bytes, name, mime, "datei")
         }
@@ -137,8 +150,8 @@ class Media(private val context: Context) {
         return try { input.writeBytes(bytes); if (clean(input, output)) output.readBytes() else null } finally { input.delete(); output.delete() }
     }
 
-    /** The same from file to file. */
-    fun clean(input: File, output: File): Boolean {
+    /** The same from file to file. [unseen]: also when LiChat cannot look into the pictures themselves. */
+    fun clean(input: File, output: File, unseen: Boolean = false): Boolean {
         return try {
             val extractor = android.media.MediaExtractor().apply { setDataSource(input.absolutePath) }
             val muxer = android.media.MediaMuxer(output.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -172,8 +185,7 @@ class Media(private val context: Context) {
             }
             muxer.stop(); muxer.release(); extractor.release()
             // MediaMuxer adds the phone's maker, model and Android version itself (Michelle) – those go too.
-            io.github.veritasx1.lichat.core.Mp4.withoutMetadata(output)
-            true
+            io.github.veritasx1.lichat.core.Mp4.withoutMetadata(output) || unseen
         } catch (e: Exception) {
             false
         }
@@ -183,6 +195,7 @@ class Media(private val context: Context) {
     fun record(onFailed: (Recording) -> Unit) = Recording(context, plain("aufnahme-${java.util.UUID.randomUUID()}.m4a"), onFailed)
 
     companion object {
+        private const val PHOTO = "diesem Foto"; private const val FILM = "diesem Video"; private const val SOUND = "dieser Aufnahme"
         const val WAVE_BARS = 50
 
         /** Raw levels (0…32767) → [WAVE_BARS] bars 0…31: the loudest of each slice, on a square-root scale like the ear. */

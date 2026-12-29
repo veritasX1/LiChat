@@ -250,7 +250,8 @@ Die Kamera ist nur an, solange du hineinschaust, das Mikrofon bleibt aus. Verwor
 blättern, Esc oder die Leertaste schließt. Oben stehen Antworten, Weiterleiten, Kopieren und Sichern. Verpixelte Fotos schließen sich nach 10 Sekunden
 wieder, Einmal-Bilder gehen nur auf dem Handy auf.
 
-**Ort und Kameradaten** (EXIF, GPS) entfernt LiChat vor dem Senden aus Fotos und Videos.
+**Ort, Kamera, Uhrzeit und Dateiname** gehen bei Fotos, Videos und Tondateien nicht mit. Bei der anderen Person heißen sie „Foto.jpg“, „Video.mp4“ oder
+„Aufnahme.m4a“. Kann LiChat etwas nicht sicher entfernen, fragt es dich vorher: „Trotzdem senden?“ Dokumente behalten ihren Namen, und LiChat ändert sie nicht.
 
 **Hochladen.** Ein Ring an der Blase zeigt, wie weit es ist. Ein Tipp darauf bricht ab. Klappt es nicht, steht
 „Nicht gesendet“ darunter. LiChat versucht es von selbst noch einmal, sobald die Verbindung wieder da ist.

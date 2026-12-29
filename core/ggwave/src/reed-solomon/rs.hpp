@@ -31,7 +31,7 @@ public:
 
     // used to pre-allocate a memory buffer for the Reed-Solomon class in order to avoid memory allocations
     static size_t getWorkSize_bytes(uint8_t msg_length, uint8_t ecc_length) {
-        return ecc_length + 1 + MSG_CNT * msg_length + POLY_CNT * ecc_length * 2;
+        return ecc_length + 1 + MSG_CNT * (msg_length + ecc_length) + POLY_CNT * ecc_length * 2;   // LiChat: the first three hold the ecc, too
     }
 
     ReedSolomon(uint8_t msg_length_p, uint8_t ecc_length_p, uint8_t * heap_memory_p = nullptr) :

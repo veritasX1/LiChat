@@ -40,13 +40,14 @@ object Mp4 {
         if (cut != 0 && mdat != null && moov.start < mdat.start) shiftOffsets(cleaned, -cut.toLong())
         val out = ByteArrayOutputStream(data.size)
         for (box in top) if (box === moov) out.write(cleaned) else out.write(data, box.start, box.size)
-        return out.toByteArray()
+        return out.toByteArray().also { Filmnotizen.remove(Filmnotizen.InMemory(it)) }
     }
 
     /** The same in the file itself. Only what is not the samples (mdat) is ever in memory: MediaMuxer writes the samples
-     *  first and moov behind them, or reserves its place in front – then the metadata becomes free space, nothing moves. */
-    fun withoutMetadata(file: java.io.File) {
-        java.io.RandomAccessFile(file, "rw").use { f ->
+     *  first and moov behind them, or reserves its place in front – then the metadata becomes free space, nothing moves.
+     *  @return false: the pictures are of a kind LiChat cannot look into (AV1, old MPEG-4 …). */
+    fun withoutMetadata(file: java.io.File): Boolean {
+        return java.io.RandomAccessFile(file, "rw").use { f ->
             var at = 0L
             while (at + 8 <= f.length()) {
                 f.seek(at)
@@ -69,6 +70,7 @@ object Mp4 {
                 }
                 at += size
             }
+            Filmnotizen.remove(Filmnotizen.InFile(f))
         }
     }
 

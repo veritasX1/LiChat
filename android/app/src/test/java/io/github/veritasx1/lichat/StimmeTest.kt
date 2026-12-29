@@ -75,7 +75,7 @@ httpd.serve_forever()
     @After
     fun stop() { voices.close(); server.destroy(); root.deleteRecursively() }
 
-    private fun person(name: String) = File(root, name).let { Account.register(it, url, invites.removeFirst(), name, KeyVault.Plain.create(it)) }
+    private fun person(name: String) = File(root, name).let { Account.register(it, url, invites.removeFirst(), name) { KeyVault.Plain.create(it) } }
     private fun messages(a: Account) = a.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }.filter { it.has("anhang") }
     private fun say(n: Int, once: Boolean = false) { erika.sendAttachment(cid, boxed(200) { n.toByte() }, "Sprachnachricht.m4a", "audio/mp4", "sprache", 4.0, once = once); bernd.fetch() }
     private fun press(m: JSONObject) = voices.press(bernd, cid, m.getJSONObject("anhang"))

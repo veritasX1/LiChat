@@ -28,7 +28,7 @@ class MitteilungEmpfaenger : BroadcastReceiver() {
             // a slow net: Android wants to be told within ten seconds, the sending goes on in the service's process
             val timer = java.util.Timer(true).also { it.schedule(object : java.util.TimerTask() { override fun run() = finish() }, 8_000) }
             try {
-                val account = Hub.open(app)
+                val account = try { Hub.open(app) } catch (_: Throwable) { return@Thread Notifications.again(app, chat) }          // there, but shut just now
                 if (account != null && account.chats.has(chat) && !Settings.lock(app)) { runCatching { LiChatService.start(app) }; act(app, account, what, chat, words) } else Notifications.cancel(app, chat)
             } finally { timer.cancel(); finish() }
         }, "LiChat-Mitteilung").start()

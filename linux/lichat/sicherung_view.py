@@ -414,7 +414,7 @@ class BackupUI:
             going.set_visible(True)
             self.backup_doing, self.backup_part, self.backup_bars = "stellt wieder her", 0.0, [going]
             self.backup_tick()
-            self.worker.wait(lambda: Account.come_back(folder, source, typed, store.create(folder) if store else None, self.backup_step), done)
+            self.worker.wait(lambda: Account.come_back(folder, source, typed, (lambda: store.create(folder)) if store else None, self.backup_step), done)
 
         def done(account, error):
             from .app import autostart

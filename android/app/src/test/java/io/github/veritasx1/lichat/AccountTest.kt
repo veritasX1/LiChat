@@ -80,7 +80,7 @@ httpd.serve_forever()
 
     private fun person(name: String): Account {
         val folder = File(root, name)
-        return Account.register(folder, url, invites.removeFirst(), name, KeyVault.Plain.create(folder))
+        return Account.register(folder, url, invites.removeFirst(), name) { KeyVault.Plain.create(folder) }
     }
 
     private fun cli(profile: String, vararg args: String): String {
@@ -707,9 +707,9 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         person("erika")
         val invite = invites.removeFirst()
         val folder = File(root, "erika-zwei")
-        val error = try { Account.register(folder, url, invite, "erika", KeyVault.Plain.create(folder), "Erika", "Müller"); null } catch (e: LiChatException) { e }
+        val error = try { Account.register(folder, url, invite, "erika", "Erika", "Müller") { KeyVault.Plain.create(folder) }; null } catch (e: LiChatException) { e }
         assertEquals(listOf("erika.mueller", "erika.m", "e.mueller"), error!!.suggestions)
-        assertEquals("erika.mueller", Account.register(folder, url, invite, error.suggestions[0], KeyVault.Plain.create(folder)).username)
+        assertEquals("erika.mueller", Account.register(folder, url, invite, error.suggestions[0]) { KeyVault.Plain.create(folder) }.username)
     }
 
     /** Michelle's Mac points: unread marker + „als ungelesen“, receipts per chat, blocking + filters, „Zuletzt gelöscht“. */
@@ -918,7 +918,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
     /** Olaf 10.10.: „Server: unbekannt (404)“ when writing to „erika“ (she is erika.berg) – now a plain sentence with a guess. */
     @Test
     fun unknownNameIsSaidPlainly() {
-        File(root, "aw").let { Account.register(it, url, invites.removeFirst(), "erika.berg", KeyVault.Plain.create(it)) }
+        File(root, "aw").let { Account.register(it, url, invites.removeFirst(), "erika.berg") { KeyVault.Plain.create(it) } }
         val otto = person("otto")
         otto.chatWith("erika.berg")
         val error = try { otto.start(listOf("erika")); null } catch (e: LiChatException) { e.message }
@@ -1028,7 +1028,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
     @Test
     fun onlyTheOperatorInvites() {
         val operator = invites.last(); val erika = person("erika")
-        val max = File(root, "max").let { Account.register(it, url, operator, "max", KeyVault.Plain.create(it)) }
+        val max = File(root, "max").let { Account.register(it, url, operator, "max") { KeyVault.Plain.create(it) } }
         assertTrue(erika.inviting.may)                      // nothing asked yet
         assertTrue(erika.askInviting().let { it.may && !it.mine && !it.onlyOperators })
         val code = erika.newInvite().first
@@ -1039,7 +1039,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals(listOf("max"), erika.askInviting().operators)
         assertFalse(Account(erika.folder, KeyVault.Plain.load(erika.folder)!!).inviting.may)
         assertEquals("Auf diesem Server lädt nur der Betreiber ein.", assertThrows(LiChatException::class.java) { erika.newInvite() }.message)
-        assertThrows(LiChatException::class.java) { File(root, "x").let { Account.register(it, url, code, "xaver", KeyVault.Plain.create(it)) } }
+        assertThrows(LiChatException::class.java) { File(root, "x").let { Account.register(it, url, code, "xaver") { KeyVault.Plain.create(it) } } }
         max.newInvite()
         assertTrue(max.setInviting(false).may); erika.newInvite()
     }
@@ -1076,7 +1076,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals("https://exampleserver.lisoftware.de" to "ABCD-EFGH", Account.parseInviteUri("lichat://einladung?server=https%3A%2F%2Fexampleserver.lisoftware.de&code=abcd-efgh"))
         assertNull(Account.parseInviteUri("lichat://kontakt?name=erika"))
         val invite = Account.parseInviteUri(link)!!.second
-        val erna = File(root, "erna").let { Account.register(it, url, invite, "tante.erna", KeyVault.Plain.create(it)) }
+        val erna = File(root, "erna").let { Account.register(it, url, invite, "tante.erna") { KeyVault.Plain.create(it) } }
         assertEquals("erika", erna.invitedBy)
         erna.addContact("erika")
         val cid = erna.chatWith("erika")
@@ -1168,7 +1168,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         bernd.addContactLink(contact)
         bernd.addContactLink(contact, seen = false)
         assertTrue("einmal geprüft bleibt geprüft", bernd.profiles.getJSONObject("kontakte").getJSONObject("erika").getBoolean("verifiziert"))
-        val frieda = File(root, "frieda").let { Account.register(it, url, code, "frieda.mustermann", KeyVault.Plain.create(it)) }
+        val frieda = File(root, "frieda").let { Account.register(it, url, code, "frieda.mustermann") { KeyVault.Plain.create(it) } }
         assertEquals("erika", frieda.invitedBy)
         assertEquals("frieda.mustermann", erika.inviteUsedBy(code))
     }

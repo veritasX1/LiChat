@@ -60,6 +60,6 @@ for line in sys.stdin:
 
     fun person(name: String): Account {
         val file = File(root, "geraete/$name")
-        return Account.register(file, url, there("s.app.store.create_invite()"), name, KeyVault.Plain.create(file)).also { it.fetch() }
+        return Account.register(file, url, there("s.app.store.create_invite()"), name) { KeyVault.Plain.create(file) }.also { it.fetch() }
     }
 }

@@ -38,7 +38,7 @@ class Galerie : ContentProvider() {
     override fun insert(uri: Uri, values: ContentValues?) = null
     override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
     override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 0
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(photo, ParcelFileDescriptor.MODE_READ_ONLY)
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(if (uri.lastPathSegment == "brief") File(photo.parentFile, "brief.txt").apply { writeText("Liebe Erika") } else photo, ParcelFileDescriptor.MODE_READ_ONLY)
     companion object { lateinit var photo: File }
 }
 
@@ -76,7 +76,7 @@ print(httpd.server_port, *[app.store.create_invite() for _ in range(3)], flush=T
 httpd.serve_forever()
 """).redirectErrorStream(true).start()
         val first = server.inputStream.bufferedReader().readLine().split(" ")
-        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:${first[0]}", invite, name, KeyVault.Plain.create(it)) }
+        fun person(name: String, invite: String) = File(root, name).let { Account.register(it, "http://127.0.0.1:${first[0]}", invite, name) { KeyVault.Plain.create(it) } }
         person("erika", first[1])
         max = person("max", first[2])
         cid = max.start(listOf("erika"))

@@ -147,15 +147,76 @@ pub fn join_request_by(request: &[u8], key: &[u8], value: &[u8], name: &str) -> 
     Ok(device.to_vec())
 }
 
+/// Roles as every honest change leaves them: somebody has them, once each, everybody named is there, and every app there knows them.
+fn whole(is: &Roles, there: &[Leaf], home: Option<&str>) -> bool {
+    let twice = is.admins.iter().enumerate().any(|(i, a)| is.admins[..i].iter().any(|b| same(a, b)));
+    let names: Vec<String> = there.iter().map(|l| l.name.clone()).chain(is.admins.iter().cloned()).collect();
+    // a short name in the list beside another server's address could be anybody's
+    !is.admins.is_empty() && !twice && is.admins.iter().all(|a| there.iter().any(|l| same(a, &l.name))) && there.iter().all(|l| l.knows) && !mixed(home, &names)
+}
+
+/// The same for a group this device is let into: nobody there was asked by this device before.
+pub(crate) fn sound(group: &MlsGroup, home: Option<&str>) -> bool {
+    match of(group.extensions()) {
+        Ok(None) => true,
+        Ok(Some(is)) => group.extensions().required_capabilities() == Some(&needed()) && whole(&is, &leaves(group), home),
+        Err(()) => false,
+    }
+}
+
+fn others(extensions: &Extensions<GroupContext>, roles: bool) -> Vec<Extension> {
+    extensions.iter().filter(|e| !(roles && matches!(e.extension_type(), ExtensionType::RequiredCapabilities | ROLES))).cloned().collect()
+}
+
+/// What this device knew of a conversation before it is taken in again. It has not seen the changes since, so it cannot check each of them.
+pub(crate) struct Earlier {
+    roles: Result<Option<Roles>, ()>,
+    there: Vec<Leaf>,
+    extensions: Extensions<GroupContext>,
+    me: Option<String>,
+    active: bool,
+}
+
+impl Earlier {
+    pub(crate) fn of(group: &MlsGroup) -> Self {
+        let there = leaves(group);
+        let me = there.iter().find(|l| l.index == Some(group.own_leaf_index())).map(|l| l.name.clone());
+        Self { roles: of(group.extensions()), there, extensions: group.extensions().clone(), me, active: group.is_active() }
+    }
+
+    /// Whose device that was.
+    pub(crate) fn person(&self, key: &[u8]) -> Option<String> {
+        self.there.iter().find(|l| l.key == key).map(|l| l.name.clone())
+    }
+
+    /// May it go on as [group], let in by [sender]? An administrator of then and my own devices may have changed anything. From anybody else only
+    /// what they could have done alone: what others did in between, rightly or not, cannot be told apart – an administrator takes me in then.
+    pub(crate) fn follows(&self, group: &MlsGroup, sender: &[u8]) -> bool {
+        let (Ok(was), Ok(is), Some(who)) = (&self.roles, of(group.extensions()), self.person(sender)) else { return false };
+        if others(&self.extensions, was.is_some()) != others(group.extensions(), is.is_some()) {
+            return false;
+        }
+        // everybody might do everything – or I was no longer in it, and this is an invitation like any other
+        let Some(was) = was.as_ref().filter(|_| self.active) else { return true };
+        if was.is_admin(&who) || self.me.as_ref().is_some_and(|me| same(me, &who)) {
+            return true;
+        }
+        let Some(is) = is else { return false };
+        let now = leaves(group);
+        let (has, mine) = (|all: &[Leaf], l: &Leaf| all.iter().any(|o| o.key == l.key && same(&o.name, &l.name)), |l: &Leaf| same(&l.name, &who));
+        is.everybody_adds == was.everybody_adds && is.everybody_names == was.everybody_names
+            && is.admins.len() == was.admins.len() && was.admins.iter().all(|a| is.is_admin(a))
+            && self.there.iter().all(|l| mine(l) || has(&now, l))
+            && now.iter().all(|l| mine(l) || has(&self.there, l) || was.everybody_adds && !self.there.iter().any(|o| same(&o.name, &l.name)))
+    }
+}
+
 /// May the member at [by] make this change? With the roles of the epoch before it.
 pub(crate) fn allowed(group: &MlsGroup, home: Option<&str>, by: LeafNodeIndex, change: &StagedCommit) -> bool {
     let (old, new) = (group.extensions(), change.group_context().extensions());
     let (Ok(was), Ok(is)) = (of(old), of(new)) else { return false };
-    let rest = |e: &Extensions<GroupContext>, roles: bool| -> Vec<Extension> {
-        e.iter().filter(|e| !(roles && matches!(e.extension_type(), ExtensionType::RequiredCapabilities | ROLES))).cloned().collect()
-    };
     // nothing else in the group's state changes, ever
-    if rest(old, was.is_some()) != rest(new, is.is_some()) || is.is_some() && new.required_capabilities() != Some(&needed()) {
+    if others(old, was.is_some()) != others(new, is.is_some()) || is.is_some() && new.required_capabilities() != Some(&needed()) {
         return false;
     }
     if was.is_none() && is.is_none() {
@@ -173,13 +234,8 @@ pub(crate) fn allowed(group: &MlsGroup, home: Option<&str>, by: LeafNodeIndex, c
     let added: Vec<Leaf> = change.add_proposals().map(|p| new_leaf(p.add_proposal().key_package())).collect();
     after.extend(added.iter().cloned());
 
-    if let Some(is) = &is {
-        let twice = is.admins.iter().enumerate().any(|(i, a)| is.admins[..i].iter().any(|b| same(a, b)));
-        let names: Vec<String> = after.iter().map(|l| l.name.clone()).chain(is.admins.iter().cloned()).collect();
-        // a short name in the list beside another server's address could be anybody's
-        if is.admins.is_empty() || twice || !is.admins.iter().all(|a| after.iter().any(|l| same(a, &l.name))) || !after.iter().all(|l| l.knows) || mixed(home, &names) {
-            return false;
-        }
+    if is.as_ref().is_some_and(|is| !whole(is, &after, home)) {
+        return false;
     }
     let (was, is) = match (was, is) {
         // everybody may do everything there, this too; whoever does it is one of them
@@ -724,5 +780,100 @@ mod tests {
         assert_eq!(Roles::read(&[2, 0, 0]), None);
         assert_eq!(Roles::read(&[1, 4, 0]), None);
         assert_eq!(Roles::read(&[1, 0, 1, 0, 1, 0xff]), None);
+    }
+
+    /// max (1) makes a change of his own to a group where only erika decides, and takes bernd (3) in again with it.
+    fn again(everybody_adds: bool, admins: &[&str], out: &[&str], by_max: impl Fn(&mut Vec<KeyPackage>)) -> (Vec<Device>, Vec<u8>, Result<Vec<u8>, Error>) {
+        let (mut all, cid) = four();
+        let commit = all[0].set_roles(&cid, &names(&["erika"]), everybody_adds, false).unwrap();
+        fine(&mut all, 0, &cid, &commit);
+        let mut new = vec![package(&all[3])];
+        by_max(&mut new);
+        let gone: Vec<_> = out.iter().chain(&["bernd"]).map(|n| index(&all[1], &cid, n)).collect();
+        let roles = Roles { admins: names(admins), everybody_adds, everybody_names: false, proof: Vec::new() };
+        let (_, welcome) = forced(&mut all[1], &cid, |g, p, s| {
+            let ext = with(g.extensions(), Some(&roles)).unwrap();
+            let bundle = g.commit_builder().force_self_update(true).propose_removals(gone.clone()).propose_adds(new.clone())
+                .propose_group_context_extensions(ext).unwrap().load_psks(p.storage()).unwrap()
+                .build(p.rand(), p.crypto(), s, |_| true).unwrap().stage_commit(p).unwrap();
+            (bundle.commit().tls_serialize_detached().unwrap(), bundle.to_welcome_msg().unwrap().tls_serialize_detached().unwrap())
+        });
+        let said = all[3].join(&welcome);
+        (all, cid, said)
+    }
+
+    #[test]
+    fn taken_in_again_only_as_the_rules_were() {
+        let stranger = |new: &mut Vec<KeyPackage>| new.push(package(&Device::new("mallory").unwrap()));
+        let second = |new: &mut Vec<KeyPackage>| new.push(package(&Device::new("erika").unwrap()));
+        let own = |new: &mut Vec<KeyPackage>| new.push(package(&Device::new("max").unwrap()));
+        let nobody = |_: &mut Vec<KeyPackage>| {};
+        for (n, (all, cid, said)) in [again(false, &["max"], &["erika"], stranger), again(false, &["max"], &[], nobody), again(false, &["erika", "max"], &[], nobody),
+            again(false, &["erika"], &[], stranger), again(true, &["erika"], &[], second), again(true, &["max"], &["erika"], nobody)].into_iter().enumerate()
+        {
+            assert!(matches!(&said, Err(Error::NotAllowed(who)) if who == "max"), "{n}: {said:?}");
+            assert_eq!(all[3].not_followed(), cid);
+            // … and the old state is still there, whole
+            assert_eq!((all[3].roles(&cid).unwrap().unwrap().admins, all[3].identities(&cid).unwrap().len()), (names(&["erika"]), 4), "{n}");
+        }
+        for (n, (_, _, said)) in [again(false, &["erika"], &[], nobody), again(false, &["erika"], &[], own), again(true, &["erika"], &[], stranger)].into_iter().enumerate() {
+            assert!(said.is_ok(), "{n}: {said:?}");
+        }
+    }
+
+    /// erika changed the group while bernd's device had lost it: she takes it in again, whatever it says now. max does it only then in vain.
+    #[test]
+    fn an_administrator_takes_in_again_after_any_change() {
+        for (by, fine_with) in [(0, true), (1, false)] {
+            let (mut all, cid) = four();
+            let commit = all[0].set_roles(&cid, &names(&["erika"]), false, false).unwrap();
+            fine(&mut all, 0, &cid, &commit);
+            let commit = all[0].set_roles(&cid, &names(&["erika", "max"]), true, true).unwrap();
+            all[0].accept(&cid).unwrap();
+            for i in [1, 2] { all[i].receive(&commit).unwrap(); }          // not bernd
+            let key = all[3].identity_key();
+            let fresh = all[3].key_packages(1).unwrap();
+            let again = all[by].take_in_again(&cid, &[key], &fresh).unwrap();
+            assert_eq!(all[3].join(&again.welcome).is_ok(), fine_with, "{by}");
+            if fine_with {
+                assert_eq!(all[3].roles(&cid).unwrap().unwrap().admins, names(&["erika", "max"]));
+            }
+        }
+    }
+
+    /// Put out by the rules and invited later by somebody who may by now: an invitation, not a repair.
+    #[test]
+    fn invited_after_having_been_put_out() {
+        let (mut all, cid) = four();
+        let commit = all[0].set_roles(&cid, &names(&["erika"]), false, false).unwrap();
+        fine(&mut all, 0, &cid, &commit);
+        let commit = all[0].remove_members(&cid, &names(&["bernd"])).unwrap();
+        all[0].accept(&cid).unwrap();
+        for d in &mut all[1..] { d.receive(&commit).unwrap(); }
+        let commit = all[0].set_roles(&cid, &names(&["erika", "max"]), false, false).unwrap();
+        all[0].accept(&cid).unwrap();
+        for i in [1, 2] { all[i].receive(&commit).unwrap(); }
+        let fresh = all[3].key_packages(1).unwrap();
+        let again = all[1].add_members(&cid, &fresh).unwrap();
+        assert!(all[3].join(&again.welcome).is_ok());
+    }
+
+    /// The first welcome already: roles nobody has, or a person who is not there.
+    #[test]
+    fn let_in_only_with_whole_roles() {
+        for admins in [names(&[]), names(&["paul"]), names(&["erika", "erika"])] {
+            let (mut all, cid) = four();
+            let new = Device::new("lena").unwrap();
+            let (packed, mut lena) = (package(&new), new);
+            let roles = Roles { admins: admins.clone(), everybody_adds: false, everybody_names: false, proof: Vec::new() };
+            let (_, welcome) = forced(&mut all[0], &cid, |g, p, s| {
+                let ext = with(g.extensions(), Some(&roles)).unwrap();
+                let bundle = g.commit_builder().force_self_update(true).propose_adds(vec![packed.clone()])
+                    .propose_group_context_extensions(ext).unwrap().load_psks(p.storage()).unwrap()
+                    .build(p.rand(), p.crypto(), s, |_| true).unwrap().stage_commit(p).unwrap();
+                (bundle.commit().tls_serialize_detached().unwrap(), bundle.to_welcome_msg().unwrap().tls_serialize_detached().unwrap())
+            });
+            assert!(lena.join(&welcome).is_err(), "{admins:?}");
+        }
     }
 }

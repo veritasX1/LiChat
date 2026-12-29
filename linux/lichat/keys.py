@@ -2,6 +2,7 @@
 
 import base64
 import os
+from pathlib import Path
 
 import gi
 
@@ -18,6 +19,9 @@ def load(folder):
 
 
 def create(folder):
+    """A new key takes the place of the one before: never where there is an account it could open."""
+    if (Path(folder) / "account.json").exists():
+        raise FileExistsError(f"In {folder} gibt es schon ein Konto")
     key = os.urandom(32)
     Secret.password_store_sync(SCHEMA, {"folder": str(folder)}, Secret.COLLECTION_DEFAULT, "LiChat – Schlüssel des Geräts",
                                base64.b64encode(key).decode(), None)

@@ -81,6 +81,6 @@ class GeteiltTest {
         compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) {
             Fotoansicht(fotosAus(listOf(message(true))) { it }, 0, laden = { ByteArray(0) }, antworten = { }, weiterleiten = { }, darfWeiter = { !it.optBoolean("schutz") }) { } } }
         compose.onNodeWithContentDescription("Antworten").assertExists()
-        for (what in listOf("Teilen", "Weiterleiten")) assertTrue(what, compose.onAllNodesWithContentDescription(what).fetchSemanticsNodes().isEmpty())
+        for (what in listOf("Teilen", "Weiterleiten", "In Fotos sichern")) assertTrue(what, compose.onAllNodesWithContentDescription(what).fetchSemanticsNodes().isEmpty())
     }
 }

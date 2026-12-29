@@ -78,6 +78,9 @@ class AnrufDienst : Service() {
         }
         fun cancelMissed(context: Context, cid: String) = context.getSystemService(NotificationManager::class.java).cancel(MISSED, cid.hashCode())
 
+        /** No call is running in this process: what a former one left rings on forever otherwise. */
+        fun quiet(context: Context) = context.getSystemService(NotificationManager::class.java).run { cancel(RINGS); cancel(TALKS) }
+
         private var shown = ""
         /** On the main thread, with every change of the call. */
         fun follow(context: Context, call: Anruf?) {
@@ -96,8 +99,8 @@ class AnrufDienst : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {          // from a button of the notification
-            "ablehnen" -> { Telefon.decline(); if (shown != "spricht") stopSelf(); return START_NOT_STICKY }
-            "auflegen" -> { Telefon.hangUp(); return START_NOT_STICKY }
+            "ablehnen" -> { if (Telefon.now == null) quiet(this); Telefon.decline(); if (shown != "spricht") stopSelf(); return START_NOT_STICKY }
+            "auflegen" -> { if (Telefon.now == null) { quiet(this); stopSelf() }; Telefon.hangUp(); return START_NOT_STICKY }
         }
         val call = Telefon.now ?: Anruf("", "", "", true, "vorbei")
         Notifications.channels(this)

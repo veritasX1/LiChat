@@ -42,8 +42,10 @@ class Q(WSGIRequestHandler):
 app = create_app("${File(root, "server").absolutePath}")
 store = app.store
 broken = [None]
+counted = []
 def serve(e, s):
-    if broken[0] and e["PATH_INFO"] == broken[0] and e["REQUEST_METHOD"] in ("PUT", "POST"):
+    counted.append(e["PATH_INFO"])
+    if broken[0] and e["PATH_INFO"].startswith(broken[0]) and e["REQUEST_METHOD"] in ("PUT", "POST"):
         broken[0] = None
         s("503 weg", [("Content-Type", "application/json")]); return [b"{}"]
     return app(e, s)
@@ -66,7 +68,7 @@ for line in sys.stdin:
         return said.readLine()
     }
 
-    protected fun person(name: String): Account = File(root, name).let { Account.register(it, url, serverSide("store.create_invite()"), name, KeyVault.Plain.create(it)) }
+    protected fun person(name: String): Account = File(root, name).let { Account.register(it, url, serverSide("store.create_invite()"), name) { KeyVault.Plain.create(it) } }
 
     protected fun link(account: Account, name: String): Account {
         val new = NewLink(url)

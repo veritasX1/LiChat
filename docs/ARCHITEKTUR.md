@@ -14,7 +14,8 @@
 |---|---|
 | Benutzernamen, Geräte-IDs, öffentliche Identitätsschlüssel | Inhalte, Anhänge, Gruppennamen, Kontaktlisten |
 | dass für Gerät X ein Paket wartet (bis zur Abholung) | wer das Paket geschickt hat – das Postfach speichert keinen Absender (beim Senden meldet sich das Gerät aber mit seinem Token an) |
-| verschlüsselte Anhänge (ohne Name und Typ) bis zur Löschfrist | wer mit wem spricht (über Postfach-Zeitpunkte hinaus) |
+| verschlüsselte Anhänge (ohne Name und Typ) bis zur Löschfrist | – |
+| beim Senden: welches Gerät wann an welche Geräte sendet und wie viel. Daraus lässt sich ablesen, wer mit wem schreibt. LiChat speichert das dort nicht | worum es geht |
 
 Zugestellte Pakete löscht er sofort beim Quittieren (`/v1/messages/ack`), nicht abgeholte nach 30 Tagen.
 Gerätetokens liegen nur als SHA-256 in der Datenbank.

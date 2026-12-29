@@ -201,6 +201,11 @@ impl Device {
         PyBytes::new(py, &self.inner.inviter())
     }
 
+    /// lib.rs, not_followed: which conversation the last join was about that said NotAllowed.
+    fn not_followed<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.inner.not_followed())
+    }
+
     fn encrypt<'py>(&mut self, py: Python<'py>, conversation: &[u8], payload: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
         Ok(PyBytes::new(py, &self.inner.encrypt(conversation, payload).map_err(err)?))
     }

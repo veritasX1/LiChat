@@ -14,7 +14,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from .konten import Together, is_masto, together  # noqa: E402
 from .masto import SAID, Masto  # noqa: E402
-from .photo_view import in_size, is_photo, texture_of  # noqa: E402
+from .photo_view import free_name, in_size, is_photo, texture_of  # noqa: E402
 
 BLOCKING = "Das gilt in deinem ganzen Mastodon-Konto, nicht nur in LiChat."
 ONLY_SENT = "Mastodon meldet nicht, ob eine Nachricht angekommen ist oder gelesen wurde. Deshalb steht hier nur „Gesendet“."
@@ -443,7 +443,7 @@ class MastoUI:
                         Path(place).write_bytes(data)
                 except (GLib.Error, OSError):
                     return
-            Gtk.FileDialog(title="Foto sichern", initial_name="Foto.jpg").save(window, None, chosen)
+            Gtk.FileDialog(title="Foto sichern", initial_name=free_name(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or "", "Foto.jpg")).save(window, None, chosen)
 
         def done(result, error):
             words = (a.get("alt") or "").strip()

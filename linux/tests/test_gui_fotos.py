@@ -115,11 +115,12 @@ def main():
     infos = [m["anhang"] for m in erika.chats[cid]["messages"] if m.get("anhang")]
 
     # --- the viewer (c9aeff7c): a click on the bubble opens it here
-    mid = next(m["mid"] for m in erika.chats[cid]["messages"] if (m.get("anhang") or {}).get("name") == "foto1.jpg")
+    shown = [m["mid"] for m in erika.chats[cid]["messages"] if (m.get("anhang") or {}).get("art") == "bild" and not m["anhang"].get("einmal") and not m["anhang"].get("geheim")]
+    mid = shown[1]
     next(w for w in walk(window.bubble_of[mid]) if isinstance(w, Gtk.Button)).emit("clicked")
     until(lambda: getattr(window, "viewer", None) is not None)
     viewer = window.viewer
-    assert not launched and [m["anhang"]["name"] for m in viewer.photos] == ["foto0.jpg", "foto1.jpg", "foto2.jpg"], "Einmal- und Geheimbild gehören nicht dazu"
+    assert not launched and len(shown) == 3 and [m["mid"] for m in viewer.photos] == shown, "Einmal- und Geheimbild gehören nicht dazu"
     until(lambda: not viewer.wait.get_visible())
     assert viewer.picture.paintable.get_width() == 1200
     shot(viewer, "f1-betrachter.png")
@@ -148,7 +149,7 @@ def main():
     until(lambda: board.get_formats().contain_gtype(Gdk.Texture) and board.get_content().ref_formats().union_serialize_mime_types().contain_mime_type("image/png"))
     viewer.answer()
     settle(0.3)
-    assert window.viewer is None and window.reply_to["anhang"]["name"] == "foto0.jpg"
+    assert window.viewer is None and window.reply_to["mid"] == shown[0]
     window.end_reply()
     window.view_photo(infos[0])
     window.viewer.forward()
@@ -422,7 +423,7 @@ def main():
     until(lambda: window.account.chats[cid]["messages"][-1].get("text") == "Danach 3" or erika.fetch() and False, 20)
     window.show_conversation()
     settle(0.5)
-    hidden = next(m for m in erika.chats[cid]["messages"] if (m.get("anhang") or {}).get("name") == "geheim2.jpg")
+    hidden = [m for m in erika.chats[cid]["messages"] if (m.get("anhang") or {}).get("geheim")][-1]
     place = window.scroller.get_vadjustment()
     cover = lambda: next(w for w in walk(window.bubble_of[hidden["mid"]]) if isinstance(w, Gtk.Button) and w.has_css_class("lichat-attachment"))
     for up in (0, 150):
