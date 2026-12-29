@@ -135,10 +135,13 @@ def main():
         redraw()
         settle(0.15)
         gc.collect()
+        if n == 5:
+            early = memory()
         if n in (1, 5, 15, ROUNDS):
             print(f"{n:3} × neu gezeichnet: {sum(alive.values())} Widgets, {memory():.0f} MB", flush=True)
     settle(0.5)
     gc.collect()
+    assert memory() < early + 60, f"{early:.0f} MB nach 5, {memory():.0f} MB nach {ROUNDS} Mal"          # a menu that stays is not among the counted
     left = {k: v for k, v in alive.items() if v > 0}
     good = sum(alive.values()) <= base * 1.1
     if not good:

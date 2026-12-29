@@ -35,10 +35,16 @@ def name_keys(widget, inside=False, each=None):
 
 
 def number_keys(popover, row):
-    """1 … 6 in a menu: the reaction at that place, like Strg+T and a number on the Mac."""
+    """1 … 6 in a menu: the reaction at that place, like Strg+T and a number on the Mac. The menu must not hold [row]:
+    the emoji chooser in it holds the menu, and neither would ever go (16 MB each time, 1ad92bf0)."""
+    there = row.weak_ref()
+
     def pressed(_controller, key, _code, state):
         number = next((n for n in range(6) if key in (Gdk.KEY_1 + n, Gdk.KEY_KP_1 + n)), None)
         if number is None or state & Gtk.accelerator_get_default_mod_mask():
+            return False
+        row = there()
+        if row is None:
             return False
         button = row.get_first_child()
         for _ in range(number):
