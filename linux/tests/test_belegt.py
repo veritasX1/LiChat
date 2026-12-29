@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import nie_echt  # noqa: E402,F401  never the real camera or microphone
 from lichat.belegt import KINDS, kind_of, usage
 
 

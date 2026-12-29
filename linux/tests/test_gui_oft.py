@@ -112,6 +112,12 @@ def main():
         settle(0.6)
         return window.open_menu
 
+    def in_use(ref):
+        """Still there with something in it, hanging somewhere, or held by LiChat (more names than one only known here)."""
+        thing, own = ref(), Gtk.Popover()
+        return thing is not None and (not isinstance(thing, Gtk.Popover) or thing.get_child() is not None or thing.get_parent() is not None
+                                      or sys.getrefcount(thing) > sys.getrefcount(own))
+
     last = messages[-1]
     mine = next(m for m in reversed(messages) if m["from"] == "erika")
     photo_message = next(m for m in messages if (m.get("anhang") or {}).get("art") == "bild")
@@ -138,13 +144,14 @@ def main():
     for name, way in ways.items():
         if os.environ.get("NUR") and not re.search(os.environ["NUR"], name):
             continue
-        stay, gone = 0, []
+        gone, watched = [], []
 
         def once():
             thing = way()
             settle(0.35)
             if not name.startswith("Knopf"):
                 thing.weak_ref(lambda: gone.append(1))
+                watched.append(thing.weak_ref())
             if isinstance(thing, Gtk.Popover):
                 thing.popdown()
             elif isinstance(thing, Gtk.Window):
@@ -170,7 +177,9 @@ def main():
         each = (memory() - was) / ROUNDS
         stay = 0 if name.startswith("Knopf") else ROUNDS + 2 - len(gone)
         print(f"{name}: {each:.1f} MB je Mal, {stay} von {ROUNDS + 2} noch da", flush=True)
-        # that the bare windows stay is only said: without what is in them they are small
+        # that the bare windows stay is only said: without what is in them they are small. So with an empty popover, closed and hanging nowhere,
+        # that only GTK still holds: now and then one stays (3 of 100, half an MB in all), whatever LiChat does.
+        stay = sum(1 for ref in watched if in_use(ref))
         if each > MOST_MB or stay > ROUNDS // 2 and name in ("Menü in der Gesprächsliste", "Anhang-Menü", "Sticker"):
             bad.append(f"{name}: {each:.1f} MB, {stay} noch da")
     window.stop()

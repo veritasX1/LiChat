@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import nie_echt  # noqa: E402,F401  never the real camera or microphone
 from lichat import app  # noqa: E402
 
 app.GLib = SimpleNamespace(idle_add=lambda job, *args: job(*args))

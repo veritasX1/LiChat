@@ -4208,7 +4208,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             alive = {m["anhang"].get("id") for chat in list(self.account.chats.values()) if not chat.get("geloescht")
                      for m in list(chat["messages"]) if m.get("anhang") and not m.get("geloescht")}
             for key in klartext.only(alive):
-                self.sticker_shown.pop(key, None)
+                self.forget_sticker(key)
 
     def open_attachment(self, info):
         if info.get("art") == "bild" and self.view_photo(info):

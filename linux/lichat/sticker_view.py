@@ -316,6 +316,10 @@ class StickerUI:
 
     # -------------------------------------------------------------------------- setup
 
+    def forget_sticker(self, key):
+        """Its message is gone. The list fills before sticker_setup: nothing is shown then."""
+        getattr(self, "sticker_shown", {}).pop(key, None)
+
     def sticker_setup(self, menu):
         """From show_main: „Eigene Sticker behalten“ in the settings, tidying now and every hour, drop and paste."""
         self.sticker_shown = {}         # attachment id → ("frames", textures, delays) | ("webm", path, still) | ("tgs",)

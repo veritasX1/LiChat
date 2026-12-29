@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "linux"))
 sys.path.insert(0, str(ROOT / "server"))
 
+import nie_echt  # noqa: E402,F401  never the real camera or microphone
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")

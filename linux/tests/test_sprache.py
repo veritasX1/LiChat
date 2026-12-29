@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import nie_echt  # noqa: E402,F401  never the real camera or microphone
 import test_account
 from lichat import sprache
 from lichat.account import LiChatError

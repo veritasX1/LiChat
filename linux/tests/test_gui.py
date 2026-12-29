@@ -21,12 +21,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "linux"))
 sys.path.insert(0, str(ROOT / "server"))
 
+import nie_echt  # noqa: E402,F401  never the real camera or microphone
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
-from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gtk, Pango  # noqa: E402
 
 from lichat import app as app_module  # noqa: E402
 from lichat.account import Account  # noqa: E402
@@ -665,6 +666,9 @@ def main():
     settle(0.4)
     planned = [w for w in walk(window.bubbles) if isinstance(w, Gtk.Button) and (w.get_label() or "").startswith(("Geplant: heute", "Geplant: morgen"))]
     assert planned and window.input.get_text() == "", [w.get_label() for w in walk(window.bubbles) if isinstance(w, Gtk.Button)]
+    # [bcb40e06] as small and quiet as the other lines under a bubble, not a bold button
+    font = planned[0].get_child().get_pango_context().get_font_description()
+    assert (font.get_weight(), font.get_size() / Pango.SCALE) == (Pango.Weight.NORMAL, 11), font.to_string()
     assert [n for n in bernd.fetch() if n.get("text")] == []
     planned[0].emit("clicked")
     until(lambda: erika.chats[cid]["messages"][-1].get("status") != "geplant")

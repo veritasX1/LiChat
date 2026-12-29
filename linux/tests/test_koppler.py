@@ -9,6 +9,7 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib  # noqa: E402
 
+import nie_echt  # noqa: E402,F401  never the real camera or microphone
 import test_account  # noqa: E402
 from test_account import Base  # noqa: E402
 

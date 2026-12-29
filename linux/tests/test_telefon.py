@@ -17,6 +17,7 @@ os.environ.setdefault("LICHAT_LAUTSPRECHER", "level name=pegel interval=50000000
 os.environ.setdefault("LICHAT_KAMERA", "videotestsrc is-live=true pattern=ball ! video/x-raw,width=1280,height=720,framerate=30/1")
 sys.path.insert(0, str(Path(__file__).parent))
 
+import nie_echt  # noqa: E402,F401  never the real camera or microphone
 import gi  # noqa: E402
 
 gi.require_version("Gst", "1.0")

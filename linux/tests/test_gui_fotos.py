@@ -15,7 +15,7 @@ from test_bilder import BLUE, RED, heic, near
 from PIL import Image, ImageDraw
 from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gtk  # noqa: E402
 
-from lichat import app as app_module, bilder, photo_view  # noqa: E402
+from lichat import app as app_module, bilder, klartext, photo_view  # noqa: E402
 from lichat.account import Account  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
@@ -227,6 +227,13 @@ def main():
     assert window.input.strip_scroll.get_height() < 100, f"die wartenden Fotos sind zu groß: {window.input.strip_scroll.get_height()} px"
     shot(window, "f3-eingabefeld.png")
 
+    # [6216a320] a window that is only being built, and something opened before belongs to no message any more: it is still built to its end
+    klartext.shown[str(Path(SCRATCH) / "weg.jpg")] = "gibt-es-nicht"
+    second = app_module.Window(app, erika)
+    assert second.listener and not klartext.shown.get(str(Path(SCRATCH) / "weg.jpg"))
+    second.stop()
+    second.destroy()
+
     # they wait with their conversation, also in a new window
     window.staged_keeper.jobs.join()
     assert [p["name"] for p in erika.draft_photos(cid)] == [s.name for s in window.staged]
@@ -385,6 +392,20 @@ def main():
         assert near(image.getpixel((600, 700)), INK, 40)
     with Image.open(io.BytesIO(came[2])) as image:
         assert image.size == (128, 256) and near(image.getpixel((64, 30)), BLUE)
+    # „Fotos in hoher Qualität senden“ (e3d7d0fd): on until it is switched off; off saves data
+    def as_sent():
+        with Image.open(io.BytesIO(came[3])) as image:
+            return max(image.size)
+    assert window.lookup_action("fotos_hoch").get_state().get_boolean() and as_sent() == 4096, as_sent()
+    window.lookup_action("fotos_hoch").change_state(GLib.Variant.new_boolean(False))
+    window.stage_paths([files[2]], cid=cid)
+    until(lambda: len(window.staged) == 1)
+    window.send()
+    until(lambda: sum(1 for m in erika.chats[cid]["messages"] if m["from"] == "erika" and m.get("status") == "gesendet") == 5, 30)
+    max_.fetch()
+    came[3] = max_.open_attachment([m for m in max_.chats[cid]["messages"] if m["from"] == "erika" and m.get("anhang")][-1]["anhang"])
+    assert as_sent() == 2048, as_sent()
+    window.lookup_action("fotos_hoch").change_state(GLib.Variant.new_boolean(True))
     settle(1)
     for m in [m for m in erika.chats[cid]["messages"] if (m.get("anhang") or {}).get("art") == "bild" and m.get("mid") in window.bubble_of]:
         frame = next((w for w in walk(window.bubble_of[m["mid"]]) if w.has_css_class("lichat-photo")), None)

@@ -9,6 +9,7 @@ from pathlib import Path
 from gi.repository import GLib
 
 from funkgeraet import Radio
+import nie_echt  # noqa: E402,F401  never the real camera or microphone
 from test_account import Base
 
 from lichat import bluetooth, funk, licht, lichat_core, mesh, rundruf
@@ -547,6 +548,20 @@ class BlueZ(Funk):
         self.spin(lambda: bus.calls.count("RemoveDevice") == 2)
         self.assertFalse(bus.signals)
         self.assertNotIn("Pair", bus.calls)
+
+    def test_a_phone_that_is_paired_stays_paired(self):
+        """RemoveDevice would take the person's own pairing with it."""
+        cid, max_, erika = self.pair()
+        core = max_.sound_open(cid, "funk")
+        for mark in ("Paired", "Trusted"):
+            bus = FakeBus(str(uuid.UUID(bytes=bytes(erika.sound_open(cid, "funk").treffpunkt(bluetooth.slot())[0][1]))))
+            carrier, said = self.carrier(core, bus)
+            self.spin(lambda: said["epochen"])
+            bus.changed(bus.PHONE, bluetooth.DEVICE, **{mark: GLib.Variant("b", True)})
+            carrier.stop()
+            self.spin(lambda: "Disconnect" in bus.calls)
+            self.assertNotIn("RemoveDevice", bus.calls)
+            self.assertNotIn("Pair", bus.calls)
 
     def test_the_phone_ends_it_and_the_link_stays_up(self):
         cid, max_, erika = self.pair()
