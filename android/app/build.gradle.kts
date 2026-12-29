@@ -22,8 +22,8 @@ android {
         minSdk = 26
         targetSdk = 35
         buildConfigField("long", "SICHERUNG_ALLE_S", "86400L")
-        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 70          // -P…: only for trying the update
-        versionName = "1.0.68"
+        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 71          // -P…: only for trying the update
+        versionName = "1.0.69"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf((project.findProperty("abi") as String?) ?: "arm64-v8a") }          // -Pabi=x86_64: the emulator
@@ -100,6 +100,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             // The core for this computer (JNA finds liblichat_core.so there): cargo build --release --features mobile
+            it.maxHeapSize = "1536m"          // 512 MB were full after some 500 tests with pictures: 40 minutes instead of 6
             it.systemProperty("jna.library.path", rootProject.file("../core/target/release").absolutePath)
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("lichat.server", rootProject.file("../server").absolutePath)

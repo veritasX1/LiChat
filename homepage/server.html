@@ -304,7 +304,8 @@ Verbindung zu. Dann hilft eine Weiterleitung: ein eigener kleiner Dienst (coturn
 <p>Hast du den einfachen Weg genommen, genügt <code>sudo lichat-server anrufe an</code>. Von Hand geht es so:</p>
 <p><strong>Das solltest du vorher wissen:</strong> Ton und Bild sind Ende-zu-Ende verschlüsselt, die Weiterleitung kann nichts mithören. Sie sieht aber, von
 welchen Internetadressen gesprochen wird, wann und wie lange. Aufgezeichnet wird davon nichts. Ein Sprachanruf belastet
-den Anschluss deines Servers mit rund 0,1 MBit/s in jede Richtung.</p>
+den Anschluss deines Servers mit rund 0,1 MBit/s in jede Richtung. Ein Videoanruf
+braucht viel mehr. Die Weiterleitung lässt je Verbindung höchstens 1 MBit/s zu, das Bild wird dann von selbst kleiner.</p>
 <p>In <code>deploy/.env</code> (das Geheimnis erzeugt <code>openssl rand -hex 32</code>):</p>
 <pre><code>LICHAT_WEITERLEITUNG=chat.example.org:3478
 LICHAT_WEITERLEITUNG_GEHEIMNIS=…

@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
 
 /** LiChat's symbols – the same drawings as LiMail (Li-Gestaltung), drawn in the manner of SF Symbols (regular weight, round ends) – no Apple artwork. */
-enum class Glyph { Phone, HangUp, Loud, Headphones, MicOff, Handset, Bluetooth, Torch, Morse, Mesh, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save, Poll, People }
+enum class Glyph { Undo, Redo, Phone, Video, Turn, HangUp, Loud, Headphones, MicOff, Handset, Bluetooth, Torch, Morse, Mesh, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save, Poll, People }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -148,6 +148,19 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
             path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(s, s) })
             if (glyph == Glyph.Phone) drawPath(path, color)
             else withTransform({ rotate(135f, Offset(12f * s, 12f * s)) }) { drawPath(path, color) }
+        }
+        Glyph.Video -> {  // a film camera from the side
+            drawRoundRect(color, Offset(2f * s, 6f * s), Size(13.2f * s, 12f * s), androidx.compose.ui.geometry.CornerRadius(3f * s))
+            drawPath(path(16.6f to 11f, 21.8f to 7.4f, 21.8f to 16.6f, 16.6f to 13f, close = true), color)
+        }
+        Glyph.Undo, Glyph.Redo -> {  // an arrow that turns back, and its mirror image
+            fun x(v: Float) = if (glyph == Glyph.Undo) v else 24f - v
+            line(x(8.5f) to 4.5f, x(4f) to 9f, x(8.5f) to 13.5f)
+            drawPath(Path().apply { moveTo(x(4f) * s, 9f * s); lineTo(x(14.5f) * s, 9f * s); cubicTo(x(21.5f) * s, 9f * s, x(21.5f) * s, 19.5f * s, x(14.5f) * s, 19.5f * s); lineTo(x(10f) * s, 19.5f * s) }, color, style = stroke)
+        }
+        Glyph.Turn -> {  // two arrows round: the other camera
+            for (from in listOf(200f, 20f)) drawArc(color, from, 130f, false, Offset(4f * s, 4f * s), Size(16f * s, 16f * s), style = stroke)
+            line(19.6f to 4.6f, 19f to 8.6f, 15f to 8f); line(4.4f to 19.4f, 5f to 15.4f, 9f to 16f)
         }
         Glyph.Loud -> {
             drawPath(path(3.5f to 9.3f, 7.3f to 9.3f, 12.3f to 5f, 12.3f to 19f, 7.3f to 14.7f, 3.5f to 14.7f, close = true), color)

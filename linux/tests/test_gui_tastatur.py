@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_gui_teilen import SCRATCH, Account, Adw, Gtk, Quiet, Threading, app_module, create_app, headless_only, picture, settle, walk  # noqa: E402,F401
 import test_gui_teilen  # noqa: E402
+from test_gui_lang import until  # noqa: E402
 from gi.repository import Gdk  # noqa: E402
 from lichat.sticker_view import reachable  # noqa: E402
 
@@ -140,6 +141,31 @@ def main():
         settle(1)
         assert bool(next(m for m in max_.chats[cid]["messages"] if m.get("mid") == mid).get("geloescht")) == gone
 
+    # Strg+T and a number: the reaction at that place, once more takes it back; F10: the menu; Strg+W closes the window
+    erika.fetch()
+    erika.send(cid, "Bis morgen!")
+    max_.fetch()
+    win.show_conversation()
+    settle(0.6)
+    last = win.last_message(False)
+    assert last["text"] == "Bis morgen!"
+    mark = lambda: (max_.find_message(cid, last["mid"]).get("reaktionen") or {}).get("max")
+    for key, wanted in ((Gdk.KEY_4, win.TAPBACKS[3]), (Gdk.KEY_KP_2, win.TAPBACKS[1]), (Gdk.KEY_2, None)):
+        hit("<Control>t")
+        menu = win.open_menu
+        found = [menu.observe_controllers().get_item(k) for k in range(menu.observe_controllers().get_n_items())]
+        assert any(isinstance(c, Gtk.EventControllerKey) and c.emit("key-pressed", key, 0, none) for c in found)
+        until(lambda: mark() == wanted)
+        settle(0.5)
+        assert not menu.get_mapped()
+    hit("F10")
+    assert win.menu_button.get_popover().get_mapped()
+    closed(win.menu_button.get_popover())
+    hit("<Control>w")
+    assert not win.get_visible(), "läuft im Hintergrund weiter"
+    win.present()
+    settle(0.6)
+
     # Strg+?: every shortcut of the window is in the list, and the list shows only what there is
     from lichat.kurzbefehle_view import KEYS
     hit("<Control>question")
@@ -148,12 +174,12 @@ def main():
     picture(win, "tastatur-uebersicht.png")
     caps = lambda: {w.get_label() for w in walk(win.keys_dialog) if isinstance(w, Gtk.Label) and isinstance(w.get_parent().get_parent(), Adw.ShortcutLabel) or
                     isinstance(w, Gtk.Label) and isinstance(w.get_parent(), Adw.ShortcutLabel)}
-    assert {"Strg", "Umschalt", "Entf"} <= caps() and not {"Ctrl", "Shift", "Delete", "Return", "Menu"} & caps(), caps()
+    assert {"Strg", "Umschalt", "Entf", "Leertaste"} <= caps() and not {"Ctrl", "Shift", "Delete", "Return", "Menu", "␣"} & caps(), caps()
     field = next(w for w in walk(win.keys_dialog) if isinstance(w, Gtk.Editable) and not isinstance(w, Gtk.Text))
     field.set_text("löschen")
     settle(0.8)
     picture(win, "tastatur-suche.png")
-    assert not {"Ctrl", "Shift", "Delete", "Return", "Menu"} & caps(), caps()
+    assert not {"Ctrl", "Shift", "Delete", "Return", "Menu", "␣"} & caps(), caps()
     listed = " ".join(k for _t, entries in KEYS for _l, k in entries)
     for trigger in keys:
         first = trigger.split("|")[0].replace("<Shift><Control>", "<Control><Shift>").replace("<Control><Shift>ISO_Left_Tab", "<Control><Shift>Tab").replace("<Control>ISO_Left_Tab", "<Control>Tab")

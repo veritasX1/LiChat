@@ -74,8 +74,18 @@ class PhotoMaker:
         self.picture.set_paintable(None)
         self.say("Aufnehmen")
         self.main.grab_focus()
-        if not self.camera.look():
+        self.dark = self.window.screen_locked
+        if not self.dark and not self.camera.look():
             self.no_camera()
+
+    def screen(self, locked):
+        """Nobody sits before a locked screen: the camera is off until it is unlocked."""
+        if locked and self.camera.pipeline is not None:
+            self.camera.drop()
+            self.picture.set_paintable(None)
+            self.dark = True
+        elif not locked and self.dark:
+            self.look()
 
     def say(self, main, line=""):
         self.main.set_label(main)
@@ -110,5 +120,7 @@ class CameraUI:
     photo_maker = None
 
     def make_photo(self):
+        if self.phone_holds_camera():
+            return
         if self.current is not None and not self.composing and self.photo_maker is None and self.round_maker is None:
             self.photo_maker = PhotoMaker(self, self.current)

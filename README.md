@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.68/LiChat-1.0.68.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.68<br>
-  <sub>SHA-256 86079e546b435150544b34b7d71ab042832a40463cf5372ea30cc31a6547673b</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.68"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.68<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.69/LiChat-1.0.69.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.69<br>
+  <sub>SHA-256 805b14214e30b27876ff7214afceee4625b19ebe149dfdf08a68df2798f1c740</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.69"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.69<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -41,7 +41,7 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 - **Fotos wie in iOS Nachrichten:** Alben, Bildansicht mit Zoom und Wischen, Teilen und Sichern. Wahlweise in hoher Qualität bis 4096 Pixel. Ort und Kameradaten werden vor dem Senden entfernt.
 - **Sprachnachrichten** mit Welle, vorher anhören, abspielen in 1×, 1,5× oder 2×. Sie laufen weiter, während du woanders liest. Auf Wunsch nur einmal anhörbar.
 - **Videonachrichten:** rund, bis zu 60 Sekunden, am Handy und mit der Webcam unter Ubuntu.
-- **Sprachanrufe** zwischen zwei Personen, Ende-zu-Ende-verschlüsselt. Im selben WLAN direkt von Gerät zu Gerät, unterwegs über die Weiterleitung deines Servers, wenn du sie einrichtest.
+- **Sprach- und Videoanrufe** zwischen zwei Personen, Ende-zu-Ende-verschlüsselt. Im selben WLAN direkt von Gerät zu Gerät, unterwegs über die Weiterleitung deines Servers, wenn du sie einrichtest.
 - **Große Dateien** bis 2 GB. Nach einem Abbruch geht es an derselben Stelle weiter.
 - **Status für 24 Stunden:** Text, Foto oder kurzer Clip. Du wählst, wer ihn sieht. Danach löscht ihn auch der Server.
 - **Lange drücken:** reagieren, antworten, weiterleiten, anheften, bearbeiten (15 Minuten) und widerrufen (2 Minuten).
@@ -55,7 +55,7 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 - **Archiv und eigene Töne:** Gespräche beiseitelegen und jedem einen eigenen Mitteilungston geben.
 - **App-Sperre** mit Fingerabdruck. Gesperrt zeigen Mitteilungen keinen Inhalt.
 - **Updates mit einem Tipp:** LiChat meldet neue Versionen von lisoftware.de und prüft vor der Installation Prüfsumme und Signatur. Abschaltbar.
-- **Am Rechner** unter Ubuntu mit mehrzeiliger Eingabe, Tastenkürzeln, Sprachaufnahme und Fotos einfügen, hineinziehen und bearbeiten.
+- **Am Rechner** unter Ubuntu mit mehrzeiliger Eingabe, Tastenkürzeln, Videoanrufen, Sprachaufnahme und Fotos einfügen, hineinziehen und bearbeiten.
 
 ## Datenschutz
 

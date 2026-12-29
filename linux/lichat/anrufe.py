@@ -1,9 +1,12 @@
-"""Voice calls between two people (1ce3a760): who rings, who answers, what stands in the history – a part of Account (account.py); the
-twin of Anrufe.kt. The sound itself goes from device to device (WebRTC) and never comes through here.
+"""Voice and video calls between two people (1ce3a760): who rings, who answers, what stands in the history – a part of Account (account.py); the
+twin of Anrufe.kt. Sound and pictures go from device to device (WebRTC) and never comes through here.
 
-{"t": "anruf", "id", "was": "ruf", "art": "ton", "sdp", "ueber"?}   it rings; the description holds the key's fingerprint, but no address;
-                                                              [ueber]: the way into the relay of the caller's server, both use the same
-{"t": "anruf", "id", "was": "an", "wer", "sdp"}               taken; [wer]: which of the devices (16 hex)
+{"t": "anruf", "id", "was": "ruf", "art": "ton", "sdp", "ueber"?, "bild"?, "spur"?}   it rings; the description holds the key's fingerprint, but no address;
+                                                              [ueber]: the way into the relay of the caller's server, both use the same;
+                                                              [bild]: there at all – can show pictures, true – a video call („art“ stays
+                                                              „ton“: who knows no pictures lets it ring as a voice call); [spur]: see apart()
+{"t": "anruf", "id", "was": "an", "wer", "sdp", "bild"?}      taken; [wer]: which of the devices (16 hex); [bild]: can, true – camera on
+{"t": "anruf", "id", "was": "bild", "wer", "an": true|false}  my camera is on or off from now on; the pictures' line is agreed on in every call
 {"t": "anruf", "id", "was": "weg", "wer", "wege": [[mid, nr, text]]}   where I can be reached – only after it was taken
 {"t": "anruf", "id", "was": "ab" | "besetzt"}                 no
 {"t": "anruf", "id", "was": "ende", "dauer"}                  over
@@ -25,7 +28,7 @@ RING = 45               # s
 TRIES, TRIES_S = 3, 600         # that often somebody rings in vain, then only the line in the history
 SDP_MAX, WAY_MAX, WAYS_MAX = 20_000, 1_000, 40
 ID = re.compile(r"[0-9a-f]{16}")
-KINDS = {"ton": "Sprachanruf"}
+KINDS = {"ton": "Sprachanruf", "bild": "Videoanruf"}          # in the history; every packet says „ton“
 RELAY = {"server": re.compile(r"[A-Za-z0-9.-]{1,253}:(3478|443)"), "name": re.compile(r"[0-9]{1,12}:[0-9a-f]{1,32}"), "wort": re.compile(r"[A-Za-z0-9+/=]{1,64}")}
 FINGERPRINT = re.compile(r"^a=fingerprint:(.*?)\r?$", re.M)
 
@@ -38,11 +41,57 @@ def without_addresses(sdp):
 
 
 def good_sdp(sdp):
-    """One key, and one the other side can check."""
+    """One key, and one the other side can check; one line for sound, at most one for pictures, nothing else. The rest is not given to the line."""
     if not isinstance(sdp, str) or len(sdp) > SDP_MAX or not sdp.startswith("v=0"):
         return False
+    if [part.split(" ")[0] for part in re.split(r"\r?\nm=", sdp)[1:]] not in (["audio"], ["audio", "video"]):
+        return False
+    for part, codec in zip(re.split(r"\r?\nm=", sdp)[1:], ("opus/48000", "vp8/90000")):          # the one thing each line has to offer
+        words = part.split("\n")[0].split()
+        if len(words) < 4 or not any(f"\na=rtpmap:{n} {codec}" in part.lower() for n in words[3:]):
+            return False
     prints = {p.strip().lower() for p in FINGERPRINT.findall(sdp)}
     return len(prints) == 1 and bool(re.fullmatch(r"sha-256 ([0-9a-f]{2}:){31}[0-9a-f]{2}", prints.pop()))
+
+
+# LiChat 1.0.67 and 1.0.68 know calls with sound only, and their description holds nothing else. So the line for pictures travels beside it as „spur“,
+# which they do not look at, and their answer, one line short, is completed here.
+
+SAME = ("a=setup:", "a=ice-ufrag:", "a=ice-pwd:", "a=fingerprint:")
+
+
+def apart(sdp):
+    """A description from without_addresses → (without the line for pictures, that line or None)."""
+    head, *parts = sdp.split("\r\nm=")
+    if len(parts) < 2 or not parts[-1].startswith("video ") or any(p.startswith("video ") for p in parts[:-1]):
+        return sdp, None
+    line = "m=" + parts[-1]
+    mid = _mid(line)
+    head = "\r\n".join(" ".join(w for w in one.split(" ") if w != mid) if one.startswith("a=group:BUNDLE") else one for one in head.split("\r\n"))
+    return "\r\nm=".join([head, *parts[:-1]]) + "\r\n", line
+
+
+def together(sdp, line):
+    """… and back again. Whatever does not fit is left out: then it is a call with sound."""
+    if not isinstance(sdp, str) or not isinstance(line, str) or not line.startswith("m=video ") or "\nm=" in line or "\nm=video" in sdp or not _mid(line):
+        return sdp
+    whole = re.sub(r"^(a=group:BUNDLE[^\r\n]*)", lambda m: f"{m[1]} {_mid(line)}", sdp, count=1, flags=re.M) + line
+    return whole if good_sdp(whole) else sdp
+
+
+def completed(answer, line):
+    """[line]: mine, as offered. An answer that does not know it says no to it."""
+    if not line or "\nm=video" in answer:
+        return answer
+    kind, _port, *rest = line.split("\r\n")[0].split(" ")
+    same = [next((one for one in answer.split("\r\n") if one.startswith(key)), "") for key in SAME]          # GStreamer wants it in every line
+    return answer + "\r\n".join([f"{kind} 0 {' '.join(rest)}", "c=IN IP4 0.0.0.0", "a=inactive", f"a=mid:{_mid(line)}", *filter(None, same),
+                                 *(one for one in line.split("\r\n") if one.startswith("a=rtpmap:"))]) + "\r\n"
+
+
+def _mid(line):
+    found = re.search(r"^a=mid:([^\s]{1,32})\r?$", line, re.M)
+    return found and found[1]
 
 
 def good_ways(ways):
@@ -51,11 +100,20 @@ def good_ways(ways):
                     and isinstance(w[2], str) and len(w[2]) <= WAY_MAX and "\n" not in w[2] and "\r" not in w[2] for w in ways))
 
 
+def good_picture(data):
+    """None: that side knows no pictures."""
+    return data.get("bild") if isinstance(data.get("bild"), bool) else None
+
+
 def good_relay(relay):
     """{"server": "name:port", "name", "wort"} → the same without anything else, or None. Only the usual ports: nobody sends me knocking elsewhere."""
     if not isinstance(relay, dict) or not all(isinstance(relay.get(k), str) and pattern.fullmatch(relay[k]) for k, pattern in RELAY.items()):
         return None
     return {k: relay[k] for k in RELAY}
+
+
+def _picture(can):
+    return {} if can is None else {"bild": bool(can)}
 
 
 def lasted(seconds):
@@ -112,10 +170,11 @@ class Phone:
         except LiChatError:
             return None
 
-    def phone_call(self, cid, sdp, kind="ton", relay=None):
-        """Rings at the other side → the call's id. Addresses do not go along (phone_ways, once it is taken)."""
+    def phone_call(self, cid, sdp, relay=None, picture=None):
+        """Rings at the other side → the call's id. Addresses do not go along (phone_ways, once it is taken). [picture]: None – this device
+        has no pictures, True – a video call."""
         sdp = without_addresses(sdp)
-        if kind not in KINDS or not good_sdp(sdp):
+        if not good_sdp(sdp):
             raise LiChatError("Der Anruf ist nicht möglich")
         who = self.phone_partner(cid)
         if not who:
@@ -123,14 +182,15 @@ class Phone:
         if self.phone_now():
             raise LiChatError("Du telefonierst gerade schon")
         self._in_order(cid)
+        sdp, line = apart(sdp)
         with self.lock:
             if self._phone:
                 raise LiChatError("Du telefonierst gerade schon")
             call = self._phone = {"id": self._phone_new(), "chat": cid, "with": who, "out": True, "state": "ruft",
-                                  "until": self._phone_clock() + RING, "wer": None, "since": None}
-            self._phone_line(cid, call["id"], self.username, kind)
+                                  "until": self._phone_clock() + RING, "wer": None, "since": None, "spur": line}
+            self._phone_line(cid, call["id"], self.username, "bild" if picture else "ton")
             self.save()
-        if not self._phone_send(cid, {"id": call["id"], "was": "ruf", "art": kind, "sdp": sdp, **({"ueber": relay} if good_relay(relay) else {})}):
+        if not self._phone_send(cid, {"id": call["id"], "was": "ruf", "art": "ton", "sdp": sdp, **({"spur": line} if line else {}), **({"ueber": relay} if good_relay(relay) else {}), **_picture(picture)}):
             with self.lock:
                 if self._phone is call:
                     self._phone_over()
@@ -149,8 +209,13 @@ class Phone:
         with self.lock:
             return self._phone.get("ueber") if self._phone and self._phone["id"] == id and not self._phone["out"] else None
 
-    def phone_accept(self, id, sdp):
-        """Taken here; my other devices stop ringing. False: too late."""
+    def phone_offer_picture(self, id):
+        """None: the caller knows no pictures. True: a video call."""
+        with self.lock:
+            return self._phone.get("bild") if self._phone and self._phone["id"] == id and not self._phone["out"] else None
+
+    def phone_accept(self, id, sdp, picture=None):
+        """Taken here; my other devices stop ringing. False: too late. [picture]: None – no pictures here, True – my camera is on."""
         sdp = without_addresses(sdp)
         if not good_sdp(sdp):
             return False
@@ -164,7 +229,7 @@ class Phone:
             self._phone_mark(call["chat"], id, "an")
             self._phone_vain.pop(call["with"], None)
             self.save()
-        if sure and self._phone_send(call["chat"], {"id": id, "was": "an", "wer": call["wer"], "sdp": sdp}):
+        if sure and self._phone_send(call["chat"], {"id": id, "was": "an", "wer": call["wer"], "sdp": sdp, **_picture(picture)}):
             return True
         self.phone_end(id, failed=True)
         return False
@@ -191,6 +256,14 @@ class Phone:
             return False
         return self._phone_send(call["chat"], {"id": id, "was": "weg", "wer": call["wer"], "wege": ways})
 
+    def phone_camera(self, id, on):
+        """Tells the other side that my pictures begin or end."""
+        with self.lock:
+            call = self._phone
+            if not call or call["id"] != id or call["state"] != "an":
+                return False
+        return self._phone_send(call["chat"], {"id": id, "was": "bild", "wer": call["wer"], "an": bool(on)})
+
     def phone_connected(self, id):
         """From here on we hear each other: the time counts."""
         with self.lock:
@@ -202,8 +275,8 @@ class Phone:
             call = self._phone
             return self._phone_clock() - call["since"] if call and call["id"] == id and call["since"] else None
 
-    def phone_end(self, id, failed=False):
-        """Hung up, given up, or [failed]: no connection between the two."""
+    def phone_end(self, id, failed=False, later=None):
+        """Hung up, given up, or [failed]: no connection between the two. [later]: where the other side is told; what is known here changes at once."""
         with self.lock:
             call = self._phone
             if not call or call["id"] != id:
@@ -213,7 +286,11 @@ class Phone:
                 self._phone_mark(call["chat"], id, "gescheitert" if failed and not call["since"] else "an", seconds)
             self._phone_over()
             self.save()
-        return self._phone_send(call["chat"], {"id": id, "was": "ende", "dauer": seconds})
+        word = {"id": id, "was": "ende", "dauer": seconds}
+        if later:
+            later(self._phone_send, call["chat"], word)
+            return True
+        return self._phone_send(call["chat"], word)
 
     # ------------------------------------------------------------------------------------------ inside
 
@@ -235,7 +312,7 @@ class Phone:
                 targets = self.targets(cid)
                 if not targets or cid in (self.profiles.get("aenderungen") or {}) or self._guarded(cid):
                     return False
-                if what["was"] in ("an", "weg") and not (self._phone and self._phone_sure(self._phone)):          # once more, now that nothing can come between
+                if what["was"] in ("an", "weg", "bild") and not (self._phone and self._phone_sure(self._phone)):          # once more, now that nothing can come between
                     return False
                 packet = self._encrypted(cid, {"t": "anruf", **what})
                 self.save()
@@ -255,6 +332,12 @@ class Phone:
         line = {"from": who, "system": True, "at": int(time.time()), "mid": id, "anruf": {"id": id, "art": kind, "stand": how}}
         line["text"] = line_text(line["anruf"], who == self.username)
         self.chats[cid]["messages"].append(line)
+
+    def phone_lost(self, cid, id):
+        """It rang and was over before anybody could be told (both came together): "ton" or "bild"; None: not missed."""
+        with self.lock:
+            line = None if self._phone and self._phone["id"] == id else self._phone_find(cid, id)
+            return line["anruf"].get("art", "ton") if line and missed(line, self.username) else None
 
     def _phone_find(self, cid, id):
         return next((m for m in reversed(self.chats[cid]["messages"][-200:]) if (m.get("anruf") or {}).get("id") == id), None)
@@ -277,7 +360,7 @@ class Phone:
         return self.known(cid) or any(m.get("from") == self.username and m.get("anruf") for m in self.chats[cid]["messages"])
 
     def _heard_phone(self, cid, sender, data, age):
-        """Under the lock; [age]: seconds since my server got it. "phone": klingelt | kreuz | verpasst | an | weg | ab | besetzt | ende | woanders."""
+        """Under the lock; [age]: seconds since my server got it. "phone": klingelt | kreuz | verpasst | an | weg | bild | ab | besetzt | ende | woanders."""
         id, what = data.get("id"), data.get("was")
         if not isinstance(id, str) or not ID.fullmatch(id) or is_fedi_id(cid):
             return []
@@ -307,14 +390,14 @@ class Phone:
                 return []
             if not call["out"] or call["state"] != "ruft":
                 return []                                         # a second device of theirs was slower: phone_ways tells it
-            if call["until"] <= self._phone_clock() or not good_sdp(data.get("sdp")):
+            if call["until"] <= self._phone_clock() or not good_sdp(data.get("sdp")) or "\nm=video" in data["sdp"] and not call.get("spur"):
                 self._phone_mark(cid, id, "gescheitert")
                 self._phone_over()
                 self._phone_owed.append((cid, {"id": id, "was": "ende", "dauer": 0}))
                 return [{**news, "phone": "ende"}]
             call.update(state="an", wer=wer)
             self._phone_mark(cid, id, "an")
-            return [{**news, "phone": "an", "sdp": data["sdp"]}]
+            return [{**news, "phone": "an", "sdp": completed(data["sdp"], call.get("spur")), "bild": good_picture(data)}]
         if what == "weg":
             if me or not call or call["state"] != "an" or not good_ways(data.get("wege")):
                 return []
@@ -324,6 +407,10 @@ class Phone:
                 self._phone_over()                                # two of my devices took it, the other one was first
                 return [{**news, "phone": "woanders"}]
             return [{**news, "phone": "weg", "wege": data["wege"]}]
+        if what == "bild":
+            if me or not call or call["state"] != "an" or data.get("wer") != call["wer"] or not isinstance(data.get("an"), bool):
+                return []
+            return [{**news, "phone": "bild", "an": data["an"]}]
         if what in ("ab", "besetzt"):
             if me:
                 if call and call["state"] == "klingelt" and what == "ab":
@@ -359,8 +446,8 @@ class Phone:
         return []
 
     def _phone_rings(self, cid, sender, data, age, news):
-        id, kind, now, rest = data["id"], data.get("art"), self._phone_clock(), RING - age
-        if self._phone_find(cid, id) or id in self._phone_gone or kind not in KINDS or not good_sdp(data.get("sdp")):
+        id, kind, now, rest = data["id"], "bild" if data.get("bild") is True else "ton", self._phone_clock(), RING - age
+        if self._phone_find(cid, id) or id in self._phone_gone or data.get("art") != "ton" or not good_sdp(data.get("sdp")) or "\nm=video" in data["sdp"]:
             return []
         if sender == self.username:
             self._phone_line(cid, id, sender, kind)               # called on another device of mine
@@ -384,10 +471,10 @@ class Phone:
         vain = [t for t in self._phone_vain.get(sender, []) if now - t < TRIES_S]
         self._phone_vain[sender] = [*vain, now][-TRIES:]
         if not crossed and (rest <= 0 or not knows or muted or len(vain) >= TRIES):
-            return [{**news, "phone": "verpasst", "melden": knows and not muted and len(vain) < TRIES}]
+            return [{**news, "phone": "verpasst", "bild": kind == "bild", "melden": knows and not muted and len(vain) < TRIES}]
         if mine:
             self._phone_owed.append((cid, {"id": id, "was": "besetzt"}))
-            return [{**news, "phone": "verpasst", "melden": True}]
+            return [{**news, "phone": "verpasst", "bild": kind == "bild", "melden": True}]
         self._phone = {"id": id, "chat": cid, "with": sender, "out": False, "state": "klingelt", "until": now + rest, "wer": None,
-                       "since": None, "sdp": data["sdp"], "ueber": good_relay(data.get("ueber"))}
+                       "since": None, "sdp": together(data["sdp"], data.get("spur")), "ueber": good_relay(data.get("ueber")), "bild": good_picture(data)}
         return [{**news, "phone": "kreuz" if crossed else "klingelt"}]

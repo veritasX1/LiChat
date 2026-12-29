@@ -57,8 +57,21 @@ class RoundMaker:
     def ready(self):
         self.forget()
         self.show("bereit", f"Höchstens {rund.LONGEST} Sekunden. Das Mikrofon hört erst mit, wenn du aufnimmst.")
-        if not self.camera.look():
+        self.dark = self.window.screen_locked
+        if not self.dark and not self.camera.look():
             self.no_camera()
+
+    def screen(self, locked):
+        """Nobody sits before a locked screen: a recording ends and waits here, camera and microphone are off until it is unlocked."""
+        if locked and self.camera.recording and self.camera.seconds >= 1:
+            self.finish()
+        elif locked and self.camera.pipeline is not None:
+            self.camera.drop()
+            self.picture.set_paintable(None)
+            self.show("bereit", "")
+            self.dark = True
+        elif not locked and self.dark:
+            self.ready()
 
     def no_camera(self):
         self.show("bereit", rund.NO_CAMERA)

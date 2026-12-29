@@ -460,13 +460,25 @@ for line in sys.stdin:
                     assertEquals(where, listOfNotNull(step.opt("neu") as? String), news.map { it.text.ifEmpty { "einstellung" } })
                     if (step.has("melden")) assertEquals(where, step.getBoolean("melden"), !news[0].silent)
                 } else assertEquals(where, step.optBoolean("klappt", true), when (step.getString("tun")) {
-                    "anrufen" -> phone.call(cid, sdp).isNotEmpty(); "annehmen" -> phone.accept(id, sdp); "ablehnen" -> phone.decline(id); "auflegen" -> phone.end(id)
+                    "anrufen" -> phone.call(cid, sdp).isNotEmpty(); "video" -> phone.call(cid, sdp, picture = true).isNotEmpty(); "kamera" -> phone.camera(id, true); "annehmen" -> phone.accept(id, sdp); "ablehnen" -> phone.decline(id); "auflegen" -> phone.end(id)
                     "gescheitert" -> phone.end(id, failed = true); "wege" -> phone.ways(id, way); "verbunden" -> { phone.connected(id); true }; "fremdes gerät" -> { me.chat(cid).put("ungefragt", JSONArray()); true }; else -> true })
                 assertEquals(where, step.opt("stand") as? String, phone.now()?.state)
                 step.optJSONArray("geht")?.let { want -> assertEquals(where, (0 until want.length()).map(want::getString), sent) }
                 if (step.has("zeile")) assertEquals(where, step.getString("zeile"), me.liveMessages(cid).lastOrNull { it.has("anruf") }?.optString("text").orEmpty())
             }
         }
+    }
+
+    @Test
+    fun call_line_for_pictures() {
+        JSONObject(File(repo, "shared/anrufe/faelle.json").readText()).getJSONObject("beschreibungen").let { b -> for (good in listOf(true, false)) b.getJSONArray(if (good) "gut" else "schlecht").let { all -> for (i in 0 until all.length()) assertEquals("$good $i", good, io.github.veritasx1.lichat.core.goodSdp(all.opt(i))) } }
+        val one = JSONObject(File(repo, "shared/anrufe/faelle.json").readText()).getJSONObject("spur"); val whole = one.getString("ganz"); val sdp = one.getString("sdp"); val line = one.getString("spur")
+        assertEquals(sdp to line, io.github.veritasx1.lichat.core.apart(whole)); assertEquals(sdp to null, io.github.veritasx1.lichat.core.apart(sdp)); assertEquals(whole, io.github.veritasx1.lichat.core.together(sdp, line))
+        one.getJSONArray("passt_nicht").let { bad -> for (i in 0 until bad.length()) assertEquals("$i", sdp, io.github.veritasx1.lichat.core.together(sdp, bad.opt(i))) }
+        assertEquals(one.getString("nein"), io.github.veritasx1.lichat.core.completed(sdp, line)); assertEquals(whole, io.github.veritasx1.lichat.core.completed(whole, line)); assertEquals(sdp, io.github.veritasx1.lichat.core.completed(sdp, null))
+        val (erika, max) = friends("max"); val cid = erika.visibleChats().single(); for (p in listOf(erika, max)) p.phone.knows = { true }
+        val id = erika.phone.call(cid, whole, picture = false); max.fetch(); assertEquals(whole, max.phone.offer(id)); assertTrue(max.phone.accept(id, sdp))
+        assertEquals(one.getString("nein"), erika.fetch().single { it.text == "an" }.attachment!!.getString("sdp"))
     }
 
     /** Two apps and a server: it rings, is taken, addresses go only then, and both have one line. */

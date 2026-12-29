@@ -25,7 +25,13 @@ data class Anruf(val id: String, val cid: String, val name: String, val out: Boo
                  /** Chosen, but the headset is not there yet: [outlet] says where it really comes out. */
                  val coming: String? = null,
                  /** Nobody answered: a voice message or a line to them is offered. */
-                 val offer: Boolean = false)
+                 val offer: Boolean = false,
+                 /** Began as a video call. */
+                 val video: Boolean = false,
+                 /** Both sides know pictures. */
+                 val can: Boolean = false,
+                 /** My camera is on, theirs is; [front]: which of mine. */
+                 val camera: Boolean = false, val theirs: Boolean = false, val front: Boolean = true)
 
 /**
  * The one call of this phone (1ce3a760): brings together who rings (core/Anrufe.kt), the line (Leitung.kt) and the phone's sound. All of
@@ -35,12 +41,17 @@ object Telefon {
     var now by mutableStateOf<Anruf?>(null)
         private set
     /** For tests: a line without WebRTC. */
-    internal var makeLine: (Context, CallRelay?, (CallWay) -> Unit, (Leitung.State) -> Unit) -> Leitung = ::WebRtc
+    internal var makeLine: (Context, CallRelay?, (CallWay) -> Unit, (Leitung.State) -> Unit, (Boolean) -> Unit) -> Leitung = { c, r, w, s, l -> WebRtc(c, r, w, s, l) }
+    /** My picture and theirs, the same for all calls. */
+    val mine = Bild()
+    val view = Bild()
     internal var patience = CONNECT_S
 
     private const val CONNECT_S = 20L         // from „angenommen“ to the first sound
     private const val LOST_S = 20L            // nothing arrives any more
     private val thread = Executors.newSingleThreadScheduledExecutor { Thread(it, "LiChat-Anruf") }
+    /** Telling the other side that it is over: without a network that takes a while, and nobody is to wait for it. */
+    internal val farewell: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "LiChat-Anruf-Ende") }
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     private var context: Context? = null
@@ -50,7 +61,11 @@ object Telefon {
     private var id: String? = null
     private var taken = false                 // from here on addresses may go out
     private var remote = false                // … and theirs be used
-    private val mine = mutableListOf<CallWay>()
+    private var told = false                  // what the other side knows about my camera
+    private var wish = false                  // … and what I want
+    private var paused = false                // on, but nobody looks at the call
+    private var looking = false               // … whether anybody does: known before there is a call
+    private val waysOut = mutableListOf<CallWay>()
     private val theirs = mutableListOf<CallWay>()
     private var running: Anruf? = null
     private var turn = 0                      // which call a timer or a callback belongs to
@@ -70,31 +85,32 @@ object Telefon {
     // ---------------------------------------------------------------------------------------- what the person does
 
     /** Only with the microphone allowed. */
-    fun call(context: Context, account: Account, cid: String) = run {
+    fun call(context: Context, account: Account, cid: String, video: Boolean = false) = run {
         if (running?.let { it.phase != "vorbei" } == true) return@run
         begin(context, account)
-        show(Anruf("", cid, account.display(account.phone.partner(cid) ?: ""), true, "ruft", "Wird angerufen …"))
+        show(Anruf("", cid, account.display(account.phone.partner(cid) ?: ""), true, "ruft", "Wird angerufen …", video = video, can = true))
         val relay = account.phone.relay()
         open(relay)
         val t = turn
         line!!.offer { own -> inThis(t) {
             if (own == null) return@inThis finish("Der Anruf hat nicht geklappt", failed = true)
-            val new = try { account.phone.call(cid, own, relay = relay) } catch (e: Exception) { return@inThis finish(plainly(e)) }
-            id = new; show(running!!.copy(id = new)); sound?.ring(true); Hub.changed()
+            runCatching { farewell.submit {}.get(20, TimeUnit.SECONDS) }          // the end of the last call first, or the new one finds them busy
+            val new = try { account.phone.call(cid, own, relay = relay, picture = video) } catch (e: Exception) { return@inThis finish(plainly(e)) }
+            id = new; told = video; show(running!!.copy(id = new)); eye(video); sound?.ring(true); Hub.changed()
             after(CALL_RING.toLong()) { if (running?.phase == "ruft") finish("Keine Antwort", offer = true) }
         } }
     }
 
     /** Only with the microphone allowed. */
-    fun accept() = run {
+    fun accept(video: Boolean = false) = run {
         val a = account ?: return@run; val call = running?.takeIf { it.phase == "klingelt" } ?: return@run; val theirs = a.phone.offer(call.id) ?: return@run finish("Zu spät, der Anruf ist vorbei")
         show(call.copy(phase = "verbindet", said = "Verbindet …"))
         open(a.phone.offerRelay(call.id))
         val t = turn
         line!!.answer(theirs) { own -> inThis(t) {
             if (own == null) return@inThis finish("Der Anruf hat nicht geklappt", failed = true)
-            if (!a.phone.accept(call.id, own)) return@inThis finish(why("Zu spät, der Anruf ist vorbei"))
-            Hub.changed(); remote = true; connecting()
+            if (!a.phone.accept(call.id, own, picture = video)) return@inThis finish(why("Zu spät, der Anruf ist vorbei"))
+            Hub.changed(); remote = true; told = video; eye(video); connecting()
         } }
     }
 
@@ -110,6 +126,12 @@ object Telefon {
 
     fun away() = run { if (running?.phase == "vorbei") show(null) }
     fun mute(on: Boolean) = run { running?.let { show(it.copy(muted = on)); hear() } }
+    /** Only with the camera allowed. Always answered by a change of [now]; on only once there is a picture. */
+    fun camera(on: Boolean) = run { if (running != null) eye(on) }
+    /** The other one: front, back. */
+    fun turn() = run { running?.let { show(it.copy(front = !it.front)); if (wish || paused) eye(true) } }
+    /** The camera runs only while one looks at the call: LiChat put away or the phone locked, it stops. */
+    fun seen(on: Boolean) = run { looking = on; if (running != null && if (on) paused else wish) eye(true) }
     fun outlet(where: String) = run { sound?.tapped(where); refreshOutlets() }
 
     // ---------------------------------------------------------------------------------------- what comes in
@@ -119,21 +141,25 @@ object Telefon {
         val which = news.attachment?.optString("id").orEmpty()
         when (news.text) {
             "klingelt" -> {
-                val call = account.phone.now()?.takeIf { it.id == which && it.state == "klingelt" } ?: return@run          // begun and over may have come together
-                begin(context, account); id = which
-                show(Anruf(which, call.chat, account.display(call.with), false, "klingelt", "Sprachanruf"))
+                val call = account.phone.now()?.takeIf { it.id == which && it.state == "klingelt" } ?: return@run news.chat!!.let { cid ->          // begun and over came together
+                    account.phone.lost(cid, which)?.let { video -> main.post { AnrufDienst.missed(context, cid, account.display(news.from), video) } }; Unit }
+                begin(context, account); id = which; val theirs = account.phone.offerPicture(which)
+                show(Anruf(which, call.chat, account.display(call.with), false, "klingelt", if (theirs == true) "Videoanruf" else "Sprachanruf", video = theirs == true, can = theirs != null, theirs = theirs == true))
                 val t = turn; thread.schedule({ inThis(t) { if (running?.phase == "klingelt") { missed(); account.phone.now(); Hub.changed() } } }, (call.rest * 1000).toLong() + 200, TimeUnit.MILLISECONDS)
             }
             "kreuz" -> {          // both at once: mine is over, theirs goes on, and I wanted it anyway
                 val call = account.phone.now()?.takeIf { it.id == which } ?: return@run
-                close(); begin(context, account); id = which
-                show(Anruf(which, call.chat, account.display(call.with), false, "klingelt")); accept()
+                val wished = wish || paused; close(); begin(context, account); id = which; val theirs = account.phone.offerPicture(which)
+                show(Anruf(which, call.chat, account.display(call.with), false, "klingelt", video = theirs == true, can = theirs != null, theirs = theirs == true)); accept(wished)
             }
             else -> if (which == id && running?.phase != "vorbei") when (news.text) {
                 "an" -> { val t = turn; sound?.ring(false)
-                    show(running!!.copy(phase = "verbindet", said = "Verbindet …"))
+                    val theirs = news.attachment?.opt("bild") as? Boolean
+                    show(running!!.copy(phase = "verbindet", said = "Verbindet …", can = theirs != null, theirs = theirs == true))
+                    if (theirs == null && (wish || paused)) eye(false)
                     line?.take(news.attachment!!.getString("sdp")) { good -> inThis(t) { if (!good) finish("Der Anruf hat nicht geklappt", failed = true) else { remote = true; connecting() } } } }
                 "weg" -> { goodWays(news.attachment!!.opt("wege"))?.let { theirs += it }; swap() }
+                "bild" -> { val on = news.attachment!!.optBoolean("an"); show(running!!.copy(theirs = on)); if (!on) view.clear() }
                 "ab" -> finish("Abgelehnt", told = false, offer = true)
                 "besetzt" -> finish("Besetzt", told = false, offer = true)
                 "ende" -> if (running?.phase == "klingelt") missed() else finish("Aufgelegt", told = false)
@@ -144,23 +170,43 @@ object Telefon {
 
     // ---------------------------------------------------------------------------------------- inside
 
-    private fun begin(c: Context, a: Account) { close(); turn++; context = c.applicationContext; account = a; id = null; taken = false; remote = false; mine.clear(); theirs.clear() }
+    private fun begin(c: Context, a: Account) { close(); turn++; context = c.applicationContext; account = a; id = null; taken = false; remote = false; told = false; wish = false; paused = false; waysOut.clear(); theirs.clear() }
 
     private fun open(relay: CallRelay?) {
         val t = turn; val c = context!!
         sound = Ton(c, { wait, what -> thread.schedule({ inThis(t, what) }, wait, TimeUnit.MILLISECONDS) }, { refreshOutlets() }) { held -> inThis(t) { running?.let { show(it.copy(held = held)); hear() } } }.also { it.open() }
-        line = makeLine(c, relay, { way -> inThis(t) { mine += way; if (flush?.isDone != false) flush = thread.schedule({ inThis(t) { swap() } }, 50, TimeUnit.MILLISECONDS) } }, { state -> inThis(t) { changed(state) } })
+        line = makeLine(c, relay, { way -> inThis(t) { waysOut += way; if (flush?.isDone != false) flush = thread.schedule({ inThis(t) { swap() } }, 50, TimeUnit.MILLISECONDS) } }, { state -> inThis(t) { changed(state) } }, { on -> inThis(t) { light(on) } })
         refreshOutlets()
     }
 
     /** Taken: from here on both sides say where they are. */
-    private fun connecting() { taken = true; swap(); after(patience) { if (running?.phase == "verbindet") finish(NO_WAY, failed = true) } }
+    private fun connecting() { taken = true; tellCamera(); swap(); after(patience) { if (running?.phase == "verbindet") finish(NO_WAY, failed = true) } }
 
     private fun swap() {
         if (remote && theirs.isNotEmpty()) { line?.add(theirs.toList()); theirs.clear() }
         val call = id ?: return
-        while (taken && mine.isNotEmpty()) { val part = mine.take(20); mine.subList(0, part.size).clear(); if (account?.phone?.ways(call, part) == false && account?.phone?.now() == null) return finish(why("Der Anruf hat nicht geklappt")) }
+        while (taken && waysOut.isNotEmpty()) { val part = waysOut.take(20); waysOut.subList(0, part.size).clear(); if (account?.phone?.ways(call, part) == false && account?.phone?.now() == null) return finish(why("Der Anruf hat nicht geklappt")) }
     }
+
+    private fun eye(on: Boolean) {
+        val call = running ?: return; val want = on && call.can && line != null && call.phase in listOf("ruft", "verbindet", "spricht", "weg")
+        val may = want && looking; paused = want && !looking          // the description may take its time, and LiChat be put away meanwhile (Michelle 29.12.)
+        wish = may
+        if (may) sound?.watching()          // held in front of the face, not at the ear
+        val good = line?.camera(may, call.front) ?: true
+        if (!may || !good) light(false)
+        if (may) refreshOutlets()
+    }
+
+    /** My camera gives pictures, or none any more. */
+    private fun light(on: Boolean) {
+        val call = running ?: return; val failed = !on && wish; wish = on && wish
+        if (failed) line?.camera(false, call.front)
+        show(call.copy(camera = wish, said = if (failed) DARK else if (on && call.said == DARK) "" else call.said)); tellCamera()
+        if (failed) after(6) { running?.takeIf { it.said == DARK }?.let { show(it.copy(said = when (it.phase) { "ruft" -> "Wird angerufen …"; "verbindet" -> "Verbindet …"; else -> "" })) } }
+    }
+
+    private fun tellCamera() { val call = running ?: return; if (taken && call.can && wish == call.camera && call.camera != told && account?.phone?.camera(call.id, call.camera) == true) told = call.camera }
 
     private fun why(otherwise: String): String { val a = account; val cid = running?.cid
         return if (a != null && cid != null && a.chats.has(cid) && (a.chat(cid).has("ungefragt") || a.lists.question(cid) != null)) "Im Gespräch ist ein neues Gerät, das noch nicht bestätigt ist" else otherwise }
@@ -168,7 +214,8 @@ object Telefon {
     private fun changed(state: Leitung.State) {
         val call = running ?: return
         when (state) {
-            Leitung.State.Connected -> { account?.phone?.connected(call.id); show(call.copy(phase = "spricht", said = "", since = if (call.since > 0) call.since else android.os.SystemClock.elapsedRealtime())); hear() }
+            Leitung.State.Connected -> { account?.phone?.connected(call.id); val first = call.since == 0L && call.video && call.out && !call.can; show(call.copy(phase = "spricht", said = if (first) SOUND_ONLY else "", since = if (call.since > 0) call.since else android.os.SystemClock.elapsedRealtime())); hear()
+                if (first) after(8) { running?.takeIf { it.said == SOUND_ONLY }?.let { show(it.copy(said = "")) } } }
             Leitung.State.Lost -> if (call.phase == "spricht") { show(call.copy(phase = "weg", said = "Verbindung unterbrochen …")); after(LOST_S) { if (running?.phase == "weg") finish("Verbindung verloren", failed = true) } }
             // we did hear each other: the network may come back, and with it new addresses
             Leitung.State.Failed -> if (call.since > 0) changed(Leitung.State.Lost) else finish(NO_WAY, failed = true)
@@ -178,19 +225,21 @@ object Telefon {
     private fun hear() { running?.let { line?.sound(!it.muted && !it.held, !it.held) } }
     private fun refreshOutlets() { val s = sound ?: return; running?.takeIf { it.phase != "vorbei" }?.let { val new = it.copy(outlet = s.now, outlets = s.there(), coming = s.coming); if (new != it) show(new) } }
 
-    private fun missed() { val call = running ?: return; close(); show(null); context?.let { AnrufDienst.missed(it, call.cid, call.name) } }
+    private fun missed() { val call = running ?: return; close(); show(null); context?.let { AnrufDienst.missed(it, call.cid, call.name, call.video) } }
     private fun close() { line?.close(); line = null; sound?.close(); sound = null; flush?.cancel(false) }
 
     /** [told]: the other side still has to learn it. The screen says why, and goes away by itself. */
     private fun finish(why: String, failed: Boolean = false, told: Boolean = true, offer: Boolean = false) {
         close()
         val which = id; id = null
-        running?.let { show(it.copy(phase = "vorbei", said = why, offer = offer)) }          // at once: telling the other side may take a while
-        which?.let { if (told) account?.phone?.end(it, failed) }
+        running?.let { show(it.copy(phase = "vorbei", said = why, offer = offer, camera = false, theirs = false)) }
+        which?.let { if (told) account?.phone?.end(it, failed) { word -> farewell.execute { runCatching(word) } } }
         Hub.changed()
         after(if (offer || failed) 12 else 2) { if (running?.phase == "vorbei") show(null) }
     }
 
+    const val DARK = "Die Kamera geht nicht, oder eine andere App benutzt sie gerade"
+    const val SOUND_ONLY = "Nur Ton: Die andere Person hat noch ein älteres LiChat"
     const val NO_WAY = "Eure beiden Netze lassen keine direkte Verbindung zu."
 }
 
@@ -220,6 +269,8 @@ internal class Ausgabe {
     }
     private fun best(there: List<String>) = listOf("kabel", "bluetooth", "ohr", "laut").firstOrNull { it in there && !(it == "bluetooth" && lame) } ?: there.first()
 
+    /** The camera is on: from the ear to the loudspeaker, unless a finger chose. null: it stays. */
+    fun watching(there: List<String>, at: Long): String? = if (!tapped && wanted == "ohr" && "laut" in there) set("laut", at) else null
     fun begin(there: List<String>, at: Long) = set(best(there), at)
     fun tap(where: String, at: Long): String { tapped = true; if (where == "bluetooth") { lame = false; lost = 0 }; return set(where, at) }
 
@@ -280,6 +331,7 @@ private class Ton(private val context: Context, private val later: (Long, () -> 
         audio.registerAudioDeviceCallback(devices, android.os.Handler(android.os.Looper.getMainLooper()))
     }
 
+    fun watching() { choice.watching(there(), at())?.let { use(it); settle() } }
     fun tapped(where: String) { if (where in there()) { use(choice.tap(where, at())); settle() } }
 
     /** After every change: the screen goes dark only where it really is at the ear, and a headset has a few seconds to answer. */

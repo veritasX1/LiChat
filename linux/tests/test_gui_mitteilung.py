@@ -128,6 +128,30 @@ def main():
     win.answer_from_note("ff" * 16)
     assert win.current == cid
 
+    # 8db81f59: read on the phone before this computer heard of it – both come in with one fetch: neither banner nor tone; what comes after is told
+    new = Account.link_open(url)
+    scanned = threading.Thread(target=lambda: max_.confirm_link(max_.request_link(new.uri, poll=0.05), poll=0.05))
+    scanned.start()
+    new.agree(poll=0.05, wait=20)
+    phone = Account.link_finish(Path(SCRATCH) / "telefon", new, "Telefon", poll=0.05, wait=20)
+    scanned.join(10)
+    phone.fetch(), erika.fetch()
+    until(lambda: phone.fetch() or cid in phone.chats)
+    max_.mark_read(cid)
+    settle(0.5)
+    held, tell, rung = [], win.tell, []
+    win.tell, win.ring_for = held.extend, rung.append
+    for text in ("eins", "zwei"):
+        erika.send(cid, text)
+    until(lambda: phone.fetch() or phone.chats[cid]["messages"][-1].get("text") == "zwei")
+    phone.mark_read(cid)
+    erika.send(cid, "drei")
+    until(lambda: [n.get("text") for n in held if n.get("from") == "erika"] == ["eins", "zwei", "drei"] and max_.unread(cid) == 1)
+    win.tell = tell
+    sent.clear()
+    win.tell(held)
+    assert len(sent) == 1 and [n["text"] for n in rung] == ["drei"], (len(sent), rung)
+
     # the actions are there, by the names the buttons use
     program = app_module.App()
     assert all(program.lookup_action(name) for name in ("oeffnen", "antworten", "gelesen"))

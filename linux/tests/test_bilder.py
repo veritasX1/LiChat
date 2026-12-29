@@ -179,12 +179,13 @@ class Marks(unittest.TestCase):
         self.assertTrue(near(inside, (0, 128, 0)) and near(above, (255, 255, 255)))
         self.assertEqual((d.movable(245, 100), d.movable(200, 140)), (0, None))
         d.begin_move()
-        d.reshape(0, 100, math.pi / 2)
+        before = d.marks[0]
+        d.reshape(0, before, 1, math.pi / 2)
         beside, below = self.pixel(d, (240, 100), (200, 140))
         self.assertTrue(near(beside, (255, 255, 255)) and near(below, (0, 128, 0)), (beside, below))
         self.assertEqual((d.movable(245, 100), d.movable(200, 140)), (None, 0))
-        d.reshape(0, 1e9, 0), self.assertEqual(d.marks[0].size, 800)
-        d.reshape(0, 0, 0), self.assertGreater(d.marks[0].size, 4)
+        d.reshape(0, before, 1e9, 0), self.assertEqual(d.marks[0].size, 800)
+        d.reshape(0, before, 0, 0), self.assertGreater(d.marks[0].size, 4)
         d.undo()
         self.assertEqual((d.marks[0].size, d.marks[0].angle), (100, 0))
         d.remove(0)
@@ -213,6 +214,110 @@ class Marks(unittest.TestCase):
         self.assertEqual(flat.wide, 12)
         d.add(bilder.Text("Schön", (300, 50), (0, 0, 0), 30, 0.5, "Serif Bold"))
         self.assertEqual(d.movable(300, 50), 1)
+
+    def every(self):
+        return [bilder.Stroke([(60, 60), (100, 90), (160, 70)], (255, 0, 0), 6), bilder.Stroke([(60, 60), (160, 60)], (255, 0, 0), 12, marker=True),
+                *(bilder.Shape(kind, (60, 50), (180, 110), (0, 0, 255), 6) for kind in ("rechteck", "kreis", "sprechblase", "pfeil", "linie")),
+                bilder.Text("Schön", (120, 80), (0, 0, 0), 30), bilder.Emoji("🙂", (120, 80), 40), bilder.Sticker(Image.new("RGBA", (40, 20), (0, 128, 0, 255)), (120, 80), 60),
+                bilder.Lens((120, 80), 60), bilder.signature([[(10, 10), (110, 60)], [(110, 10), (10, 60)]], (120, 80), (0, 0, 255), 40)]
+
+    def test_everything_can_be_changed_again(self):
+        """dfac119b: whatever it is – taken hold of, moved, made larger, turned, sent behind, removed; one step back for each."""
+        for mark in self.every():
+            with self.subTest(getattr(mark, "kind", type(mark).__name__)):
+                d = self.drawing()
+                d.add(mark)
+                on = mark.points[0] if isinstance(mark, bilder.Stroke) else mark.a if bilder.two_ends(mark) else bilder.middle(mark)
+                self.assertEqual((d.movable(*on), d.movable(390, 190)), (0, None))
+                centre, size = bilder.middle(mark), bilder.half(mark)
+                d.begin_move()
+                now = d.move(0, 30, 20)
+                self.assertEqual(tuple(round(v, 6) for v in bilder.middle(now)), (centre[0] + 30, centre[1] + 20))
+                d.begin_move()
+                larger = d.reshape(0, now, 1.5, 0)
+                for a, b in zip(bilder.half(larger), size):
+                    self.assertAlmostEqual(a, b * 1.5, delta=3 if isinstance(mark, (bilder.Shape, bilder.Text, bilder.Emoji)) else 0.01)
+                self.assertEqual([round(v, 6) for v in bilder.middle(larger)], [round(v, 6) for v in bilder.middle(now)], "die Mitte bleibt")
+                d.begin_move()
+                turned = d.reshape(0, larger, 1, math.pi / 2)
+                if bilder.two_ends(mark):
+                    self.assertAlmostEqual(turned.b[1] - turned.a[1], larger.b[0] - larger.a[0])
+                else:
+                    self.assertAlmostEqual(turned.angle, math.pi / 2)
+                d.add(bilder.Emoji("🙂", (350, 150), 20))
+                self.assertEqual(d.layer(0, True), 1)
+                self.assertIs(d.marks[1], turned)
+                self.assertEqual(d.layer(1, False), 0)
+                d.remove(0)
+                self.assertEqual(len(d.marks), 1)
+                for _ in range(7):
+                    self.assertTrue(d.undo())
+                self.assertEqual(d.marks, [mark])
+
+    def test_turning_and_cropping_the_photo_keeps_the_marks(self):
+        """dfac119b: they are not burnt in any more – and it looks as if they were."""
+        from PIL import ImageChops
+        for mark in self.every():
+            if isinstance(mark, bilder.Lens):
+                continue
+            with self.subTest(getattr(mark, "kind", type(mark).__name__)):
+                d = self.drawing()
+                d.add(mark)
+                d.reshape(0, mark, 1, 0.4)
+                want = d.flat().transpose(Image.ROTATE_270).crop((20, 40, 190, 300))
+                d.turn()
+                d.begin_crop()
+                d.crop = (20, 40, 190, 300)
+                d.apply_crop()
+                self.assertEqual((len(d.marks), d.picture.size), (1, (170, 260)))
+                off = ImageChops.difference(want, d.flat()).convert("L").histogram()
+                self.assertLess(sum(off[90:]), 60, "bis auf die Glättung an den Kanten dasselbe Bild")
+
+    def test_shared_cases(self):
+        """shared/markieren/faelle.json, the same numbers as on Android; written anew with tools/markieren-faelle.py."""
+        import importlib.util
+        import json
+        root = Path(__file__).resolve().parents[2]
+        spec = importlib.util.spec_from_file_location("markieren_faelle", root / "tools/markieren-faelle.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        cases = json.loads((root / "shared/markieren/faelle.json").read_text(encoding="utf-8"))
+        self.assertGreater(len(cases["griffe"]), 20)
+        self.assertEqual(json.loads(json.dumps(tool.made())), cases)
+        for case in cases["einruecken"]:
+            self.assertEqual(list(bilder.onto_photo(case["bei"], case["halb"], cases["foto"])), case["danach"], case)
+
+    def test_new_lies_on_the_photo(self):
+        d = self.drawing()
+        d.add(bilder.Text("Hallo", (390, -5), (255, 0, 0), 20))
+        (x, y), (wide, high) = d.marks[0].at, bilder.half(d.marks[0])
+        self.assertAlmostEqual(x + wide, 400)
+        self.assertAlmostEqual(y - high, 0)
+        d.add(bilder.Lens((-30, 100), 60))
+        self.assertEqual(d.marks[1].at, (30, 100))
+        d.add(bilder.Stroke([(-5, 10), (20, 10)], (255, 0, 0), 4))
+        self.assertEqual(d.marks[2].points[0], (-5, 10), "ein Strich bleibt, wo er gezogen wurde")
+        d.undo(), d.undo(), d.undo()
+        self.assertEqual(d.marks, [], "ein Schritt für jedes")
+
+    def test_what_a_click_means(self):
+        d = self.drawing()
+        d.add(bilder.Shape("rechteck", (100, 40), (300, 160), (0, 0, 255), 4))
+        d.add(bilder.Stroke([(120, 100), (160, 100)], (255, 0, 0), 4))
+        quick = (bilder.Shape,) + bilder.PLACED
+        self.assertEqual((d.movable(200, 60), d.movable(140, 100), d.movable(20, 20)), (0, 1, None), "auch die leere Mitte einer Form, aber der Strich darin zuerst")
+        self.assertEqual((d.movable(200, 60, quick, False), d.movable(140, 100, quick, False), d.movable(100, 60, quick, False)), (None, None, 0))
+        self.assertIsNone(d.movable(200, 60, bilder.PLACED), "ein Text kommt in den Rahmen")
+
+    def test_pulled_wider(self):
+        d = self.drawing()
+        d.add(bilder.Shape("rechteck", (100, 50), (200, 100), (0, 0, 255), 4, math.pi / 2))          # stands upright: 125…175 × 25…125
+        d.begin_move()
+        wide = d.pull(0, d.marks[0], "rechts", None, (150, 185))
+        corners = sorted(tuple(round(v) for v in bilder.around(p, bilder.middle(wide), wide.angle)) for p in (wide.a, wide.b))
+        self.assertEqual(corners, [(125, 185), (175, 25)], "nur die gezogene Seite bewegt sich")
+        flat = d.pull(0, wide, "unten", None, (1000, 100))
+        self.assertGreater(bilder.half(flat)[1], 2, "nie weniger als nichts")
 
     def test_undo_and_redo(self):
         d = self.drawing()

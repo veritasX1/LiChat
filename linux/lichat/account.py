@@ -620,6 +620,7 @@ class ProfileLock:
         return False
 
 
+from .ausschnitt import Crop  # noqa: E402
 from .geraeteliste import LEFT_OUT, DeviceLists  # noqa: E402 – needs what stands above
 from .adressen import ELSEWHERE, Addresses, OlderLiChat  # noqa: E402
 from .fern import NOT_READY, OLD_CODE, Elsewhere, far  # noqa: E402
@@ -726,6 +727,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                     if isinstance(m.get("anhang"), dict):
                         tidy_attachment(m["anhang"])
                 changed = self._once_each(chat) or changed
+            if not self.profiles.get("lesemarken"):       # 84732f1b: from here on no marker means „nothing read yet“ – not for what was there before
+                for chat in self.chats.values():
+                    self._read_so_far(chat, chat["messages"])
+                self.profiles["lesemarken"] = changed = True
             if changed:
                 self.save()
 
@@ -1150,7 +1155,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                     "sicherung", "rueckkehr", "rueckkehrer", "wiederhergestellt", "gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt",
                     "verfrueht", "koppler", "koppler_an", "listen", "listen_streit", "liste", "liste_fremd", "fraglich", "listen_fragen", "geraete_weg",
                     "adressen", "adresse_vorrat", "vorrat_kann", "ganz_kann", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu",
-                    "anfrage_warten", "ohne_schluessel", "fern_personen", "stand_gefragt", "stand_schuldig", "anhang_grenze", *STATUS_HERE,
+                    "anfrage_warten", "lesemarken", "ohne_schluessel", "fern_personen", "stand_gefragt", "stand_schuldig", "anhang_grenze", *STATUS_HERE,
                     *FEDI_HERE)}}
 
     def send_history(self, device):
@@ -1212,6 +1217,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             for key in ("title", "bild"):
                 if old.get(key) and not chat.get(key):
                     chat[key] = old[key]
+            self._read_so_far(chat, theirs)          # until my other device says how far I read
             if old.get("stumm"):
                 chat["stumm"] = True
             for m in chat["messages"]:
@@ -1782,10 +1788,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self._group_message(cid, {"t": "titel", "titel": title},
                             f"Du hast die Gruppe „{title}“ genannt." if title else "Du hast den Gruppennamen entfernt.")
 
-    def set_group_picture(self, cid, path):
+    def set_group_picture(self, cid, path, crop=Crop()):
         """The group's picture (512 px, without EXIF) – end-to-end like everything else; None removes it."""
         self._must(cid, "benennen")
-        picture = b64(self.prepare_picture(path)) if path else ""
+        picture = b64(self.prepare_picture(path, crop)) if path else ""
         self.chats[cid]["bild"] = picture or None
         self._group_message(cid, {"t": "gruppenbild", "bild": picture},
                             "Du hast das Gruppenbild geändert." if picture else "Du hast das Gruppenbild entfernt.")
@@ -1839,20 +1845,19 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     # ------------------------------------------------------------------------------------------ profile pictures
 
     @staticmethod
-    def prepare_picture(path):
-        """Square from the middle, 512 px, JPEG – and nothing else from the file: no EXIF (place, camera, time)."""
+    def prepare_picture(path, crop=Crop()):
+        """The chosen square (from the middle, unless chosen), 512 px, JPEG – and nothing else from the file: no EXIF (place, camera, time)."""
         from PIL import Image
         image = Account._read_picture(path.read() if hasattr(path, "read") else Path(path).read_bytes())
-        side = min(image.size)
-        left, top = (image.width - side) // 2, (image.height - side) // 2
+        left, top, side = crop.square(*image.size)
         image = image.crop((left, top, left + side, top + side)).resize((PICTURE_PX, PICTURE_PX), Image.LANCZOS)
         out = io.BytesIO()
         image.save(out, "JPEG", quality=82, optimize=True)
         return out.getvalue()
 
-    def set_picture(self, path):
+    def set_picture(self, path, crop=Crop()):
         """My picture (None: remove it), sent end-to-end into every conversation."""
-        picture = b64(self.prepare_picture(path)) if path else ""
+        picture = b64(self.prepare_picture(path, crop)) if path else ""
         sends = []
         with self.lock:
             self.profiles["me"] = picture or None
@@ -2197,12 +2202,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def has_contact_picture(self, username):
         return bool(self.profiles.get("kontaktbilder", {}).get(username))
 
-    def set_contact_picture(self, username, path_or_bytes):
+    def set_contact_picture(self, username, path_or_bytes, crop=Crop()):
         """A picture of someone only for me, like Apple Contacts (Olaf 8534fe11): it follows on my devices (their own group),
         the person learns nothing. None: their shared picture again („Zurücksetzen“)."""
         if isinstance(path_or_bytes, (bytes, bytearray)):
             path_or_bytes = io.BytesIO(bytes(path_or_bytes))
-        value = b64(self.prepare_picture(path_or_bytes)) if path_or_bytes is not None else None
+        value = b64(self.prepare_picture(path_or_bytes, crop)) if path_or_bytes is not None else None
         with self.lock:
             pictures = self.profiles.setdefault("kontaktbilder", {})
             if value:
@@ -3132,23 +3137,38 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     @staticmethod
     def _read_index(chat):
-        """Where the read marker stands in chat["messages"] (deleted ones too): its index, -1 = nothing read yet, None = no
-        marker at all. 84732f1b: the marker can name a message this device does not have – read on the phone up to one
+        """Where the read marker stands in chat["messages"] (deleted ones too): its index, -1 = nothing read yet, None = nobody
+        reads there (my devices among themselves, calls to all). 84732f1b: the marker can name a message this device does not have – read on the phone up to one
         that could not be decrypted here or of a kind this LiChat does not know. Then everything here until that moment
-        counts as read: the last message this device had then is kept as „gelesen_hier“ (only on this device)."""
-        marker = chat.get("gelesen_mid")
-        if marker is None:
+        counts as read: the last message this device had then is kept as „gelesen_hier“ (only on this device). Without a
+        marker that one alone counts, for what was here already when it came in (_read_so_far)."""
+        if chat.get("intern") or chat.get("removed") == "rundruf":
             return None
+        marker = chat.get("gelesen_mid")
+        if marker is None and not chat.get("gelesen_hier"):
+            return -1
         messages = chat["messages"]
         for anchor in (marker, chat.get("gelesen_hier")):
             if anchor:
                 index = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].get("mid") == anchor), None)
                 if index is not None:
                     return index
-        if "gelesen_hier" not in chat:
+        if marker is not None and "gelesen_hier" not in chat:
             chat["gelesen_hier"] = next((m.get("mid") for m in reversed(messages) if m.get("mid")), "")
             return len(messages) - 1
         return -1
+
+    @staticmethod
+    def _read_so_far(chat, messages):
+        """These were here already or came with a history: read, as long as no marker says anything else. Only on this device."""
+        if chat.get("gelesen_mid") is None and "gelesen_hier" not in chat:
+            chat["gelesen_hier"] = next((m["mid"] for m in reversed(messages) if m.get("mid")), "")
+
+    def _older_marker(self, chat, mid):
+        """From another device of mine, late: it had read less than is read here already. „Als ungelesen markieren“ is a key of its own."""
+        there = next((i for i, m in enumerate(chat["messages"]) if mid and m.get("mid") == mid), None)
+        here = self._read_index(chat)
+        return there is not None and here is not None and there < here
 
     def mark_unread(self, cid):
         """„Als ungelesen markieren“ – the blue dot comes back (on all my devices)."""
@@ -4177,6 +4197,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             if data.get("t") in FEDI_OWN:
                 return self._own_fedi(data)
             if data.get("t") == "gespraech" and data.get("chat") in self.chats and data.get("key") in self.SYNCED_CHAT_KEYS:
+                if data["key"] == "gelesen_mid" and self._older_marker(self.chats[data["chat"]], data.get("value")):
+                    return []
                 if data.get("value") is None:
                     self.chats[data["chat"]].pop(data["key"], None)
                 else:

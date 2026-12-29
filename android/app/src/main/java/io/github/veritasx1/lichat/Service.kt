@@ -426,7 +426,7 @@ class LiChatService : Service() {
             }
             if (item.kind == News.Kind.CameBack) Sicherungen.otherCameBack(this)
             if (item.kind == News.Kind.Call && item.chat != null) {          // 1ce3a760
-                if (item.text == "verpasst") { if (!item.silent) AnrufDienst.missed(this, item.chat, account.display(item.from)) } else Telefon.heard(this, account, item)
+                if (item.text == "verpasst") { if (!item.silent) AnrufDienst.missed(this, item.chat, account.display(item.from), item.attachment?.optBoolean("bild") == true) } else Telefon.heard(this, account, item)
             }
             if (item.kind != News.Kind.Text || item.from == account.username) continue
             if (Hub.visible && Hub.openChat == item.chat) continue

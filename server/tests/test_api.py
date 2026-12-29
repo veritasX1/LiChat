@@ -570,6 +570,7 @@ class ApiTest(unittest.TestCase):
         script = page[page.index("<script>") + 8:page.index("</script>")]
         allowed = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
         self.assertTrue(result["headers"]["Content-Security-Policy"].endswith(f"; script-src 'sha256-{allowed}'"), "only this one, and nothing is loaded or sent")
+        self.assertIn("Du brauchst dafür LiChat und ein Konto.", page)          # 3f42b407
         self.assertEqual((page.count("<script"), "fetch" in script, "{" + "{" in page), (1, False, False))
 
     def test_joins(self):

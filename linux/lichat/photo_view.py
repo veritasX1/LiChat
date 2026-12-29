@@ -543,6 +543,8 @@ class PhotoViewer(Adw.Window):
                    Gdk.KEY_plus: lambda: self.picture.zoom_to(self.picture.zoom * 1.4, *middle), Gdk.KEY_KP_Add: lambda: self.picture.zoom_to(self.picture.zoom * 1.4, *middle),
                    Gdk.KEY_minus: lambda: self.picture.zoom_to(self.picture.zoom / 1.4, *middle), Gdk.KEY_KP_Subtract: lambda: self.picture.zoom_to(self.picture.zoom / 1.4, *middle)} \
             if ctrl else {Gdk.KEY_Left: lambda: self.page(-1), Gdk.KEY_Right: lambda: self.page(1), Gdk.KEY_Escape: self.close}
+        if key == Gdk.KEY_space and not ctrl and not isinstance(self.get_focus(), Gtk.Button):
+            actions[key] = self.close                # it opened it in the bubble, like on the Mac; on a button it presses that
         if key not in actions:
             return False
         actions[key]()
@@ -699,15 +701,20 @@ class PhotoViewer(Adw.Window):
 # ------------------------------------------------------------------------------------------ marking up
 
 class MarkupWindow(Adw.Window):
-    """„Markieren“ before a photo leaves, like Apple's Markup: what draws stands below, what is put on the photo under „+“."""
+    """„Markieren“ before a photo leaves, like Apple's Markup: what draws stands below, what is put on the photo under „+“. Everything on the photo
+    can be taken hold of again and changed (dfac119b), also after the photo was turned or cropped."""
 
-    TOOLS = (("stift", "Stift"), ("marker", "Marker"), ("bleistift", "Bleistift"), ("radierer", "Radierer"), ("linie", "Lineal"))
+    TOOLS = (("auswahl", "Auswählen"), ("stift", "Stift"), ("marker", "Marker"), ("bleistift", "Bleistift"), ("radierer", "Radierer"), ("linie", "Lineal"))
     ADDED = (("text", "Text"), ("unterschrift", "Unterschrift"), ("lupe", "Lupe"), ("rechteck", "Rechteck"), ("kreis", "Kreis"), ("sprechblase", "Sprechblase"), ("pfeil", "Pfeil"),
              ("emoji", "Emoji"), ("sticker", "Sticker"))
     SIGNS = {"rechteck": "▢", "kreis": "◯", "pfeil": "↗", "emoji": "😀"}
     PENS = {"stift": 1.6, "marker": 6, "bleistift": 0.7}
     PLACING = ("text", "emoji", "sticker", "unterschrift", "lupe")          # with these, a click takes hold of what lies there
+    SHAPES = ("rechteck", "kreis", "pfeil", "linie", "sprechblase")
     COLOURLESS = ("emoji", "sticker", "lupe", "radierer")
+    QUICK = (bilder.Shape,) + bilder.PLACED          # chosen by a click with any pen; not the strokes, or no „i“ would get its dot
+    ARROWS = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0), Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}
+    GRIP = 18               # so near a handle is on it
 
     def __init__(self, parent, drawing, done, make):
         """[make]: the finished JPEG → what [done] gets, worked out beside the window."""
@@ -718,7 +725,8 @@ class MarkupWindow(Adw.Window):
         self.surface, self.surface_for = None, None         # the photo in the size it is shown – smooth under the pointer
         self.now, self.moving, self.corner = None, None, None
         self.thick, self.font = 1.0, bilder.FONTS[0][1]
-        self.chosen, self.turning, self.rubbed = None, None, None        # the mark with the frame around it
+        self.chosen, self.held, self.rubbed = None, None, None        # the mark with the frame around it; the handle in the hand; the rubber
+        self.showing = self.quick = False        # the buttons are only brought in line; a click that may turn out to choose something
         header = Adw.HeaderBar(show_start_title_buttons=False, show_end_title_buttons=False, css_classes=["lichat-viewer-bar"])
         cancel = Gtk.Button(label="Abbrechen")
         cancel.connect("clicked", lambda *_: self.close())
@@ -734,7 +742,7 @@ class MarkupWindow(Adw.Window):
         self.ready = Gtk.Button(label="Fertig", css_classes=["lichat-blue"])
         self.ready.connect("clicked", lambda *_: self.finish())
         header.pack_end(self.ready)
-        self.canvas = Gtk.DrawingArea(hexpand=True, vexpand=True, margin_start=12, margin_end=12, margin_top=12, margin_bottom=6)
+        self.canvas = Gtk.DrawingArea(hexpand=True, vexpand=True, margin_start=12, margin_end=12, margin_top=12, margin_bottom=6, focusable=True)
         self.canvas.set_draw_func(self.draw)
         self.canvas.set_cursor_from_name("crosshair")
         self.canvas.update_property([Gtk.AccessibleProperty.LABEL], ["Foto zum Markieren"])
@@ -743,6 +751,9 @@ class MarkupWindow(Adw.Window):
         drag.connect("drag-update", lambda g, x, y: self.go_on(g.get_start_point()[1] + x, g.get_start_point()[2] + y))
         drag.connect("drag-end", lambda g, x, y: self.end(g.get_start_point()[1] + x, g.get_start_point()[2] + y))
         self.canvas.add_controller(drag)
+        twice = Gtk.GestureClick()
+        twice.connect("pressed", lambda _g, times, x, y: times == 2 and self.open_text(x, y))
+        self.canvas.add_controller(twice)
         self.colours = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
         self.colour_buttons = []
         for colour, name in zip(bilder.COLOURS, bilder.COLOUR_NAMES):
@@ -759,12 +770,24 @@ class MarkupWindow(Adw.Window):
         self.any_colour.update_property([Gtk.AccessibleProperty.LABEL], ["Andere Farbe"])
         self.any_colour.connect("notify::rgba", lambda b, _p: self.other_colour(b.get_rgba()))
         self.colours.append(self.any_colour)
-        self.widths = self.few(bilder.WIDTHS, "Mittel", lambda value: setattr(self, "thick", value))
+        self.widths = self.few(bilder.WIDTHS, "Mittel", self.other_width)
         self.fonts = self.few(bilder.FONTS, "Schlicht", self.other_font)
         for box in (self.widths, self.fonts):
             box.set_margin_start(12)
             self.colours.append(box)
         self.fonts.set_visible(False)
+        # what can be done with the chosen one; the line keeps its place, so that the photo does not move under the pointer
+        self.actions, self.action = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER), {}
+        for key, label, what in (("aendern", "Ändern", lambda: self.ask_text(None, self.chosen_mark())), ("kleiner", "Kleiner", lambda: self.grow(1 / 1.2)),
+                                 ("groesser", "Größer", lambda: self.grow(1.2)), ("vorne", "Nach vorne", lambda: self.layer(True)), ("hinten", "Nach hinten", lambda: self.layer(False)),
+                                 ("loeschen", "Löschen", self.remove)):
+            button = self.action[key] = Gtk.Button(label=label, css_classes=["lichat-markup-tool"])
+            button.connect("clicked", lambda _b, w=what: self.chosen_mark() is not None and w())
+            self.actions.append(button)
+        self.hint = Gtk.Label(css_classes=["lichat-markup-hint"])
+        self.about = Gtk.Stack(vhomogeneous=True)
+        self.about.add_named(self.hint, "hinweis")
+        self.about.add_named(self.actions, "element")
         tools = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
         self.tool_buttons = {}
         added = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -779,10 +802,12 @@ class MarkupWindow(Adw.Window):
                 button.get_child().set_xalign(0)
                 button.connect("clicked", lambda *_: self.plus.popdown())
             if self.tool_buttons:
-                button.set_group(self.tool_buttons["stift"])
+                button.set_group(self.tool_buttons["auswahl"])
             button.connect("toggled", lambda b, k=key: b.get_active() and self.choose(k))
             self.tool_buttons[key] = button
             (added if below else tools).append(button)
+            if key == "auswahl":
+                button.set_tooltip_text("Element auf dem Foto auswählen und ändern")
             if key == "linie":
                 tools.append(self.plus)
         turn = Gtk.Button(label="Drehen", css_classes=["lichat-markup-tool"])
@@ -803,6 +828,7 @@ class MarkupWindow(Adw.Window):
         self.choices.add_named(self.colours, "farben")
         self.choices.add_named(self.shapes, "formate")
         self.choices.add_named(Gtk.Box(), "nichts")
+        bottom.append(self.about)
         bottom.append(self.choices)
         bottom.append(tools)
         view = Adw.ToolbarView(content=self.canvas)
@@ -813,6 +839,7 @@ class MarkupWindow(Adw.Window):
         keys.connect("key-pressed", self.on_key)
         self.add_controller(keys)
         self.connect("close-request", self.on_close)
+        self.changed()
 
     def on_close(self, *_):
         if getattr(self.parent, "markup", None) is self:
@@ -829,32 +856,49 @@ class MarkupWindow(Adw.Window):
                 first = button
             else:
                 button.set_group(first)
+            button.value = value
             button.connect("toggled", lambda b, v=value: b.get_active() and take(v))
             box.append(button)
         return box
 
     def other_colour(self, rgba):
+        if self.showing:
+            return
         for button in self.colour_buttons:
             button.set_active(False)
         self.take_colour(tuple(round(255 * v) for v in (rgba.red, rgba.green, rgba.blue)))
 
     def take_colour(self, colour):
-        self.colour = colour
-        self.alter(colour=colour)
+        if not self.showing:
+            self.colour = colour
+            self.alter(colour=colour)
 
     def alter(self, **what):
         """The one with the frame gets it, too."""
         mark = self.chosen_mark()
         if mark is not None and all(hasattr(mark, name) for name in what):
-            self.drawing.begin_move()
-            index = self.index_of(mark)
-            self.chosen = replace(mark, **what)
-            self.drawing.marks = [*self.drawing.marks[:index], self.chosen, *self.drawing.marks[index + 1:]]
-            self.changed()
+            changed = replace(mark, **what)
+            if changed != mark:
+                self.drawing.begin_move()
+                self.chosen = self.drawing.put(self.index_of(mark), changed)
+                self.changed()
 
     def other_font(self, font):
-        self.font = font
-        self.alter(font=font)
+        if not self.showing:
+            self.font = font
+            self.alter(font=font)
+
+    def pen_of(self, mark):
+        """How thick „Mittel“ is for this one."""
+        return self.PENS["marker" if mark.marker else "bleistift" if mark.pencil else "stift"] if isinstance(mark, bilder.Stroke) else 1
+
+    def other_width(self, thick):
+        if self.showing:
+            return
+        self.thick = thick
+        mark = self.chosen_mark()
+        if isinstance(mark, (bilder.Stroke, bilder.Shape)):
+            self.alter(width=self.drawing.unit * self.pen_of(mark) * thick)
 
     # --- the picture on the screen
 
@@ -896,24 +940,27 @@ class MarkupWindow(Adw.Window):
         cr.restore()
         bilder.paint_marks(cr, self.drawing.marks + ([self.now] if self.now else []), picture)
         if self.chosen_mark() is not None:
-            cr.reset_clip()                          # the handle may lie beside the photo
+            cr.reset_clip()                          # a handle may lie beside the photo
             mark = self.chosen_mark()
-            wide, high = bilder.half(mark)
-            cr.save()
-            cr.translate(*mark.at)
-            cr.rotate(mark.angle)
-            for colour, line in (((0, 0, 0, 0.5), 3), ((1, 1, 1, 1), 1.5)):
-                cr.set_source_rgba(*colour)
-                cr.set_line_width(line / scale)
-                cr.rectangle(-wide, -high, 2 * wide, 2 * high)
+            if not bilder.two_ends(mark):
+                wide, high = bilder.half(mark)
+                cr.save()
+                cr.translate(*bilder.middle(mark))
+                cr.rotate(mark.angle)
+                for colour, line in (((0, 0, 0, 0.5), 3), ((1, 1, 1, 1), 1.5)):
+                    cr.set_source_rgba(*colour)
+                    cr.set_line_width(line / scale)
+                    cr.rectangle(-wide, -high, 2 * wide, 2 * high)
+                    cr.stroke()
+                cr.restore()
+            for name, (x, y) in self.handles().items():
+                cr.new_path()
+                cr.arc((x - left) / scale, (y - top) / scale, (8 if name in ("ecke", "a", "b") else 6) / scale, 0, 6.2832)
+                cr.set_source_rgb(0, 0.48, 1)
+                cr.fill_preserve()
+                cr.set_source_rgb(1, 1, 1)
+                cr.set_line_width(2 / scale)
                 cr.stroke()
-            cr.arc(wide, high, 8 / scale, 0, 6.2832)
-            cr.set_source_rgb(0, 0.48, 1)
-            cr.fill_preserve()
-            cr.set_source_rgb(1, 1, 1)
-            cr.set_line_width(2 / scale)
-            cr.stroke()
-            cr.restore()
         if self.drawing.crop:
             a, b, c, d = self.drawing.crop
             cr.set_source_rgba(0, 0, 0, 0.6)
@@ -937,7 +984,39 @@ class MarkupWindow(Adw.Window):
     def changed(self):
         self.back.set_sensitive(bool(self.drawing.before) or self.drawing.crop is not None)
         self.again.set_sensitive(bool(self.drawing.after))
+        self.show_chosen()
         self.canvas.queue_draw()
+
+    def show_chosen(self):
+        """The buttons say what the chosen one is like; without one they are the tool's."""
+        mark, marks = self.chosen_mark(), self.drawing.marks
+        self.about.set_visible_child_name("element" if mark is not None else "hinweis")
+        self.hint.set_label("" if not marks or self.tool == "zuschneiden" else ("Fahr über ein Element, um es wegzunehmen" if self.tool == "radierer" else "Klick auf ein Element, um es zu ändern" if self.tool == "auswahl" else
+                                                                                 "Mit „Auswählen“ änderst du, was schon auf dem Foto ist"))
+        if mark is not None:
+            self.action["aendern"].set_visible(isinstance(mark, bilder.Text))
+            self.action["vorne"].set_sensitive(marks[-1] is not mark)
+            self.action["hinten"].set_sensitive(marks[0] is not mark)
+        lines = isinstance(mark, (bilder.Stroke, bilder.Shape)) if mark is not None else self.tool in (*self.PENS, *self.SHAPES)
+        words = isinstance(mark, bilder.Text) if mark is not None else self.tool == "text"
+        self.widths.set_visible(lines)
+        self.fonts.set_visible(words)
+        coloured = hasattr(mark, "colour") if mark is not None else self.tool not in (*self.COLOURLESS, "auswahl")
+        self.choices.set_visible_child_name("formate" if self.tool == "zuschneiden" else "farben" if coloured else "nichts")
+        colour = tuple(getattr(mark, "colour", self.colour))
+        thick = mark.width / self.drawing.unit / self.pen_of(mark) if mark is not None and lines else self.thick
+        font = mark.font if mark is not None and words else self.font
+        self.showing = True
+        try:
+            for button, one in zip(self.colour_buttons, bilder.COLOURS):
+                button.set_active(one == colour)
+            for box, fits in ((self.widths, lambda v: abs(v / thick - 1) < 0.05), (self.fonts, lambda v: v == font)):
+                button = box.get_first_child()
+                while button is not None:
+                    button.set_active(fits(button.value))
+                    button = button.get_next_sibling()
+        finally:
+            self.showing = False
 
     # --- what was put on the photo
 
@@ -945,19 +1024,46 @@ class MarkupWindow(Adw.Window):
         """The one with the frame; None once it is gone."""
         return self.chosen if any(m is self.chosen for m in self.drawing.marks) else None
 
-    def handle(self):
-        """Where the round handle is on the screen."""
+    def handles(self):
+        """Where they are on the screen: {„ecke“: larger and turned, „rechts“, „unten“: wider, higher; „a“, „b“: the ends of a line}"""
         mark = self.chosen_mark()
         if mark is None:
-            return None
-        (wide, high), (scale, left, top) = bilder.half(mark), self.frame()
-        cos, sin = math.cos(mark.angle), math.sin(mark.angle)
-        return left + (mark.at[0] + wide * cos - high * sin) * scale, top + (mark.at[1] + wide * sin + high * cos) * scale
+            return {}
+        scale, left, top = self.frame()
+        return {name: (left + px * scale, top + py * scale) for name, (px, py) in bilder.handles(mark).items()}
+
+    def handle(self):
+        """The one that is there for everything but a line."""
+        return self.handles().get("ecke")
+
+    def take_hold(self, index):
+        self.chosen = self.drawing.marks[index] if index is not None else None
+        self.changed()
+
+    def grow(self, factor):
+        self.drawing.begin_move()
+        self.chosen = self.drawing.reshape(self.index_of(self.chosen), self.chosen, factor, 0)
+        self.changed()
+
+    def layer(self, front):
+        self.take_hold(self.drawing.layer(self.index_of(self.chosen), front))
+
+    def remove(self):
+        self.drawing.remove(self.index_of(self.chosen))
+        self.changed()
+        self.canvas.grab_focus()
+
+    def open_text(self, x, y):
+        """Clicked twice: the words themselves."""
+        index = self.drawing.movable(*self.to_picture(x, y)) if self.tool in ("auswahl", *self.PLACING) else None
+        if index is not None and isinstance(self.drawing.marks[index], bilder.Text) and self.get_visible_dialog() is None:
+            self.take_hold(index)
+            self.ask_text(None, self.chosen)
 
     def put(self, mark):
         """New on the photo, with the frame: it can be moved, made larger and turned at once."""
         self.drawing.add(mark)
-        self.chosen = self.drawing.marks[-1] if self.tool in self.PLACING else None
+        self.chosen = self.drawing.marks[-1] if self.tool in (*self.PLACING, *self.SHAPES) else None
         self.changed()
 
     def index_of(self, mark):
@@ -966,58 +1072,64 @@ class MarkupWindow(Adw.Window):
     # --- the pointer
 
     def begin(self, x, y):
-        self.turning = self.rubbed = None
-        handle = self.handle()
-        if handle and math.hypot(handle[0] - x, handle[1] - y) < 18:
-            mark, point = self.chosen_mark(), self.to_picture(x, y)
-            self.start, self.now, self.moving, self.corner, self.moved = (x, y), None, None, None, False
-            self.turning = mark.size, mark.angle, math.hypot(point[0] - mark.at[0], point[1] - mark.at[1]) or 1, math.atan2(point[1] - mark.at[1], point[0] - mark.at[0])
-            return
-        self.start = (x, y)
+        self.now = self.moving = self.corner = self.held = self.rubbed = None
+        self.start, self.moved, self.quick, self.let_go = (x, y), False, False, False
         point = self.to_picture(x, y)
-        unit = self.drawing.unit
-        self.now = self.moving = self.corner = None
-        if self.tool in self.PENS:
-            self.now = bilder.Stroke([point], self.colour, unit * self.PENS[self.tool] * self.thick, self.tool == "marker", self.tool == "bleistift")
+        near = min(((math.hypot(hx - x, hy - y), name) for name, (hx, hy) in self.handles().items()), default=(self.GRIP, None))
+        if near[0] < self.GRIP:
+            self.held = near[1], self.chosen_mark(), point
+            return
+        unit, mark = self.drawing.unit, self.chosen_mark()
+        if self.tool == "zuschneiden":
+            self.corner = self.drawing.crop_corner(*point)
         elif self.tool == "radierer":
             self.rubbed = self.drawing.rub(*point)
-        elif self.tool in ("rechteck", "kreis", "pfeil", "linie", "sprechblase"):
-            self.now = bilder.Shape(self.tool, point, point, self.colour, unit * self.thick)
-        elif self.tool in self.PLACING:
-            self.moving, self.last, self.moved, had = self.drawing.movable(*point), point, False, self.chosen_mark() is not None
-            self.chosen = self.drawing.marks[self.moving] if self.moving is not None else None
-            self.let_go = had and self.chosen is None           # a click beside it only takes the frame away
+        elif self.tool == "auswahl" or self.tool in self.PLACING:
+            self.moving, self.last = self.drawing.movable(*point) if self.tool == "auswahl" else self.drawing.movable(*point, kinds=bilder.PLACED), point          # a text goes into a frame
+            if mark is not None and (self.moving is None or self.tool in self.PLACING) and self.over(mark, point):
+                self.moving = self.index_of(mark)               # inside its frame, it is the one with the frame
+            self.let_go = mark is not None and self.moving is None           # a click beside it only takes the frame away
+            self.take_hold(self.moving)
+        elif mark is not None and self.over(mark, point):       # just drawn, or chosen: into its place, before the next one
+            self.moving, self.last = self.index_of(mark), point
         else:
-            self.corner = self.drawing.crop_corner(*point)
+            self.quick = self.drawing.movable(*point, kinds=self.QUICK, hollow=False) is not None
+            self.chosen = None
+            if self.tool in self.PENS:
+                self.now = bilder.Stroke([point], self.colour, unit * self.PENS[self.tool] * self.thick, self.tool == "marker", self.tool == "bleistift")
+            else:
+                self.now = bilder.Shape(self.tool, point, point, self.colour, unit * self.thick)
         self.canvas.queue_draw()
+
+    def over(self, mark, point):
+        near = self.drawing.unit * 3
+        return bilder.touches(mark, *point, near) if bilder.two_ends(mark) else bilder.inside(mark, *point, near)
+
+    def pull(self, point):
+        """A handle: always from what the mark was when it was taken, so nothing adds up on the way."""
+        name, mark, first = self.held
+        self.chosen = self.drawing.pull(self.index_of(self.chosen), mark, name, first, point)
 
     def go_on(self, x, y):
         point = self.to_picture(x, y)
+        far = self.moved or abs(x - self.start[0]) + abs(y - self.start[1]) >= 6
         if isinstance(self.now, bilder.Stroke):
             self.now.points.append(point)
         elif isinstance(self.now, bilder.Shape):
             self.now.b = bilder.straight(self.now.a, point) if self.tool == "linie" else point
         elif self.rubbed is not None:
             self.rubbed = self.drawing.rub(*point, first=not self.rubbed) or self.rubbed
-        elif self.turning is not None:
+        elif self.held is not None or self.moving is not None:
+            if not far:
+                return
             if not self.moved:
                 self.drawing.begin_move()
                 self.moved = True
-            (size, angle, far, before), mark, index = self.turning, self.chosen, self.index_of(self.chosen)
-            dx, dy = point[0] - mark.at[0], point[1] - mark.at[1]
-            turned = angle + math.atan2(dy, dx) - before
-            level = round(turned / (math.pi / 2)) * math.pi / 2
-            self.drawing.reshape(index, size * math.hypot(dx, dy) / far, level if abs(turned - level) < 0.06 else turned)
-            self.chosen = self.drawing.marks[index]
-        elif self.moving is not None:
-            if not self.moved:
-                if abs(x - self.start[0]) + abs(y - self.start[1]) < 6:
-                    return
-                self.drawing.begin_move()
-                self.moved = True
-            self.drawing.move(self.moving, point[0] - self.last[0], point[1] - self.last[1])
-            self.chosen = self.drawing.marks[self.moving]
-            self.last = point
+            if self.held is not None:
+                self.pull(point)
+            else:
+                self.chosen = self.drawing.move(self.moving, point[0] - self.last[0], point[1] - self.last[1])
+                self.last = point
         elif self.corner is not None:
             self.drawing.drag_crop(self.corner, *point)
         self.canvas.queue_draw()
@@ -1025,11 +1137,14 @@ class MarkupWindow(Adw.Window):
     def end(self, x, y):
         self.go_on(x, y)
         here = abs(x - self.start[0]) + abs(y - self.start[1]) < 6
-        if self.now is not None and not (isinstance(self.now, bilder.Shape) and here):
-            self.drawing.add(self.now)
-        elif self.tool in self.PLACING and here and self.turning is None and self.moving is None and not self.let_go:
+        if self.now is not None and here and self.quick:          # no dot on it: a click on something chooses it, whatever the tool
+            self.tool_buttons["auswahl"].set_active(True)
+            self.take_hold(self.drawing.movable(*self.to_picture(*self.start), kinds=self.QUICK, hollow=False))
+        elif self.now is not None and not (isinstance(self.now, bilder.Shape) and here):
+            self.put(self.now)
+        elif self.tool in self.PLACING and here and self.held is None and self.moving is None and not self.let_go:
             self.ask(x, y)
-        self.now = self.moving = self.corner = self.turning = self.rubbed = None
+        self.now = self.moving = self.corner = self.held = self.rubbed = None
         self.changed()
 
     # --- the tools
@@ -1041,13 +1156,10 @@ class MarkupWindow(Adw.Window):
         below = tool in dict(self.ADDED)
         self.plus.set_label(f"+ {dict(self.ADDED)[tool]}" if below else "+")
         (self.plus.add_css_class if below else self.plus.remove_css_class)("lichat-markup-on")
-        self.canvas.set_cursor_from_name("default" if tool in self.PLACING else "crosshair")
-        self.fonts.set_visible(tool == "text")
-        self.widths.set_visible(tool not in self.PLACING)
+        self.canvas.set_cursor_from_name("default" if tool == "auswahl" or tool in self.PLACING else "crosshair")
         if tool == "zuschneiden":
             self.shape_buttons["Frei"].set_active(True)
             self.drawing.begin_crop()
-        self.choices.set_visible_child_name({"zuschneiden": "formate", **{t: "nichts" for t in self.COLOURLESS}}.get(tool, "farben"))
         self.changed()
         if tool in ("unterschrift", "lupe", "sticker") and self.get_mapped():
             self.ask(self.canvas.get_width() / 2, self.canvas.get_height() / 2)       # into the middle, from there it can be moved
@@ -1134,14 +1246,22 @@ class MarkupWindow(Adw.Window):
         dialog.present(self)
 
     def turn(self):
+        index = self.index_of(self.chosen)
         self.drawing.turn()
+        self.chosen = self.drawing.marks[index] if index is not None else None
         if self.tool == "zuschneiden":
             self.shape_buttons["Frei"].set_active(True)
             self.drawing.begin_crop()
         self.changed()
 
+    def still_chosen(self, step):
+        """One step back or forth: the frame stays on the same one, as far as it is there."""
+        index, count = self.index_of(self.chosen), len(self.drawing.marks)
+        step()
+        self.chosen = self.drawing.marks[index] if index is not None and len(self.drawing.marks) == count else None
+
     def undo(self):
-        self.drawing.undo()
+        self.still_chosen(self.drawing.undo)
         self.drawing.crop = None
         if self.tool == "zuschneiden":
             self.tool_buttons["stift"].set_active(True)
@@ -1150,21 +1270,26 @@ class MarkupWindow(Adw.Window):
     def redo(self):
         if self.tool == "zuschneiden":
             self.tool_buttons["stift"].set_active(True)
-        self.drawing.redo()
+        self.still_chosen(self.drawing.redo)
         self.changed()
 
-    def ask_text(self, at):
-        entry = Gtk.Entry(placeholder_text="Text", activates_default=True)
-        dialog = Adw.AlertDialog(heading="Text auf dem Foto", extra_child=entry)
+    def ask_text(self, at, mark=None):
+        """New at this place – or other words for [mark], which keeps everything else. Without any it goes."""
+        entry = Gtk.Entry(placeholder_text="Text", activates_default=True, text=mark.text if mark else "")
+        dialog = Adw.AlertDialog(heading="Text ändern" if mark else "Text auf dem Foto", extra_child=entry)
         dialog.add_response("abbrechen", "Abbrechen")
-        dialog.add_response("ok", "Hinzufügen")
+        dialog.add_response("ok", "Übernehmen" if mark else "Hinzufügen")
         dialog.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
         dialog.set_default_response("ok")
         dialog.set_close_response("abbrechen")
 
         def answered(_d, answer):
-            if answer == "ok" and entry.get_text().strip():
-                self.put(bilder.Text(entry.get_text().strip(), at, self.colour, self.drawing.unit * 9 * max(1, self.thick), font=self.font))
+            words = entry.get_text().strip()
+            if mark is not None:
+                if answer == "ok" and self.chosen_mark() is mark:
+                    self.alter(text=words) if words else self.remove()
+            elif answer == "ok" and words:
+                self.put(bilder.Text(words, at, self.colour, self.drawing.unit * 9 * max(1, self.thick), font=self.font))
         dialog.connect("response", answered)
         self.text_dialog = (dialog, entry)          # for the GUI test
         dialog.present(self)
@@ -1189,10 +1314,16 @@ class MarkupWindow(Adw.Window):
         if self.get_visible_dialog() is not None:
             return False            # Esc closes the question, not the whole drawing
         if key in (Gdk.KEY_Delete, Gdk.KEY_BackSpace) and self.chosen_mark() is not None:
-            self.drawing.remove(self.index_of(self.chosen))
-            self.changed()
+            self.remove()
+        elif key == Gdk.KEY_Escape and self.chosen_mark() is not None:
+            self.take_hold(None)
         elif key == Gdk.KEY_Escape:
             self.close()
+        elif key in self.ARROWS and self.chosen_mark() is not None and self.get_focus() in (None, self.canvas):
+            step = self.drawing.unit * (8 if state & Gdk.ModifierType.SHIFT_MASK else 2)
+            self.drawing.begin_move()
+            self.chosen = self.drawing.move(self.index_of(self.chosen), *(step * d for d in self.ARROWS[key]))
+            self.changed()
         elif key in (Gdk.KEY_z, Gdk.KEY_Z) and state & Gdk.ModifierType.CONTROL_MASK:
             self.redo() if state & Gdk.ModifierType.SHIFT_MASK else self.undo()
         else:

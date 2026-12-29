@@ -7,7 +7,7 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
-/** A profile picture as it may leave the phone (Michelle B7): square from the middle, 512 px, JPEG – and nothing else
+/** A profile picture as it may leave the phone (Michelle B7): the chosen square (from the middle, unless chosen), 512 px, JPEG – and nothing else
  *  from the file. A Bitmap carries no EXIF, so place, camera and time stay behind. The same as account.py. */
 object Pictures {
     const val PX = 512
@@ -85,20 +85,25 @@ object Pictures {
         }
     }.getOrNull()
 
-    fun prepare(source: ByteArray): ByteArray {
+    fun prepare(source: ByteArray, crop: Crop = Crop()): ByteArray {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
         if (bounds.outWidth <= 0) throw LiChatException("Kein Bild")
-        var sample = 1
-        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PX) sample *= 2
-        val decoded = BitmapFactory.decodeByteArray(source, 0, source.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: throw LiChatException("Kein Bild")
         // Upright as shown in the gallery: the rotation is read from EXIF once, then EXIF is gone.
         val rotation = runCatching { ExifInterface(ByteArrayInputStream(source)).rotationDegrees }.getOrDefault(0)
+        val lying = rotation % 180 != 0
+        val wide = if (lying) bounds.outHeight else bounds.outWidth; val high = if (lying) bounds.outWidth else bounds.outHeight
+        val (left, top, side) = crop.square(wide, high)
+        var sample = 1
+        while (side / (sample * 2) >= PX) sample *= 2
+        val decoded = BitmapFactory.decodeByteArray(source, 0, source.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: throw LiChatException("Kein Bild")
         val upright = if (rotation == 0) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height,
             Matrix().apply { postRotate(rotation.toFloat()) }, true)
-        val side = minOf(upright.width, upright.height)
-        val square = Bitmap.createBitmap(upright, (upright.width - side) / 2, (upright.height - side) / 2, side, side)
+        // it may have been read smaller: the square in its dots
+        val sideThere = (side.toDouble() * upright.width / wide).toInt().coerceIn(1, minOf(upright.width, upright.height))
+        val square = Bitmap.createBitmap(upright, (left.toDouble() * upright.width / wide).toInt().coerceIn(0, upright.width - sideThere),
+            (top.toDouble() * upright.height / high).toInt().coerceIn(0, upright.height - sideThere), sideThere, sideThere)
         val scaled = Bitmap.createScaledBitmap(square, PX, PX, true)
         return ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
     }

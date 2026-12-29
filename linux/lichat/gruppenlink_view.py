@@ -7,15 +7,22 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 
-from .account import Account  # noqa: E402
-from .formatting import group_invited  # noqa: E402
+from .account import Account, write_private  # noqa: E402
+from .formatting import contact_name, group_invited, invited_words  # noqa: E402
 
 ABOUT = "Wer den Link öffnet, kann um Aufnahme bitten. Schick ihn nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben."
 CONFIRM = "Du entscheidest bei jeder Person. Wer schon einmal entfernt wurde, muss immer warten."
 TAKE_BACK = "Wer den Link hat, kommt damit nicht mehr in die Gruppe. Offene Bitten verfallen. Wer schon dabei ist, bleibt."
 WHO_WAITS = "Den Namen wählt jeder selbst, verlass dich auf die Adresse darunter. Wer abgelehnt wird, erfährt davon nichts."
+
+# 3f42b407: a link into a group or to a contact, but no account yet
+NEEDS_ACCOUNT = "Dafür brauchst du ein LiChat-Konto. Bitte die Person, die dir den Link geschickt hat, um eine Einladung. "
+AFTERWARDS = {"gruppe": "Nach dem Anmelden siehst du die Gruppe von selbst.", "kontakt": "Nach dem Anmelden kannst du die Person hinzufügen."}
+NO_INVITATION = {"gruppe": "Das ist ein Gruppenlink, keine Einladung zu LiChat. ", "kontakt": "Das ist ein Kontakt, keine Einladung zu LiChat. "}
+UNKNOWN = "Der Link ist unvollständig, oder LiChat kennt ihn nicht."
+KEEP_S = 30 * 86400
 
 
 def small(text, *css):
@@ -226,19 +233,100 @@ class GroupLinkUI:
         dialog.add_response("fertig", "Fertig")
         dialog.present(self)
 
+    # ------------------------------------------------------------------------------------------ a link, but no account yet (3f42b407)
+
+    @staticmethod
+    def link_named(text):
+        """(kind, whose or which) of a link that needs an account and can wait for one, or None."""
+        text = text.strip()
+        if (group := group_invited(text)) is not None:
+            return "gruppe", invited_words(group)
+        name = contact_name(text)
+        return ("kontakt", f"Kontakt „{name}“") if name else None
+
+    def keep_link(self, text):
+        """Only on this device, until there is an account: an invitation may take days."""
+        self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        write_private(self.folder / "wartender-link.txt", text.strip().encode())
+
+    def forget_link(self):
+        (self.folder / "wartender-link.txt").unlink(missing_ok=True)
+
+    def kept_link(self):
+        """The link as it came, or None."""
+        kept = self.folder / "wartender-link.txt"
+        try:
+            text = kept.read_text()
+            if time.time() - kept.stat().st_mtime < KEEP_S and self.link_named(text):
+                return text
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            pass
+        self.forget_link()
+        return None
+
+    def link_waits(self):
+        """What the start page says about it, or None."""
+        text = self.kept_link()
+        if text is None:
+            return None
+        kind, title = self.link_named(text)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["card", "lichat-link-waits"])
+        for words, css in ((title, "heading"), (NEEDS_ACCOUNT + AFTERWARDS[kind], "lichat-words")):
+            box.append(Gtk.Label(label=words, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=54, css_classes=[css]))
+        drop = Gtk.Button(label="Link verwerfen", css_classes=["flat", "lichat-link"], halign=Gtk.Align.START)
+        drop.connect("clicked", lambda *_: (self.forget_link(), self.show_setup()))
+        box.append(drop)
+        return box
+
+    def link_later(self):
+        """From show_main: signed in now – the link is offered as if it had just been opened, and nothing is asked of anybody before that."""
+        if self.only_lichat() is None or self.kept_link() is None:
+            return
+
+        def offer():
+            if self.get_visible_dialog() is not None or not self.settings["erklaert"]:
+                return True                   # what is explained first
+            text, account = self.kept_link(), self.only_lichat()
+            if text and account is not None:
+                self.forget_link()
+                if self.link_named(text)[0] == "gruppe":
+                    self.offer_group(text)
+                elif contact_name(text) not in (account.username, account.invited_by) or \
+                        Account.parse_link(text).get("adresse") not in (None, account.device.home):          # who invited me is there already
+                    self.offer_contact(text)
+            return False
+        GLib.timeout_add(400, offer)
+
     # ------------------------------------------------------------------------------------------ from outside
 
     def link_from_outside(self, text):
         """lichat://… out of a web page or a mail: anybody can put one there, so it is only shown, and asked."""
         what = Account.parse_link(text)
+        waits = self.link_named(text)
+        if waits and self.only_lichat() is None:
+            self.keep_link(text)
+            if self.account is None:
+                self.show_setup()
+            else:                             # only Mastodon so far
+                ask = self.group_dialog = Adw.AlertDialog(heading=waits[1], body=NEEDS_ACCOUNT + AFTERWARDS[waits[0]])
+                ask.add_response("nein", "Später")
+                ask.add_response("ja", "Einladung eintragen")
+                ask.set_close_response("nein")
+                ask.connect("response", lambda _d, answer: answer == "ja" and self.show_invitation())
+                ask.present(self)
+            return
         if self.account is None:
-            if what and what["art"] == "einladung":
+            if what is None or what["art"] == "kontakt":
+                self.show_setup(UNKNOWN)
+            elif what["art"] == "einladung":
                 self.start_fields()
                 self.f_invite.set_text(text)
                 self.show_invitation()          # no server is asked before the person goes on
             return
         if what is None:
-            self.show_notice("Diesen Link kennt LiChat nicht, oder es fehlt ein Teil davon.")
+            self.show_notice(UNKNOWN)
         elif what["art"] == "gruppe":
             self.offer_group(text)
         elif what["art"] == "kontakt":

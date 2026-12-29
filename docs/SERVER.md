@@ -344,7 +344,8 @@ Hast du den einfachen Weg genommen, genügt `sudo lichat-server anrufe an`. Von 
 
 **Das solltest du vorher wissen:** Ton und Bild sind Ende-zu-Ende verschlüsselt, die Weiterleitung kann nichts mithören. Sie sieht aber, von
 welchen Internetadressen gesprochen wird, wann und wie lange. Aufgezeichnet wird davon nichts. Ein Sprachanruf belastet
-den Anschluss deines Servers mit rund 0,1 MBit/s in jede Richtung.
+den Anschluss deines Servers mit rund 0,1 MBit/s in jede Richtung. Ein Videoanruf
+braucht viel mehr. Die Weiterleitung lässt je Verbindung höchstens 1 MBit/s zu, das Bild wird dann von selbst kleiner.
 
 In `deploy/.env` (das Geheimnis erzeugt `openssl rand -hex 32`):
 

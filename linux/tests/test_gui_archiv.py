@@ -69,7 +69,7 @@ def main():
     assert win.list.get_width() <= 300, "die Zeile macht die Seitenleiste nicht breiter"
 
     # Something new there: no notification, it stays there, the number says so; a mention in an archived group comes through
-    win.bell = type("Bell", (), {"play": lambda self, tone: played.append(tone), "stop": lambda self: None})()
+    win.bell = type("Bell", (), {"play": lambda self, tone, over=None: played.append(tone), "stop": lambda self: None})()
     real = win.is_active
     win.is_active = lambda: False
     erika.send(cid, "Noch da?")
@@ -129,10 +129,37 @@ def main():
     assert set(pages[0]) == {"keiner", *toene_view.tones()} and pages[0]["zweiklang"].get_activatable_widget().get_active()
     pages[0]["kiesel"].get_activatable_widget().set_active(True)
     pages[1]["keiner"].get_activatable_widget().set_active(True)
-    assert (win.settings["nachrichtenton"], win.settings["gruppenton"], played) == ("kiesel", "keiner", ["kiesel", "keiner"])
+    assert (win.settings["nachrichtenton"], win.settings["gruppenton"], played) == ("kiesel", "keiner", []), "auswählen stellt nur ein"
     win.tones_dialog.force_close()
     settle(0.4)
     assert (win.tone_for(cid), win.tone_for(group)) == ("kiesel", "keiner")
+    # 985e58ed: heard before it is chosen; one at a time, once more is quiet, and so is closing
+    recorder, win.bell = win.bell, toene_view.Bell()
+    win.show_tones_of(cid)
+    settle(0.6)
+    row, other = lines()["vogel"], lines()["glocke"] if "glocke" in lines() else next(r for t, r in lines().items() if t not in (None, "keiner", "vogel"))
+    icon, tip = lambda r: r.listen.get_icon_name(), lambda r: r.listen.get_tooltip_text()
+    assert lines()["keiner"].listen is None and tip(row) == "„Vogel“ anhören" and icon(row) == "media-playback-start-symbolic"
+    row.listen.emit("clicked")
+    first = win.bell.pipeline
+    assert first is not None and row.listen.get_active() and tip(row) == "„Vogel“ anhalten" and icon(row) == "media-playback-stop-symbolic"
+    settle(0.15)
+    picture(win, "toene-3-hoeren.png")
+    other.listen.emit("clicked")
+    assert win.bell.pipeline not in (None, first) and other.listen.get_active() and not row.listen.get_active()
+    other.listen.emit("clicked")
+    assert win.bell.pipeline is None and not other.listen.get_active(), "nochmals klicken hält an"
+    row.listen.emit("clicked")
+    until(lambda: win.bell.pipeline is None, 6)
+    assert not row.listen.get_active() and icon(row) == "media-playback-start-symbolic", "zu Ende gespielt"
+    assert lines()[None].get_activatable_widget().get_active() and erika.tone(cid) is None, "anhören stellt nichts ein"
+    lines()[None].listen.emit("clicked")
+    assert win.bell.pipeline is not None, "„Standard“ spielt, was allgemein gilt"
+    bell = win.bell
+    win.tones_dialog.force_close()
+    settle(0.4)
+    assert bell.pipeline is None
+    win.bell = recorder
     win.show_tones_of(cid)
     settle(0.6)
     picture(win, "toene-2-gespraech.png")

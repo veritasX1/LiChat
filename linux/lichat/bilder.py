@@ -199,6 +199,7 @@ class Stroke:
     width: float
     marker: bool = False
     pencil: bool = False
+    angle: float = 0.0      # around its middle, as with everything here
 
 
 @dataclass
@@ -208,6 +209,7 @@ class Shape:
     b: tuple
     colour: tuple
     width: float
+    angle: float = 0.0      # never for „pfeil“ and „linie“: their two ends say it
 
 
 @dataclass
@@ -280,8 +282,109 @@ def straight(a, b):
     return (a[0], b[1]) if abs(dx) < abs(dy) * 0.07 else b
 
 
+def two_ends(mark):
+    return isinstance(mark, Shape) and mark.kind in ("pfeil", "linie")
+
+
+def _box(mark):
+    points = mark.points if isinstance(mark, Stroke) else (mark.a, mark.b)
+    return min(p[0] for p in points), min(p[1] for p in points), max(p[0] for p in points), max(p[1] for p in points)
+
+
+def middle(mark):
+    """What it is turned around."""
+    if isinstance(mark, PLACED):
+        return mark.at
+    left, top, right, bottom = _box(mark)
+    return (left + right) / 2, (top + bottom) / 2
+
+
+def around(point, centre, angle, factor=1):
+    dx, dy, cos, sin = point[0] - centre[0], point[1] - centre[1], math.cos(angle) * factor, math.sin(angle) * factor
+    return centre[0] + dx * cos - dy * sin, centre[1] + dx * sin + dy * cos
+
+
+def moved(mark, dx, dy):
+    if isinstance(mark, PLACED):
+        return replace(mark, at=(mark.at[0] + dx, mark.at[1] + dy))
+    if isinstance(mark, Stroke):
+        return replace(mark, points=[(x + dx, y + dy) for x, y in mark.points])
+    return replace(mark, a=(mark.a[0] + dx, mark.a[1] + dy), b=(mark.b[0] + dx, mark.b[1] + dy))
+
+
+def reshaped(mark, factor, turn, small, large):
+    """[factor] times as large and turned by [turn], its middle stays. Its longer side ends between [small] and [large]."""
+    longer = 2 * max(half(mark))
+    factor = max(small / longer, min(large / longer, factor)) if longer else 1
+    if isinstance(mark, PLACED):
+        return replace(mark, size=mark.size * factor, angle=mark.angle + turn)
+    centre = middle(mark)
+    if isinstance(mark, Stroke):             # a line drawn by hand gets thicker as it grows, a shape keeps its line
+        return replace(mark, points=[around(p, centre, 0, factor) for p in mark.points], width=mark.width * factor, angle=mark.angle + turn)
+    ends = two_ends(mark)
+    return replace(mark, a=around(mark.a, centre, turn if ends else 0, factor), b=around(mark.b, centre, turn if ends else 0, factor), angle=0.0 if ends else mark.angle + turn)
+
+
+def stretched(mark, side, x, y, small):
+    """A frame pulled wider ([side] 0, at the right) or higher (1, at the bottom) to this place; the opposite edge stays where it is."""
+    centre, box = middle(mark), _box(mark)
+    there = around((x, y), centre, -mark.angle)
+    left, top, right, bottom = box
+    if side == 0:
+        right = max(left + small, there[0])
+    else:
+        bottom = max(top + small, there[1])
+    centre_now = around(((left + right) / 2, (top + bottom) / 2), centre, mark.angle)       # turned around its new middle the edge would wander
+    wide, high = (right - left) / 2, (bottom - top) / 2
+    return replace(mark, a=(centre_now[0] - wide, centre_now[1] - high), b=(centre_now[0] + wide, centre_now[1] + high))
+
+
+def handles(mark):
+    """{name: place}: „ecke“ makes it larger and turns it, „rechts“ and „unten“ pull a frame wider and higher, „a“ and „b“ are the ends of a line."""
+    if two_ends(mark):
+        return {"a": mark.a, "b": mark.b}
+    (x, y), (wide, high) = middle(mark), half(mark)
+    places = {"ecke": (x + wide, y + high)}
+    if isinstance(mark, Shape):
+        places |= {"rechts": (x + wide, y), "unten": (x, y + high)}
+    return {name: around(p, (x, y), mark.angle) for name, p in places.items()}
+
+
+SNAP = 0.06          # so near to level or upright (in radians) it is level or upright
+
+
+def pulled(mark, name, first, point, small, large):
+    """[mark] as it was when its handle was taken at [first], now that the pointer is at [point]."""
+    if name in ("a", "b"):
+        other = mark.b if name == "a" else mark.a
+        return replace(mark, **{name: straight(other, point) if mark.kind == "linie" else point})
+    if name in ("rechts", "unten"):
+        return stretched(mark, 0 if name == "rechts" else 1, *point, small)
+    x, y = middle(mark)
+    angle = mark.angle + math.atan2(point[1] - y, point[0] - x) - math.atan2(first[1] - y, first[0] - x)
+    level = math.floor(angle / (math.pi / 2) + 0.5) * math.pi / 2
+    if abs(angle - level) < SNAP:
+        angle = level
+    return reshaped(mark, math.hypot(point[0] - x, point[1] - y) / (math.hypot(first[0] - x, first[1] - y) or 1), angle - mark.angle, small, large)
+
+
+def with_the_photo(mark, height):
+    """The photo, [height] high, is turned a quarter to the right – and the mark with it."""
+    def place(p):
+        return height - p[1], p[0]
+    if two_ends(mark):
+        return replace(mark, a=place(mark.a), b=place(mark.b))
+    centre = middle(mark)
+    there = place(centre)
+    out = moved(mark, there[0] - centre[0], there[1] - centre[1])
+    return out if isinstance(mark, Lens) else replace(out, angle=mark.angle + math.pi / 2)         # what a lens shows is the turned photo already
+
+
 def half(mark):
-    """(half its width, half its height) of what was placed, before it is turned."""
+    """(half its width, half its height), before it is turned."""
+    if isinstance(mark, (Stroke, Shape)):
+        left, top, right, bottom = _box(mark)
+        return (right - left + mark.width) / 2, (bottom - top + mark.width) / 2
     if isinstance(mark, Sticker):
         longer = max(mark.image.size)
         return mark.size * mark.image.width / longer / 2, mark.size * mark.image.height / longer / 2
@@ -295,9 +398,15 @@ def half(mark):
     return width / 2, height / 2
 
 
+def onto_photo(at, wide, size):
+    """Where something new goes so that all of it lies on the photo, [wide]: half its width and height; what is larger than the photo goes into its middle."""
+    return tuple(whole / 2 if 2 * h >= whole else min(max(v, h), whole - h) for v, h, whole in zip(at, wide, size))
+
+
 def inside(mark, x, y, more=0):
     """The place seen from the mark, straightened, lies in its frame."""
-    dx, dy, wide = x - mark.at[0], y - mark.at[1], half(mark)
+    at, wide = middle(mark), half(mark)
+    dx, dy = x - at[0], y - at[1]
     cos, sin = math.cos(mark.angle), math.sin(mark.angle)
     return abs(dx * cos + dy * sin) <= wide[0] + more and abs(dy * cos - dx * sin) <= wide[1] + more
 
@@ -314,6 +423,8 @@ def touches(mark, x, y, near):
     if isinstance(mark, PLACED):
         return inside(mark, x, y, near / 2)
     near += mark.width / 2
+    if mark.angle:
+        x, y = around((x, y), middle(mark), -mark.angle)
     if isinstance(mark, Stroke):
         points = mark.points if len(mark.points) > 1 else mark.points * 2
     elif mark.kind in ("pfeil", "linie"):
@@ -412,6 +523,11 @@ def paint_marks(cr, marks, picture=None):
             cr.set_line_width(mark.width)
             cr.set_line_cap(cairo.LINE_CAP_SQUARE if marker else cairo.LINE_CAP_ROUND)
             cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            if mark.angle:
+                centre = middle(mark)
+                cr.translate(*centre)
+                cr.rotate(mark.angle)
+                cr.translate(-centre[0], -centre[1])
         if isinstance(mark, Stroke):
             cr.move_to(*mark.points[0])
             for point in mark.points[1:]:
@@ -509,6 +625,9 @@ class Drawing:
             self.before = [step for step in self.before if step[0] is not gone]
 
     def add(self, mark):
+        """Something new; what was set with a click lies on the photo as a whole – a click beside it would cut it in half."""
+        if isinstance(mark, PLACED):
+            mark = replace(mark, at=onto_photo(mark.at, half(mark), self.picture.size))
         self._remember()
         self.marks = self.marks + [mark]
 
@@ -528,14 +647,29 @@ class Drawing:
         self.crop = None
         return True
 
-    def movable(self, x, y):
-        """What was placed there: a text, an emoji, a sticker … (the topmost)."""
-        return next((index for index in range(len(self.marks) - 1, -1, -1) if isinstance(self.marks[index], PLACED) and inside(self.marks[index], x, y, self.unit * 3)), None)
+    def movable(self, x, y, kinds=(Stroke, Shape) + PLACED, hollow=True):
+        """What lies there, the topmost first: whose line or frame is met; [hollow]: else the shape around this place."""
+        order = [i for i in range(len(self.marks) - 1, -1, -1) if isinstance(self.marks[i], kinds)]
+        return next((i for i in order if touches(self.marks[i], x, y, self.unit * 4)),
+                    next((i for i in order if hollow and isinstance(self.marks[i], Shape) and not two_ends(self.marks[i]) and inside(self.marks[i], x, y)), None))
 
-    def reshape(self, index, size, angle):
-        """Larger, smaller, turned – between a few lines' width and twice the picture."""
-        size = max(self.unit * 4, min(2 * max(self.picture.size), size))
-        self.marks = self.marks[:index] + [replace(self.marks[index], size=size, angle=angle)] + self.marks[index + 1:]
+    def put(self, index, mark):
+        self.marks = self.marks[:index] + [mark] + self.marks[index + 1:]
+        return mark
+
+    def reshape(self, index, mark, factor, turn):
+        """Larger, smaller, turned, as seen from [mark], which it was before – between a few lines' width and twice the picture."""
+        return self.put(index, reshaped(mark, factor, turn, self.unit * 4, 2 * max(self.picture.size)))
+
+    def pull(self, index, mark, name, first, point):
+        return self.put(index, pulled(mark, name, first, point, self.unit * 4, 2 * max(self.picture.size)))
+
+    def layer(self, index, front):
+        """To the very front, or behind all others. → its new place"""
+        self._remember()
+        rest = self.marks[:index] + self.marks[index + 1:]
+        self.marks = rest + [self.marks[index]] if front else [self.marks[index]] + rest
+        return len(rest) if front else 0
 
     def remove(self, index):
         self._remember()
@@ -556,8 +690,7 @@ class Drawing:
         self._remember()
 
     def move(self, index, dx, dy):
-        mark = self.marks[index]
-        self.marks = self.marks[:index] + [replace(mark, at=(mark.at[0] + dx, mark.at[1] + dy))] + self.marks[index + 1:]
+        return self.put(index, moved(self.marks[index], dx, dy))
 
     def begin_crop(self, shape=None):
         """The whole picture – or the largest frame of this shape in its middle; a tall picture gets the shape upright."""
@@ -600,13 +733,14 @@ class Drawing:
         if area == (0, 0, self.picture.width, self.picture.height):
             return
         self._remember()
-        self.picture, self.marks = self.flat().crop(area), []
+        self.picture, self.marks = self.picture.crop(area), [moved(m, -area[0], -area[1]) for m in self.marks]          # they can still be changed
 
     def turn(self):
         from PIL import Image
         self.apply_crop()
         self._remember()
-        self.picture, self.marks = self.flat().transpose(Image.ROTATE_270), []      # a quarter to the right
+        self.marks = [with_the_photo(m, self.picture.height) for m in self.marks]
+        self.picture = self.picture.transpose(Image.ROTATE_270)      # a quarter to the right
 
     def flat(self):
         """The picture with its marks in it."""

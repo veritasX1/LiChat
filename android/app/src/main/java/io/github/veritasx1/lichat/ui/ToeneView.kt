@@ -45,23 +45,28 @@ fun GeneralToneRows(onTone: (group: Boolean) -> Unit) {
     }
 }
 
-/** All tones; a tap chooses one and plays it. [standard]: for one conversation – what the general setting is, offered first
+/** All tones; a tap chooses one, the button behind it only plays (985e58ed). [standard]: for one conversation – what the general setting is, offered first
  *  ([chosen] null). */
 @Composable
 fun ToneScreen(title: String, back: String, chosen: String?, standard: String?, onChoose: (String?) -> Unit, onBack: () -> Unit) {
     val colors = palette(); val context = LocalContext.current
     val families = remember { Toene.all(context).groupBy { it.family }.toList() }
-    DisposableEffect(Unit) { onDispose { Toene.stop() } }
+    DisposableEffect(Unit) { onDispose { Toene.stop(context) } }
     @Composable
     fun Line(id: String?, name: String, about: String, first: Boolean) {
         if (!first) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
-        Row(Modifier.fillMaxWidth().selectable(id == chosen, role = Role.RadioButton) { onChoose(id); Toene.play(context, id ?: standard ?: return@selectable) }
-            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                BasicText(name, style = style(17f, 400, colors.label))
-                BasicText(about, style = style(13f, 400, colors.secondary))
+        val sound = id ?: standard ?: Toene.NONE; val line = id ?: "standard"; val plays = Toene.heard == line
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).selectable(id == chosen, role = Role.RadioButton) { onChoose(id) }.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    BasicText(name, style = style(17f, 400, colors.label))
+                    BasicText(about, style = style(13f, 400, colors.secondary))
+                }
+                if (id == chosen) GlyphIcon(Glyph.Check, colors.accent, 18.dp, Modifier.padding(start = 12.dp))
             }
-            if (id == chosen) GlyphIcon(Glyph.Check, colors.accent, 18.dp, Modifier.padding(start = 12.dp))
+            if (sound == Toene.NONE) Spacer(Modifier.width(52.dp))          // nothing to hear
+            else Box(Modifier.padding(end = 4.dp).size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(role = Role.Button) { if (plays) Toene.stop(context) else Toene.play(context, sound, line) }
+                .semantics { contentDescription = if (plays) "„$name“ anhalten" else "„$name“ anhören" }, contentAlignment = Alignment.Center) { GlyphIcon(if (plays) Glyph.Stop else Glyph.Play, colors.accent, 20.dp) }
         }
     }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
@@ -75,7 +80,7 @@ fun ToneScreen(title: String, back: String, chosen: String?, standard: String?, 
         }
         LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
             item {
-                Section(null, footer = "Antippen spielt den Ton, so laut wie eine Mitteilung. Ist das Handy stumm, bleibt auch die Probe still." +
+                Section(null, footer = "Mit ▶ hörst du einen Ton an, so laut wie eine Mitteilung. Ein Tipp auf die Zeile wählt ihn aus. Ist das Handy stumm, bleibt auch die Probe still." +
                     if (standard != null) " Der Ton dieses Gesprächs gilt auf allen deinen Geräten." else " Gilt nur auf diesem Handy.") {
                     if (standard != null) Line(null, "Standard", "Wie in den Einstellungen: ${Toene.name(context, standard)}", true)
                     Line(Toene.NONE, "Keiner", "Nur Vibration", standard == null)

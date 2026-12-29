@@ -619,6 +619,7 @@ class Backup:
                     here = cid
                     self.chats[cid] = {**{k: chat[k] for k in CHAT_KEYS if chat.get(k) is not None}, "title": chat.get("title") or "", "roster": {p: [] for p in people}, "messages": [],
                                        **({} if chat.get("removed") else {"wartet": people})}
+                self._read_so_far(self.chats[here], messages)
                 before = len(self.chats[here]["messages"])
                 self.chats[here]["messages"] = merged(messages, self.chats[here]["messages"])
                 count += len(self.chats[here]["messages"]) - before

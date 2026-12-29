@@ -1898,6 +1898,87 @@ class Devices(Base):
         phone.fetch()
         self.assertEqual(phone.unread(cid), 0)
 
+    def test_the_first_message_of_a_new_conversation_is_unread(self):
+        """84732f1b: nobody had read anything there yet, so there was no marker – and without one nothing counted: no dot, no number in the dock."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = bernd.start(["erika"])
+        bernd.send(cid, "eins"); bernd.send(cid, "zwei")
+        erika.fetch()
+        self.assertEqual(erika.unread(cid), 2)
+        self.assertEqual(next(m["text"] for m in erika.chats[cid]["messages"] if m.get("mid") == erika.first_unread(cid)), "eins")
+        self.assertEqual(self.reopen(erika).unread(cid), 2)
+        self.assertEqual(bernd.unread(cid), 0)
+        laptop = self.link(erika)
+        laptop.fetch(); bernd.fetch()
+        erika.mark_read(cid)
+        laptop.fetch()
+        self.assertEqual((erika.unread(cid), laptop.unread(cid)), (0, 0))
+
+    def test_unread_shared_cases(self):
+        """shared/ungelesen/faelle.json, the same on Android; written anew with tools/ungelesen-faelle.py."""
+        import importlib.util
+        root = Path(__file__).resolve().parents[2]
+        spec = importlib.util.spec_from_file_location("ungelesen_faelle", root / "tools/ungelesen-faelle.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        self.assertEqual(json.loads(json.dumps(tool.made())), json.loads((root / "shared/ungelesen/faelle.json").read_text(encoding="utf-8")))
+
+    def test_what_was_there_before_the_update_stays_read(self):
+        """84732f1b: conversations without a marker were never „unread“ so far; the update does not make them so, and it tells nobody."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = bernd.start(["erika"])
+        bernd.send(cid, "alt")
+        erika.fetch()
+        with erika.lock:
+            erika.profiles.pop("lesemarken")                  # as an account from before
+            erika.save()
+        erika = self.reopen(erika)
+        self.assertEqual(erika.unread(cid), 0)
+        self.assertNotIn("gelesen_mid", erika.chats[cid])
+        bernd.send(cid, "neu")
+        erika.fetch()
+        self.assertEqual((erika.unread(cid), self.reopen(erika).unread(cid)), (1, 1), "nur einmal, nicht bei jedem Start")
+        self.assertNotIn("lesemarken", erika._history()["profile"])
+
+    def test_a_new_device_shows_as_much_unread_as_the_old_one(self):
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid, never = erika.start(["bernd"]), bernd.start(["erika"])
+        bernd.fetch()
+        bernd.send(cid, "gelesen"); bernd.send(never, "alt")
+        erika.fetch()
+        erika.mark_read(cid), erika.mark_read(never)
+        bernd.send(cid, "eins"); bernd.send(cid, "zwei")
+        erika.fetch()
+        laptop = self.link(erika)
+        for _ in range(3):
+            laptop.fetch(), erika.fetch(), bernd.fetch()
+        self.assertTrue(laptop.find_message(cid, erika.chats[cid]["messages"][-1]["mid"]), "der Verlauf ist da")
+        self.assertEqual([(d.unread(cid), d.unread(never)) for d in (erika, laptop)], [(2, 0), (2, 0)])
+        bernd.send(never, "neu")
+        laptop.fetch()
+        self.assertEqual(laptop.unread(never), 1)
+
+    def test_an_older_marker_does_not_make_unread_again(self):
+        """84732f1b: read on the phone, which then was without a net for a while; the laptop has read more in the meantime."""
+        phone, bernd = self.person("erika"), self.person("bernd")
+        cid = phone.start(["bernd"])
+        bernd.fetch()
+        laptop = self.link(phone)
+        laptop.fetch(); bernd.fetch()
+        bernd.send(cid, "eins")
+        phone.fetch()
+        bernd.send(cid, "zwei"); bernd.send(cid, "drei")
+        laptop.fetch()
+        laptop.mark_read(cid)
+        phone.mark_read(cid)                # knows „eins“ only
+        laptop.fetch()
+        self.assertEqual(laptop.unread(cid), 0)
+        phone.fetch()
+        self.assertEqual(phone.unread(cid), 0)
+        laptop.mark_unread(cid)
+        phone.fetch()
+        self.assertEqual(phone.unread(cid), 1, "„Als ungelesen markieren“ geht weiter")
+
     def test_back_after_a_break_and_writing_at_once(self):
         """a9694da5: Erika was offline while Max linked a laptop. What she writes before the next fetch reaches it, too – and
         what came in with that is still told by the standing connection."""

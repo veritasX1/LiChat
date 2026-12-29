@@ -107,7 +107,7 @@ def main():
     assert until(lambda: win.current not in (None, cid) and not win.composing)
     made = win.current
     assert set(me.chats[made]["roster"]) == {me.username, max_.username, lena.username} and not me.chats[made]["title"]
-    win.make_group([max_.username, lena.username], "Grillen", str(drawn()))
+    win.make_group([max_.username, lena.username], "Grillen", (str(drawn()),))
     assert until(lambda: win.current != made and me.group_picture(win.current)), win.notice.get_label()
     named = win.current
     max_.fetch()

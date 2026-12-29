@@ -386,28 +386,23 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         runCatching { battery.launch(Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
     }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { askBattery() }
+    // afaa478e: which part of the chosen photo, before anything becomes of it
+    var cropping by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
+    var cropFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("ich") }
     // The same picker for my profile picture and a group's picture (groupPictureFor = that chat).
     var groupPictureFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var contactPictureFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }   // „Bild ändern“ of a person: only for me
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val acc = account ?: return@rememberLauncherForActivityResult
         val group = groupPictureFor.also { groupPictureFor = null }
         val person = contactPictureFor.also { contactPictureFor = null }
-        if (uri != null) work({
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw LiChatException("Bild nicht lesbar")
-            when {
-                person != null -> acc.setContactPicture(person, Pictures.prepare(bytes))
-                group != null -> acc.setGroupPicture(group, Pictures.prepare(bytes))
-                else -> acc.setPicture(Pictures.prepare(bytes))
-            }
-        }) { _, error -> problem = error; Hub.changed() }
+        if (uri != null) { cropFor = if (person != null) "person:$person" else if (group != null) "gruppe:$group" else "ich"; cropping = uri }
     }
 
     // A new group (34cf8ab6): its picture is chosen before there is a group.
     var groupOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var newGroupPicture by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
+    var newGroupPicture by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<ByteArray?>(null) }          // as it will be sent
     var makingGroup by remember { mutableStateOf(false) }
-    val newGroupPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) newGroupPicture = uri }
+    val newGroupPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) { cropFor = "neu"; cropping = uri } }
 
     /** Of my LiChat account only: what goes on around a conversation there must never meet one of Mastodon (it has its own page). */
     fun chatId() = (page as? Page.Chat)?.cid?.takeUnless { io.github.veritasx1.lichat.core.isMastoId(it) }
@@ -755,6 +750,22 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var inviting by remember { mutableStateOf<Pair<String, String>?>(null) }
     var invitingOpen by remember { mutableStateOf(false) }
     var scannedInvite by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // 3f42b407: a link that needs an account waits for one
+    val waitingLinks = remember { io.github.veritasx1.lichat.core.WaitingLink(context.filesDir) }
+    var waitingLink by remember { mutableStateOf(waitingLinks.kept()) }
+    var linkNote by remember { mutableStateOf<String?>(null) }                       // it was put where the invitation belongs
+    var needsAccount by remember { mutableStateOf<io.github.veritasx1.lichat.core.WaitingLink.Named?>(null) }           // only Mastodon so far
+    fun keepLink(text: String) { waitingLinks.keep(text); waitingLink = text }
+    fun dropLink() { waitingLinks.forget(); waitingLink = null }
+    fun noInvitation(text: String) { keepLink(text); problem = null; linkNote = io.github.veritasx1.lichat.core.WaitingLink.named(text)?.noInvitation }
+    LaunchedEffect(account, explaining) {
+        // signed in now: offered as if it had just been opened, after what is explained first; nobody is asked anything before that
+        val acc = account ?: return@LaunchedEffect; val text = waitingLinks.kept() ?: return@LaunchedEffect
+        if (explaining || !Settings.explained(context)) return@LaunchedEffect
+        dropLink(); linkNote = null
+        if (Account.groupLinkLike(text)) offerGroup(acc, text)
+        else if (io.github.veritasx1.lichat.core.contactName(text) !in setOf(acc.username, acc.invitedBy) || Account.contactAddress(text).let { it != null && it != acc.addresses.home }) offered = text          // who invited me is there already
+    }
     LaunchedEffect(incoming.value) {
         // the invitation page's „In LiChat öffnen“ (lichat://einladung?…) lands here with server and code – also when
         // the setup screen is already open
@@ -763,6 +774,13 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         (incoming.value ?: (context as? android.app.Activity)?.intent)?.let { back -> back.data?.toString()?.takeIf { it.startsWith(io.github.veritasx1.lichat.core.Masto.BACK) }?.let { back.data = null; flow.returned(it) } }
         // 47363330: a contact link from outside – shown first, like every passed-on one
         val intent = incoming.value ?: (context as? android.app.Activity)?.intent
+        if (account == null) intent?.data?.toString()?.let { link ->
+            val named = io.github.veritasx1.lichat.core.WaitingLink.named(link)
+            if (named != null) {
+                intent.data = null; keepLink(link); problem = null
+                if (masto != null) needsAccount = named else if (!busy) { scannedInvite = null; joining = false; beginning = io.github.veritasx1.lichat.ui.Beginning.Start }
+            } else if (io.github.veritasx1.lichat.core.WaitingLink.broken(link)) { intent.data = null; problem = io.github.veritasx1.lichat.core.WaitingLink.UNKNOWN }
+        }
         intent?.data?.toString()?.takeIf { Account.parseContactUri(it) != null }?.let { offered = it; intent.data = null }
         account?.let { acc -> intent?.data?.toString()?.takeIf { Account.groupLinkLike(it) }?.let { intent.data = null; offerGroup(acc, it) } }
     }
@@ -1088,6 +1106,9 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     failed = flow.problem, onFailedSeen = { flow.problem = null }, masto = masto)
             } }
             MastoOver()
+            li.material.LiErscheinen(needsAccount, li.material.LiAuftrittArt.DIALOG) { named ->
+                io.github.veritasx1.lichat.ui.MastoCard(named.title, named.text, null, false, listOf("Einladung eintragen" to { needsAccount = null; beginning = io.github.veritasx1.lichat.ui.Beginning.Invitation; joining = true }), onClose = { needsAccount = null }, close = "Später")
+            }
             UpdateOver()
             li.material.LiErscheinen(explaining, li.material.LiAuftrittArt.DIALOG) { Explain(onContinue = {
                 explaining = false
@@ -1103,13 +1124,14 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 Sicherungen.doing == Sicherungen.Doing.Restoring, Sicherungen.progress, Sicherungen.problem, onBack = { Sicherungen.forget(); beginning = io.github.veritasx1.lichat.ui.Beginning.Start },
                 onFile = { runCatching { backupFile.launch(arrayOf("*/*")) }.onFailure { Sicherungen.problem = "Android zeigt gerade keine Dateien" } },
                 onRestore = { typed -> Sicherungen.file?.let { Sicherungen.restore(context, vault, it, typed) } })
-            else io.github.veritasx1.lichat.ui.StartScreen { way -> problem = null; if (way == io.github.veritasx1.lichat.ui.Beginning.Mastodon) flow.open() else beginning = way }
+            else io.github.veritasx1.lichat.ui.StartScreen(remember(waitingLink) { waitingLink?.let { io.github.veritasx1.lichat.core.WaitingLink.named(it) } }, problem, onDrop = { dropLink() }) { way -> problem = null; linkNote = null; if (way == io.github.veritasx1.lichat.ui.Beginning.Mastodon) flow.open() else beginning = way }
             MastoOver()
             return@CompositionLocalProvider
         }
         if (acc == null) {
             SetupScreen(busy, problem, linkCode, linkNumber = linkNumber, suggestions = nameSuggestions, scannedInvite = scannedInvite,
-                onBack = { problem = null; scannedInvite = null; joining = false; beginning = io.github.veritasx1.lichat.ui.Beginning.Start }, startLinking = beginning == io.github.veritasx1.lichat.ui.Beginning.Linking,
+                onNoInvitation = { noInvitation(it) }, note = linkNote.takeIf { waitingLink != null },
+                onBack = { problem = null; linkNote = null; scannedInvite = null; joining = false; beginning = io.github.veritasx1.lichat.ui.Beginning.Start }, startLinking = beginning == io.github.veritasx1.lichat.ui.Beginning.Linking,
                 onScanInvite = { problem = null; startScan("einladung") }, onHearInvite = { startHearing("einladung") },
                 onLink = { server ->
                     // A second device (card da5cbfcb): show a code, wait for the other device to accept it, then sign in.
@@ -1169,7 +1191,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             if (scanning) io.github.veritasx1.lichat.ui.QrScanner { text ->
                 scanning = false
                 val invite = text?.let { Account.parseInviteUri(it) }
-                if (invite != null) scannedInvite = invite else if (text != null) problem = "Das ist keine LiChat-Einladung."
+                if (invite != null) scannedInvite = invite else if (text != null && io.github.veritasx1.lichat.core.WaitingLink.named(text) != null) noInvitation(text) else if (text != null) problem = "Das ist keine LiChat-Einladung."
             }
             li.material.LiErscheinen(hearing, li.material.LiAuftrittArt.DIALOG) { kind ->
                 io.github.veritasx1.lichat.ui.TonEmpfangen(kind, onAccept = { hearing = null; scannedInvite = Account.parseInviteUri(it.link) }, onClose = { hearing = null })
@@ -1229,7 +1251,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         else if (licht == p.cid) io.github.veritasx1.lichat.ui.lichtModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { licht = null })
                         else if (morsen == p.cid) io.github.veritasx1.lichat.ui.morseModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { morsen = null; if (afterLight) { afterLight = false; startCalls(p.cid) } })
                         else if (morseton == p.cid) io.github.veritasx1.lichat.ui.morseModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { morseton = null }, ton = true) else null,
-                    onPhone = if (acc.phone.partner(p.cid) != null) ({ if (Telefon.busy) AnrufActivity.show(context) else AnrufActivity.show(context, p.cid) }) else null,
+                    onPhone = if (acc.phone.partner(p.cid) != null) ({ video -> if (Telefon.busy) AnrufActivity.show(context) else AnrufActivity.show(context, p.cid, video) }) else null,
                     onCall = if (p.cid == io.github.veritasx1.lichat.core.CALLS) ({ startCalls(p.cid) }) else null,
                     onListen = { way -> when (way) { "licht" -> startLight(p.cid); "morselicht" -> startLight(p.cid, morse = true); "morseton" -> startSound(p.cid, morse = true); else -> startSound(p.cid) } },
                     offerSound = if (offline && soundOn && acc.soundPossible(p.cid)) ({ startSound(p.cid) }) else null,
@@ -1315,7 +1337,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                         work({
                             val cid = orAsk { acc.start(names, title) }
                             // the group is there all the same
-                            cid to picture?.let { uri -> runCatching { acc.setGroupPicture(cid, Pictures.prepare(context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw LiChatException("Bild nicht lesbar"))) }.exceptionOrNull()?.let(::plainly) }
+                            cid to picture?.let { runCatching { acc.setGroupPicture(cid, it) }.exceptionOrNull()?.let(::plainly) }
                         }) { made, error ->
                             makingGroup = false; problem = made?.second ?: error; Hub.changed()
                             if (made != null) { val here = groupOpen && page == Page.New; groupOpen = false; newGroupPicture = null; if (here) page = Page.Chat(made.first) }
@@ -1611,6 +1633,20 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 stagedOpen = null
             }
         } ?: run { stagedOpen = null } }
+        val cropAcc = account
+        cropping?.let { uri -> if (cropAcc != null) io.github.veritasx1.lichat.ui.CropScreen(uri, { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw LiChatException("Bild nicht lesbar") },
+            onProblem = { problem = plainly(it); cropping = null }, onCancel = { cropping = null }) { bytes, crop ->
+            val whose = cropFor; cropping = null
+            work({
+                val made = Pictures.prepare(bytes, crop)
+                when {
+                    whose.startsWith("person:") -> cropAcc.setContactPicture(whose.substringAfter(":"), made)
+                    whose.startsWith("gruppe:") -> cropAcc.setGroupPicture(whose.substringAfter(":"), made)
+                    whose == "ich" -> cropAcc.setPicture(made)
+                }
+                made
+            }) { made, error -> problem = error; if (whose == "neu" && made != null) newGroupPicture = made; Hub.changed() }
+        } }
         markingUp?.let { (cid, item) -> io.github.veritasx1.lichat.ui.MarkupEditor(item.bytes!!, onCancel = { markingUp = null }) { marked -> markingUp = null; markedUp(cid, item, marked) } }
         oncePhoto?.let { (cid, mid, bytes) ->
             io.github.veritasx1.lichat.ui.OnceViewer(bytes, onceSecret, onScreenshot = {

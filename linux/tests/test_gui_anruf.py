@@ -167,6 +167,7 @@ def main():
     win.open_chat(cid)
     settle(0.5)
     assert "Verpasster Sprachanruf" in labels(win.bubbles) and "Zurückrufen" in labels(win.bubbles)
+    assert win.first_pill.target == me.chats[cid]["messages"][-1]["mid"] and not win.first_pill.get_visible(), "2e8ca0b5: er steht schon da"
     shot(win, "anruf-6-verpasst.png")
     def middle(widget):
         return widget.compute_bounds(win)[1].get_center().y

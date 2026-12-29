@@ -1,0 +1,330 @@
+{
+ "hinweis": "Welcher Teil eines Fotos ein Profilbild wird. breit/hoch: das aufrecht gedrehte Foto in Punkten. schritte ab der Mitte mit zoom 1: [ziehen, rechts, runter] und [zoom, Faktor, rechts, runter], Strecken in Kreisbreiten, beim Zoomen von der Mitte des Kreises bis zum Zeiger. mitte: Anteil an Breite und Höhe. quadrat: links, oben, Seite in Punkten.",
+ "faelle": [
+  {
+   "name": "Anfang quer wie bisher",
+   "breit": 1200,
+   "hoch": 800,
+   "schritte": [],
+   "mitte": [
+    0.5,
+    0.5
+   ],
+   "zoom": 1.0,
+   "quadrat": [
+    200,
+    0,
+    800
+   ]
+  },
+  {
+   "name": "Anfang hoch, ungerade",
+   "breit": 801,
+   "hoch": 1200,
+   "schritte": [],
+   "mitte": [
+    0.5,
+    0.5
+   ],
+   "zoom": 1.0,
+   "quadrat": [
+    0,
+    199,
+    801
+   ]
+  },
+  {
+   "name": "nach rechts gezogen, am Rand ist Schluss",
+   "breit": 1200,
+   "hoch": 800,
+   "schritte": [
+    [
+     "ziehen",
+     0.6,
+     0
+    ]
+   ],
+   "mitte": [
+    0.33333,
+    0.5
+   ],
+   "zoom": 1.0,
+   "quadrat": [
+    0,
+    0,
+    800
+   ]
+  },
+  {
+   "name": "ein Stück nach links",
+   "breit": 1200,
+   "hoch": 800,
+   "schritte": [
+    [
+     "ziehen",
+     -0.1,
+     0
+    ]
+   ],
+   "mitte": [
+    0.56667,
+    0.5
+   ],
+   "zoom": 1.0,
+   "quadrat": [
+    280,
+    0,
+    800
+   ]
+  },
+  {
+   "name": "hoch und runter geht quer nicht",
+   "breit": 1200,
+   "hoch": 800,
+   "schritte": [
+    [
+     "ziehen",
+     0,
+     0.3
+    ]
+   ],
+   "mitte": [
+    0.5,
+    0.5
+   ],
+   "zoom": 1.0,
+   "quadrat": [
+    200,
+    0,
+    800
+   ]
+  },
+  {
+   "name": "doppelt so groß",
+   "breit": 1200,
+   "hoch": 800,
+   "schritte": [
+    [
+     "zoom",
+     2,
+     0,
+     0
+    ]
+   ],
+   "mitte": [
+    0.5,
+    0.5
+   ],
+   "zoom": 2.0,
+   "quadrat": [
+    400,
+    200,
+    400
+   ]
+  },
+  {
+   "name": "vergrößert, wo der Zeiger ist",
+   "breit": 1200,
+   "hoch": 800,
+   "schritte": [
+    [
+     "zoom",
+     2,
+     0.25,
+     -0.25
+    ]
+   ],
+   "mitte": [
+    0.58333,
+    0.375
+   ],
+   "zoom": 2.0,
+   "quadrat": [
+    500,
+    100,
+    400
+   ]
+  },
+  {
+   "name": "vergrößert, gezogen",
+   "breit": 800,
+   "hoch": 1200,
+   "schritte": [
+    [
+     "zoom",
+     2.5,
+     0,
+     0
+    ],
+    [
+     "ziehen",
+     0.2,
+     -0.4
+    ]
+   ],
+   "mitte": [
+    0.42,
+    0.60667
+   ],
+   "zoom": 2.5,
+   "quadrat": [
+    176,
+    568,
+    320
+   ]
+  },
+  {
+   "name": "nicht kleiner als der Kreis",
+   "breit": 1200,
+   "hoch": 800,
+   "schritte": [
+    [
+     "ziehen",
+     -0.1,
+     0
+    ],
+    [
+     "zoom",
+     0.5,
+     0,
+     0
+    ]
+   ],
+   "mitte": [
+    0.56667,
+    0.5
+   ],
+   "zoom": 1.0,
+   "quadrat": [
+    280,
+    0,
+    800
+   ]
+  },
+  {
+   "name": "nicht größer als fünfmal",
+   "breit": 1200,
+   "hoch": 800,
+   "schritte": [
+    [
+     "zoom",
+     9,
+     0,
+     0
+    ]
+   ],
+   "mitte": [
+    0.5,
+    0.5
+   ],
+   "zoom": 5,
+   "quadrat": [
+    520,
+    320,
+    160
+   ]
+  },
+  {
+   "name": "in der Ecke wieder verkleinert",
+   "breit": 1200,
+   "hoch": 800,
+   "schritte": [
+    [
+     "zoom",
+     4,
+     0,
+     0
+    ],
+    [
+     "ziehen",
+     9,
+     9
+    ],
+    [
+     "zoom",
+     0.25,
+     0,
+     0
+    ]
+   ],
+   "mitte": [
+    0.33333,
+    0.5
+   ],
+   "zoom": 1.0,
+   "quadrat": [
+    0,
+    0,
+    800
+   ]
+  },
+  {
+   "name": "winzig",
+   "breit": 3,
+   "hoch": 2,
+   "schritte": [
+    [
+     "zoom",
+     5,
+     0,
+     0
+    ]
+   ],
+   "mitte": [
+    0.5,
+    0.5
+   ],
+   "zoom": 5.0,
+   "quadrat": [
+    1,
+    0,
+    1
+   ]
+  },
+  {
+   "name": "sehr breit",
+   "breit": 4000,
+   "hoch": 100,
+   "schritte": [
+    [
+     "ziehen",
+     -3,
+     0
+    ]
+   ],
+   "mitte": [
+    0.575,
+    0.5
+   ],
+   "zoom": 1.0,
+   "quadrat": [
+    2250,
+    0,
+    100
+   ]
+  },
+  {
+   "name": "quadratisch, ungerade",
+   "breit": 777,
+   "hoch": 777,
+   "schritte": [
+    [
+     "zoom",
+     1.5,
+     0.1,
+     0.2
+    ]
+   ],
+   "mitte": [
+    0.53333,
+    0.56667
+   ],
+   "zoom": 1.5,
+   "quadrat": [
+    155,
+    181,
+    518
+   ]
+  }
+ ]
+}

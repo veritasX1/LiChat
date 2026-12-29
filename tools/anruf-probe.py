@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Sprachanrufe ausprobieren (1ce3a760): ein eigener Server auf 127.0.0.1 und Max Mustermann unter Ubuntu, ohne Fenster.
-anruf-probe.py <port> [<turnserver>]   Druckt die Einladung für die andere Seite. Danach je Zeile: neu <name> · an · ab · ruf · auf · stumm · laut · text <…> · datei <pfad> · hol · leute · ende
+anruf-probe.py <port> [<turnserver>]   Druckt die Einladung für die andere Seite. Danach je Zeile: neu <name> · an · anbild · ab · ruf · rufbild · kamera <an|aus> · sicht <datei.png> · auf · stumm · laut · text <…> · datei <pfad> · hol · leute · einladung · ende
 Mit <turnserver> (coturn) geht der Ton nur über die Weiterleitung, auch auf 127.0.0.1.
 Statt Mikrofon und Lautsprecher ein Prüfton und ein Pegel, außer mit LICHAT_MIKROFON=pulsesrc LICHAT_LAUTSPRECHER=pulsesink."""
 
@@ -16,6 +16,7 @@ from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 os.environ.setdefault("LICHAT_MIKROFON", "audiotestsrc is-live=true wave=sine freq=440 volume=0.4")
+os.environ.setdefault("LICHAT_KAMERA", "videotestsrc is-live=true pattern=smpte ! video/x-raw,width=1280,height=720,framerate=30/1")
 os.environ.setdefault("LICHAT_LAUTSPRECHER", "level name=pegel interval=1000000000 post-messages=true ! fakesink sync=true")
 HOME = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(HOME / "linux"), str(HOME / "server")]
@@ -73,7 +74,7 @@ with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="cl.anruf") as root:
                 note("gehört:", f"{message.get_structure().get_value('rms')[0]:.0f} dB")
             return super()._bus(bus, message)
 
-    phone = telefon.Telefon(lambda c: note("Anruf:", c and f"{c.phase} {c.said} {c.name}"), lambda _c, name: note("verpasst:", name), line=Line)
+    phone = telefon.Telefon(lambda c: note("Anruf:", c and f"{c.phase} {c.said} {c.name}" + (f" Kamera={c.camera} ihre={c.theirs}" if getattr(c, "can", False) else "")), lambda _c, name, *more: note("verpasst:", name, *more), line=Line)
     threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
 
     def listen():
@@ -105,13 +106,22 @@ with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="cl.anruf") as root:
         elif order == "hol" and chats:            # the last one that came, its SHA-256
             info = [m["anhang"] for m in me.chats[chats[0]]["messages"] if m.get("anhang") and m["from"] != me.username][-1]
             note("Geholt:", info["name"], datei.digest_of(me.open_into(info, Path(root) / "geholt")))
+        elif order == "einladung":
+            note("Einladung:", f"lichat://einladung?server={url.replace(':', '%3A').replace('/', '%2F')}&code={app.store.create_invite()}")
         elif order == "leute":
             for name in ("erika.beispiel", "bernd.brandt"):
                 account.Account.register(Path(root) / name, url, app.store.create_invite(), name).set_name(*name.title().split("."))
             note("da")
         elif order == "ruf" and chats:
             phone.call(me, chats[0])
+        elif order == "rufbild" and chats:
+            phone.call(me, chats[0], True)
+        elif order == "kamera":
+            phone.camera(rest == "an")
+        elif order == "sicht":                    # what arrives from them, as a picture
+            seen = phone.view.texture
+            note("Bild:", phone.view.shape, seen.save_to_png(rest) if seen else "keins")
         else:
-            {"an": phone.accept, "ab": phone.decline, "auf": phone.hang_up, "stumm": lambda: phone.mute(True), "laut": lambda: phone.mute(False)}.get(order, lambda: note("?"))()
+            {"an": phone.accept, "anbild": lambda: phone.accept(True), "ab": phone.decline, "auf": phone.hang_up, "stumm": lambda: phone.mute(True), "laut": lambda: phone.mute(False)}.get(order, lambda: note("?"))()
     phone.close()
     time.sleep(0.5)

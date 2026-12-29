@@ -158,6 +158,15 @@ def main():
     window.view_photo(infos[0])
     press(window.viewer, Gdk.KEY_Escape)
     assert window.viewer is None
+    # 9b3b15d0: the space bar opens the photo in its bubble, and closes it unless a button is chosen
+    piece = next(w for w in walk(window.bubble_of[mid]) if isinstance(w, Gtk.Button))
+    assert piece.grab_focus() and window.get_focus() is piece and piece.activate()
+    until(lambda: window.viewer is not None)
+    settle(0.3)
+    window.viewer.buttons["kopieren"].grab_focus()
+    assert not press(window.viewer, Gdk.KEY_space) and window.viewer is not None
+    window.viewer.picture.grab_focus()
+    assert press(window.viewer, Gdk.KEY_space) and window.viewer is None
 
     # one-time pictures and what the sender protected stay protected; a pixelated one only closes again
     once, secret = (next(i for i in infos if i.get(k)) for k in ("einmal", "geheim"))

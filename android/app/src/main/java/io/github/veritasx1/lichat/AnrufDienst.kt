@@ -51,17 +51,17 @@ class AnrufDienst : Service() {
         internal fun ringing(context: Context, call: Anruf): Notification {
             val name = if (named(context)) call.name else "Anruf in ${Notifications.appName(context)}"
             val b = Notification.Builder(context, CALLS).setGroup("anruf").setSmallIcon(R.drawable.ic_stat_lichat).setCategory(Notification.CATEGORY_CALL).setOngoing(true).setShowWhen(false)
-                .setContentTitle(name).setContentText("Sprachanruf").setContentIntent(open(context)).setFullScreenIntent(open(context), true).setVisibility(Notification.VISIBILITY_PUBLIC)
-            val no = tell(context, "ablehnen"); val yes = open(context, "annehmen")
+                .setContentTitle(name).setContentText(if (call.video) "Videoanruf" else "Sprachanruf").setContentIntent(open(context)).setFullScreenIntent(open(context), true).setVisibility(Notification.VISIBILITY_PUBLIC)
+            val no = tell(context, "ablehnen"); val yes = open(context, "annehmen")          // from here without the camera: that one is only switched on where one sees it
             if (Build.VERSION.SDK_INT >= 31) b.setStyle(Notification.CallStyle.forIncomingCall(Person.Builder().setName(name).setImportant(true).build(), no, yes))
-            else b.addAction(Notification.Action.Builder(null, "Ablehnen", no).build()).addAction(Notification.Action.Builder(null, "Annehmen", yes).build())
+            else b.addAction(Notification.Action.Builder(null, "Ablehnen", no).build()).addAction(Notification.Action.Builder(null, if (call.video) "Nur Ton" else "Annehmen", yes).build())
             return b.build().apply { flags = flags or Notification.FLAG_INSISTENT }          // rings on until somebody does something
         }
 
         internal fun talking(context: Context, call: Anruf): Notification {
             val name = if (named(context)) call.name else "Anruf in ${Notifications.appName(context)}"; val end = tell(context, "auflegen")
             val b = Notification.Builder(context, Notifications.CONNECTION).setGroup("anruf").setSmallIcon(R.drawable.ic_stat_lichat).setCategory(Notification.CATEGORY_CALL).setOngoing(true)
-                .setContentTitle(name).setContentText(call.said.ifEmpty { "Sprachanruf" }).setContentIntent(open(context))
+                .setContentTitle(name).setContentText(call.said.ifEmpty { if (call.video) "Videoanruf" else "Sprachanruf" }).setContentIntent(open(context))
             if (call.since > 0) b.setUsesChronometer(true).setWhen(System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - call.since)).setShowWhen(true)
             if (Build.VERSION.SDK_INT >= 31) b.setStyle(Notification.CallStyle.forOngoingCall(Person.Builder().setName(name).setImportant(true).build(), end))
             else b.addAction(Notification.Action.Builder(null, "Auflegen", end).build())
@@ -69,11 +69,11 @@ class AnrufDienst : Service() {
         }
 
         /** „Verpasster Anruf“ beside the messages of that conversation; reading it takes both away. */
-        fun missed(context: Context, cid: String, name: String) {
+        fun missed(context: Context, cid: String, name: String, video: Boolean = false) {
             if (!Settings.notifying(context) || Hub.visible && Hub.openChat == cid) return
             context.getSystemService(NotificationManager::class.java).notify(MISSED, cid.hashCode(), Notification.Builder(context, Toene.channel(context, Toene.general(context, false))).setGroup("verpasst").setSmallIcon(R.drawable.ic_stat_lichat)
                 .setAutoCancel(true).setCategory(if (Build.VERSION.SDK_INT >= 31) Notification.CATEGORY_MISSED_CALL else Notification.CATEGORY_CALL)
-                .setContentTitle(if (named(context)) name else Notifications.appName(context)).setContentText("Verpasster Anruf")
+                .setContentTitle(if (named(context)) name else Notifications.appName(context)).setContentText(if (video) "Verpasster Videoanruf" else "Verpasster Anruf")
                 .setContentIntent(PendingIntent.getActivity(context, cid.hashCode(), Intent(context, MainActivity::class.java).putExtra("gespraech", cid).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
         }
         fun cancelMissed(context: Context, cid: String) = context.getSystemService(NotificationManager::class.java).cancel(MISSED, cid.hashCode())
@@ -110,29 +110,41 @@ class AnrufDienst : Service() {
 /** The call by itself, also above the lock screen: nothing else of LiChat can be reached from here while it is locked. */
 class AnrufActivity : ComponentActivity() {
     companion object {
-        fun show(context: Context, cid: String? = null) = context.startActivity(Intent(context, AnrufActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { if (cid != null) setAction("anrufen").putExtra("wen", cid) })
+        fun show(context: Context, cid: String? = null, video: Boolean = false) = context.startActivity(Intent(context, AnrufActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { if (cid != null) setAction("anrufen").putExtra("wen", cid).putExtra("bild", video) })
     }
 
+    private val NO_EYE = "Damit man dich sieht, braucht LiChat die Kamera. Du kannst sie in den Android-Einstellungen erlauben."
     private val problem = mutableStateOf<String?>(null)
-    private var wanted: (() -> Unit)? = null
-    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    private var wanted: ((Boolean) -> Unit)? = null
+    private val microphone = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         val go = wanted; wanted = null
-        if (granted) go?.invoke() else { problem.value = "Zum Telefonieren braucht LiChat das Mikrofon. Du kannst es in den Android-Einstellungen erlauben."; if (Telefon.now == null) wait = true }
+        if (may(android.Manifest.permission.RECORD_AUDIO)) go?.invoke(may(android.Manifest.permission.CAMERA)) else { problem.value = "Zum Telefonieren braucht LiChat das Mikrofon. Du kannst es in den Android-Einstellungen erlauben."; if (Telefon.now == null) wait = true }
     }
     /** The reason is on the screen, though there is no call. */
     private var wait by mutableStateOf(false)
 
-    private fun withMicrophone(go: () -> Unit) {
+    private fun may(what: String) = checkSelfPermission(what) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** [go] learns whether the camera is allowed – asked for only with [video]. */
+    private fun allowed(video: Boolean, go: (Boolean) -> Unit) {
         problem.value = null
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) go() else { wanted = go; microphone.launch(android.Manifest.permission.RECORD_AUDIO) }
+        val missing = listOfNotNull(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA.takeIf { video }).filter { !may(it) }
+        if (missing.isEmpty()) go(true) else { wanted = go; microphone.launch(missing.toTypedArray()) }
     }
+
+    private fun accept(video: Boolean) = allowed(video) { eye -> Telefon.accept(video && eye); if (video && !eye) problem.value = NO_EYE }
+    private fun camera(on: Boolean) { if (!on) Telefon.camera(false) else allowed(true) { eye -> if (eye) Telefon.camera(true) else problem.value = NO_EYE } }
+
+    /** The camera is on only while one looks at the call. */
+    override fun onStart() { super.onStart(); Telefon.seen(true) }
+    override fun onStop() { Telefon.seen(false); super.onStop() }
 
     private var expecting by mutableStateOf(false)
     private fun take(intent: Intent?) {
-        val action = intent?.action; val cid = intent?.getStringExtra("wen")
+        val action = intent?.action; val cid = intent?.getStringExtra("wen"); val video = intent?.getBooleanExtra("bild", false) == true
         setIntent(Intent(this, AnrufActivity::class.java))          // turned or brought back: not once more
-        if (action == "annehmen") withMicrophone { Telefon.accept() }
-        if (action == "anrufen" && cid != null) { val account = Hub.account ?: return; expecting = true; withMicrophone { Telefon.call(this, account, cid) } }
+        if (action == "annehmen") accept(false)
+        if (action == "anrufen" && cid != null) { val account = Hub.account ?: return; expecting = true; allowed(video) { eye -> if (video && !eye) { problem.value = NO_EYE; if (Telefon.now == null) wait = true } else Telefon.call(this, account, cid, video) } }
     }
 
     private fun toChat(cid: String, speak: Boolean = false) {
@@ -150,13 +162,15 @@ class AnrufActivity : ComponentActivity() {
         setContent {
             val call = Telefon.now
             LaunchedEffect(call == null, expecting, wait) { if (call != null) expecting = false else if (!expecting && !wait) finishAndRemoveTask() }
+            val pictures = call != null && (call.camera || call.theirs) && call.phase !in listOf("klingelt", "vorbei")
+            LaunchedEffect(pictures) { val on = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON; if (pictures) window.addFlags(on) else window.clearFlags(on) }
             val guarded = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
             // before it is taken: on the lock screen the same rule as for messages; with the app lock never
             val named = call == null || call.phase != "klingelt" || AnrufDienst.named(this) || !guarded && !Settings.lock(this)
             val picture = remember(call?.cid, named) { if (named) call?.let { c -> Hub.account?.let { a -> a.phone.partner(c.cid)?.let(a::picture) } } else null }
             AnrufBild(call, named, picture, problem.value, chat = !guarded && !Settings.lock(this),
-                onAccept = { withMicrophone { Telefon.accept() } }, onDecline = { Telefon.decline() }, onHangUp = { if (call == null) { expecting = false; wait = false; finishAndRemoveTask() } else Telefon.hangUp() },
-                onMute = Telefon::mute, onOutlet = Telefon::outlet,
+                onAccept = ::accept, onDecline = { Telefon.decline() }, onHangUp = { if (call == null) { expecting = false; wait = false; finishAndRemoveTask() } else Telefon.hangUp() },
+                onMute = Telefon::mute, onOutlet = Telefon::outlet, onCamera = ::camera, onTurn = Telefon::turn,
                 onWrite = { call?.let { c -> if (c.phase == "klingelt") Telefon.decline() else Telefon.away(); toChat(c.cid) } },
                 onSpeak = { call?.let { c -> Telefon.away(); toChat(c.cid, speak = true) } })
         }

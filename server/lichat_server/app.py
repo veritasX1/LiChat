@@ -1207,7 +1207,8 @@ class App:
         """A link into a group: the same page for all – the browser does not send what is behind „#“."""
         return Page(HEAD.format(title="Einladung in eine Gruppe") + f"""<h1>Einladung in eine Gruppe</h1><p id="was">In LiChat siehst du, welche Gruppe es ist und wer einlädt.</p>
 <p><a class="b" id="auf" href="lichat://gruppe">In LiChat öffnen</a></p>
-{GET_IT}<noscript><p>Kopiere den ganzen Link und füge ihn in LiChat unter „Neue Nachricht“ ein.</p></noscript>
+{GET_IT}<p>Du brauchst dafür LiChat und ein Konto. Hast du noch keines, bitte die Person, die dir den Link geschickt hat, um eine Einladung.</p>
+<noscript><p>Kopiere den ganzen Link und füge ihn in LiChat unter „Neue Nachricht“ ein.</p></noscript>
 <script>{GROUP_SCRIPT}</script></body></html>""", GROUP_SCRIPT)
 
     def ack(self, environ, body, me):

@@ -159,7 +159,7 @@ def main():
     assert until(lambda: win.current == other) and win.get_visible_dialog() is None
     # rubbish says so
     win.link_from_outside("lichat://gruppe?d=abc")
-    assert until(lambda: win.notice.get_visible()) and "fehlt ein Teil" in win.notice.get_label()
+    assert until(lambda: win.notice.get_visible()) and "unvollständig" in win.notice.get_label()
     print("ALLES OK", flush=True)
 
 

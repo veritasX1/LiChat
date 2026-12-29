@@ -56,7 +56,9 @@ from .sprache_view import VoiceUI  # noqa: E402
 from .status_view import StatusUI  # noqa: E402
 from .update_view import UpdateUI  # noqa: E402
 from .anruf_view import PhoneUI  # noqa: E402
-from .kurzbefehle_view import KeysUI  # noqa: E402
+from .ausschnitt import Crop  # noqa: E402
+from .zuschneiden_view import CutUI  # noqa: E402
+from .kurzbefehle_view import KeysUI, number_keys  # noqa: E402
 from .toene_view import TonesUI  # noqa: E402
 from .datum_view import DateUI  # noqa: E402
 from .vorschau_view import PreviewUI  # noqa: E402
@@ -754,7 +756,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, HintUI, rundruf_view.CallUI, UpdateUI, PhoneUI, KeysUI, TonesUI, DateUI, PreviewUI, BackupUI, RolesUI, GroupLinkUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, HintUI, rundruf_view.CallUI, UpdateUI, PhoneUI, CutUI, KeysUI, TonesUI, DateUI, PreviewUI, BackupUI, RolesUI, GroupLinkUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -1300,7 +1302,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         ("<Control>n", "start_composing"), ("<Control>f", "focus_search"), ("<Control>e", "edit_last"),
         ("<Control>r", "reply_last"), ("<Control>t", "tapback_last"), ("<Control><Shift>u", "toggle_unread"),
         ("<Control><Alt>i", "open_info"), ("<Control>g", "ask_date"), ("<Control>Tab", "next_chat"), ("<Control><Shift>Tab", "previous_chat"),
-        ("<Control>ISO_Left_Tab", "previous_chat"), ("<Control><Alt>m", "mute_here"),
+        ("<Control>ISO_Left_Tab", "previous_chat"), ("<Control><Alt>m", "mute_here"), ("<Control>w", "close"), ("F10", "open_menu_bar"),
         ("<Control>plus|<Control><Shift>plus|<Control>KP_Add", "text_bigger"), ("<Control>minus|<Control>KP_Subtract", "text_smaller"), ("<Control>0|<Control>KP_0", "text_normal"),
         ("<Control>question|<Control><Shift>question|<Control>F1", "show_shortcuts"),
     ) + tuple((f"<Control>{n}", f"pinned_{n}") for n in range(1, 10))
@@ -1516,6 +1518,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.info.set_create_popup_func(self.fill_info)
         top.pack_end(self.info)
         top.pack_end(self.phone_receiver())
+        top.pack_end(self.phone_camera())
         self.pane.append(Gtk.WindowHandle(child=top))
         self.pane.append(Gtk.Box(css_classes=["lichat-hairline"]))
         # f046: the pinned message under the title, for everyone – a click jumps to it, ✕ takes it off
@@ -1708,6 +1711,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         GLib.idle_add(self.look_for_expired)
         if not self.settings["erklaert"]:
             GLib.idle_add(self.explain_background)
+        self.link_later()
 
     # ------------------------------------------------------------------------------------------ list
 
@@ -1893,7 +1897,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             at, preview = account.deleted_words(cid)
             when = when_short(at) if at > 1 else when
         elif last:
-            preview = "Sprachanruf" if last.get("anruf") and self.phone_rings(last) else last["text"] if last.get("system") else ("Du: " if last["from"] == account.username else "") + Account.describe(last)
+            preview = ("Videoanruf" if last["anruf"].get("art") == "bild" else "Sprachanruf") if last.get("anruf") and self.phone_rings(last) else last["text"] if last.get("system") else ("Du: " if last["from"] == account.username else "") + Account.describe(last)
         # f003: something begun there – „Entwurf:“ in red and what it says, like WhatsApp and Telegram (not while open)
         if cid != self.current and self.filter != "geloescht" and account.has_draft(cid):
             draft = " ".join(account.draft(cid).split())          # one line, breaks as spaces (Michelle)
@@ -2438,7 +2442,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
     def first_unread_in_view(self):
         """Like the Mac: the pill only when the first unread message is above what is shown."""
-        target = self.bubble_of.get(self.first_pill.target)
+        target = self.blocks.get(self.first_pill.target, (None, None))[1]          # not bubble_of: a missed call has no bubble (2e8ca0b5)
         if target is not None and target.get_root() is self:
             ok, bounds = target.compute_bounds(self.scroller)
             if ok and bounds.get_y() >= 0:
@@ -2744,7 +2748,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         name = Gtk.Entry(placeholder_text="Gruppenname (freiwillig)", max_length=80, input_hints=Gtk.InputHints.UPPERCASE_WORDS)
         top.append(name)
         picture, path = Gtk.Button(label="Gruppenbild wählen …", css_classes=["flat"], halign=Gtk.Align.START), []
-        picture.connect("clicked", lambda *_: self.choose_picture(then=lambda file: (path.__setitem__(slice(None), [file]), picture.set_label("Gruppenbild ausgewählt"))))
+        picture.connect("clicked", lambda *_: self.choose_picture(then=lambda *cut: (path.__setitem__(slice(None), [cut]), picture.set_label("Gruppenbild ausgewählt"))))
         top.append(picture)
         dialog, chosen = self.pick_people("Neue Gruppe", "Wähle mindestens zwei Personen aus.", "Gruppe anlegen", (), top, least=2)
         dialog.connect("response", lambda _d, answer: answer == "ja" and len(chosen) > 1 and self.make_group(sorted(chosen), name.get_text().strip(), path[0] if path else None))
@@ -2752,6 +2756,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.group_name = name                 # for the GUI test
 
     def make_group(self, people, title, picture=None):
+        """[picture]: (file, crop) as from choose_picture."""
         account = self.account
 
         def job():
@@ -2763,7 +2768,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             problem = None
             if picture:
                 try:
-                    account.set_group_picture(cid, picture)
+                    account.set_group_picture(cid, *picture)
                 except (LiChatError, ValueError, OSError) as error:
                     problem = plainly(error)              # the group is there all the same
             return cid, problem
@@ -3205,14 +3210,26 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         # new bubbles, or ticks that moved; from another device of mine: names, pictures, who is blocked (2b67751e) – only what differs is built
         if self.current and any(n.get("chat") == self.current or n.get("settings") and not n.get("status") for n in news):
             self.show_conversation()
+        read = self.read_already(news)
         for item in news:
             if item.get("text") is None or item.get("system") or item.get("from") in (None, self.account.username):
                 continue
+            read[item["chat"]] = read.get(item["chat"], 0) - 1
+            if read[item["chat"]] >= 0:
+                continue     # nothing to tell any more: neither banner nor tone
             if self.is_active() and self.get_visible() and item["chat"] == self.current:
                 continue
             if self.account.quiet(item["chat"]) and not item.get("mention"):
                 continue     # muted (card d45b319a) or archived – a mention still comes through (d54175ed)
             self.notify(item)
+
+    def read_already(self, news):
+        """8db81f59: {chat: how many of the first messages here came in together with the word that I read them on the phone}"""
+        came = {}
+        for item in news:
+            if item.get("text") is not None and not item.get("system") and item.get("from") not in (None, self.account.username):
+                came[item["chat"]] = came.get(item["chat"], 0) + 1
+        return {cid: n - self.account.unread(cid) for cid, n in came.items() if (self.account.chats.get(cid) or {}).get("gelesen_mid")}
 
     def notify(self, item):
         """A GNOME notification. By default only „Neue Nachricht“ (Michelle S4) – sender and text only when switched on."""
@@ -3346,6 +3363,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         chooser.connect("emoji-picked", lambda _c, e: (popover.popdown(), self.react(cid, message["mid"], e)))
         more.set_popover(chooser)
         row.append(more)
+        number_keys(popover, row)
         box.append(row)
         answer = Gtk.Button(label="Antworten", css_classes=["flat"])
         answer.connect("clicked", lambda *_: (popover.popdown(), self.start_reply(message)))
@@ -4684,7 +4702,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.name_dialog = dialog
 
     def choose_picture(self, cid=None, person=None, then=None):
-        """[then](path): only chosen, the caller goes on with it."""
+        """[then](picture, crop): only chosen, the caller goes on with it."""
         self.picture_then = then
         self.picture_for = cid      # None: my profile picture; a chat: that group's picture
         self.contact_picture_for = person      # a person: my own picture of them, only for me
@@ -4701,16 +4719,18 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             file = dialog.open_finish(result)
         except GLib.Error:
             return   # cancelled
-        if self.picture_then:
-            self.picture_then(file.get_path())
-        elif getattr(self, "contact_picture_for", None):
-            person, path = self.contact_picture_for, file.get_path()
-            self.group_job(lambda a: a.set_contact_picture(person, path))
-        elif getattr(self, "picture_for", None):
-            cid, path = self.picture_for, file.get_path()
-            self.group_job(lambda a: a.set_group_picture(cid, path))
-        else:
-            self.set_picture(file.get_path())
+        then, person, cid = self.picture_then, self.contact_picture_for, self.picture_for
+
+        def cut(data, crop):
+            if then:
+                then(io.BytesIO(data), crop)
+            elif person:
+                self.group_job(lambda a: a.set_contact_picture(person, data, crop))
+            elif cid:
+                self.group_job(lambda a: a.set_group_picture(cid, io.BytesIO(data), crop))
+            else:
+                self.set_picture(io.BytesIO(data), crop)
+        self.cut_picture(file.get_path(), cut)
 
     def show_picture(self, data, title):
         """A picture big and whole in its own window (Esc or a click closes it)."""
@@ -4727,7 +4747,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         window.present()
         return window
 
-    def set_picture(self, path):
+    def set_picture(self, path, crop=Crop()):
         """Made small and without EXIF, then sent end-to-end into every conversation (account.set_picture)."""
         account = self.account
 
@@ -4735,7 +4755,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.show_notice(error)
             self.fill_list()
 
-        self.worker.do(lambda: account.set_picture(path), done)
+        self.worker.do(lambda: account.set_picture(path, crop), done)
 
     @property
     def in_the_middle(self):

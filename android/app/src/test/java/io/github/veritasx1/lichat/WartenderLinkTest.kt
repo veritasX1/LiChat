@@ -1,0 +1,71 @@
+package io.github.veritasx1.lichat
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import io.github.veritasx1.lichat.core.*
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** A link into a group or to a contact, but no account yet (3f42b407) – the twin of linux/tests/test_gui_gruppenlink_neu.py. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WartenderLinkTest : WithServer() {
+    @get:Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+    private val app = RuntimeEnvironment.getApplication()
+    private val out = System.getProperty("lichat.shots")
+    private val incoming = mutableStateOf<Intent?>(null)
+    private val kept get() = File(app.filesDir, "wartender-link.txt")
+
+    @Before fun fresh() { Hub.account = null; Hub.masto = null; Settings.setExplained(app); kept.delete(); Hub.folder(app).deleteRecursively() }
+    @After fun clean() { compose.runOnIdle { incoming.value = null }; Hub.account = null; kept.delete(); Hub.folder(app).deleteRecursively() }
+
+    private fun shot(name: String) { compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/link-$name.png") }
+    private fun there(part: String) = compose.onAllNodesWithText(part, substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun until(part: String) = try { compose.waitUntil(20_000) { compose.waitForIdle(); there(part) } } catch (e: Throwable) { shot("FEHLT"); throw AssertionError("kam nicht: $part", e) }
+    private fun tap(text: String) { compose.waitForIdle(); compose.onNodeWithText(text).performClick(); compose.waitForIdle() }
+    private fun open(link: String) { compose.runOnIdle { incoming.value = Intent(Intent.ACTION_VIEW, Uri.parse(link)) }; compose.waitForIdle() }
+
+    @Test
+    fun waitsForAnAccount() {
+        val (cid, people) = group("max", "lena", "bernd"); val link = people[0].links.make(cid); val contact = people[1].contactLink()
+        compose.setContent { LiChatApp(mutableStateOf(null), KeyVault.Plain, incoming = incoming) }
+        until("Willkommen bei LiChat"); open("lichat://gruppe?d=abc"); until(WaitingLink.UNKNOWN); assertFalse(kept.exists())
+        open(link.uri); until("Einladung in die Gruppe „Kegeln“"); assertFalse(there(WaitingLink.UNKNOWN)); until("siehst du die Gruppe von selbst"); assertTrue(kept.exists()); shot("1-start")
+        tap("Link verwerfen"); assertFalse(kept.exists()); assertFalse(there("Kegeln"))
+        // the last one is the one that waits
+        open(contact); until("Kontakt „lena“"); until("kannst du die Person hinzufügen"); shot("2-kontakt")
+        // put where the invitation belongs
+        tap("Ich habe eine Einladung"); until("Bei LiChat anmelden"); assertFalse(there("keine Einladung zu LiChat"))
+        compose.onNodeWithContentDescription("Einladung").performTextInput(link.link); until("Das ist ein Gruppenlink, keine Einladung zu LiChat."); shot("3-feld")
+        assertEquals(link.link, kept.readText()); assertFalse(there(link.link))
+        // the whole invitation pasted: only the name is left
+        compose.onNodeWithContentDescription("Einladung").performTextInput("lichat://einladung?server=${Uri.encode(url)}&code=${serverSide("store.create_invite()")}"); until("Einladung erkannt")
+        compose.onNodeWithContentDescription("Vorname").performScrollTo().performTextInput("Erika"); compose.onNodeWithText("Anmelden").performScrollTo(); tap("Anmelden")
+        until("Um Aufnahme bitten"); until("Kegeln"); shot("4-gefragt"); assertFalse(kept.exists())
+        people[0].fetch(); assertEquals("nichts geht hinaus, bevor man es will", 0, people[0].links.joins.size)
+        tap("Um Aufnahme bitten"); compose.waitUntil(20_000) { compose.waitForIdle(); people[0].fetch(); people[0].links.joins.size == 1 }
+        assertEquals("erika", people[0].links.joins.single().name)
+    }
+
+    @Test
+    fun keptThirtyDays() {
+        val folder = File(root, "wartet"); val links = WaitingLink(folder); val lena = "lichat://kontakt?server=https%3A%2F%2Fa.example&name=lena&fp=00"
+        assertNull(links.kept()); links.keep(" $lena\n"); assertEquals(lena, links.kept()); assertEquals("Kontakt „lena“", WaitingLink.named(lena)!!.title)
+        assertNull(WaitingLink(folder).kept(System.currentTimeMillis() + WaitingLink.KEEP_MS + 5000)); assertNull(links.kept())
+        links.keep("Hallo"); assertNull(links.kept()); assertTrue(WaitingLink.broken("lichat://kontakt?x=1")); assertFalse(WaitingLink.broken("lichat://einladung?x=1")); assertFalse(WaitingLink.broken(lena))
+    }
+}

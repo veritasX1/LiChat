@@ -5,12 +5,15 @@ import org.json.JSONObject
 import uniffi.lichat_core.CoreException
 
 /*
- * Voice calls between two people (1ce3a760): who rings, who answers, what stands in the history. The twin of linux/lichat/anrufe.py; the
+ * Voice and video calls between two people (1ce3a760): who rings, who answers, what stands in the history. The twin of linux/lichat/anrufe.py; the
  * sound itself goes from device to device (WebRTC, ../Telefon.kt) and never comes through here.
  *
- * {"t": "anruf", "id", "was": "ruf", "art": "ton", "sdp", "ueber"?}   it rings; the description holds the key's fingerprint, but no address;
- *                                                               [ueber]: the way into the relay of the caller's server, both use the same
- * {"t": "anruf", "id", "was": "an", "wer", "sdp"}               taken; [wer]: which of the devices (16 hex)
+ * {"t": "anruf", "id", "was": "ruf", "art": "ton", "sdp", "ueber"?, "bild"?, "spur"?}   it rings; the description holds the key's fingerprint, but no address;
+ *                                                               [ueber]: the way into the relay of the caller's server, both use the same;
+ *                                                               [bild]: there at all – can show pictures, true – a video call („art“ stays
+ *                                                               „ton“: who knows no pictures lets it ring as a voice call); [spur]: see [apart]
+ * {"t": "anruf", "id", "was": "an", "wer", "sdp", "bild"?}      taken; [wer]: which of the devices (16 hex); [bild]: can, true – camera on
+ * {"t": "anruf", "id", "was": "bild", "wer", "an": true|false}  my camera is on or off from now on; the pictures' line is agreed on in every call
  * {"t": "anruf", "id", "was": "weg", "wer", "wege": [[mid, nr, text]]}   where I can be reached – only after it was taken
  * {"t": "anruf", "id", "was": "ab" | "besetzt"}                 no
  * {"t": "anruf", "id", "was": "ende", "dauer"}                  over
@@ -28,7 +31,7 @@ private const val SDP_MAX = 20_000
 private const val WAY_MAX = 1_000
 private const val WAYS_MAX = 40
 private val ID = Regex("[0-9a-f]{16}")
-private val CALL_KINDS = mapOf("ton" to "Sprachanruf")
+private val CALL_KINDS = mapOf("ton" to "Sprachanruf", "bild" to "Videoanruf")          // in the history; every packet says „ton“
 private val PRINT = Regex("^a=fingerprint:(.*)$")
 
 /** One way to a device: the part of the description it belongs to, its number, the text. */
@@ -53,12 +56,52 @@ internal fun withoutAddresses(sdp: String): String = sdpLines(sdp).filter { !it.
     .map { if (it.startsWith("c=") || it.startsWith("o=") || it.startsWith("a=rtcp:")) it.replace(Regex("IN IP[46] \\S+"), "IN IP4 0.0.0.0") else it }
     .joinToString("\r\n", postfix = "\r\n")
 
-/** One key, and one the other side can check. */
+/** One key, and one the other side can check; one line for sound, at most one for pictures, nothing else. The rest is not given to the line. */
 internal fun goodSdp(sdp: Any?): Boolean {
     if (sdp !is String || sdp.length > SDP_MAX || !sdp.startsWith("v=0")) return false
+    val parts = sdp.replace("\r\n", "\n").split("\nm=").drop(1)
+    if (parts.map { it.substringBefore(' ') } !in listOf(listOf("audio"), listOf("audio", "video"))) return false
+    for ((part, codec) in parts.zip(listOf("opus/48000", "vp8/90000"))) {          // the one thing each line has to offer
+        val words = part.substringBefore('\n').split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size < 4 || words.drop(3).none { "\na=rtpmap:$it $codec" in part.lowercase() }) return false
+    }
     val prints = sdpLines(sdp).mapNotNull { PRINT.find(it)?.groupValues?.get(1)?.trim()?.lowercase() }.toSet()
     return prints.size == 1 && Regex("sha-256 ([0-9a-f]{2}:){31}[0-9a-f]{2}").matches(prints.single())
 }
+
+// LiChat 1.0.67 and 1.0.68 know calls with sound only, and their description holds nothing else. So the line for pictures travels beside it as „spur“,
+// which they do not look at, and their answer, one line short, is completed here.
+private val SAME = listOf("a=setup:", "a=ice-ufrag:", "a=ice-pwd:", "a=fingerprint:")
+
+private fun mid(line: String) = Regex("(?m)^a=mid:([^\\s]{1,32})\\r?$").find(line)?.groupValues?.get(1)
+
+/** A description from [withoutAddresses] → without the line for pictures, and that line or null. */
+internal fun apart(sdp: String): Pair<String, String?> {
+    val parts = sdp.split("\r\nm=")
+    if (parts.size < 3 || !parts.last().startsWith("video ") || parts.drop(1).dropLast(1).any { it.startsWith("video ") }) return sdp to null
+    val line = "m=" + parts.last(); val mid = mid(line)
+    val head = parts[0].split("\r\n").joinToString("\r\n") { one -> if (one.startsWith("a=group:BUNDLE")) one.split(" ").filter { it != mid }.joinToString(" ") else one }
+    return (listOf(head) + parts.drop(1).dropLast(1)).joinToString("\r\nm=") + "\r\n" to line
+}
+
+/** … and back again. Whatever does not fit is left out: then it is a call with sound. */
+internal fun together(sdp: String, line: Any?): String {
+    if (line !is String || !line.startsWith("m=video ") || "\nm=" in line || "\nm=video" in sdp) return sdp
+    val mid = mid(line) ?: return sdp
+    val whole = Regex("(?m)^(a=group:BUNDLE[^\\r\\n]*)").find(sdp)?.let { sdp.replaceRange(it.range, it.value + " " + mid) }.let { it ?: sdp } + line
+    return if (goodSdp(whole)) whole else sdp
+}
+
+/** [line]: mine, as offered. An answer that does not know it says no to it. */
+internal fun completed(answer: String, line: String?): String {
+    if (line == null || "\nm=video" in answer) return answer
+    val words = line.substringBefore("\r\n").split(" ")
+    val same = SAME.mapNotNull { key -> answer.split("\r\n").firstOrNull { it.startsWith(key) } }          // GStreamer wants it in every line
+    return answer + (listOf("${words[0]} 0 ${words.drop(2).joinToString(" ")}", "c=IN IP4 0.0.0.0", "a=inactive", "a=mid:${mid(line)}") + same + line.split("\r\n").filter { it.startsWith("a=rtpmap:") }).joinToString("\r\n", postfix = "\r\n")
+}
+
+/** null: that side knows no pictures. */
+private fun goodPicture(data: JSONObject) = data.opt("bild") as? Boolean
 
 /** null: not one we take. */
 internal fun goodWays(ways: Any?): List<CallWay>? {
@@ -89,8 +132,10 @@ internal fun callLine(call: JSONObject, mine: Boolean): String {
 fun missedCall(message: JSONObject, me: String): Boolean = message.optJSONObject("anruf")?.let { message.optString("from") != me && it.optString("stand") in setOf("offen", "besetzt", "fremd") } == true
 
 class Phone(private val a: Account) {
-    private class Call(val id: String, val chat: String, val with: String, val out: Boolean, var state: String, val until: Double, var sdp: String? = null, val relay: CallRelay? = null) {
+    private class Call(val id: String, val chat: String, val with: String, val out: Boolean, var state: String, val until: Double, var sdp: String? = null, val relay: CallRelay? = null, val picture: Boolean? = null) {
         var who: String? = null
+        /** My line for pictures, as offered. */
+        var line: String? = null
         var since: Double? = null
     }
     private var call: Call? = null
@@ -105,7 +150,7 @@ class Phone(private val a: Account) {
     internal var newId: () -> String = { ByteArray(8).also { java.security.SecureRandom().nextBytes(it) }.hex() }
     internal var send: (String, JSONObject) -> Boolean = { cid, what ->
         // once more under its lock, so that nothing can come between
-        try { a.fleeting(cid, what.put("t", "anruf")) { what.optString("was") !in listOf("an", "weg") || call?.let(::sure) == true } } catch (e: LiChatException) { false } catch (e: CoreException) { false } catch (e: java.io.IOException) { false }
+        try { a.fleeting(cid, what.put("t", "anruf")) { what.optString("was") !in listOf("an", "weg", "bild") || call?.let(::sure) == true } } catch (e: LiChatException) { false } catch (e: CoreException) { false } catch (e: java.io.IOException) { false }
     }
     internal var knows: (String) -> Boolean = { cid -> a.known(cid) || lines(cid).any { it.optString("from") == a.username && it.has("anruf") } }
 
@@ -123,18 +168,19 @@ class Phone(private val a: Account) {
     /** For a call I begin: the way into my server's relay, or null (none there, an older server, no net). */
     fun relay(): CallRelay? = try { goodRelay(a.server.call("POST", "/v1/anrufe/weiterleitung", JSONObject())) } catch (_: LiChatException) { null } catch (_: java.io.IOException) { null }
 
-    /** Rings at the other side → the call's id. Addresses do not go along ([ways], once it is taken). */
-    fun call(cid: String, description: String, kind: String = "ton", relay: CallRelay? = null): String {
-        val sdp = withoutAddresses(description)
-        if (kind !in CALL_KINDS || !goodSdp(sdp)) throw LiChatException("Der Anruf ist nicht möglich")
+    /** Rings at the other side → the call's id. Addresses do not go along ([ways], once it is taken). [picture]: null – this device has no
+     *  pictures, true – a video call. */
+    fun call(cid: String, description: String, relay: CallRelay? = null, picture: Boolean? = null): String {
+        val whole = withoutAddresses(description); val (sdp, film) = apart(whole)
+        if (!goodSdp(whole)) throw LiChatException("Der Anruf ist nicht möglich")
         val who = partner(cid) ?: throw LiChatException("Hier kannst du nicht anrufen")
         if (now() != null) throw LiChatException("Du telefonierst gerade schon")
         a.catchUp()
         val c = synchronized(a.lock) {
             if (call != null) throw LiChatException("Du telefonierst gerade schon")
-            Call(newId(), cid, who, true, "ruft", clock() + CALL_RING).also { call = it; line(cid, it.id, a.username, kind); a.save() }
+            Call(newId(), cid, who, true, "ruft", clock() + CALL_RING).also { call = it; it.line = film; line(cid, it.id, a.username, if (picture == true) "bild" else "ton"); a.save() }
         }
-        if (!send(cid, JSONObject().put("id", c.id).put("was", "ruf").put("art", kind).put("sdp", sdp).apply { relay?.let { put("ueber", it.json()) } })) {
+        if (!send(cid, JSONObject().put("id", c.id).put("was", "ruf").put("art", "ton").put("sdp", sdp).apply { film?.let { put("spur", it) }; relay?.let { put("ueber", it.json()) }; picture?.let { put("bild", it) } })) {
             synchronized(a.lock) { if (call === c) over(); unline(cid, c.id); a.save() }
             throw LiChatException("Keine Verbindung zum Server")
         }
@@ -147,8 +193,14 @@ class Phone(private val a: Account) {
     /** The way into the caller's relay. */
     fun offerRelay(id: String): CallRelay? = synchronized(a.lock) { call?.takeIf { it.id == id && !it.out }?.relay }
 
-    /** Taken here; my other devices stop ringing. false: too late. */
-    fun accept(id: String, description: String): Boolean {
+    /** It rang and was over before anybody could be told (both came together): video or not; null: not missed. */
+    fun lost(cid: String, id: String): Boolean? = synchronized(a.lock) { if (call?.id == id) null else find(cid, id)?.takeIf { missedCall(it, a.username) }?.getJSONObject("anruf")?.let { it.optString("art") == "bild" } }
+
+    /** null: the caller knows no pictures. true: a video call. */
+    fun offerPicture(id: String): Boolean? = synchronized(a.lock) { call?.takeIf { it.id == id && !it.out }?.picture }
+
+    /** Taken here; my other devices stop ringing. false: too late. [picture]: null – no pictures here, true – my camera is on. */
+    fun accept(id: String, description: String, picture: Boolean? = null): Boolean {
         val sdp = withoutAddresses(description)
         if (!goodSdp(sdp)) return false
         now()
@@ -158,7 +210,7 @@ class Phone(private val a: Account) {
             sure = sure(c); c.state = "an"; c.who = ByteArray(8).also { java.security.SecureRandom().nextBytes(it) }.hex()
             mark(c.chat, id, "an"); vain.remove(c.with); a.save(); c
         }
-        if (sure && send(c.chat, JSONObject().put("id", id).put("was", "an").put("wer", c.who).put("sdp", sdp))) return true
+        if (sure && send(c.chat, JSONObject().put("id", id).put("was", "an").put("wer", c.who).put("sdp", sdp).apply { picture?.let { put("bild", it) } })) return true
         end(id, failed = true); return false
     }
 
@@ -178,6 +230,12 @@ class Phone(private val a: Account) {
         return send(c.chat, JSONObject().put("id", id).put("was", "weg").put("wer", c.who).put("wege", list))
     }
 
+    /** Tells the other side that my pictures begin or end. */
+    fun camera(id: String, on: Boolean): Boolean {
+        val c = synchronized(a.lock) { call?.takeIf { it.id == id && it.state == "an" } } ?: return false
+        return send(c.chat, JSONObject().put("id", id).put("was", "bild").put("wer", c.who).put("an", on))
+    }
+
     /** From here on we hear each other: the time counts. */
     fun connected(id: String) = synchronized(a.lock) { call?.takeIf { it.id == id && it.since == null }?.let { it.since = clock() }; Unit }
 
@@ -185,14 +243,17 @@ class Phone(private val a: Account) {
     fun lasts(id: String): Long? = synchronized(a.lock) { call?.takeIf { it.id == id && it.since != null }?.let(::seconds) }
 
     /** Hung up, given up, or [failed]: no connection between the two. */
-    fun end(id: String, failed: Boolean = false): Boolean {
+    /** [later]: where the other side is told; what is known here changes at once. */
+    fun end(id: String, failed: Boolean = false, later: ((() -> Unit) -> Unit)? = null): Boolean {
         val (c, long) = synchronized(a.lock) {
             val c = call?.takeIf { it.id == id } ?: return false
             val long = seconds(c)
             if (c.state == "an") mark(c.chat, id, if (failed && c.since == null) "gescheitert" else "an", long)
             over(); a.save(); c to long
         }
-        return send(c.chat, JSONObject().put("id", id).put("was", "ende").put("dauer", long))
+        val word = JSONObject().put("id", id).put("was", "ende").put("dauer", long)
+        if (later != null) { later { send(c.chat, word) }; return true }
+        return send(c.chat, word)
     }
 
     // ---------------------------------------------------------------------------------------- inside
@@ -224,7 +285,7 @@ class Phone(private val a: Account) {
 
     private fun unline(cid: String, id: String) { val m = messages(cid); (m.length() - 1 downTo 0).firstOrNull { m.getJSONObject(it).optJSONObject("anruf")?.optString("id") == id }?.let { m.remove(it) } }
 
-    /** Under the lock; [age]: seconds since my server got it. News.text: klingelt | kreuz | verpasst | an | weg | ab | besetzt | ende |
+    /** Under the lock; [age]: seconds since my server got it. News.text: klingelt | kreuz | verpasst | an | weg | bild | ab | besetzt | ende |
      *  woanders; attachment: id and what belongs to it; silent: no notification. */
     internal fun heard(cid: String, sender: String, data: JSONObject, age: Double): List<News> {
         val id = (data.opt("id") as? String)?.takeIf(ID::matches) ?: return emptyList(); val what = data.opt("was") as? String
@@ -243,15 +304,20 @@ class Phone(private val a: Account) {
                 }
                 if (c == null) { if (find(cid, id)?.optString("from") == a.username && id !in gone) mark(cid, id, "an"); return emptyList() }          // another device of mine called
                 if (!c.out || c.state != "ruft") return emptyList()          // a second device of theirs was slower: [ways] tells it
-                if (c.until <= clock() || !goodSdp(data.opt("sdp"))) {
+                if (c.until <= clock() || !goodSdp(data.opt("sdp")) || "\nm=video" in data.getString("sdp") && c.line == null) {
                     mark(cid, id, "gescheitert"); over(); owed.add(cid to JSONObject().put("id", id).put("was", "ende").put("dauer", 0)); return news("ende")
                 }
-                c.state = "an"; c.who = who; mark(cid, id, "an"); return news("an") { put("sdp", data.getString("sdp")) }
+                c.state = "an"; c.who = who; mark(cid, id, "an"); return news("an") { put("sdp", completed(data.getString("sdp"), c.line)); goodPicture(data)?.let { put("bild", it) } }
             }
             "weg" -> {
                 if (me || c == null || c.state != "an" || goodWays(data.opt("wege")) == null) return emptyList()
                 if (data.opt("wer") != c.who) { if (c.out) return emptyList(); over(); return news("woanders") }          // two of my devices took it, the other one was first
                 return news("weg") { put("wege", data.getJSONArray("wege")) }
+            }
+            "bild" -> {
+                val on = data.opt("an") as? Boolean
+                if (me || c == null || c.state != "an" || data.opt("wer") != c.who || on == null) return emptyList()
+                return news("bild") { put("an", on) }
             }
             "ab", "besetzt" -> {
                 if (me) {
@@ -280,10 +346,10 @@ class Phone(private val a: Account) {
     }
 
     private fun rings(cid: String, id: String, sender: String, data: JSONObject, age: Double, news: (String, Boolean, JSONObject.() -> Unit) -> List<News>): List<News> {
-        val kind = data.opt("art") as? String; val now = clock(); val rest = CALL_RING - age
-        if (find(cid, id) != null || id in gone || kind !in CALL_KINDS || !goodSdp(data.opt("sdp"))) return emptyList()
+        val picture = goodPicture(data); val kind = if (picture == true) "bild" else "ton"; val now = clock(); val rest = CALL_RING - age
+        if (find(cid, id) != null || id in gone || data.opt("art") != "ton" || !goodSdp(data.opt("sdp")) || "\nm=video" in data.getString("sdp")) return emptyList()
         if (sender == a.username) {
-            line(cid, id, sender, kind!!); elsewhere = if (rest > 0) cid to now + rest else null          // called on another device of mine
+            line(cid, id, sender, kind); elsewhere = if (rest > 0) cid to now + rest else null          // called on another device of mine
             return listOf(News(null, News.Kind.Settings))
         }
         if (a.hints.partner(cid) != sender) return emptyList()
@@ -293,11 +359,11 @@ class Phone(private val a: Account) {
             unline(cid, mine.id); over(); crossed = true
         }
         if (rest > 0 && elsewhere?.let { it.first == cid && it.second > now } == true) return emptyList()          // my other device has just called there: the two find each other
-        val known = crossed || knows(cid); line(cid, id, sender, kind!!, if (known) "offen" else "fremd")
+        val known = crossed || knows(cid); line(cid, id, sender, kind, if (known) "offen" else "fremd")
         val muted = a.chat(cid).optBoolean("stumm"); val before = vain[sender].orEmpty().filter { now - it < TRIES_S }; vain[sender] = (before + now).takeLast(TRIES)
-        if (!crossed && (rest <= 0 || !known || muted || before.size >= TRIES)) return news("verpasst", !(known && !muted && before.size < TRIES)) {}
-        if (call != null) { owed.add(cid to JSONObject().put("id", id).put("was", "besetzt")); return news("verpasst", false) {} }
-        call = Call(id, cid, sender, false, "klingelt", now + rest, data.getString("sdp"), goodRelay(data.opt("ueber")))
+        if (!crossed && (rest <= 0 || !known || muted || before.size >= TRIES)) return news("verpasst", !(known && !muted && before.size < TRIES)) { put("bild", picture == true) }
+        if (call != null) { owed.add(cid to JSONObject().put("id", id).put("was", "besetzt")); return news("verpasst", false) { put("bild", picture == true) } }
+        call = Call(id, cid, sender, false, "klingelt", now + rest, together(data.getString("sdp"), data.opt("spur")), goodRelay(data.opt("ueber")), picture)
         return news(if (crossed) "kreuz" else "klingelt", false) {}
     }
 }

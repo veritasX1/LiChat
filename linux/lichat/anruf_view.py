@@ -1,8 +1,9 @@
-"""Voice calls in the window (1ce3a760), the twin of AnrufUi.kt: the receiver on top of a conversation of two, the call in a little window of its own,
+"""Voice and video calls in the window (1ce3a760), the twin of AnrufUi.kt: the receiver on top of a conversation of two, the call in a little window of its own,
 ringing with a sound and a notification – also while LiChat is closed – and the grey line in the history. What a call does is in telefon.py;
 that and all the sound (GStreamer) is only loaded with the first call.
 
-The little window and the open microphone belong together: closing it hangs up."""
+The little window and the open microphone and camera belong together: closing it hangs up. The camera only ever goes on by a click of
+that person's own in this window – not from a notification."""
 import re
 import threading
 from array import array
@@ -21,8 +22,10 @@ from .status import running  # noqa: E402
 from .update_view import Command  # noqa: E402
 
 NOTE = "lichat-anruf"
+SCREEN = "org.gnome.ScreenSaver"
 NOT_NOW = "Das geht nicht, während du telefonierst."
 RINGS_S = 3.0                      # from one ring to the next
+SMALL, WIDE = (340, 540), (820, 640)        # the window without a picture, and with one
 NEEDED = "gir1.2-gst-plugins-bad-1.0 gstreamer1.0-nice gstreamer1.0-plugins-bad gstreamer1.0-plugins-good"
 
 
@@ -50,6 +53,10 @@ def says(call):
     return lasted(max(0, running() - call.since)) if call.phase == "spricht" else call.said
 
 
+def kind(call):
+    return "Videoanruf" if call.video else "Sprachanruf"
+
+
 class Round(Gtk.Button):
     """A round button with its word below, both to press."""
 
@@ -65,9 +72,11 @@ class Round(Gtk.Button):
 
 class CallWindow(Adw.Window):
     def __init__(self, main):
-        super().__init__(title="Sprachanruf", default_width=340, default_height=540, resizable=False, application=main.get_application())
+        super().__init__(title="Sprachanruf", default_width=SMALL[0], default_height=SMALL[1], resizable=False, application=main.get_application())
         self.add_css_class("lichat-call")
         self.main, self.call, self.timer = main, None, 0
+        self.asked = None                    # what the camera button was pressed for, until the call says how it went
+        self.cameras = []
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         bar = Adw.HeaderBar(css_classes=["flat"], title_widget=Gtk.Box())
         box.append(bar)
@@ -80,8 +89,21 @@ class CallWindow(Adw.Window):
         self.safe.append(Gtk.Label(label="Ende-zu-Ende-verschlüsselt"))
         for part in (self.face, self.name, self.state, self.safe):
             self.who.append(part)
-        box.append(self.who)
-        self.buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22, margin_start=20, margin_end=20, margin_bottom=26, valign=Gtk.Align.END)
+        phone = main.telefon
+        self.view = Gtk.Picture(paintable=phone.view, content_fit=Gtk.ContentFit.CONTAIN, css_classes=["lichat-call-view"], visible=False, can_shrink=True)
+        self.mine = Gtk.Picture(paintable=phone.mine, content_fit=Gtk.ContentFit.COVER, can_shrink=True)
+        self.mine.update_property([Gtk.AccessibleProperty.LABEL], ["Dein Kamerabild"])
+        # A picture wants to be as large as what it shows: the box below says the size. And the frame clips, the corners of a picture alone stay sharp.
+        self.corner = Gtk.Overlay(child=Gtk.Box(width_request=152, height_request=114), css_classes=["lichat-call-mine"], overflow=Gtk.Overflow.HIDDEN, halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=14, margin_bottom=14, visible=False)
+        self.corner.add_overlay(self.mine)
+        self.stage = Gtk.Overlay(child=self.who, vexpand=True)
+        for part in (self.view, self.corner):
+            self.stage.add_overlay(part)
+        self.stage.set_measure_overlay(self.view, False)
+        box.append(self.stage)
+        self.below = Gtk.Label(css_classes=["lichat-call-state"], ellipsize=Pango.EllipsizeMode.END, margin_top=10, margin_start=20, margin_end=20, visible=False)
+        box.append(self.below)
+        self.buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22, margin_start=20, margin_end=20, margin_top=14, margin_bottom=26, valign=Gtk.Align.END)
         box.append(self.buttons)
         self.set_content(box)
         self.drawn = None
@@ -100,7 +122,8 @@ class CallWindow(Adw.Window):
         if call is None:
             self.stop_clock()
             self.set_visible(False)
-            self.drawn = None
+            self.drawn = self.asked = None
+            self.lay_out(False)
             return
         from .app import avatar
         account = self.main.phone_account
@@ -112,20 +135,72 @@ class CallWindow(Adw.Window):
             face.add_css_class("lichat-call-face")
             self.face.append(face)
             self.name.set_label(call.name)
-        self.state.set_label(says(call))
+            self.view.update_property([Gtk.AccessibleProperty.LABEL], [f"Kamerabild von {call.name}"])
+        if self.asked is not None and (call.camera == self.asked or call.said != self.asked_said or call is not before and call.said or call.phase == "vorbei"):
+            self.asked = None                                    # on or off – or the reason why not
+        self.set_title(kind(call))
+        self.say(call)
+        going = call.phase not in ("klingelt", "vorbei")
+        self.view.set_visible(going and call.theirs)
+        self.corner.set_visible(going and call.camera)
+        self.below.set_visible(self.view.get_visible())
+        self.lay_out(self.view.get_visible() or self.corner.get_visible())
         self.safe.set_visible(call.phase in ("verbindet", "spricht", "weg"))
-        look = ("klingelt", "vorbei", "an")[0 if call.phase == "klingelt" else 1 if call.phase == "vorbei" else 2], call.offer, call.muted
+        look = ("klingelt", "vorbei", "an")[0 if call.phase == "klingelt" else 1 if call.phase == "vorbei" else 2], call.offer, call.muted, call.video, call.can, call.camera, self.asked, len(self.cameras) > 1
         if look != self.drawn:
             had = self.drawn is not None and look[0] == "an" == self.drawn[0]
             self.drawn = look
+            focus = self.get_focus()
+            on_camera = had and focus is not None and getattr(self, "eye", None) in (focus, focus.get_parent())
             self.draw_buttons(call)
             # A window that comes up by itself takes no key that was meant for another one: no button is chosen until Tab. (With nothing
             # chosen GTK takes the first button.)
-            self.set_focus(self.mute if had else self.who)
+            self.set_focus(self.eye if on_camera and self.eye else self.mute if had else self.who)
         if call.phase == "spricht" and not self.timer:
             self.timer = GLib.timeout_add(1000, self.tick)
         elif call.phase != "spricht":
             self.stop_clock()
+
+    def say(self, call):
+        """Below their picture it is one line: who, how long, and what there is to say."""
+        words = says(call)
+        self.state.set_label(call.said if call.phase == "spricht" and call.said else words)
+        self.below.set_label(" · ".join(dict.fromkeys(x for x in (call.name, words, call.said if call.phase == "spricht" else "") if x)))
+
+    def lay_out(self, wide):
+        """Room for a picture, once there is one; the size somebody gave it stays as long as there is."""
+        if wide == self.get_resizable():
+            return
+        self.set_resizable(wide)
+        self.set_default_size(*(WIDE if wide else SMALL))
+
+    def look_for_cameras(self):
+        """Beside the window: asking the system for them takes a moment."""
+        phone, call = self.main.telefon, self.call
+
+        def there(found):
+            if self.call is not None and call is not None and self.call.id == call.id:
+                self.cameras = found
+                self.show_call(self.call)
+        threading.Thread(target=lambda: (found := phone.cameras(), GLib.idle_add(lambda: there(found) and False)), daemon=True).start()
+
+    def camera_pressed(self):
+        self.asked, self.asked_said = not self.call.camera, self.call.said
+        if self.asked:
+            self.main.phone_hush()
+            self.look_for_cameras()
+        self.main.telefon.camera(self.asked)
+        self.show_call(self.call)
+
+    def camera_choice(self):
+        """Only with more than one."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        popover = Gtk.Popover(child=box)
+        for which, name in self.cameras:
+            one = Gtk.Button(label=name, css_classes=["flat"])
+            one.connect("clicked", lambda _b, i=which: (popover.popdown(), self.main.telefon.choose_camera(i)))
+            box.append(one)
+        return Gtk.MenuButton(label="Andere Kamera", css_classes=["lichat-call-pill"], popover=popover, direction=Gtk.ArrowType.UP, halign=Gtk.Align.CENTER)
 
     def stop_clock(self):
         if self.timer:
@@ -133,14 +208,14 @@ class CallWindow(Adw.Window):
             self.timer = 0
 
     def tick(self):
-        self.state.set_label(says(self.call))
+        self.say(self.call)
         self.main.phone_bar_says()
         return True
 
     def draw_buttons(self, call):
         while child := self.buttons.get_first_child():
             self.buttons.remove(child)
-        phone = self.main.telefon
+        phone, self.eye = self.main.telefon, None
 
         def row(*parts):
             line = Gtk.Box(homogeneous=len(parts) > 1, halign=Gtk.Align.FILL if len(parts) > 1 else Gtk.Align.CENTER)
@@ -151,7 +226,13 @@ class CallWindow(Adw.Window):
             write = Gtk.Button(label="Nachricht schicken", css_classes=["lichat-call-pill"], halign=Gtk.Align.CENTER)
             write.connect("clicked", lambda *_: self.main.phone_write(decline=True))
             self.buttons.append(write)
-            row(Round("call-stop-symbolic", "Ablehnen", "red", phone.decline), Round("call-start-symbolic", "Annehmen", "green", self.main.phone_accept))
+            no = Round("call-stop-symbolic", "Ablehnen", "red", phone.decline)
+            if call.video:
+                note = Gtk.Label(label="Mit „Annehmen“ geht deine Kamera an.", css_classes=["lichat-call-safe"], wrap=True, justify=Gtk.Justification.CENTER)
+                self.buttons.append(note)
+                row(no, Round("call-start-symbolic", "Nur Ton", "soft", self.main.phone_accept), Round("camera-video-symbolic", "Annehmen", "green", lambda: self.main.phone_accept(video=True)))
+            else:
+                row(no, Round("call-start-symbolic", "Annehmen", "green", self.main.phone_accept))
         elif call.phase == "vorbei":
             if call.offer:
                 row(Round("audio-input-microphone-symbolic", "Sprachnachricht", "soft", self.main.phone_speak), Round("document-edit-symbolic", "Schreiben", "soft", self.main.phone_write))
@@ -159,7 +240,15 @@ class CallWindow(Adw.Window):
         else:
             self.mute = Round("microphone-disabled-symbolic", "Stumm", "on" if call.muted else "soft", lambda: phone.mute(not self.call.muted))
             self.mute.update_state([Gtk.AccessibleState.PRESSED], [Gtk.AccessibleTristate.TRUE if call.muted else Gtk.AccessibleTristate.FALSE])
-            row(self.mute, Round("call-stop-symbolic", "Auflegen", "red", phone.hang_up))
+            parts = [self.mute]
+            if call.can:
+                self.eye = Round("camera-video-symbolic", "Kamera", "on" if call.camera else "soft", self.camera_pressed)
+                self.eye.update_state([Gtk.AccessibleState.PRESSED], [Gtk.AccessibleTristate.TRUE if call.camera else Gtk.AccessibleTristate.FALSE])
+                self.eye.set_sensitive(self.asked is None)
+                parts.append(self.eye)
+                if call.camera and len(self.cameras) > 1:
+                    self.buttons.append(self.camera_choice())
+            row(*parts, Round("call-stop-symbolic", "Auflegen", "red", phone.hang_up))
 
 
 class PhoneUI:
@@ -167,8 +256,9 @@ class PhoneUI:
 
     telefon = phone_window = phone_bar = None
     phone_player = phone_again = phone_keeps = 0
-    phone_button = None
-    phone_ended = False
+    phone_button = video_button = None
+    phone_ended = screen_locked = False
+    screen_watch = None
 
     def phone_receiver(self):
         self.phone_button = Gtk.Button(icon_name="call-start-symbolic", css_classes=["lichat-tool"], tooltip_text="Anrufen", visible=False)
@@ -176,25 +266,62 @@ class PhoneUI:
         self.phone_button.connect("clicked", lambda *_: self.phone_start(self.current))
         return self.phone_button
 
+    def phone_camera(self):
+        self.video_button = Gtk.Button(icon_name="camera-video-symbolic", css_classes=["lichat-tool"], tooltip_text="Videoanruf", visible=False)
+        self.video_button.update_property([Gtk.AccessibleProperty.LABEL], ["Videoanruf"])
+        self.video_button.connect("clicked", lambda *_: self.phone_start(self.current, video=True))
+        return self.video_button
+
     def phone_over(self, below):
         """The window with the bar above it: back to the call."""
         self.phone_bar = Gtk.Button(css_classes=["lichat-call-bar"], visible=False)
         self.phone_bar.connect("clicked", lambda *_: self.phone_window and self.phone_window.present())
+        self.watch_screen()
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(self.phone_bar)
         below.set_vexpand(True)
         box.append(below)
         return box
 
+    def watch_screen(self):
+        """Whoever locks the screen has gone away: cameras off until they are back. A covered or minimized window changes nothing, one works beside a call."""
+        self.screen_locked = False
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        except GLib.Error:
+            return
+        name, path = SCREEN, "/" + SCREEN.replace(".", "/")
+        self.screen_watch = bus, bus.signal_subscribe(name, name, "ActiveChanged", path, None, Gio.DBusSignalFlags.NONE, lambda _bus, _who, _path, _name, _signal, said: self.screen_is(said.unpack()[0]))
+
+        def now(_bus, result):
+            try:
+                self.screen_is(bus.call_finish(result).unpack()[0])
+            except GLib.Error:
+                pass             # nobody here knows of a locked screen
+        bus.call(name, path, name, "GetActive", None, GLib.VariantType("(b)"), Gio.DBusCallFlags.NO_AUTO_START, 2000, None, now)
+
+    def screen_is(self, locked):
+        if locked == self.screen_locked:
+            return
+        self.screen_locked = locked
+        if self.telefon is not None:
+            self.telefon.lock(locked)
+        for maker in (self.round_maker, self.photo_maker):
+            if maker is not None:
+                maker.screen(locked)
+
     def phone_ready(self):
         if self.telefon is None and not self.phone_ended:
             from .telefon import Telefon
             self.telefon = Telefon(self.phone_show, self.phone_missed)
+            self.telefon.lock(self.screen_locked)
         return self.telefon is not None
 
     def phone_visible(self):
         """The receiver: only where somebody can be called."""
-        self.phone_button.set_visible(self.current is not None and not self.composing and bool(self.phone_account.phone_partner(self.current)))
+        there = self.current is not None and not self.composing and bool(self.phone_account.phone_partner(self.current))
+        self.phone_button.set_visible(there)
+        self.video_button.set_visible(there)
 
     @property
     def phone_account(self):
@@ -213,9 +340,15 @@ class PhoneUI:
         self.show_notice(NOT_NOW)
         return True
 
+    def phone_holds_camera(self):
+        if not self.phone_busy or not (self.telefon.now.camera or self.phone_window.asked):
+            return False
+        self.show_notice("Die Kamera gehört gerade dem Anruf. Schalte sie dort erst aus.")
+        return True
+
     # ------------------------------------------------------------------------------------------ calling and answering
 
-    def phone_start(self, cid):
+    def phone_start(self, cid, video=False):
         if cid is None or not self.phone_account.phone_partner(cid):
             return
         if self.phone_busy:
@@ -228,15 +361,16 @@ class PhoneUI:
             return
         self.phone_hush()
         self.phone_ready()
-        self.telefon.call(self.phone_account, cid)
+        self.telefon.call(self.phone_account, cid, video=video)
 
-    def phone_accept(self):
+    def phone_accept(self, video=False):
+        """[video]: with my camera."""
         if self.phone_lacks():
             return
         if self.recorder_running():
             self.recording_pressed()               # it ends and waits here to be heard and sent
         self.phone_hush()
-        self.telefon.accept()
+        self.telefon.accept(video=video)
 
     def phone_hush(self):
         """Nothing else speaks or listens during a call."""
@@ -289,7 +423,7 @@ class PhoneUI:
         for item in news:
             if item.get("phone") == "verpasst":
                 if item.get("melden"):
-                    self.phone_missed(item["chat"], self.account.display(self.phone_account.phone_partner(item["chat"]) or ""))
+                    self.phone_missed(item["chat"], self.account.display(self.phone_account.phone_partner(item["chat"]) or ""), bool(item.get("bild")))
             elif item.get("phone") and self.phone_ready():
                 self.telefon.heard(self.phone_account, item)
 
@@ -313,7 +447,7 @@ class PhoneUI:
             self.phone_quiet()
         on = call is not None and call.phase not in ("klingelt", "vorbei")
         if on and not self.phone_keeps:
-            self.phone_keeps = app.inhibit(self.phone_window, Gtk.ApplicationInhibitFlags.SUSPEND, "Sprachanruf")
+            self.phone_keeps = app.inhibit(self.phone_window, Gtk.ApplicationInhibitFlags.SUSPEND, kind(call))
         elif not on and self.phone_keeps:
             app.uninhibit(self.phone_keeps)
             self.phone_keeps = 0
@@ -331,12 +465,12 @@ class PhoneUI:
             self.phone_bar.set_label("Verbindung unterbrochen" if call.phase == "weg" else f"Zurück zum Anruf · {says(call)}" if call.phase == "spricht" else "Zurück zum Anruf")
 
     def phone_ring(self, call):
-        note = Gio.Notification.new("Sprachanruf")
+        note = Gio.Notification.new(kind(call))
         note.set_body(call.name if self.settings["vorschau"] else "Jemand ruft dich in LiChat an")
         note.set_priority(Gio.NotificationPriority.URGENT)           # stays until it is answered
         note.set_default_action("app.anruf-zeigen")
         note.add_button("Ablehnen", "app.anruf-ablehnen")
-        note.add_button("Annehmen", "app.anruf-annehmen")
+        note.add_button("Nur Ton" if call.video else "Annehmen", "app.anruf-annehmen")
         self.last_notification = note
         self.get_application().send_notification(NOTE, note)
         if not quiet_wanted():
@@ -360,10 +494,10 @@ class PhoneUI:
             self.phone_player.stop()
             self.phone_player = None
 
-    def phone_missed(self, cid, name):
+    def phone_missed(self, cid, name, video=False):
         if self.is_active() and self.get_visible() and cid == self.current:
             return
-        note = Gio.Notification.new("Verpasster Sprachanruf")
+        note = Gio.Notification.new("Verpasster Videoanruf" if video else "Verpasster Sprachanruf")
         note.set_body(name if self.settings["vorschau"] and name else "Jemand hat dich in LiChat angerufen")
         target = GLib.Variant.new_string(cid)
         note.set_default_action_and_target("app.oeffnen", target)
@@ -386,15 +520,17 @@ class PhoneUI:
     def phone_end(self):
         """LiChat ends: hung up, and the other side hears of it – without a network not for ever."""
         phone, self.telefon, self.phone_ended = self.telefon, None, True
+        if self.screen_watch:
+            self.screen_watch[0].signal_unsubscribe(self.screen_watch[1])
+            self.screen_watch = None
         if phone is None:
             return
         if self.phone_window is not None:
             self.phone_quiet()
             self.phone_window.set_visible(False)
-        if phone.busy:
-            last = threading.Thread(target=phone.close, daemon=True)
-            last.start()
-            last.join(4)
+        last = threading.Thread(target=phone.close, daemon=True)          # hung up a moment ago: the word may still be on its way
+        last.start()
+        last.join(4)
 
     # ------------------------------------------------------------------------------------------ in the history
 
@@ -407,14 +543,14 @@ class PhoneUI:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         if stamp:
             box.append(Gtk.Label(label=stamp, css_classes=["lichat-stamp"]))
-        rings = self.phone_rings(message)
+        rings, video = self.phone_rings(message), message["anruf"].get("art") == "bild"
         lost = not rings and missed(message, self.account.username)
         line = Gtk.Box(spacing=5, halign=Gtk.Align.CENTER, css_classes=["lichat-call-line"] + (["missed"] if lost else []))
-        line.append(Gtk.Image(icon_name="call-start-symbolic", pixel_size=12))
-        line.append(Gtk.Label(label="Sprachanruf" if rings else message["text"], wrap=True))
+        line.append(Gtk.Image(icon_name="camera-video-symbolic" if video else "call-start-symbolic", pixel_size=12))
+        line.append(Gtk.Label(label=("Videoanruf" if video else "Sprachanruf") if rings else message["text"], wrap=True))
         if lost and message["anruf"].get("stand") != "fremd" and self.phone_account.phone_partner(cid):
             back = Gtk.Button(label="Zurückrufen", css_classes=["flat", "lichat-call-back"])
-            back.connect("clicked", lambda *_: self.phone_start(cid))
+            back.connect("clicked", lambda *_: self.phone_start(cid, video=video))
             line.append(back)
         box.append(line)
         return box

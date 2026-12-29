@@ -110,9 +110,15 @@ internal fun BeginPage(title: String, onBack: (() -> Unit)?, content: @Composabl
 enum class Beginning { Start, Invitation, Linking, Mastodon, Server, Backup }
 
 @Composable
-fun StartScreen(onWay: (Beginning) -> Unit) = BeginPage("Willkommen bei LiChat", null) {
+fun StartScreen(waiting: io.github.veritasx1.lichat.core.WaitingLink.Named? = null, problem: String? = null, onDrop: () -> Unit = {}, onWay: (Beginning) -> Unit) = BeginPage("Willkommen bei LiChat", null) {
     val colors = palette()
     Small("Wie möchtest du anfangen?", Modifier.padding(top = 6.dp, bottom = 18.dp))
+    Wrong(problem, Modifier.padding(horizontal = 32.dp).padding(bottom = 14.dp))
+    if (waiting != null) Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 18.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.cell).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp)) {
+        BasicText(waiting.title, style = style(17f, 600, colors.label), modifier = Modifier.semantics { heading() })
+        Small(waiting.text, Modifier.padding(top = 4.dp), TextAlign.Start)
+        BasicText("Link verwerfen", style = style(17f, 400, colors.accent), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onDrop).padding(vertical = 12.dp))
+    }
     @Composable
     fun Way(glyph: Glyph, title: String, text: String, way: Beginning) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onWay(way) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         GlyphIcon(glyph, colors.accent, 28.dp)
@@ -631,12 +637,12 @@ fun MastoOnlySettings(masto: Masto, version: Int, busy: Boolean, failed: String?
 
 /** A question with two or three answers, over everything. */
 @Composable
-fun MastoCard(title: String, text: String, problem: String?, busy: Boolean, answers: List<Pair<String, () -> Unit>>, onClose: () -> Unit) = TonCard(title, onClose) {
+fun MastoCard(title: String, text: String, problem: String?, busy: Boolean, answers: List<Pair<String, () -> Unit>>, close: String = "Abbrechen", onClose: () -> Unit) = TonCard(title, onClose) {
     val colors = palette()
     Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(text, style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(vertical = 12.dp))
         Wrong(problem, Modifier.padding(bottom = 8.dp))
         for ((label, go) in answers) TextButton(label, colors.accent, 600, enabled = !busy, onClick = go)
-        TextButton("Abbrechen", colors.accent, onClick = onClose)
+        TextButton(close, colors.accent, onClick = onClose)
     }
 }

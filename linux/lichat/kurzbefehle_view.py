@@ -4,19 +4,20 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, Gtk  # noqa: E402
 
 SIZES = (80, 90, 100, 110, 125, 150, 175, 200)          # %, on top of „Großer Text“ of the system
-NAMES = {"Ctrl": "Strg", "Shift": "Umschalt", "Delete": "Entf", "Löschen": "Entf", "Return": "Eingabe", "Menu": "Menü"}      # libadwaita has no German for them
+NAMES = {"Ctrl": "Strg", "Shift": "Umschalt", "Delete": "Entf", "Löschen": "Entf", "Return": "Eingabe", "Menu": "Menü", "␣": "Leertaste"}      # libadwaita has no German for them
 KEYS = (
     ("Gespräche", (("Neue Nachricht", "<Control>n"), ("Suchen", "<Control>f"), ("Angeheftete und oberste Gespräche", "<Control>1...9"),
                    ("Nächstes Gespräch", "<Control>Tab"), ("Voriges Gespräch", "<Control><Shift>Tab"),
                    ("Ungelesen oder gelesen", "<Control><Shift>u"), ("Hinweise ausblenden oder einblenden", "<Control><Alt>m"), ("Informationen", "<Control><Alt>i"), ("Zu Datum springen", "<Control>g"))),
-    ("Nachrichten", (("Letzte eigene bearbeiten", "<Control>e"), ("Auf die letzte antworten", "<Control>r"), ("Auf die letzte reagieren", "<Control>t"),
-                     ("Von Nachricht zu Nachricht", "Tab"), ("Menü der ausgewählten Nachricht", "Menu <Shift>F10"), ("Ausgewählte Nachricht löschen", "Delete"))),
+    ("Nachrichten", (("Letzte eigene bearbeiten", "<Control>e"), ("Auf die letzte antworten", "<Control>r"), ("Auf die letzte reagieren", "<Control>t"), ("Reaktion im Menü", "1...6"),
+                     ("Von Nachricht zu Nachricht", "Tab"), ("Menü der ausgewählten Nachricht", "Menu <Shift>F10"), ("Ausgewählte Nachricht löschen", "Delete"),
+                     ("Ausgewähltes Foto ansehen und schließen", "space"))),
     ("Schreiben", (("Senden", "Return"), ("Neue Zeile", "<Shift>Return"), ("Fett", "<Control>b"), ("Kursiv", "<Control>i"), ("Unterstrichen", "<Control>u"),
                    ("Foto oder Datei einfügen", "<Control>v"))),
-    ("Ansicht", (("Schrift größer", "<Control>plus"), ("Schrift kleiner", "<Control>minus"), ("Schrift wie im System", "<Control>0"), ("Diese Übersicht", "<Control>question"))),
+    ("Ansicht", (("Schrift größer", "<Control>plus"), ("Schrift kleiner", "<Control>minus"), ("Schrift wie im System", "<Control>0"), ("Menü", "F10"), ("Fenster schließen", "<Control>w"), ("Diese Übersicht", "<Control>question"))),
 )
 
 
@@ -31,6 +32,22 @@ def name_keys(widget, inside=False, each=None):
     while child is not None:
         name_keys(child, inside, each)
         child = child.get_next_sibling()
+
+
+def number_keys(popover, row):
+    """1 … 6 in a menu: the reaction at that place, like Strg+T and a number on the Mac."""
+    def pressed(_controller, key, _code, state):
+        number = next((n for n in range(6) if key in (Gdk.KEY_1 + n, Gdk.KEY_KP_1 + n)), None)
+        if number is None or state & Gtk.accelerator_get_default_mod_mask():
+            return False
+        button = row.get_first_child()
+        for _ in range(number):
+            button = button.get_next_sibling()
+        button.emit("clicked")
+        return True
+    keys = Gtk.EventControllerKey()          # after the emoji chooser's own search, which hangs in here too
+    keys.connect("key-pressed", pressed)
+    popover.add_controller(keys)
 
 
 class KeysUI:
@@ -76,6 +93,9 @@ class KeysUI:
             self.set_setting("schrift", part)
             self.text_apply()
         self.show_info(f"Schrift {part} %" if part != 100 else "Schrift wie im System")
+
+    def open_menu_bar(self):
+        self.menu_button.popup()
 
     def text_bigger(self):
         self.text_size(next((s for s in SIZES if s > self.settings["schrift"]), SIZES[-1]))

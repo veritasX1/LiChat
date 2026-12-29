@@ -37,10 +37,10 @@ Damit Nachrichten sofort ankommen, fragt die App beim ersten Start, ob sie im Hi
 kommen Nachrichten manchmal später.
 
 **Mitteilungstöne (Android).** Unter Einstellungen › Mitteilungen wählst du einen Nachrichtenton und einen Gruppenton: 24 eigene Töne, „Keiner“ oder den Ton des Handys.
-Jeder Ton vibriert in seinem eigenen Takt. Ein einzelnes Gespräch bekommt in seinen Infos unter „Mitteilungston“ einen eigenen Ton, der auf allen deinen Geräten gilt.
+Mit ▶ hörst du einen Ton an, ein Tipp auf die Zeile wählt ihn aus. Jeder Ton vibriert in seinem eigenen Takt. Ein einzelnes Gespräch bekommt in seinen Infos unter „Mitteilungston“ einen eigenen Ton, der auf allen deinen Geräten gilt.
 
-**Mitteilungstöne unter Ubuntu.** Im Menü ⋮ unter „Mitteilungstöne“ wählst du einen Ton für Nachrichten und einen für Gruppen, oder „Keiner“. Für ein einzelnes
-Gespräch geht es in seinen Infos. Bei „Nicht stören“, in einem Anruf und während einer Aufnahme bleibt es still.
+**Mitteilungstöne unter Ubuntu.** Im Menü ⋮ unter „Mitteilungstöne“ wählst du einen Ton für Nachrichten und einen für Gruppen, oder „Keiner“. Mit ▶ hörst du einen Ton erst an,
+noch ein Klick hält ihn an. Eingestellt wird er mit einem Klick auf die Zeile. Für ein einzelnes Gespräch geht es in seinen Infos. Bei „Nicht stören“, in einem Anruf und während einer Aufnahme bleibt es still.
 
 **Direkt aus der Mitteilung.** Unter einer Mitteilung stehen „Antworten“ und „Gelesen“. „Antworten“ gibt es nur, wenn die Mitteilung zeigt, wer
 geschrieben hat (Einstellungen › „Absender und Text zeigen“). Bei gesperrtem Handy fragt Android ab Version 12 zuerst nach deiner Sperre. Ist die App-Sperre
@@ -123,6 +123,10 @@ die Geräte es von selbst nacheinander. Bei mehr als 8 Personen ist der Eintrag 
 
 ## Gespräche
 
+**Profilbild, Gruppenbild und Bild eines Kontakts.** Nach der Wahl siehst du das Foto unter einem Kreis. Zieh es an die richtige Stelle und vergrößere es mit zwei Fingern
+(Ubuntu: Mausrad, Regler oder die Tasten + und −, die Pfeiltasten verschieben). Was im Kreis liegt, wird dein Bild. „Fertig“ übernimmt es, „Abbrechen“ lässt das bisherige, wie es ist.
+Ort und Kameradaten aus dem Foto gehen nie mit.
+
 **Neues Gespräch.** Oben auf das Stift-Symbol tippen. Leute, die du schon kennst, erscheinen beim Tippen. Jemand Neues
 lässt sich per QR-Code oder PIN hinzufügen: Der andere zeigt unter „Meinen Kontakt teilen“ seinen QR-Code, du scannst ihn und
 bist sofort im Gespräch mit ihm.
@@ -154,6 +158,8 @@ Wer ihn öffnet, bittet um Aufnahme. Die Bitte steht bei dir oben in der Liste u
 - Schick den Link nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben. Im Link stehen der Name der Gruppe, dein Benutzername und dein Server.
 - Dein Browser schickt den Teil hinter „#“ nicht an den Server. Die Seite selbst kommt aber vom Server, und was auf ihr läuft, könnte ihn lesen. Willst du das vermeiden,
   füge den Link in LiChat unter „Neue Nachricht“ ein, statt ihn im Browser zu öffnen.
+- Hast du noch kein Konto, bitte die Person, die dir den Link geschickt hat, um eine Einladung zu LiChat. LiChat merkt sich den Link
+  30 Tage lang auf deinem Gerät und zeigt dir die Gruppe, sobald du angemeldet bist. „Link verwerfen“ löscht ihn. Mit dem Link zu einem Kontakt geht es genauso.
 
 **Die Liste.** Lange drücken (Ubuntu: Rechtsklick) auf ein Gespräch: anheften, als gelesen oder ungelesen markieren,
 Mitteilungen aus, archivieren, löschen. Ein angefangener Text steht
@@ -217,7 +223,8 @@ die Verbindung ab oder schließt du LiChat, geht es danach dort weiter, wo es au
 
 
 **Ohne Maus auf Ubuntu.** Mit Tab gehst du zu einer Nachricht oder einem Gespräch, die Menütaste oder Umschalt+F10 öffnet dort dasselbe Menü
-wie ein Rechtsklick. Strg+T öffnet es für die letzte empfangene Nachricht. „Großer Text“ in den Ubuntu-Einstellungen vergrößert auch LiChat.
+wie ein Rechtsklick. Strg+T öffnet es für die letzte empfangene Nachricht, 1 bis 6 wählt dort die Reaktion. Auf einem Foto öffnet die Leertaste die große Ansicht. F10 öffnet das Menü ⋮.
+„Großer Text“ in den Ubuntu-Einstellungen vergrößert auch LiChat.
 Strg+Plus und Strg+Minus ändern die Schrift nur in LiChat, Strg+0 stellt sie zurück. Entf löscht die ausgewählte Nachricht nach einer Rückfrage.
 Alle Kurzbefehle zeigt Strg+? oder „Tastaturkurzbefehle“ im Menü ⋮.
 
@@ -225,14 +232,21 @@ Alle Kurzbefehle zeigt Strg+? oder „Tastaturkurzbefehle“ im Menü ⋮.
 zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
 
 **Fotos markieren auf Ubuntu.** Unten wählst du Stift, Marker, Bleistift, Lineal für gerade Linien oder den Radierer. Er nimmt ganze Striche und Formen weg, das Foto bleibt.
-Unter „+“ findest du Text, Unterschrift, Lupe, Formen, Emoji und Sticker. Was einen Rahmen hat, verschiebst du mit der Maus. Am blauen Punkt wird es größer, kleiner oder
-gedreht, Entf nimmt es weg. Deine Unterschrift speichert LiChat nicht.
+Unter „+“ findest du Text, Unterschrift, Lupe, Formen, Emoji und Sticker. Deine Unterschrift speichert LiChat nicht.
+
+**Markiertes wieder ändern.** Nimm „Auswählen“ und klick oder tipp auf das Element, auch auf einen einzelnen Strich. Zieh es an seinen Platz. Am blauen Punkt an der Ecke wird es
+größer, kleiner oder gedreht, bei Formen ziehst du an den kleinen Punkten nur die Breite oder die Höhe. Pfeile und Linien fasst du an ihren Enden. Darunter stehen „Kleiner“,
+„Größer“, „Nach vorne“, „Nach hinten“ und „Löschen“, dazu Farbe, Strichdicke oder Schrift. Einen Text öffnet ein Doppelklick, ein Doppeltipp oder „Ändern“. Jeden Schritt nimmst du mit
+„Rückgängig“ zurück. Auch wenn du das Foto danach drehst oder zuschneidest, bleibt alles änderbar, bis zu „Fertig“.
+
+**Fotos markieren auf Android.** Tipp auf das wartende Foto, dann auf „Markieren“. In der untersten Reihe stehen alle Werkzeuge nebeneinander, auch Text, Formen, Emoji,
+Unterschrift und Lupe. Ausgewähltes vergrößerst, drehst und verschiebst du auch mit zwei Fingern, egal wo sie liegen. Ist nichts ausgewählt, holen zwei Finger das Foto näher heran.
 
 **Kamera auf Ubuntu.** „+“, dann „Kamera“: Foto aufnehmen, ansehen, bei Bedarf neu aufnehmen. Mit „Foto verwenden“ wartet es über dem Eingabefeld.
 Die Kamera ist nur an, solange du hineinschaust, das Mikrofon bleibt aus. Verworfene Fotos sind sofort weg.
 
 **Fotos ansehen auf Ubuntu.** Ein Klick öffnet das Foto in LiChat. Strg+Mausrad, zwei Finger oder ein Doppelklick vergrößern, die Pfeiltasten
-blättern, Esc schließt. Oben stehen Antworten, Weiterleiten, Kopieren und Sichern. Verpixelte Fotos schließen sich nach 10 Sekunden
+blättern, Esc oder die Leertaste schließt. Oben stehen Antworten, Weiterleiten, Kopieren und Sichern. Verpixelte Fotos schließen sich nach 10 Sekunden
 wieder, Einmal-Bilder gehen nur auf dem Handy auf.
 
 **Ort und Kameradaten** (EXIF, GPS) entfernt LiChat vor dem Senden aus Fotos und Videos.
@@ -268,6 +282,15 @@ schreiben, oben führt „Zurück zum Anruf“ wieder hin.
 **Unter Ubuntu** öffnet der Anruf ein eigenes kleines Fenster mit „Stumm“ und „Auflegen“. Schließt du es, ist aufgelegt. Es klingelt auch, wenn das
 LiChat-Fenster zu ist, dann kannst du direkt in der Mitteilung annehmen oder ablehnen. Bei „Nicht stören“ bleibt es still. Fehlt zum Telefonieren
 etwas in Ubuntu, zeigt LiChat den fertigen Befehl zum Kopieren.
+
+**Videoanruf** (im Einzelgespräch). Tippe oben auf das Kamerasymbol. Die andere Person sieht, dass es ein Videoanruf ist, und wählt „Annehmen“ mit Kamera
+oder „Nur Ton“. Bei einem Sprachanruf schaltest du die Kamera mit „Kamera“ dazu, genauso schaltest du sie wieder aus.
+- Deine Kamera geht nie von selbst an. Über die Mitteilung nimmst du immer nur mit Ton an.
+- Dein eigenes Bild steht klein in der Ecke, nicht gespiegelt, so wie die andere Person dich sieht.
+- Hast du mehrere Kameras, wechselst du mit „Andere Kamera“, auf dem Handy mit den beiden Pfeilen.
+- Auf dem Handy läuft deine Kamera nur, solange du den Anruf ansiehst. Wechselst du woanders hin, geht der Ton weiter und das Bild wartet, bis du zurück bist.
+- Auf Ubuntu geht deine Kamera aus, sobald der Bildschirm gesperrt wird, und nach dem Entsperren wieder an. Der Ton läuft weiter. Ein verkleinertes oder verdecktes Fenster ändert nichts.
+- Fehlt der Knopf „Kamera“, hat die andere Person noch ein älteres LiChat. Telefonieren geht trotzdem.
 
 **Im selben WLAN und unterwegs.** Im selben WLAN sprechen eure Geräte direkt miteinander. Unterwegs lassen viele Netze das nicht zu. Dann läuft
 der Ton verschlüsselt über euren Server, falls er dafür eingerichtet ist. LiChat sagt es dir, wenn es nicht geht.

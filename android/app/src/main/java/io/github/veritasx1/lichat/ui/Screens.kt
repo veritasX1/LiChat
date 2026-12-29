@@ -459,7 +459,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                onReact: (String, String) -> Unit = { _, _ -> }, onEdit: (String, String) -> Unit = { _, _ -> },
                onUnsend: (String) -> Unit = {}, onDelete: (String) -> Unit = {},
                onSendWith: ((String, String?, Boolean, Long?, String?) -> Unit)? = null, more: MoreActions = MoreActions(),
-               sound: TonModus? = null, onListen: ((String) -> Unit)? = null, onCall: (() -> Unit)? = null, onPhone: (() -> Unit)? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
+               sound: TonModus? = null, onListen: ((String) -> Unit)? = null, onCall: (() -> Unit)? = null, onPhone: ((Boolean) -> Unit)? = null, offerSound: (() -> Unit)? = null, offerRadio: (() -> Unit)? = null,
                decide: ((Account) -> Unit) -> Unit = {}, onWrite: (String) -> Unit = {}, onAnew: (String) -> Unit = {},
                replyAsked: String? = null, onReplyTaken: () -> Unit = {},
                onVote: (String, List<Int>) -> Unit = { _, _ -> }, onEndPoll: (String) -> Unit = {}) {         // „Antworten“ in the photo viewer (c9aeff7c)
@@ -528,12 +528,13 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     LaunchedEffect(atEnd) { if (atEnd) unseen = 0 }
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.statusBars)) {
         // Top: back, the person's picture and name in the middle – a tap shows the details (iOS 18 Messages).
+        val canCall = onPhone != null && !calls && !fedi && !isGroup && removed.isEmpty()
         Box(Modifier.fillMaxWidth().background(colors.bar)) {
             Row(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack)
                 .semantics { contentDescription = "Zurück" }.padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphIcon(Glyph.Back, colors.accent, 24.dp)
             }
-            Column(Modifier.align(Alignment.Center).padding(horizontal = if (fedi) 0.dp else 50.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !calls, onClick = onInfo).padding(vertical = 6.dp, horizontal = 12.dp),
+            Column(Modifier.align(Alignment.Center).padding(horizontal = if (fedi) 0.dp else if (canCall) 96.dp else 50.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !calls, onClick = onInfo).padding(vertical = 6.dp, horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Avatar(title, if (others.size == 1) account.picture(others[0]) else account.groupPicture(cid), 36.dp)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
@@ -545,8 +546,10 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     OpenLine()
                 }
             }
-            if (onPhone != null && !calls && !fedi && !isGroup && removed.isEmpty()) Box(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(44.dp).clip(CircleShape)
-                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onPhone).semantics { contentDescription = "Anrufen" }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Phone, colors.accent, 23.dp) }
+            if (canCall) Row(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) {
+                for ((video, label) in listOf(true to "Videoanruf", false to "Anrufen")) Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button) { onPhone!!(video) }
+                    .semantics { contentDescription = label }, contentAlignment = Alignment.Center) { GlyphIcon(if (video) Glyph.Video else Glyph.Phone, colors.accent, 23.dp) }
+            }
         }
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
         // f046: the pinned message under the title for everyone – a tap jumps to it, ✕ takes it off
@@ -624,9 +627,9 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     val rings = io.github.veritasx1.lichat.Telefon.now?.let { it.phase == "klingelt" && it.id == m.getJSONObject("anruf").optString("id") } == true
                     val lost = !rings && io.github.veritasx1.lichat.core.missedCall(m, account.username)
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        GlyphIcon(Glyph.Phone, if (lost) colors.red else colors.secondary, 13.dp)
-                        BasicText(if (rings) "Sprachanruf" else m.optString("text"), style = style(13f, 400, if (lost) colors.red else colors.secondary), modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false))
-                        if (lost && onPhone != null && m.getJSONObject("anruf").optString("stand") != "fremd") Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onPhone).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { BasicText("Zurückrufen", style = style(13f, 600, colors.accent)) }
+                        val video = m.getJSONObject("anruf").optString("art") == "bild"; GlyphIcon(if (video) Glyph.Video else Glyph.Phone, if (lost) colors.red else colors.secondary, 13.dp)
+                        BasicText(if (rings) (if (video) "Videoanruf" else "Sprachanruf") else m.optString("text"), style = style(13f, 400, if (lost) colors.red else colors.secondary), modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false))
+                        if (lost && onPhone != null && m.getJSONObject("anruf").optString("stand") != "fremd") Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { onPhone(video) }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { BasicText("Zurückrufen", style = style(13f, 600, colors.accent)) }
                     }
                     return@items
                 }
@@ -3313,7 +3316,7 @@ fun LinkConfirm(number: String, onConnect: () -> Unit, onReject: () -> Unit) {
 @Composable
 fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkNumber: Pair<String, String>? = null, onLink: (String) -> Unit = {}, onLinkCancel: () -> Unit = {},
                 suggestions: List<String> = emptyList(), scannedInvite: Pair<String, String>? = null, onScanInvite: () -> Unit = {}, onHearInvite: () -> Unit = {},
-                onBack: (() -> Unit)? = null, startLinking: Boolean = false,
+                onBack: (() -> Unit)? = null, startLinking: Boolean = false, onNoInvitation: (String) -> Unit = {}, note: String? = null,
                 onSignIn: (String, String, String, String, String) -> Unit) {
     val colors = palette()
     // Empty from the factory (Olaf 10.10., bf77cf96): the address comes with the invitation – no server is built in,
@@ -3401,7 +3404,12 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
         }
         if (!fromCode) TextButton("Akustisch empfangen", colors.accent, onClick = onHearInvite)
         Section(null) {
-            val rows = listOf(Triple("Server", server) { v: String -> server = v }, Triple("Einladung", invite) { v: String -> invite = v },
+            val rows = listOf(Triple("Server", server) { v: String -> server = v }, Triple("Einladung", invite) { v: String ->
+                val whole = io.github.veritasx1.lichat.core.Account.parseInviteUri(v)
+                if (whole != null) { if (whole.first.isNotBlank()) server = whole.first; invite = whole.second; fromCode = true }          // the whole link pasted
+                else if (io.github.veritasx1.lichat.core.WaitingLink.named(v) != null) { invite = ""; onNoInvitation(v) }                    // looks like an invitation, but is none (3f42b407)
+                else invite = v
+            },
                 Triple("Vorname", first) { v: String -> first = v }, Triple("Nachname", last) { v: String -> last = v },
                 Triple("Benutzername", name) { v: String -> name = io.github.veritasx1.lichat.core.suggestUsername(v); nameTouched = true })
             (if (fromCode) rows.drop(2) else rows).let { shown -> shown.forEachIndexed { i, (label, value, set) ->
@@ -3414,6 +3422,7 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
                 if (i < shown.lastIndex) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             } }
         }
+        if (note != null) BasicText(note, style = style(15f, 400, colors.label), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 4.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
         if (!fromCode) BasicText("Die Server-Adresse steht in deiner Einladung. Am einfachsten: „Einladung scannen“.",
             style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 6.dp))
         BasicText("Der Benutzername ist deine Kennung zum Finden (klein, ohne Leerzeichen). Deinen Namen sehen nur deine Gesprächspartner.",

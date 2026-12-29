@@ -193,12 +193,12 @@ class MastoFlow(private val context: Context, private val vault: KeyVault) {
             if (m != null) when (which.substringBefore(':')) {
                 "abmelden" -> MastoCard("Vom Mastodon-Konto abmelden?", if (onlyHere) "Dein Mastodon-Server ist nicht zu erreichen, der Zugriff ist dort noch erlaubt. Du kannst dich nur hier abmelden und den Zugriff später dort selbst entziehen: Einstellungen › Konto › Autorisierte Anwendungen."
                     else "LiChat gibt den Zugriff zurück und löscht die Gespräche von diesem Gerät. Bei deinem Anbieter bleiben sie.", problem, busy,
-                    listOf((if (onlyHere) "Noch einmal versuchen" else "Abmelden") to { leave(m, false, go) }) + if (onlyHere) listOf("Nur hier abmelden" to { leave(m, true, go) }) else emptyList(), ::shut)
-                "blockieren" -> MastoCard("$what blockieren?", "Das gilt in deinem ganzen Mastodon-Konto, nicht nur in LiChat.", null, busy, listOf("Blockieren" to { shut(); work { m.block(what, true) } }), ::shut)
+                    listOf((if (onlyHere) "Noch einmal versuchen" else "Abmelden") to { leave(m, false, go) }) + if (onlyHere) listOf("Nur hier abmelden" to { leave(m, true, go) }) else emptyList(), onClose = ::shut)
+                "blockieren" -> MastoCard("$what blockieren?", "Das gilt in deinem ganzen Mastodon-Konto, nicht nur in LiChat.", null, busy, listOf("Blockieren" to { shut(); work { m.block(what, true) } }), onClose = ::shut)
                 "anfrage" -> MastoCard("Blockieren?", m.people(what).joinToString(", ") { it.address } + "\n\nDas gilt in deinem ganzen Mastodon-Konto, nicht nur in LiChat.", null, busy, listOf("Blockieren" to { shut()
-                    work { val who = m.people(what).map { it.address }; who.forEach { m.block(it, true) }; m.decline(what) } }), ::shut)
+                    work { val who = m.people(what).map { it.address }; who.forEach { m.block(it, true) }; m.decline(what) } }), onClose = ::shut)
                 "loeschen" -> MastoCard("Gespräch löschen?", "Es verschwindet von diesem Gerät. Bei deinem Anbieter und bei den anderen bleibt es bestehen. Kommt etwas Neues, erscheint es wieder, ohne das Alte.", null, busy,
-                    listOf("Löschen" to { shut(); work { m.deleteChat(what) }; Notifications.cancel(context, what); go(Page.List) }), ::shut)
+                    listOf("Löschen" to { shut(); work { m.deleteChat(what) }; Notifications.cancel(context, what); go(Page.List) }), onClose = ::shut)
             }
         }
     }

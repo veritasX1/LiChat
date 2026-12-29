@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import org.json.JSONObject
 
 /** Tones for notifications (c7726964, ed4e0eea): LiChat's own 24 from shared/toene/raw, each with a vibration in its time.
@@ -94,28 +96,38 @@ object Toene {
     }
 
     private var playing: MediaPlayer? = null
+    /** Which line of the list plays at the moment. */
+    var heard by androidx.compose.runtime.mutableStateOf<String?>(null)
+        private set
 
     /** To try it: as loud as a notification would be, and with its vibration. */
-    fun play(context: Context, id: String) {
+    fun play(context: Context, id: String, line: String = id) {
         stop()
         val tone = find(context, id)
         val from = if (id == ANDROID) android.provider.Settings.System.DEFAULT_NOTIFICATION_URI else tone?.let { uri(context, it) }
-        if (from != null) runCatching {
+        if (from != null) { heard = line; runCatching {
             playing = MediaPlayer().apply {
                 setAudioAttributes(SOUND); setDataSource(context, from)
-                setOnPreparedListener { it.start() }
-                setOnCompletionListener { stop() }
-                setOnErrorListener { _, _, _ -> stop(); true }
+                setOnPreparedListener { p ->
+                    p.start()
+                    // one that Android repeats never says that it is over: then after its length (985e58ed)
+                    if (p.duration > 0) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (playing === p) this@Toene.stop() }, p.duration + 700L)
+                }
+                setOnCompletionListener { this@Toene.stop() }          // not the player's own stop()
+                setOnErrorListener { _, _, _ -> this@Toene.stop(); true }
                 prepareAsync()
             }
-        }
+        }.onFailure { stop() } }
         if (id != ANDROID) runCatching {
             @Suppress("DEPRECATION")
             vibrator(context)?.vibrate(VibrationEffect.createWaveform(tone?.pattern ?: SHORT, -1), SOUND)
         }
     }
 
-    fun stop() { playing?.let { runCatching { it.release() } }; playing = null }
+    fun stop(context: Context? = null) {
+        playing?.let { runCatching { it.release() } }; playing = null; heard = null
+        context?.let { runCatching { vibrator(it)?.cancel() } }
+    }
 
     @Suppress("DEPRECATION")
     private fun vibrator(context: Context): Vibrator? =

@@ -10,6 +10,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk  # noqa: E402
 
 from .account import UNREACHABLE, Account, LiChatError, Server, complete_server  # noqa: E402
+from .gruppenlink_view import AFTERWARDS, NEEDS_ACCOUNT, NO_INVITATION  # noqa: E402
 from .masto import SAID, Masto  # noqa: E402
 
 GUIDE = "https://lisoftware.de/lichat/server.html"
@@ -220,6 +221,12 @@ class StartUI:
         def pasted(*_):
             # Olaf 10.10.: a pasted invitation link brings the server along – only the name is left to type
             given = Account.parse_link(self.f_invite.get_text())
+            if kind := self.link_named(self.f_invite.get_text()):                 # 3f42b407: looks like an invitation, but is none
+                self.keep_link(self.f_invite.get_text())
+                self.f_invite.set_text("")
+                if getattr(self, "invite_note", None) is not None:
+                    say(self.invite_note, NO_INVITATION[kind[0]] + NEEDS_ACCOUNT + AFTERWARDS[kind[0]])
+                return
             if given and given["art"] == "einladung":
                 if given["server"]:
                     self.f_server.set_text(urllib.parse.unquote(given["server"]))
@@ -265,7 +272,7 @@ class StartUI:
             entry.get_parent().remove(entry)
         return entry
 
-    def show_setup(self):
+    def show_setup(self, said_now=""):
         self.start_fields()
         box = column("Willkommen bei LiChat", "Wie möchtest du anfangen?")
         ways = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
@@ -280,8 +287,10 @@ class StartUI:
         ways.connect("row-activated", lambda _l, row: there[row.get_index()]())
         self.start_ways = ways
         said = problem()
-        say(said, getattr(self, "problem", ""))        # an account that could not be opened
+        say(said, said_now or getattr(self, "problem", ""))        # an account that could not be opened
         box.append(said)
+        if (waiting := self.link_waits()) is not None:
+            box.append(waiting)
         box.append(ways)
         box.append(link("Ich nutze LiChat schon auf einem anderen Gerät", self.show_link_setup))
         box.append(link("Aus einer Sicherung wiederherstellen", self.show_restore))

@@ -307,6 +307,24 @@ def main():
     picture(win, "rund-3-gespraech.png")
     win.close_voice()
 
+    # the screen is locked: looking stops and goes on again, a recording ends and waits to be seen
+    win.make_round()
+    maker = win.round_maker
+    until(lambda: maker.picture.get_paintable() is not None, why="the camera's picture")
+    win.screen_is(True)
+    assert maker.camera.pipeline is None and maker.state == "bereit"
+    win.screen_is(False)
+    until(lambda: maker.picture.get_paintable() is not None, why="and again")
+    maker.main.emit("clicked")
+    settle(1.6)
+    win.screen_is(True)
+    assert maker.camera.pipeline is None and maker.state == "arbeitet"
+    until(lambda: maker.state == "fertig", seconds=60, why="made")
+    win.screen_is(False)
+    assert maker.made and maker.camera.pipeline is None
+    maker.dialog.force_close()
+    settle(0.3)
+
     # given up: camera off and nothing readable left
     win.make_round()
     win.round_maker.main.emit("clicked")

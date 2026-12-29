@@ -137,6 +137,27 @@ def main():
     win.set_staged([])
     settle(0.3)
 
+    # the screen is locked: camera off, on again when it is unlocked; what was taken stays; opened while locked it waits
+    win.make_photo()
+    maker = win.photo_maker
+    until(lambda: maker.picture.get_paintable() is not None)
+    win.screen_is(True)
+    assert maker.camera.pipeline is None and maker.picture.get_paintable() is None and win.photo_maker is maker
+    win.screen_is(False)
+    until(lambda: maker.picture.get_paintable() is not None)
+    maker.main.emit("clicked")
+    taken = maker.photo
+    win.screen_is(True)
+    win.screen_is(False)
+    assert taken and maker.photo is taken and maker.camera.pipeline is None
+    win.screen_is(True)
+    maker.again.emit("clicked")
+    assert maker.camera.pipeline is None
+    win.screen_is(False)
+    assert maker.camera.pipeline is not None
+    maker.dialog.force_close()
+    settle(0.3)
+
     # given up: off, nothing kept; the same when the window goes, and one at a time
     win.make_photo()
     until(lambda: win.photo_maker.picture.get_paintable() is not None)

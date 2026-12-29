@@ -6,7 +6,7 @@ import io.github.veritasx1.lichat.core.PLAIN
 import java.io.File
 
 /** The process starts here, before the service, a receiver or the screens – so nothing is being sent yet. */
-class LiChatApplication : Application() {
+open class LiChatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         sweepPlain(this)

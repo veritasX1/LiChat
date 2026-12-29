@@ -1,5 +1,6 @@
 package io.github.veritasx1.lichat
 
+import androidx.compose.foundation.background
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -77,7 +78,7 @@ httpd.serve_forever()
     }
 
     @After
-    fun stop() { Telefon.makeLine = ::WebRtc; Telefon.patience = 20; Telefon.hangUp(); Telefon.away(); Hub.account = null; TypingAnimation.running = true; server.destroy(); root.deleteRecursively() }
+    fun stop() { Telefon.makeLine = ::WebRtc; Telefon.patience = 20; Telefon.hangUp(); Telefon.away(); wait { Telefon.now == null }; Telefon.farewell.submit {}.get(); Hub.account = null; TypingAnimation.running = true; server.destroy(); root.deleteRecursively() }
 
     private fun shot(name: String) { compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/$name.png") }
 
@@ -94,18 +95,22 @@ httpd.serve_forever()
     private fun there(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) { content() } }
 
-    private class Line(val way: (io.github.veritasx1.lichat.core.CallWay) -> Unit, val state: (Leitung.State) -> Unit) : Leitung {
+    private class Line(val way: (io.github.veritasx1.lichat.core.CallWay) -> Unit, val state: (Leitung.State) -> Unit, val light: (Boolean) -> Unit) : Leitung {
+        var slow: (() -> Unit)? = null
+        val eyes = java.util.Collections.synchronizedList(mutableListOf<String>())
+        override fun camera(on: Boolean, front: Boolean): Boolean { eyes += if (!on) "aus" else if (front) "vorn" else "hinten"; return true }
         val got = java.util.Collections.synchronizedList(mutableListOf<String>())
         @Volatile var hears = true to true
         @Volatile var closed = false
-        override fun offer(done: (String?) -> Unit) { way(WAY); done(SDP) }
-        override fun answer(theirs: String, done: (String?) -> Unit) { got += "ruf"; way(WAY); done(SDP) }
+        override fun offer(done: (String?) -> Unit) { way(WAY); if (late) slow = { done(SDP) } else done(SDP) }
+        override fun answer(theirs: String, done: (String?) -> Unit) { got += "ruf"; way(WAY); if (late) slow = { done(SDP) } else done(SDP) }
         override fun take(theirs: String, done: (Boolean) -> Unit) { got += "an"; done(true) }
         override fun add(ways: List<io.github.veritasx1.lichat.core.CallWay>) { got += "wege ${ways.size}" }
         override fun sound(mine: Boolean, theirs: Boolean) { hears = mine to theirs }
         override fun close() { closed = true }
     }
     private companion object {
+        @Volatile var late = false
         val SDP: String = org.json.JSONObject(File(File(System.getProperty("lichat.server")).parentFile, "shared/anrufe/faelle.json").readText()).getString("sdp")
         val WAY = io.github.veritasx1.lichat.core.CallWay("0", 0, "candidate:1 1 udp 2 192.0.2.1 5000 typ host")
     }
@@ -113,7 +118,8 @@ httpd.serve_forever()
     private val lines = mutableListOf<Line>()
     private val relays = java.util.Collections.synchronizedList(mutableListOf<io.github.veritasx1.lichat.core.CallRelay?>())
     private fun Account.others(name: String, them: Account) = visibleChats().first { cid -> cid in them.visibleChats() && name in others(cid) }
-    private fun fake() { Telefon.makeLine = { _, relay, way, state -> relays += relay; Line(way, state).also { lines += it } }; for (one in listOf(erika, max)) one.phone.knows = { true }; Hub.account = erika }
+    private fun fake() { Telefon.hangUp(); wait { !Telefon.busy }; Telefon.away(); wait { Telefon.now == null }; Telefon.seen(true)          // what the test before left behind
+        Telefon.makeLine = { _, relay, way, state, light -> relays += relay; Line(way, state, light).also { lines += it } }; for (one in listOf(erika, max)) one.phone.knows = { true }; Hub.account = erika }
     private fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 15_000
         while (!what()) { assertTrue("zu lange gewartet: ${Telefon.now}", System.currentTimeMillis() < end); Thread.sleep(10); Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() } }
     private fun comes() { for (n in erika.fetch()) if (n.kind == io.github.veritasx1.lichat.core.News.Kind.Call && n.text != "verpasst") Telefon.heard(context, erika, n) }
@@ -146,12 +152,74 @@ httpd.serve_forever()
         lines[0].state(Leitung.State.Failed); wait { Telefon.now?.phase == "vorbei" }; assertEquals(Telefon.NO_WAY, Telefon.now!!.said)
     }
 
+    /** Hung up without a network: the screen goes away all the same, the other side hears of it once there is one, and before the next call. */
+    @Test
+    fun hungUpOffline() {
+        fake(); val cid = erika.others(max.username, max); Telefon.call(context, erika, cid); wait { Telefon.now?.id?.isNotEmpty() == true }; told(max)
+        val net = java.util.concurrent.CountDownLatch(1); Telefon.farewell.execute { net.await() }
+        Telefon.hangUp(); wait { Telefon.now?.phase == "vorbei" }; wait { Telefon.now == null }; assertEquals(emptyList<String>(), told(max))
+        Telefon.call(context, erika, cid); wait { Telefon.now?.phase == "ruft" }; Thread.sleep(200); assertTrue(Telefon.now!!.id.isEmpty()); net.countDown()
+        wait { Telefon.now?.id?.isNotEmpty() == true }; assertEquals("klingelt", told(max).last())
+    }
+
     @Test
     fun noWayBetweenUs() {
         fake(); Telefon.patience = 1; val cid = erika.others(max.username, max); Telefon.call(context, erika, cid); wait { Telefon.now?.id?.isNotEmpty() == true }
         told(max); max.phone.accept(Telefon.now!!.id, SDP); comes(); wait { Telefon.now?.phase == "vorbei" }; assertEquals(Telefon.NO_WAY, Telefon.now!!.said)
         Telefon.away(); wait { Telefon.now == null }; Telefon.call(context, erika, cid); wait { Telefon.now?.id?.isNotEmpty() == true }; told(max); max.phone.decline(Telefon.now!!.id); comes()
         wait { Telefon.now?.said == "Abgelehnt" }; assertTrue(Telefon.now!!.offer)
+    }
+
+    private fun bild(who: Account) = who.fetch().filter { it.kind == io.github.veritasx1.lichat.core.News.Kind.Call }.map { it.text + (it.attachment?.opt("an") ?: it.attachment?.opt("bild") ?: "") }
+
+    /** A video call: the camera from the start, off, the other one, broken, and put away for a moment. */
+    @Test
+    fun withPictures() {
+        fake(); val cid = erika.others(max.username, max); Telefon.call(context, erika, cid, video = true); wait { Telefon.now?.id?.isNotEmpty() == true && lines[0].eyes == listOf("vorn") }
+        val id = Telefon.now!!.id; Thread.sleep(200); assertEquals(listOf("klingelt"), told(max)); assertEquals(true, max.phone.offerPicture(id)); assertFalse(Telefon.now!!.camera)
+        lines[0].light(true); wait { Telefon.now!!.camera }; assertTrue(max.phone.accept(id, SDP, picture = false)); comes(); wait { Telefon.now?.phase == "verbindet" }; assertTrue(Telefon.now!!.can); assertFalse(Telefon.now!!.theirs)
+        lines[0].state(Leitung.State.Connected); wait { Telefon.now?.phase == "spricht" }; told(max); max.phone.camera(id, true); comes(); wait { Telefon.now!!.theirs }
+        Telefon.camera(false); wait { !Telefon.now!!.camera }; Thread.sleep(200); assertEquals(listOf("bildfalse"), bild(max)); Telefon.camera(true); wait { lines[0].eyes.last() == "vorn" }; assertFalse(Telefon.now!!.camera)
+        lines[0].light(true); wait { Telefon.now!!.camera }; Thread.sleep(200); assertEquals(listOf("bildtrue"), bild(max)); Telefon.turn(); wait { lines[0].eyes.last() == "hinten" }
+        Telefon.seen(false); wait { !Telefon.now!!.camera && lines[0].eyes.last() == "aus" }; Telefon.seen(true); wait { lines[0].eyes.last() == "hinten" }; lines[0].light(true); wait { Telefon.now!!.camera }
+        lines[0].light(false); wait { !Telefon.now!!.camera }; assertEquals(Telefon.DARK, Telefon.now!!.said); Telefon.seen(false); Telefon.seen(true); Thread.sleep(200); assertEquals("aus", lines[0].eyes.last())
+        max.phone.end(id); comes(); wait { Telefon.now?.phase == "vorbei" }; assertFalse(Telefon.now!!.theirs)
+    }
+
+    /** I am called with pictures; taking it with the camera tells nothing false, and who knows no pictures gets none. */
+    @Test
+    fun calledWithPictures() {
+        fake(); val cid = erika.others(max.username, max); val id = max.phone.call(cid, SDP, picture = true); comes(); wait { Telefon.now?.phase == "klingelt" }
+        assertTrue(Telefon.now!!.video && Telefon.now!!.can && Telefon.now!!.theirs); assertEquals("Videoanruf", Telefon.now!!.said); assertTrue(notes.allNotifications.any { it.extras.getCharSequence("android.text").toString() == "Videoanruf" })
+        Telefon.accept(video = true); wait { lines.size == 1 && lines[0].eyes == listOf("vorn") }; Thread.sleep(200); assertEquals(listOf("antrue"), bild(max).filter { !it.startsWith("weg") })
+        max.phone.end(id); comes(); wait { Telefon.now?.phase == "vorbei" }; Telefon.away(); wait { Telefon.now == null }
+        max.phone.end(max.phone.call(cid, SDP, picture = true)); comes(); wait { notes.allNotifications.any { it.extras.getCharSequence("android.text").toString() == "Verpasster Videoanruf" } }
+        max.phone.call(cid, SDP); comes(); wait { Telefon.now?.phase == "klingelt" }; assertFalse(Telefon.now!!.can); Telefon.accept(); wait { Telefon.now?.phase == "verbindet" }; Telefon.camera(true); Thread.sleep(200); assertFalse("vorn" in lines.last().eyes)
+    }
+
+    /** Put away while the description is still on its way: the camera stays off until one looks again (Michelle 29.12.). */
+    @Test
+    fun nobodyLooks() {
+        fake(); val cid = erika.others(max.username, max); late = true
+        try {
+            Telefon.call(context, erika, cid, video = true); wait { lines.size == 1 && lines[0].slow != null }; Telefon.seen(false); lines[0].slow!!(); wait { Telefon.now?.id?.isNotEmpty() == true }
+            Thread.sleep(200); assertFalse("vorn" in lines[0].eyes); Telefon.seen(true); wait { lines[0].eyes.last() == "vorn" }; Telefon.hangUp(); wait { Telefon.now?.phase == "vorbei" }; Telefon.away(); wait { Telefon.now == null }; told(max)
+            max.phone.call(cid, SDP, picture = true); comes(); wait { Telefon.now?.phase == "klingelt" }; Telefon.accept(true); wait { lines.size == 2 && lines[1].slow != null }; Telefon.seen(false); lines[1].slow!!(); wait { Telefon.now?.phase == "verbindet" }
+            Thread.sleep(300); assertFalse("vorn" in lines[1].eyes); assertEquals(listOf("antrue", "bildfalse"), bild(max).filter { !it.startsWith("weg") }); Telefon.seen(true); wait { lines[1].eyes.last() == "vorn" }
+        } finally { late = false }
+    }
+
+    @Test
+    fun screensWithPictures() {
+        val now = androidx.compose.runtime.mutableStateOf(Anruf("1", "c", "Max Mustermann", false, "klingelt", "Videoanruf", video = true, can = true, theirs = true)); val done = mutableListOf<String>()
+        show { AnrufBild(now.value, true, null, null, true, { done += "an $it" }, {}, {}, {}, {}, {}, {}, { done += "kamera $it" }, { done += "andere" },
+            image = { own, where -> androidx.compose.foundation.layout.Box(where.background(if (own) androidx.compose.ui.graphics.Color(0xFF5B7FA6) else androidx.compose.ui.graphics.Color(0xFF7A6A52))) }) }
+        shot("bild-1-klingelt"); compose.onNodeWithContentDescription("Nur Ton").performClick(); compose.onNodeWithContentDescription("Annehmen").performClick()
+        now.value = now.value.copy(phase = "ruft", said = "Wird angerufen …", theirs = false, camera = true); shot("bild-2-ruft"); compose.onNodeWithContentDescription("Andere Kamera").performClick()
+        now.value = now.value.copy(phase = "weg", said = "Verbindung unterbrochen …", theirs = true); shot("bild-3-beide"); compose.onNodeWithContentDescription("Kamera").performClick()
+        now.value = now.value.copy(camera = false); shot("bild-4-nur-andere"); compose.onNodeWithContentDescription("Kamera").performClick()
+        now.value = now.value.copy(theirs = false); shot("bild-5-ton"); for (b in listOf("Kamera", "Stumm", "Auflegen", "Lautsprecher")) compose.onNodeWithContentDescription(b).assertIsDisplayed()
+        assertEquals(listOf("an false", "an true", "andere", "kamera false", "kamera true"), done)
     }
 
     @Test
@@ -164,7 +232,7 @@ httpd.serve_forever()
     @Test
     fun screens() {
         val now = androidx.compose.runtime.mutableStateOf<Anruf?>(null); val named = androidx.compose.runtime.mutableStateOf(true); val done = mutableListOf<String>()
-        show { AnrufBild(now.value, named.value, null, null, named.value, { done += "an" }, { done += "ab" }, { done += "aus" }, { done += "stumm $it" }, { done += it }, { done += "schreiben" }, { done += "sprechen" }) }
+        show { AnrufBild(now.value, named.value, null, null, named.value, { done += if (it) "an mit Bild" else "an" }, { done += "ab" }, { done += "aus" }, { done += "stumm $it" }, { done += it }, { done += "schreiben" }, { done += "sprechen" }) }
         val call = Anruf("1", "c", "Max Mustermann", false, "klingelt", "Sprachanruf")
         now.value = call; shot("anruf-1-klingelt"); compose.onNodeWithContentDescription("Annehmen").performClick(); compose.onNodeWithContentDescription("Ablehnen").performClick(); compose.onNodeWithText("Nachricht schicken").performClick()
         named.value = false; shot("anruf-2-gesperrt"); assertFalse(there("Max Mustermann")); assertFalse(there("Nachricht schicken")); named.value = true
@@ -190,8 +258,10 @@ httpd.serve_forever()
     fun inTheConversation() {
         for (one in listOf(erika, max)) one.phone.knows = { true }
         val cid = erika.others(max.username, max); val first = max.phone.call(cid, SDP); erika.fetch(); max.phone.end(first); erika.fetch(); var calls = 0
-        show { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, onPhone = { calls++ }) }
-        until { there("Zurückrufen") }; shot("anruf-8-verlauf"); compose.onNodeWithText("Zurückrufen").performClick(); compose.onNodeWithContentDescription("Anrufen").performClick(); assertEquals(2, calls)
+        max.phone.end(max.phone.call(cid, SDP, picture = true)); erika.fetch(); var video = 0
+        show { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, onPhone = { calls++; if (it) video++ }) }
+        until { there("Zurückrufen") }; shot("anruf-8-verlauf"); assertTrue(there("Verpasster Videoanruf")); for (i in 0..1) compose.onAllNodesWithText("Zurückrufen")[i].performClick(); assertEquals(1, video)
+        compose.onNodeWithContentDescription("Anrufen").performClick(); compose.onNodeWithContentDescription("Videoanruf").performClick(); assertEquals(4, calls); assertEquals(2, video)
     }
 
     /** ccc6a90d: neither leaving nor taking somebody out happens at the first tap. */

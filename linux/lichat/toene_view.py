@@ -52,9 +52,10 @@ class Bell:
     """Plays one of them; nothing about sound is loaded before the first."""
 
     def __init__(self):
-        self.pipeline = None
+        self.pipeline = self.over = None
 
-    def play(self, tone):
+    def play(self, tone, over=None):
+        """[over]: called once it is quiet again, whatever the reason."""
         self.stop()
         if tone not in tones():
             return
@@ -64,6 +65,7 @@ class Bell:
             pipeline = ton.Gst.parse_launch(f"filesrc name=datei ! decodebin ! audioconvert ! audioresample ! {ton.SINK}")
         except GLib.Error:
             return
+        self.over = over
         pipeline.get_by_name("datei").set_property("location", str(folder() / (tones()[tone]["datei"] + ".ogg")))
         ton.named(pipeline)
         bus = pipeline.get_bus()
@@ -78,6 +80,9 @@ class Bell:
             pipeline.get_bus().remove_signal_watch()
             from .ton import Gst
             pipeline.set_state(Gst.State.NULL)
+        over, self.over = self.over, None
+        if over is not None:
+            over()
 
 
 class TonesUI:
@@ -133,10 +138,32 @@ class TonesUI:
         self.rang_at = now
         self.try_tone(self.tone_for(item["chat"]))
 
-    def try_tone(self, tone):
+    def try_tone(self, tone, over=None):
         if self.bell is None:
             self.bell = Bell()
-        self.bell.play(tone)
+        self.bell.play(tone, over)
+
+    def listen_button(self, tone, name):
+        """Only plays, so that a tone can be heard before it is chosen (985e58ed); once more: quiet."""
+        button = Gtk.ToggleButton(icon_name="media-playback-start-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat", "circular"])
+
+        def look(plays):
+            words = f"„{name}“ anhalten" if plays else f"„{name}“ anhören"
+            button.set_icon_name("media-playback-stop-symbolic" if plays else "media-playback-start-symbolic")
+            button.set_tooltip_text(words)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [words])
+
+        def on(b):
+            look(b.get_active())
+            if b.get_active():
+                self.try_tone(tone, lambda: b.set_active(False))
+                if self.bell.over is None:              # it could not be played
+                    b.set_active(False)
+            elif self.bell.over is not None:
+                self.bell.stop()
+        look(False)
+        button.connect("toggled", on)
+        return button
 
     def show_general_tones(self):
         pages = Gtk.Stack(vhomogeneous=False)
@@ -167,7 +194,7 @@ class TonesUI:
         dialog.present(self)
 
     def tone_list(self, chosen, standard, choose):
-        """A tap chooses one and plays it. [standard]: for one conversation – what the general setting is, offered first (None)."""
+        """A tap chooses one, the button beside it plays it. [standard]: for one conversation – what the general setting is, offered first (None)."""
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_start=16, margin_end=16, margin_top=8, margin_bottom=20)
         first = None
 
@@ -182,13 +209,15 @@ class TonesUI:
             def on(c):
                 if c.get_active():
                     choose(tone)
-                    self.try_tone(tone or standard)
             check.connect("toggled", on)
             row = Adw.ActionRow(title=name, subtitle=about, use_markup=False, activatable_widget=check)
             row.add_prefix(check)
-            row.tone = tone
+            row.tone, row.listen = tone, None
+            if (tone or standard) != NONE:
+                row.listen = self.listen_button(tone or standard, name)
+                row.add_suffix(row.listen)
             group.add(row)
-        top = Adw.PreferencesGroup(description="Anklicken spielt den Ton. " + ("Er gilt für dieses Gespräch auf allen deinen Geräten." if standard else "Gilt nur auf diesem Rechner."))
+        top = Adw.PreferencesGroup(description="Mit ▶ hörst du einen Ton an, ein Klick auf die Zeile wählt ihn aus. " + ("Er gilt für dieses Gespräch auf allen deinen Geräten." if standard else "Gilt nur auf diesem Rechner."))
         if standard:
             add(top, None, "Standard", f"Wie in den Einstellungen: {name_of(standard)}")
         add(top, NONE, "Keiner", "Nur die Mitteilung, ohne Ton")
