@@ -28,6 +28,9 @@ class Camera:
     """look(): the picture only. record(): into the file as well. stop(): (path) – then made(path) on another thread.
     [show](texture): what the camera sees, the same way round as it is sent (Olaf 28.12.). [failed](): no camera."""
 
+    ROOM = ROOM                 # for the raw recording
+    KEPT = ""                   # what is done to the picture before it is recorded
+
     def __init__(self, show, failed):
         Gst.init(None)
         self.show, self.failed = show, failed
@@ -40,12 +43,13 @@ class Camera:
     def record(self):
         self._down()
         try:
-            fd, name = klartext.file(".mkv", ROOM)
+            fd, name = klartext.file(".mkv", self.ROOM)
         except klartext.NoRoom as error:
             raise LiChatError(str(error)) from None
         os.close(fd)
         self.file, self.overload = Path(name), recorder.Overload()
-        good = self._run("t. ! queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0 ! jpegenc quality=88 ! mux. "
+        # by way of RGB: jpegenc takes a camera's Y'CbCr as it is, and white came out grey, black not black
+        good = self._run("t. ! queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0 " + self.KEPT + "! videoconvert ! video/x-raw,format=RGB ! jpegenc quality=88 ! mux. "
                          f"{recorder.SOURCE} ! audioconvert ! audioresample ! audio/x-raw,channels=1,rate=44100 ! {recorder.LEVEL} "
                          f"! queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0 ! mux. matroskamux name=mux ! filesink location=\"{name}\"")
         self.started = time.monotonic()

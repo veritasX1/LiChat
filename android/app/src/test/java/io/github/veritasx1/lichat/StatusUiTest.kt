@@ -289,6 +289,42 @@ httpd.serve_forever()
         until { erika.status.muted.isEmpty() }
     }
 
+    /** 4785b820: a tap is a photo, holding is a video, letting go ends it; with a screen reader it is begun and ended with two taps. */
+    @Test
+    fun the_camera() {
+        val stage = androidx.compose.runtime.mutableStateOf(RoundStage.READY); val did = mutableListOf<String>(); var seconds = 0.0
+        show { StatusCameraCard(stage.value, seconds, null, true, { did += "foto" }, { did += "an"; stage.value = RoundStage.RECORDING }, { did += "aus"; stage.value = RoundStage.READY }, { did += "drehen" }, {}) {} }
+        shot("status-6-kamera")
+        compose.onNodeWithContentDescription("Foto aufnehmen").performTouchInput { click() }; compose.waitForIdle()
+        assertEquals(listOf("foto"), did); seconds = 7.0
+        compose.onNodeWithContentDescription("Foto aufnehmen").performTouchInput { down(center); advanceEventTime(600); move() }; compose.waitForIdle()
+        assertEquals(listOf("foto", "an"), did); shot("status-6-kamera-video")
+        compose.onNodeWithContentDescription("Aufnahme beenden").performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, -900f)); up() }; compose.waitForIdle()
+        assertEquals(listOf("foto", "an", "aus"), did); did.clear()
+        compose.onNodeWithContentDescription("Foto aufnehmen").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick); compose.waitForIdle()
+        compose.onNodeWithContentDescription("Aufnahme beenden").performTouchInput { click() }; compose.waitForIdle()
+        compose.onNodeWithContentDescription("Andere Kamera").performClick()
+        assertEquals(listOf("an", "aus", "drehen"), did)
+    }
+
+    /** 4785b820: words on the photo, changed once more, and they are in what is shared. */
+    @Test
+    fun words_on_the_photo() {
+        erika.status.setChoice(StatusChoice("nur", setOf(max.username)))
+        var closed = false
+        show { StatusMaker(erika, 0, StatusMedia(photo, null), null, null, {}, {}) { closed = true } }
+        compose.onNodeWithText("Text und mehr …").performClick(); until { compose.onAllNodesWithContentDescription("Text").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Text").performTextInput("Endlich am Meer"); compose.onNodeWithText("Hinzufügen").performClick(); compose.waitForIdle()
+        compose.onNodeWithContentDescription("Plakat").performScrollTo().performClick(); compose.onNodeWithContentDescription("Fläche").performScrollTo().performClick()
+        shot("status-7-texte"); compose.onNodeWithText("Fertig").performClick(); compose.waitForIdle(); shot("status-7-texte-fertig")
+        compose.onNodeWithText("Text und mehr …").performClick(); compose.waitForIdle()
+        compose.onNodeWithContentDescription("Rückgängig").performClick(); compose.onAllNodesWithText("Abbrechen").onLast().performClick(); compose.waitForIdle()          // given up: it stays as it was
+        compose.onNodeWithText("Teilen").performClick(); until { closed }
+        val sent = erika.status.open(erika.username, erika.status.mine()[0].id).data
+        val b = android.graphics.BitmapFactory.decodeByteArray(sent, 0, sent.size)
+        assertTrue("rote Fläche", (0 until b.width).any { x -> b.getPixel(x, b.height / 2).let { android.graphics.Color.red(it) > 220 && android.graphics.Color.green(it) < 90 } })
+    }
+
     @Test
     fun the_size_of_a_clip() {
         assertEquals(listOf(1280 to 720, 720 to 1280, 640 to 360, 720 to 720, 1280 to 548), listOf(clipSize(3840, 2160), clipSize(1080, 1920), clipSize(640, 360), clipSize(1080, 1080), clipSize(1920, 822)))

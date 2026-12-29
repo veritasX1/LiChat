@@ -16,10 +16,10 @@ from pathlib import Path
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .player import Player
-from . import sticker as core, tgs_zeichnen
+from . import klartext, sticker as core, tgs_zeichnen
 from .fedi_view import NOT_HERE as FEDI_NOT
 from .konten import is_masto
-from .photo_view import is_photo
+from .photo_view import is_media
 
 SIZE = 160              # in the transcript (about 160 pt on the iPhone)
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -418,6 +418,8 @@ class StickerUI:
                 self.sticker_loading.discard(key)
                 if result is None:
                     return
+                if result[0] == "webm":
+                    klartext.shown[result[2]] = key
                 shown = self.prepare_sticker(result)
                 self.sticker_shown[key] = shown
                 while len(self.sticker_shown) > CACHE_MAX:
@@ -1167,7 +1169,7 @@ class StickerUI:
             else:
                 plain.append(path)
         if plain:
-            photos = [p for p in plain if is_photo(p)]
+            photos = [p for p in plain if is_media(p)]
             for path in plain:
                 if path not in photos:
                     self.send_attachment(path, cid=cid)

@@ -351,7 +351,7 @@ private fun ZoomBild(foto: Foto, laden: ((JSONObject) -> ByteArray)?, aktiv: Boo
 
 /** Teilen: the photo as a file from LiChat's cache, handed over once (like „Teilen“ in a chat's menu). */
 private fun teilen(context: android.content.Context, info: JSONObject, laden: (JSONObject) -> ByteArray) {
-    val datei = java.io.File(java.io.File(context.cacheDir, "geoeffnet").apply { mkdirs() }, dateiname(info))
+    val datei = io.github.veritasx1.lichat.Klartext.file(context, info, dateiname(info))
     datei.writeBytes(laden(info))
     val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.dateien", datei)
     val intent = Intent(Intent.ACTION_SEND).setType(info.optString("mime", "image/jpeg")).putExtra(Intent.EXTRA_STREAM, uri)

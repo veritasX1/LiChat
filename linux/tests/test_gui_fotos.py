@@ -460,6 +460,53 @@ def main():
     window.send()
     until(lambda: erika.chats[cid]["messages"][-1].get("text") == "ohne")
     assert "antwort" not in erika.chats[cid]["messages"][-1]
+
+    # A video waits like a photo (e3d7d0fd): its picture, how long it is, a click plays it, a text goes with it
+    import subprocess
+    film = folder / "Am See.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=10:d=7", "-pix_fmt", "yuv420p", str(film)], check=True, timeout=60)
+    count = len(erika.chats[cid]["messages"])
+    window.send_attachment(film)
+    until(lambda: len(window.staged) == 1)
+    settle(0.4)
+    tile = window.input.strip.get_first_child()
+    buttons = [w for w in walk(tile) if isinstance(w, Gtk.Button)]
+    assert [b.get_tooltip_text() for b in buttons] == ["Ansehen", "Video entfernen"]
+    assert "▶ 0:07" in [w.get_label() for w in walk(tile) if isinstance(w, Gtk.Label)] and window.staged[0].small[:2] == b"\xff\xd8"
+    assert len(erika.chats[cid]["messages"]) == count, "nothing left yet"
+    launched, real = [], Gtk.FileLauncher.launch
+    Gtk.FileLauncher.launch = lambda self, *_: launched.append(self.get_file().get_path())
+    buttons[0].emit("clicked")
+    Gtk.FileLauncher.launch = real
+    assert launched == [str(film)]
+    shot(window, "f10-video.png")
+    # away and back: it still waits; the file gone meanwhile: it does not
+    other = erika.start(["max.mustermann"], "Reise")
+    window.fill_list()
+    window.open_chat(other)
+    until(lambda: window.staged == [])
+    window.open_chat(cid)
+    until(lambda: len(window.staged) == 1 and window.staged[0].path == str(film))
+    # with two photos: these are an album, the text belongs to the last one
+    window.stage_paths([folder / "see0.jpg", folder / "see1.jpg"], cid=cid)
+    until(lambda: len(window.staged) == 3)
+    window.set_staged(window.staged[1:] + window.staged[:1])
+    window.input.set_text("Mit Wellen")
+    window.send()
+    until(lambda: len(erika.chats[cid]["messages"]) == count + 3 and all(m.get("status") == "gesendet" for m in erika.chats[cid]["messages"][-3:]))
+    one, two, last = erika.chats[cid]["messages"][-3:]
+    assert one["album"]["id"] == two["album"]["id"] and "album" not in last and (last["text"], last["anhang"]["art"], round(last["anhang"]["dauer"])) == ("Mit Wellen", "video", 7)
+    until(lambda: max_.chats[cid]["messages"][-1].get("text") == "Mit Wellen" or max_.fetch() and False)
+    assert max_.chats[cid]["messages"][-1]["anhang"].get("vorschau")
+    settle(0.6)
+    shot(window, "f11-video-gesendet.png")
+    window.stage_paths([film], cid=cid)
+    until(lambda: len(window.staged) == 1)
+    film.unlink()
+    window.input.set_text("")
+    window.send()
+    until(lambda: "ist nicht mehr da" in window.notice.get_label())
+    assert len(erika.chats[cid]["messages"]) == count + 3
     print("ALLES OK", flush=True)
 
 

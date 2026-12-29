@@ -491,6 +491,8 @@ class Account(val folder: File, private val key: ByteArray) {
     /** The encrypted backup, and coming back with it (Sicherung.kt). */
     val backups = Backups(this)
     val roles = Administrators(this)
+    /** Messages that vanish (Verschwinden.kt). */
+    val vanishing = Vanishing(this)
     private val owePicture = mutableSetOf<String>()
     /** Chat → mids that arrived and still get their „zugestellt“ (card db70d358). */
     private val oweDelivered = mutableMapOf<String, MutableList<String>>()
@@ -561,6 +563,10 @@ class Account(val folder: File, private val key: ByteArray) {
             }
             for (m in liveMessagesAll(cid)) m.optJSONObject("anhang")?.let { tidyAttachment(it) }
             if (onceEach(chat)) changed = true
+        }
+        if (!profiles.optBoolean("lesemarken")) {          // 84732f1b: from here on no marker means „nothing read yet“ – not for what was there before
+            for (cid in chats.keys().asSequence().toList()) readSoFar(chat(cid), chat(cid).getJSONArray("messages"))
+            profiles.put("lesemarken", true); changed = true
         }
         if (changed) save()
     }
@@ -987,11 +993,12 @@ class Account(val folder: File, private val key: ByteArray) {
         for (c in visibleChats().filter { it != CALLS && !isFediId(it) }) {
             val chat = chat(c)
             list.put(c, JSONObject().put("title", chat.optString("title")).put("bild", chat.opt("bild") ?: JSONObject.NULL)
-                .put("stumm", chat.optBoolean("stumm")).put("messages", JSONArray(objects(chat.getJSONArray("messages")).filter { !it.optBoolean("morse") })))
+                .put("stumm", chat.optBoolean("stumm")).apply { for (k in listOf("verschwinden", "verschwinden_kann")) if (chat.has(k)) put(k, chat.get(k)) }
+                .put("messages", JSONArray(objects(chat.getJSONArray("messages")).filter { !it.optBoolean("morse") })))
         }
         val profile = JSONObject(profiles.toString()).apply { remove("sicherung"); remove("rueckkehr"); remove("rueckkehrer"); remove("wiederhergestellt"); remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("koppler"); remove("koppler_an")
             remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove("fraglich"); remove("listen_fragen"); remove("geraete_weg")
-            remove("anhang_grenze"); remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("vorrat_kann"); remove("ganz_kann"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("fern_personen"); remove("stand_gefragt"); remove("stand_schuldig"); (STATUS_HERE + FEDI_HERE).forEach { remove(it) } }
+            remove("anhang_grenze"); remove("lesemarken"); remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("vorrat_kann"); remove("ganz_kann"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("fern_personen"); remove("stand_gefragt"); remove("stand_schuldig"); (STATUS_HERE + FEDI_HERE).forEach { remove(it) } }
         return JSONObject().put("chats", list).put("fediverse", fedi.history()).put("profile", profile)
     }
 
@@ -1056,6 +1063,8 @@ class Account(val folder: File, private val key: ByteArray) {
             val known = (0 until before.length()).mapNotNull { before.getJSONObject(it).optString("mid").takeIf { m -> m.isNotEmpty() } }.toSet()
             val merged = JSONArray()
             for (i in 0 until before.length()) merged.put(before.getJSONObject(i))
+            readSoFar(chat, before)          // until my other device says how far I read
+            for (k in listOf("verschwinden", "verschwinden_kann")) if (!chat.has(k) && from.has(k) && !from.isNull(k)) chat.put(k, from.get(k))
             val now = chat.getJSONArray("messages")
             for (i in 0 until now.length()) {
                 val m = now.getJSONObject(i)
@@ -1420,6 +1429,7 @@ class Account(val folder: File, private val key: ByteArray) {
             notes.add(JSONObject().put("t", "roster").put("devices", chat.getJSONObject("roster")).put("title", chat.optString("title")))
             if (chat.optBoolean("intern")) notes[0].put("intern", true)      // a third device knows it as my devices' group, never shown
             (chat.opt("bild") as? String)?.takeIf { it.isNotEmpty() }?.let { notes.add(JSONObject().put("t", "gruppenbild").put("bild", it).put("bisher", true)) }      // as it was: nobody changed it
+            vanishing.note(chat)?.let { notes.add(it) }
         }
         if (record.optString("gruss") == "alles") {
             chat.put("gebracht", System.currentTimeMillis() / 1000)
@@ -1601,7 +1611,8 @@ class Account(val folder: File, private val key: ByteArray) {
 
     private fun chatSetting(cid: String, key: String, value: Any?, tell: Boolean = true) {
         synchronized(lock) { if (value == null) chat(cid).remove(key) else chat(cid).put(key, value); save() }
-        if (tell && key in syncedChatKeys) tellOwnDevices(JSONObject().put("t", "gespraech").put("chat", cid).put("key", key).put("value", value ?: JSONObject.NULL))
+        if (tell && key in syncedChatKeys) tellOwnDevices(JSONObject().put("t", "gespraech").put("chat", cid).put("key", key).put("value", value ?: JSONObject.NULL)
+            .apply { if (key == "gelesen_mid") put("um", System.currentTimeMillis() / 1000) })
     }
 
     /** What I had begun to type here (979f9b22, like Messages): kept per conversation, also over a restart – only on this
@@ -1649,31 +1660,46 @@ class Account(val folder: File, private val key: ByteArray) {
     internal fun liveMessages(cid: String): List<JSONObject> = chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         .filter { !it.has("geloescht") }
 
-    private fun readUpTo(cid: String) {
+    /** → did the time of messages that vanish begin with it? */
+    private fun readUpTo(cid: String): Boolean {
         val chat = chat(cid)
         val last = liveMessages(cid).lastOrNull { it.has("mid") && !it.optBoolean("morse") }?.getString("mid")
         if (chat.optBoolean("ungelesen")) chatSetting(cid, "ungelesen", null)
         if (last != null && chat.optString("gelesen_mid") != last) chatSetting(cid, "gelesen_mid", last)
-        synchronized(lock) { chat.remove("gelesen_hier") }
+        return synchronized(lock) { chat.remove("gelesen_hier"); vanishing.begin(chat).also { if (it) save() } }
     }
 
-    /** Where the read marker stands in the chat's messages (deleted ones too): its index, -1 = nothing read yet, null = no
-     *  marker at all. 84732f1b, twin of Python: the marker can name a message this device does not have – read on my other
+    /** Where the read marker stands in the chat's messages (deleted ones too): its index, -1 = nothing read yet, null = nobody
+     *  reads there (my devices among themselves, calls to all). 84732f1b, twin of Python: the marker can name a message this device does not have – read on my other
      *  device up to one that could not be decrypted here or of a kind this LiChat does not know. Then everything here until
-     *  that moment counts as read: the last message this device had then is kept as „gelesen_hier“ (only on this device). */
+     *  that moment counts as read: the last message this device had then is kept as „gelesen_hier“ (only on this device). Without a
+     *  marker that one alone counts, for what was here already when it came in ([readSoFar]). */
     internal fun readIndex(chat: JSONObject): Int? {
-        val marker = chat.optString("gelesen_mid").ifEmpty { null } ?: return null
-        val messages = chat.optJSONArray("messages") ?: return null
+        if (chat.optBoolean("intern") || chat.optString("removed") == "rundruf") return null
+        val marker = chat.optString("gelesen_mid"); val messages = chat.optJSONArray("messages") ?: return null
         for (anchor in listOf(marker, chat.optString("gelesen_hier"))) {
             if (anchor.isEmpty()) continue
             for (i in messages.length() - 1 downTo 0) if (messages.getJSONObject(i).optString("mid") == anchor) return i
         }
-        if (!chat.has("gelesen_hier")) {
+        if (marker.isNotEmpty() && !chat.has("gelesen_hier")) {
             val last = (messages.length() - 1 downTo 0).map { messages.getJSONObject(it) }.firstOrNull { it.has("mid") }?.getString("mid")
             synchronized(lock) { chat.put("gelesen_hier", last ?: "") }
             return messages.length() - 1
         }
         return -1
+    }
+
+    /** These were here already or came with a history: read, as long as no marker says anything else. Only on this device. */
+    internal fun readSoFar(chat: JSONObject, messages: JSONArray) {
+        if (chat.optString("gelesen_mid").isEmpty() && !chat.has("gelesen_hier"))
+            chat.put("gelesen_hier", (messages.length() - 1 downTo 0).firstNotNullOfOrNull { messages.optJSONObject(it)?.optString("mid")?.ifEmpty { null } } ?: "")
+    }
+
+    /** From another device of mine, late: it had read less than is read here already. „Als ungelesen markieren“ is a key of its own. */
+    internal fun olderMarker(chat: JSONObject, mid: String): Boolean {
+        val messages = chat.optJSONArray("messages") ?: return false; val here = readIndex(chat) ?: return false
+        val there = if (mid.isEmpty()) null else (0 until messages.length()).firstOrNull { messages.getJSONObject(it).optString("mid") == mid }
+        return there != null && there < here
     }
 
     /** The messages after the read marker, deleted ones left out. */
@@ -1688,17 +1714,20 @@ class Account(val folder: File, private val key: ByteArray) {
     /** Messages of others after the read marker (a chat marked unread counts at least 1). */
     fun unread(cid: String): Int {
         val chat = chats.optJSONObject(cid) ?: return 0
-        val after = (readIndex(chat) ?: if (isFediId(cid)) -1 else null)?.let { afterMarker(chat, it) } ?: emptyList()      // there: nothing read yet
+        val after = readIndex(chat)?.let { afterMarker(chat, it) } ?: emptyList()
         val count = after.count { it.optString("from") !in setOf("", username) && (!it.optBoolean("system") || missedCall(it, username)) }
         return maxOf(count, if (chat.optBoolean("ungelesen")) 1 else 0)
     }
 
-    /** The mid of the first unread message („↑ Zur ersten ungelesenen“), or null. */
-    fun firstUnread(cid: String): String? {
-        val chat = chat(cid)
-        val index = readIndex(chat) ?: if (isFediId(cid)) -1 else return null
-        return afterMarker(chat, index).firstOrNull { it.optString("from") !in setOf("", username) && it.has("mid") }?.getString("mid")
+    /** The mids of what [unread] counts, the oldest first. */
+    fun unreadMids(cid: String): List<String> {
+        val chat = chats.optJSONObject(cid) ?: return emptyList()
+        return (readIndex(chat)?.let { afterMarker(chat, it) } ?: emptyList()).filter { it.optString("from") !in setOf("", username) && (!it.optBoolean("system") || missedCall(it, username)) }
+            .map { it.optString("mid") }.filter { it.isNotEmpty() }
     }
+
+    /** The mid of the first unread message („↑ Zur ersten ungelesenen“), or null. */
+    fun firstUnread(cid: String): String? = unreadMids(cid).firstOrNull()
 
     val blocked: JSONObject get() = profiles.optJSONObject("blockiert") ?: JSONObject().also { profiles.put("blockiert", it) }
 
@@ -1834,6 +1863,8 @@ class Account(val folder: File, private val key: ByteArray) {
             val (due, kept) = liveMessagesAll(cid).partition { m -> m.has("verfaellt_um") && m.optLong("verfaellt_um") <= now && Sprache.expires(m, username) && m.optString("mid") != playing }
             if (due.isEmpty()) continue
             for (m in due) File(File(folder, "anhaenge"), m.getJSONObject("anhang").optString("id")).delete()
+            noCopies(due)
+            vanishing.markerStays(chat(cid), due.map { it.optString("mid") }.toSet())
             chat(cid).put("messages", JSONArray(kept))
             gone.add(cid)
         }
@@ -1941,6 +1972,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun deleteChat(cid: String) {
         if (!isFediId(cid)) setDraftPhotos(cid, emptyList())
         chatSetting(cid, "geloescht", System.currentTimeMillis() / 1000, tell = false)
+        synchronized(lock) { if (chats.has(cid)) noCopies(liveMessagesAll(cid)) }
         if (fedi.isFedi(cid)) fedi.deleted(cid)
     }
 
@@ -1982,7 +2014,10 @@ class Account(val folder: File, private val key: ByteArray) {
         writePrivate(File(dir, "liste.bin"), seal(key, DRAFT_MAGIC, list.toString().toByteArray()))
     }
 
-    fun deleteMessage(cid: String, mid: String) = synchronized(lock) { findMessage(cid, mid)?.put("geloescht", System.currentTimeMillis() / 1000); save() }
+    fun deleteMessage(cid: String, mid: String) = synchronized(lock) { findMessage(cid, mid)?.put("geloescht", System.currentTimeMillis() / 1000)?.let { noCopies(listOf(it)) }; save() }
+
+    /** These went, also into „Zuletzt gelöscht“: what the app keeps of their attachments unencrypted goes at once (6216a320). */
+    private fun noCopies(messages: List<JSONObject>) { for (m in messages) m.optJSONObject("anhang")?.optString("id")?.takeIf { it.isNotEmpty() }?.let { Vanishing.wentAway(it) } }
 
     /** Back from „Zuletzt gelöscht“: the conversation (and its messages), or one message. */
     /** (when, what) „Zuletzt gelöscht“ says about a conversation: which messages are gone, not the last one still there. */
@@ -2083,9 +2118,11 @@ class Account(val folder: File, private val key: ByteArray) {
         replyTo?.let { mid -> findMessage(cid, mid) }?.let { quoted ->
             val answer = JSONObject().put("mid", quoted.getString("mid")).put("from", quoted.optString("from"))
                 .put("text", describe(quoted).take(120))
+            if (quoted.has("frist")) answer.put("verschwindet", true)
             message.put("antwort", answer)
             content.put("antwort", answer)
         }
+        if (vanishing.after(cid) > 0) message.put("frist", vanishing.after(cid))
         synchronized(lock) { chat(cid).getJSONArray("messages").put(message); draftSent(cid, clean, begun, replyTo); save() }
         onChange()          // the bubble is there at once, before it goes out (Olaf 10.10.)
         if (later != null) return message
@@ -2289,6 +2326,7 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     internal fun applyUnsend(chat: JSONObject, message: JSONObject) {
+        noCopies(listOf(message))
         for (key in listOf("anhang", "bearbeitet", "bearbeitet_am", "antwort", "reaktionen", "umfrage", "stimmen", "umfrage_ende")) message.remove(key)
         message.put("text", "").put("zurueckgerufen", true)
         if (message.optString("status") != "gesendet") message.remove("status")   // never „Nicht gesendet“ or „geplant“ again
@@ -2304,6 +2342,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** Encrypts and posts one of my messages; its status follows: wartet → gesendet, or fehler (a red line, retry). */
     private fun deliver(cid: String, message: JSONObject, content: JSONObject): JSONObject? {
         lichatOnly(cid)
+        if (message.has("frist")) content.put("frist", message.getLong("frist"))            // f145, for every kind and every further try
         val answer = try {
             catchUpFirst()
             // Just joined: the roster (devices) comes with the next fetch – say so instead of the server's 400 (Jean-Marie 09.10.).
@@ -2687,9 +2726,10 @@ class Account(val folder: File, private val key: ByteArray) {
     }
 
     /** The chat is on screen: with read receipts on, the others learn which of their messages were read. */
-    fun markRead(cid: String) {
-        readUpTo(cid)                      // read up to here, on all my devices (300129f8)
-        if (isFediId(cid) || !receiptsFor(cid) || lists.guarded(cid)) return      // receipts for this chat, else the general setting (3c0400ad)
+    /** → is there something new to be seen (f145: a clock began to run)? */
+    fun markRead(cid: String): Boolean {
+        val began = readUpTo(cid)          // read up to here, on all my devices (300129f8)
+        if (isFediId(cid) || !receiptsFor(cid) || lists.guarded(cid)) return began      // receipts for this chat, else the general setting (3c0400ad)
         val mids = synchronized(lock) {
             val list = chat(cid).getJSONArray("messages")
             (0 until list.length()).map { list.getJSONObject(it) }
@@ -2697,6 +2737,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 .onEach { it.put("gelesen_gemeldet", true) }.map { it.getString("mid") }
         }
         receipt(cid, "gelesen", mids)
+        return began
     }
 
     /** (state, time) of one of my messages: wartet | unterwegs (waits for another server) | fehler | gesendet | zugestellt | gelesen – in a group once everyone has. */
@@ -2847,6 +2888,7 @@ class Account(val folder: File, private val key: ByteArray) {
         if (chat(cid).optBoolean("schutz")) message.put("schutz", true)
         // Several photos picked together stay together (5749ebd0): collage for 2–3, a stack from 4 – one-time and secret ones alone.
         if (album != null && !once && !secret) message.put("album", album)
+        if (vanishing.after(cid) > 0) message.put("frist", vanishing.after(cid))
         synchronized(lock) { chat(cid).getJSONArray("messages").put(message); draftSent(cid, message.optString("text"), null, null); save() }
         if (defer) return message          // an album shows up whole once its first photo goes up – not growing bubble by bubble
         changed()
@@ -3183,7 +3225,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** Before the first message after a break (a9694da5): meanwhile someone may have come in or linked a device, and what is
      *  written for the old round never reaches them. Only where a standing connection tells the news afterwards. */
     internal fun catchUp() = catchUpFirst()
-    private fun catchUpFirst() {
+    internal fun catchUpFirst() {
         val back = standing ?: return
         if (kotlin.math.abs(System.currentTimeMillis() - upToDate) < FRESH_MS || Thread.holdsLock(lock) || Thread.holdsLock(changing)) return
         val news = fetch()
@@ -3194,7 +3236,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() {
-        for (step in listOf(backups::keepOn, phone::answer, ::keepSoundKeys, ::owedChanges, ::owedRosters, backups::owedReturns, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, ::keepOwnState, addresses::keep, roles::keep, fern::keep, links::keep, status::keep, fedi::keep))
+        for (step in listOf(backups::keepOn, phone::answer, ::keepSoundKeys, ::owedChanges, ::owedRosters, backups::owedReturns, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedPictures, lists::keep, ::keepOwnDevices, ::keepOwnState, addresses::keep, roles::keep, vanishing::keep, fern::keep, links::keep, status::keep, fedi::keep))
             try { step() } catch (_: Exception) { }
     }
 
@@ -3557,8 +3599,13 @@ class Account(val folder: File, private val key: ByteArray) {
                         "gespraech" -> {
                             val key = data.optString("key")
                             val target = chats.optJSONObject(data.optString("chat"))
+                            if (target != null && key == "gelesen_mid" && olderMarker(target, data.optString("value"))) return emptyList()
                             if (target != null && key in syncedChatKeys) { if (data.isNull("value")) target.remove(key) else target.put(key, data.get("value")) }
-                            if (target != null && key == "gelesen_mid") { target.remove("gelesen_hier"); readIndex(target) }   // 84732f1b: anchored anew
+                            if (target != null && key == "gelesen_mid") {
+                                target.remove("gelesen_hier"); readIndex(target)
+                                val now = System.currentTimeMillis() / 1000          // when it was read there: their time runs from then here too (f145)
+                                vanishing.begin(target, data.optLong("um").takeIf { it in 1..now } ?: now)
+                            }   // 84732f1b: anchored anew
                             return listOf(News(null, News.Kind.Settings))
                         }
                         "kontaktbild" -> {
@@ -3750,6 +3797,12 @@ class Account(val folder: File, private val key: ByteArray) {
                         system(chat, text)
                         return listOf(News(cid, News.Kind.System, text = text, received = at))
                     }
+                    "verschwinden" -> {
+                        val text = vanishing.heard(cid, sender, received.key, data) ?: return listOf(News(null, News.Kind.Settings))
+                        system(chat, text)
+                        return listOf(News(cid, News.Kind.System, text = text, received = at))
+                    }
+                    "verschwinden_kann" -> { vanishing.knows(chat, received.key.hex()); return listOf(News(null, News.Kind.Settings)) }
                     "anheften" -> {
                         // f046: one message pinned at the top of the chat, for everyone; "" takes it off
                         val mid = data.optString("mid")
@@ -3821,6 +3874,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         val sent = sentAt(data)
                         val message = JSONObject().put("from", sender).put("text", data.optString("text")).put("at", sent).put("anhang", info)
                         FLAGS.forEach { if (data.optBoolean(it)) message.put(it, true) }
+                        Vanishing.limit(data.opt("frist"))?.let { message.put("frist", it); vanishing.knows(chat, received.key.hex()) }
                         data.optJSONObject("album")?.let { a ->
                             val nr = a.optInt("nr"); val count = a.optInt("anzahl")
                             if (Regex("[0-9a-f]{16}").matches(a.optString("id")) && count in 2..ALBUM_MAX && nr in 1..count && !info.optBoolean("einmal") && !info.optBoolean("geheim"))
@@ -3837,13 +3891,14 @@ class Account(val folder: File, private val key: ByteArray) {
                         val message = JSONObject().put("from", sender).put("text", text).put("at", sent)
                         Umfrage.received(data)?.let { message.put("umfrage", it) }
                         data.optJSONObject("antwort")?.takeIf { Regex("[0-9a-f]{16}").matches(it.optString("mid")) }?.let { a ->
-                            message.put("antwort", JSONObject().put("mid", a.optString("mid")).put("from", a.optString("from").take(300))
-                                .put("text", a.optString("text").take(120)))
+                            message.put("antwort", vanishing.quoteKept(cid, JSONObject().put("mid", a.optString("mid")).put("from", a.optString("from").take(300))
+                                .put("text", a.optString("text").take(120)).apply { if (a.opt("verschwindet") == true) put("verschwindet", true) }))
                         } ?: data.optJSONObject("antwort")?.takeIf { it.optString("gruppe").isNotEmpty() }?.let { a ->
                             message.put("antwort", JSONObject().put("from", a.optString("from").take(300)).put("text", a.optString("text").take(120))
                                 .put("gruppe", a.optString("gruppe").take(80)))
                         }
                         FLAGS.forEach { if (data.optBoolean(it)) message.put(it, true) }
+                        Vanishing.limit(data.opt("frist"))?.let { message.put("frist", it); vanishing.knows(chat, received.key.hex()) }
                         typingSeen[cid]?.remove(sender)
                         rememberMid(cid, message, data)
                         if (message.has("umfrage")) earlyVotes(cid, message)

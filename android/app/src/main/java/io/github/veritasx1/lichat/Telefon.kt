@@ -71,6 +71,8 @@ object Telefon {
     private var turn = 0                      // which call a timer or a callback belongs to
     private var flush: java.util.concurrent.ScheduledFuture<*>? = null
 
+    /** The line of a call that rings here right now: „missed“ stands in it from the first moment, but it is not yet. */
+    fun rings(message: org.json.JSONObject): Boolean = now?.let { it.phase == "klingelt" && it.id == message.optJSONObject("anruf")?.optString("id") } == true
     val busy get() = now?.let { it.phase != "vorbei" } == true
 
     private fun run(what: () -> Unit) = thread.execute { try { what() } catch (e: Exception) { android.util.Log.w("LiChat", "Anruf: ${e.javaClass.simpleName}"); if (running?.phase != "vorbei") finish("Der Anruf hat nicht geklappt", failed = true) } }

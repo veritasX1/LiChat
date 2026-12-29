@@ -95,11 +95,12 @@ httpd.serve_forever()
         erika.setTone(cid, null); Settings.setTone(context, true, "zweiklang"); Notifications.cancel(context, cid); Toene.tidy(context); assertEquals(setOf("nachrichten-ton-zweiklang"), ids())
     }
 
-    /** 985e58ed: over, broken, or repeated by Android – the sign in the list goes back each time. */
+    /** 985e58ed: over, broken, or repeated by Android – the sign in the list goes back each time. The tones last ten minutes here: in the
+     *  whole run Robolectric's clock was seen to go two seconds ahead by itself, a tone of one second was over then. */
     @Test
     fun aToneTriedEnds() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>(); val made = mutableListOf<org.robolectric.shadows.ShadowMediaPlayer>(); var last: android.media.MediaPlayer? = null
-        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider { org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(1000, 0) }
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider { org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(600_000, 0) }
         org.robolectric.shadows.ShadowMediaPlayer.setCreateListener { player, shadow -> made += shadow; last = player }
         val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
         fun over() = made.last().state == org.robolectric.shadows.ShadowMediaPlayer.State.END
@@ -107,9 +108,10 @@ httpd.serve_forever()
             Toene.play(context, "zweiklang", "eins"); assertEquals("eins", Toene.heard); main.idleFor(java.time.Duration.ofMillis(10)); assertEquals("eins", Toene.heard)
             made.last().invokeCompletionListener(); assertEquals(null, Toene.heard); assertTrue(over())
             Toene.play(context, "zweiklang"); main.idleFor(java.time.Duration.ofMillis(10)); made.last().invokeErrorListener(1, 1); assertEquals(null, Toene.heard); assertTrue(over())
-            Toene.play(context, "glocke"); last!!.isLooping = true
-            main.idleFor(java.time.Duration.ofMillis(1500)); assertEquals("glocke", Toene.heard)
-            main.idleFor(java.time.Duration.ofMillis(400)); assertEquals(null, Toene.heard); assertTrue(over())
+            val begun = android.os.SystemClock.uptimeMillis(); Toene.play(context, "glocke"); last!!.isLooping = true
+            main.idleFor(java.time.Duration.ofMillis(500_000)); assertEquals("glocke", Toene.heard)
+            main.idleFor(java.time.Duration.ofMillis(100_300)); if (android.os.SystemClock.uptimeMillis() - begun < 600_700) assertEquals("glocke", Toene.heard)
+            main.idleFor(java.time.Duration.ofMillis(500)); assertEquals(null, Toene.heard); assertTrue(over())
         } finally { Toene.stop() }
     }
 

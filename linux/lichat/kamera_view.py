@@ -117,7 +117,11 @@ class PhotoMaker:
 class CameraUI:
     """Mixed into app.Window."""
 
-    photo_maker = None
+    photo_maker = status_camera = None
+
+    def camera_dialogs(self):
+        """Every dialog that is looking through the camera."""
+        return [d for d in (self.round_maker, self.photo_maker, self.status_camera) if d is not None]
 
     def make_photo(self):
         if self.phone_holds_camera():

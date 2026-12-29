@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.69/LiChat-1.0.69.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.69<br>
-  <sub>SHA-256 805b14214e30b27876ff7214afceee4625b19ebe149dfdf08a68df2798f1c740</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.70"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.70<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.71/LiChat-1.0.71.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.71<br>
+  <sub>SHA-256 0a8448504dc9992db4afc1ab54873c333699840a4fa8f7e58880cd6e48eaa42c</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.71"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.71<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -43,7 +43,8 @@ LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: D
 - **Videonachrichten:** rund, bis zu 60 Sekunden, am Handy und mit der Webcam unter Ubuntu.
 - **Sprach- und Videoanrufe** zwischen zwei Personen, Ende-zu-Ende-verschlüsselt. Im selben WLAN direkt von Gerät zu Gerät, unterwegs über die Weiterleitung deines Servers, wenn du sie einrichtest.
 - **Große Dateien** bis 2 GB. Nach einem Abbruch geht es an derselben Stelle weiter.
-- **Status für 24 Stunden:** Text, Foto oder kurzer Clip. Du wählst, wer ihn sieht. Danach löscht ihn auch der Server.
+- **Status für 24 Stunden:** Text, Foto oder kurzes Video, auch direkt mit der Kamera aufgenommen und mit Text in sechs Schriften. Du wählst, wer ihn sieht. Danach löscht ihn auch der Server.
+- **Verschwindende Nachrichten** (ab Werk aus): je Gespräch nach einer Stunde, einem Tag, einer Woche oder vier Wochen.
 - **Lange drücken:** reagieren, antworten, weiterleiten, anheften, bearbeiten (15 Minuten) und widerrufen (2 Minuten).
 - **Gruppen** mit Namen, Bild und @Erwähnungen. Auf Wunsch mit Verwaltern, und mit einem Einladungslink, über den Leute um Aufnahme bitten.
 - **Umfragen:** Frage stellen, zwei bis zwölf Antworten, eine oder mehrere wählbar. Verschlüsselt wie jede Nachricht.
@@ -110,6 +111,8 @@ GNU General Public License, Version 3 ([LICENSE](LICENSE)) für Server, Kern, Ub
 Die Paletten unter „Weitere Farben“ stammen aus dem GNOME-Terminal [Ptyxis](https://gitlab.gnome.org/chergert/ptyxis)
 (GPL-3.0-or-later), umgerechnet für Sprechblasen.
 Das Koppeln per Ton benutzt [ggwave](https://github.com/ggerganov/ggwave) von Georgi Gerganov (MIT, [core/ggwave](core/ggwave)).
+Die Schriften für Texte auf Fotos und Videos sind Inter, Caveat, Pacifico, Lora, Anton und Courier Prime, alle unter der SIL Open Font License
+([shared/schriften](shared/schriften), bis auf Lora auf lateinische Zeichen gekürzt).
 Der Verlauf dieses Repos wurde bereinigt, um private Daten zu schützen.
 
 ---

@@ -520,6 +520,47 @@ httpd.serve_forever()
         compose.onNodeWithText("Ungelesene Nachrichten").assertExists()      // the title says which filter is on
     }
 
+    /** f145: the setting with whom it does not work yet, the clock beside the title and at a bubble, and what an answer quoted once that is gone. */
+    @Test
+    fun vanishing() {
+        var chosen = -1L
+        shot("4v-verschwinden") { Details(erika, cid, 0, {}, {}, io.github.veritasx1.lichat.ui.GroupActions(vanish = { chosen = it })) }
+        compose.onNodeWithText("Verschwindende Nachrichten").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Schon Geschriebenes bleibt", substring = true).assertExists()
+        compose.onNodeWithText("1 Woche").performClick(); org.junit.Assert.assertEquals(604_800L, chosen)
+        compose.onAllNodesWithText("Fertig")[1].performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Schon Geschriebenes bleibt", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun vanishingCard() = shot("4w-verschwinden-karte") { io.github.veritasx1.lichat.ui.VanishCard(86_400, listOf("Lena Mustermann", "Max Mustermann"), true, false, true, {}) {} }
+
+    /** 8725fd42: what vanishes while one looks does not stay counted above. */
+    @Test
+    fun vanishingUnread() {
+        val now = System.currentTimeMillis() / 1000; val list = erika.chat(cid).getJSONArray("messages"); val version = androidx.compose.runtime.mutableStateOf(1)
+        erika.markRead(cid)
+        for (i in 0 until 2) list.put(org.json.JSONObject().put("from", "bernd").put("text", "Kurz $i").put("at", now).put("mid", "$i".repeat(16)).put("frist", 60).put("weg_um", now + 60 + 60 * i))
+        for (i in 0 until 40) list.put(org.json.JSONObject().put("from", "erika").put("text", "Zeile $i").put("at", now).put("mid", "e" + "%015d".format(i)))
+        shot("2v-ungelesen") { ChatScreen(erika, cid, version.value, null, {}, {}, { _, _ -> }) }
+        compose.onNodeWithText("↑ 2 ungelesene Nachrichten").assertExists()
+        erika.vanishing.due(now + 61); version.value++; compose.waitForIdle(); compose.onNodeWithText("↑ 1 ungelesene Nachricht").assertExists()
+        erika.vanishing.due(now + 121); version.value++; compose.waitForIdle(); compose.onNodeWithText("ungelesene", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun vanishingChat() {
+        val now = System.currentTimeMillis() / 1000
+        erika.vanishing.set(cid, 86_400)
+        erika.send(cid, "Der Schlüssel liegt unter der Matte")
+        val list = erika.chat(cid).getJSONArray("messages")
+        list.put(org.json.JSONObject().put("from", "bernd").put("text", "Danke, bin gleich da").put("at", now).put("mid", "b".repeat(16)).put("frist", 86_400).put("weg_um", now + 7000)
+            .put("antwort", org.json.JSONObject().put("mid", "c".repeat(16)).put("from", "erika").put("text", "").put("verschwindet", true)))
+        shot("2v-verschwinden") { ChatScreen(erika, cid, 1, null, {}, {}, { _, _ -> }) }
+        compose.onNodeWithText("Verschwundene Nachricht", substring = true).assertExists()
+        compose.onNodeWithText("noch 2 Stunden").assertExists()
+    }
+
     @Test
     fun detailsReceiptsAndBlock() {
         var receipts: Boolean? = null; var blocked = ""

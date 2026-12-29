@@ -1,42 +1,53 @@
 # LiChat – Fahrplan
 
-Stand: 26. Dezember 2026. Der Plan zeigt, woran wir arbeiten und in welcher Reihenfolge. Er enthält bewusst keine
-Termine und kann sich ändern. Fehler, durch die Nachrichten verloren gehen oder LiChat abstürzt, haben immer Vorrang.
+Stand: 29. Dezember 2026
 
-## Als Nächstes
+Hier steht, woran wir arbeiten und was wir vorhaben. Termine nennen wir nicht, und der Plan kann sich ändern. Fehler, durch die Nachrichten verloren gehen oder LiChat abstürzt, kommen immer zuerst dran.
 
-- **Akustikkopplung:** kurze Texte als verschlüsselte Töne an ein Gerät daneben, auch ohne Netz. In jedem Gespräch zu zweit und in Gruppen bis 8 Personen unter „+“.
-- **Bluetooth ohne Netz:** dieselben kurzen Texte lautlos per Funk, unter „+“ im selben Gespräch.
-- **Lichtkopplung und Morsen:** sehr kurze Texte mit Leuchte und Kamera, dazu echtes, unverschlüsseltes Morsen mit Licht oder Ton.
-- **Meshtastic (Versuch):** dieselben kurzen Texte über kleine Funkgeräte, auch über Kilometer. Noch nicht mit echten Geräten erprobt.
-- **Rundruf:** ein kurzer, unverschlüsselter Text an alle in der Nähe, die gerade auf Empfang sind. Per Bluetooth, mit Tönen oder gemorst.
+## In Arbeit: Schreiben ohne Internet
 
-## Danach
+### Sichere Direktverbindung
 
-1. **Signal (Versuch):** Signal als verknüpftes Gerät nutzen, zuerst Einzelgespräche mit Text, in einer eigenen Farbe.
-   Was dabei gespeichert wird, steht vorher offen im Transparenzbericht.
-2. **Alltag:** direkt aus der Mitteilung antworten, Gespräche für eine Zeit stummschalten, eigener Ton je Gespräch, Archiv,
-   an eine Nachricht erinnern, Spitznamen, Umfragen, Kontakte teilen.
-3. **Sicherheit für deine Inhalte:** verschlüsselte Sicherung auf dem eigenen Gerät, Gespräche exportieren,
-   verschwindende Nachrichten, einzelne Gespräche sperren, Speicherübersicht.
-4. **Gruppen:** Beschreibung, Verwalter und Rechte, Einladung per Link oder QR-Code, Termine.
-5. **Medien:** Standort nur auf Tipp, runde Videonachrichten, abschaltbare Link-Vorschau, Hintergrund je Gespräch.
-6. **Anrufe:** erst Sprache, dann Video. Dafür gibt es vorher ein eigenes Konzept.
+Ihr sitzt zusammen und wollt etwas austauschen, das den Raum nicht verlassen soll. Dafür sollen sich eure Geräte direkt per Funk verbinden, ohne Internet und ohne Server, zu zweit oder als Konferenz. Texte, Bilder und Dateien sollen in diesem vorübergehenden Raum bleiben, bis ihr ihn schließt.
 
-## Eigene Server
+*Stand: Der Ablauf ist entworfen. Als Nächstes probieren wir die Funkverbindung mit echten Geräten aus.*
 
-- **Einfacher einrichten:** ein eigener Server auch ohne Vorkenntnisse, mit einem Assistenten und einer Anleitung in
-  einfachen Worten.
-- **Server verbinden:** mit Leuten auf anderen Servern schreiben, ähnlich wie bei E-Mail oder Mastodon.
-  Seit 1.0.53 in Erprobung, ab Werk aus. Das Konzept steht in [SERVERVERBUND.md](SERVERVERBUND.md).
-- **Fediverse:** Eine Brücke ist möglich, sobald es dort einen fertigen Standard für verschlüsselte Nachrichten gibt.
+### Nachrichten, die mit Menschen reisen
+
+Du schreibst jemandem in einer anderen Stadt, und das Internet ist ausgefallen. Geplant ist: Wer mitmacht, trägt deine verschlüsselte Nachricht im Handy mit und gibt sie unterwegs per Bluetooth weiter, bis sie ankommt. Lesen können die Mitmachenden sie nicht.
+
+- Das Mittragen ist freiwillig und ab Werk aus.
+- Es reisen nur Texte, keine Fotos oder Dateien.
+- Nach 40 Tagen wird eine Nachricht überall gelöscht.
+
+Das kann Tage oder Wochen dauern. Ob eine Nachricht ankommt, lässt sich nicht versprechen. Für Notrufe ist es nicht gedacht.
+
+*Stand: Unter Ubuntu ist der innere Teil gebaut. Es fehlen die Übergabe per Bluetooth und die Android-Fassung.*
+
+### Funkgeräte
+
+Kurze Texte über Meshtastic-Funkgeräte gibt es schon als Versuch. Mit echten Geräten müssen wir das noch erproben.
+
+## Später
+
+Diese Wünsche sind vorgemerkt. Die Reihenfolge steht noch nicht fest.
+
+- **Einzelne Gespräche sperren,** zusätzlich zur Sperre der ganzen App
+- **Standort senden,** nur wenn du es antippst
+- **An eine Nachricht erinnern** lassen
+- **Spitznamen** für deine Kontakte
+- **Eigener Hintergrund** je Gespräch
+- **Beschreibung für Gruppen**
+- **Gespräche exportieren,** zum Beispiel zum Ausdrucken
+
+## Zurückgestellt
+
+**Signal in LiChat:** Einen ersten Versuch gab es. Er ruht, weil uns die Verbindung zu Mastodon und dem Fediverse wichtiger war.
 
 ## Was es nicht geben wird
 
-Werbung, Käufe, Abos, Telemetrie, eine Pflicht zur Telefonnummer oder eine eingebaute KI.
+Werbung, Käufe, Abos, Datensammlung, eine Pflicht zur Telefonnummer oder eine eingebaute KI.
 
 ## Mitreden
 
-Fehler und Wünsche gern als [Issue](https://github.com/veritasX1/LiChat/issues). Schwachstellen bitte nicht öffentlich
-beschreiben, solange es keine Behebung gibt, sondern die [Lücke vertraulich melden](https://github.com/veritasX1/LiChat/security/advisories/new). Wir beschreiben sie selbst offen, sobald eine Version mit der Behebung
-zum Laden bereitsteht.
+Fehlt dir etwas? Schreib deinen Wunsch auf [GitHub](https://github.com/veritasX1/LiChat/issues). Was LiChat heute schon kann, steht unter [Im Detail](https://lisoftware.de/lichat/rundgang.html).

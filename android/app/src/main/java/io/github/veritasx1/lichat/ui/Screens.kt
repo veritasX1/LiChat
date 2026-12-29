@@ -362,9 +362,7 @@ fun ChatList(account: Account?, version: Int, seen: Map<String, Int>, problem: S
                         val preview = when {
                             gone != null -> gone.second
                             last == null -> "Noch keine Nachrichten"
-                            last.optBoolean("system") -> last.optString("text")
-                            last.optString("from") == account.username -> "Du: " + io.github.veritasx1.lichat.core.describe(last)
-                            else -> io.github.veritasx1.lichat.core.describe(last)
+                            else -> lastLine(last, account.username)
                         }
                         BasicText(preview, style = style(15f, 400, colors.secondary), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
@@ -481,6 +479,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     // Olaf 09.10.: swipe a bubble to the right to answer it, press it long for a reaction (card a7d9d987).
     // f004: an answer begun here waits with the draft and is there again when the conversation opens
     var replyTo by remember(cid) { mutableStateOf(account.draftReply(cid)?.let { account.findMessage(cid, it) }?.takeIf { !it.optBoolean("zurueckgerufen") }) }
+    LaunchedEffect(version, replyTo) { if (replyTo?.has("frist") == true && account.findMessage(cid, replyTo!!.optString("mid")) == null) replyTo = null }          // f145: it is gone
     LaunchedEffect(cid, replyTo) { runCatching { account.setDraftReply(cid, replyTo?.optString("mid")) } }
     // Leaving the chat covers every secret picture again (f9e3f055)
     androidx.compose.runtime.DisposableEffect(cid) { onDispose { SecretShown.ids.clear(); SpoilerShown.clear() } }
@@ -513,8 +512,11 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     val atEnd by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 40 } }
     var unseen by remember(cid) { mutableStateOf(0) }
     // „↑ Zur ersten ungelesenen“ (300129f8): worked out when the chat opens, before it counts as read.
-    val firstUnread = remember(cid) { account.firstUnread(cid) }
-    val unreadCount = remember(cid) { account.unread(cid) }
+    val unreadThen = remember(cid) { account.unreadMids(cid) }
+    // what has vanished since or was deleted does not count any more (8725fd42)
+    val stillUnread = if (unreadThen.isEmpty()) unreadThen else list.mapTo(HashSet()) { it.optString("mid") }.let { there -> unreadThen.filter { it in there } }
+    val firstUnread = stillUnread.firstOrNull()
+    val unreadCount = stillUnread.size
     var firstDone by remember(cid) { mutableStateOf(false) }
     var known by remember(cid) { mutableStateOf(list.size) }
     LaunchedEffect(list.size) {
@@ -539,6 +541,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 Avatar(title, if (others.size == 1) account.picture(others[0]) else account.groupPicture(cid), 36.dp)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                     BasicText(title, style = style(11f, 400, colors.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (account.vanishing.after(cid) > 0) GlyphIcon(Glyph.Clock, colors.secondary, 11.dp, Modifier.padding(start = 4.dp).semantics { contentDescription = "Nachrichten verschwinden: ${io.github.veritasx1.lichat.core.Vanishing.words(account.vanishing.after(cid))}" })
                     if (!calls) GlyphIcon(Glyph.Chevron, colors.tertiary, 9.dp, Modifier.padding(start = 2.dp))
                 }
                 if (fedi) {          // always there: the whole address, and what this net is
@@ -587,6 +590,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
             if (fresh != null && allowedMotion) Effects.play(fresh.optString("mid"), fresh.optString("effekt"))
             else fresh?.let { Effects.played.add(it.optString("mid")) }
         }
+        val older = remember(version, cid) { if (fedi || calls) null else runCatching { account.vanishing.older(cid) }.getOrNull() }          // f145
         // f0-07, like Messages: a swipe to the left anywhere in the conversation pulls the bubbles aside and shows every
         // message's time at the right; letting go brings them back. (A swipe to the right on a bubble still answers it.)
         val peek = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -624,7 +628,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 }
                 if (m.has("anruf")) {          // 1ce3a760: who called when, and one tap to call back
                     // the line says „Verpasst“ from the first moment, so that it is true even if the phone goes off – not while it rings
-                    val rings = io.github.veritasx1.lichat.Telefon.now?.let { it.phase == "klingelt" && it.id == m.getJSONObject("anruf").optString("id") } == true
+                    val rings = io.github.veritasx1.lichat.Telefon.rings(m)
                     val lost = !rings && io.github.veritasx1.lichat.core.missedCall(m, account.username)
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         val video = m.getJSONObject("anruf").optString("art") == "bild"; GlyphIcon(if (video) Glyph.Video else Glyph.Phone, if (lost) colors.red else colors.secondary, 13.dp)
@@ -636,6 +640,8 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 if (m.optBoolean("system")) {
                     BasicText(m.optString("text"), style = style(11f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                    older?.takeIf { (line, _) -> line.optLong("at") == m.optLong("at") && line.optString("text") == m.optString("text") }?.let { BasicText(it.second, style = style(11f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
+                        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 6.dp)) }
                     return@items
                 }
                 val mine = m.optString("from") == account.username
@@ -661,7 +667,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                         BasicText("↩ ${if (quoted.optString("from") == account.username) "Du" else account.display(quoted.optString("from"))}" +
                             quoted.optString("gruppe").takeIf { it.isNotEmpty() }?.let { " in „$it“" }.orEmpty() +
-                            ": ${if (quoted.optBoolean("zurueckgerufen")) (if (fedi) "Nachricht gelöscht" else "Nachricht widerrufen") else quoted.optString("text")}",
+                            ": ${if (quoted.optBoolean("zurueckgerufen")) (if (fedi) "Nachricht gelöscht" else "Nachricht widerrufen") else if (quoted.optBoolean("verschwindet") && quoted.optString("text").isEmpty()) io.github.veritasx1.lichat.core.Vanishing.GONE else quoted.optString("text")}",
                             style = style(13f, 400, colors.secondary), maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.fill, RoundedCornerShape(12.dp))
                                 .clickable(enabled = target >= 0) { scope.launch { listState.animateScrollToItem(list.size - 1 - target + (if (removed.isEmpty() || calls) 0 else 1) + (if (typing.isEmpty()) 0 else 1)) } }
@@ -738,6 +744,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 }
                 if (m.has("verfaellt_um")) BasicText("Wird gleich gelöscht · Behalten", style = style(11f, 600, colors.accent),
                     modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { actions.keepVoice(mid) }.padding(horizontal = 12.dp, vertical = 4.dp))
+                if (m.has("frist") && !m.optBoolean("zurueckgerufen")) VanishLine(m, mine)
                 if (versions != null) {
                     BasicText(if (versionsOf == mid) "Frühere Versionen ausblenden" else "Bearbeitet", style = style(11f, 600, colors.accent).copy(textAlign = if (mine) TextAlign.End else TextAlign.Start),
                         modifier = Modifier.fillMaxWidth().clickable { versionsOf = if (versionsOf == mid) null else mid }.padding(horizontal = 12.dp, vertical = 2.dp))
@@ -1827,6 +1834,14 @@ fun PhotoSendSheet(bytes: ByteArray?, onCancel: () -> Unit, onMarkup: (() -> Uni
 }
 
 
+/** The last line of a conversation in the list. */
+internal fun lastLine(last: JSONObject, me: String): String = when {
+    io.github.veritasx1.lichat.Telefon.rings(last) -> if (last.getJSONObject("anruf").optString("art") == "bild") "Videoanruf" else "Sprachanruf"          // 4c1c3971: not „missed“ yet
+    last.optBoolean("system") -> last.optString("text")
+    last.optString("from") == me -> "Du: " + io.github.veritasx1.lichat.core.describe(last)
+    else -> io.github.veritasx1.lichat.core.describe(last)
+}
+
 /** Photos in the bubbles at display size (Olaf ed0686a1: the 320 px preview blown up was blurry): decoded once, kept
  *  here while the app runs (24 photos), the small preview shows until then. */
 object FullImages {
@@ -2472,6 +2487,7 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
     val chat = account.chat(cid)
     val isGroup = members.size > 2 || chat.optString("title").isNotEmpty()
     val active = chat.optString("removed").isEmpty() && !chat.has("wartet")
+    var vanishing by remember(cid) { mutableStateOf(false) }
     // 34cf8ab6: who administers this group; null: everybody may do everything
     val roles = remember(version, cid) { if (isGroup && active) runCatching { account.roles.of(cid) }.getOrNull() else null }
     val administers = roles != null && account.username in roles.admins
@@ -2585,6 +2601,8 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             // Read receipts for this conversation (3c0400ad) – otherwise the general setting applies.
             SwitchRow("Lesebestätigungen senden", account.receiptsFor(cid), group.receipts)
+            Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+            ToneRow("Verschwindende Nachrichten", io.github.veritasx1.lichat.core.Vanishing.words(account.vanishing.after(cid))) { vanishing = true }
             if (!isGroup && others.size == 1) group.block?.let { block ->
                 val person = others[0]
                 val blocked = account.blocked.has(person)
@@ -2605,6 +2623,10 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
         Spacer(Modifier.height(24.dp))
     }
       }
+    li.material.LiErscheinen(vanishing, li.material.LiAuftrittArt.DIALOG) {
+        val later = remember(version, cid) { account.vanishing.notYet(cid) }
+        VanishCard(account.vanishing.after(cid), (later - account.username).map { account.display(it) }, account.username in later, account.vanishing.owed(cid),
+            account.roles.may(cid, io.github.veritasx1.lichat.core.Wish.Name), onChoose = group.vanish) { vanishing = false } }
     li.material.LiErscheinen(removing, li.material.LiAuftrittArt.DIALOG) { who ->
         SureCard("${account.display(who)} entfernen?", "Neue Nachrichten kommen dort nicht mehr an, frühere bleiben lesbar.", "Entfernen", { removing = null }) { removing = null; onRemove(who) } }
     val handing = remember(leaving, version, cid) { if (leaving) account.roles.successor(cid) else null }
@@ -2794,6 +2816,7 @@ class GroupActions(
     val rules: (Boolean?, Boolean?) -> Unit = { _, _ -> },       // who may add, who may change name and picture; null: as it is
     val endRoles: () -> Unit = {},
     val receipts: (Boolean) -> Unit = {},
+    val vanish: (Long) -> Unit = {},
     val block: ((String, Boolean) -> Unit)? = null,
     val contactPicture: (String) -> Unit = {},
     val resetContactPicture: (String) -> Unit = {},

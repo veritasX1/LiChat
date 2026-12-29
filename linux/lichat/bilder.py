@@ -14,14 +14,15 @@ import subprocess
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import klartext
+from . import klartext, schriften
 
 MARKUP_PX = 4096
 TOO_LARGE = "Dieses Foto ist zu groß"
 CROP_SHAPES = (("Frei", None), ("Quadrat", 1.0), ("4:3", 4 / 3), ("16:9", 16 / 9))
 COLOURS = ((0, 0, 0), (255, 255, 255), (255, 59, 48), (255, 204, 0), (52, 199, 89), (0, 122, 255))
 WIDTHS = (("Dünn", 0.5), ("Mittel", 1.0), ("Dick", 2.2))
-FONTS = (("Schlicht", "Sans Bold"), ("Buch", "Serif Bold"), ("Schreibmaschine", "Monospace Bold"))
+FONTS = tuple((name, font) for _key, name, _file, font in schriften.ALL)
+GROUNDS = (("Ohne Fläche", "ohne"), ("Fläche", "voll"), ("Durchsichtige Fläche", "halb"))          # behind a text
 COLOUR_NAMES = ("Schwarz", "Weiß", "Rot", "Gelb", "Grün", "Blau")
 
 
@@ -219,7 +220,8 @@ class Text:
     colour: tuple
     size: float
     angle: float = 0.0
-    font: str = "Sans Bold"
+    font: str = FONTS[0][1]
+    ground: str = "ohne"    # the area behind it, in its colour; the letters are black or white then
 
 
 @dataclass
@@ -395,12 +397,22 @@ def half(mark):
     import cairo
     layout, _pango = _words(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 1, 1)), mark)
     width, height = layout.get_pixel_size()
+    if isinstance(mark, Text) and mark.ground != "ohne":
+        width, height = width + mark.size * 0.7, height + mark.size * 0.2
     return width / 2, height / 2
 
 
 def onto_photo(at, wide, size):
     """Where something new goes so that all of it lies on the photo, [wide]: half its width and height; what is larger than the photo goes into its middle."""
     return tuple(whole / 2 if 2 * h >= whole else min(max(v, h), whole - h) for v, h, whole in zip(at, wide, size))
+
+
+TEXT_WIDEST = 0.94          # of the photo's width
+
+
+def text_factor(wide, photo):
+    """How much smaller a new text becomes, [wide] with its area, so that all of it can be read."""
+    return min(1.0, photo * TEXT_WIDEST / wide)
 
 
 def inside(mark, x, y, more=0):
@@ -442,6 +454,7 @@ def _layout(cr, text, size, font):
     import gi
     gi.require_version("PangoCairo", "1.0")
     from gi.repository import Pango, PangoCairo
+    schriften.ready()
     layout = PangoCairo.create_layout(cr)
     layout.set_alignment(Pango.Alignment.CENTER)
     description = Pango.FontDescription(font)
@@ -571,16 +584,26 @@ def paint_marks(cr, marks, picture=None):
             width, height = layout.get_pixel_size()
             cr.translate(*mark.at)
             cr.rotate(mark.angle)
+            colour = mark.colour if isinstance(mark, Text) else (0, 0, 0)
+            if isinstance(mark, Text) and mark.ground != "ohne":
+                wide, high = width / 2 + size * 0.35, height / 2 + size * 0.1            # as half() says
+                r = min(size * 0.25, high)
+                for x, y, at in ((wide - r, -high + r, -0.5), (wide - r, high - r, 0), (-wide + r, high - r, 0.5), (-wide + r, -high + r, 1)):
+                    cr.arc(x, y, r, at * math.pi, (at + 0.5) * math.pi)
+                cr.close_path()
+                cr.set_source_rgba(*(c / 255 for c in colour), 1 if mark.ground == "voll" else 0.5)
+                cr.fill()
+                colour = schriften.written_on(colour)
             cr.translate(-width / 2, -height / 2)
-            if isinstance(mark, Text):
+            if isinstance(mark, Text) and mark.ground == "ohne":
                 # a thin edge, so it reads on any picture
                 pango.layout_path(cr, layout)
                 cr.set_source_rgba(*((0, 0, 0, 0.55) if mark.colour == (255, 255, 255) else (1, 1, 1, 0.45)))
                 cr.set_line_width(size / 14)
                 cr.set_line_join(cairo.LINE_JOIN_ROUND)
                 cr.stroke()
-                cr.set_source_rgb(*(c / 255 for c in mark.colour))
-                cr.move_to(0, 0)
+            cr.set_source_rgb(*(c / 255 for c in colour))
+            cr.move_to(0, 0)
             pango.show_layout(cr, layout)
         cr.restore()
 
@@ -626,6 +649,8 @@ class Drawing:
 
     def add(self, mark):
         """Something new; what was set with a click lies on the photo as a whole – a click beside it would cut it in half."""
+        if isinstance(mark, Text):
+            mark = replace(mark, size=mark.size * text_factor(2 * half(mark)[0], self.picture.width))
         if isinstance(mark, PLACED):
             mark = replace(mark, at=onto_photo(mark.at, half(mark), self.picture.size))
         self._remember()
@@ -752,6 +777,19 @@ class Drawing:
         paint_marks(cairo.Context(surface), self.marks, self.picture)
         surface.flush()
         return Image.frombuffer("RGB", self.picture.size, bytes(surface.get_data()), "raw", "BGRX", surface.get_stride(), 1)
+
+    def overlay(self):
+        """Only the marks, on nothing: a PNG as large as the picture, to be laid over a film."""
+        import cairo
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, *self.picture.size)
+        paint_marks(cairo.Context(surface), self.marks)
+        out = io.BytesIO()
+        surface.write_to_png(out)
+        return out.getvalue()
+
+    def copy(self):
+        """To go on with it and still be able to give it up."""
+        return replace(self, marks=list(self.marks), before=list(self.before), after=list(self.after))
 
     def finish(self):
         self.apply_crop()

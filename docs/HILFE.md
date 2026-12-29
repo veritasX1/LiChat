@@ -213,7 +213,8 @@ nach einem Neustart.
 
 **⊕ neben dem Eingabefeld:** Kamera, Fotos, Audio, Dateien. Fotos landen zuerst über dem Eingabefeld, dort kannst du Text
 dazuschreiben, sie markieren (zeichnen, zuschneiden), als **Einmal-Ansicht** schicken (nach dem Ansehen weg) oder
-**verpixeln** (erst ein Tipp zeigt es). Mehrere Fotos auf einmal werden ein Album.
+**verpixeln** (erst ein Tipp zeigt es). Mehrere Fotos auf einmal werden ein Album. Unter Ubuntu warten auch Videos dort: Du siehst ein Bild daraus und
+die Länge, kannst sie mit einem Klick ansehen, Text dazuschreiben oder sie wieder entfernen.
 
 **Aus anderen Apps (Android).** In der Galerie, im Browser oder nach einem Bildschirmfoto auf „Teilen“ und dann auf LiChat
 tippen und das Gespräch wählen. Fotos und Text liegen dann im Eingabefeld bereit, Videos und andere Dateien gehen sofort raus.
@@ -232,7 +233,7 @@ Alle Kurzbefehle zeigt Strg+? oder „Tastaturkurzbefehle“ im Menü ⋮.
 zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
 
 **Fotos markieren auf Ubuntu.** Unten wählst du Stift, Marker, Bleistift, Lineal für gerade Linien oder den Radierer. Er nimmt ganze Striche und Formen weg, das Foto bleibt.
-Unter „+“ findest du Text, Unterschrift, Lupe, Formen, Emoji und Sticker. Deine Unterschrift speichert LiChat nicht.
+Unter „+“ findest du Text, Unterschrift, Lupe, Formen, Emoji und Sticker. Für Text gibt es sechs Schriften, auf Wunsch mit einer Fläche dahinter. Deine Unterschrift speichert LiChat nicht.
 
 **Markiertes wieder ändern.** Nimm „Auswählen“ und klick oder tipp auf das Element, auch auf einen einzelnen Strich. Zieh es an seinen Platz. Am blauen Punkt an der Ecke wird es
 größer, kleiner oder gedreht, bei Formen ziehst du an den kleinen Punkten nur die Breite oder die Höhe. Pfeile und Linien fasst du an ihren Enden. Darunter stehen „Kleiner“,
@@ -323,6 +324,10 @@ Eine Antwort landet als normale Nachricht in eurem Einzelgespräch.
 **Einen Status einstellen.** Auf das + an deinem Bild tippen, Text schreiben oder „Foto oder Clip …“ wählen, dann „Teilen“. Ein Clip wird auf 30 Sekunden
 gekürzt und verkleinert. Ort und Kameradaten entfernt LiChat.
 
+**Aufnehmen und beschriften.** „Kamera“ zeigt dein Bild. Auf Android ist einmal Tippen ein Foto, Halten nimmt ein Video bis 30 Sekunden auf. Auf Ubuntu gibt es
+dafür „Foto“ und „Video aufnehmen“. Das Mikrofon ist nur während der Aufnahme an, die Kamera nur, solange dieses Bild offen ist. Mit „Text und mehr …“ setzt du Texte, Emojis
+und Zeichnungen auf das Foto oder den Clip, auf Ubuntu auch Sticker. Bis du „Teilen“ wählst, kannst du alles wieder ändern. Auf einem Clip steht es die ganze Zeit.
+
 **Wer ihn sieht.** Beim ersten Mal fragt LiChat danach: alle Personen, mit denen du ein Einzelgespräch hast, alle außer einigen, oder nur bestimmte.
 Die Auswahl gilt, bis du sie änderst, und steht immer neben „Teilen“. Die anderen erfahren nicht, wen du ausgewählt hast.
 
@@ -400,6 +405,13 @@ Lesebestätigungen eingeschaltet habt (ab Werk aus).
 
 **Schreibt gerade …** zeigt LiChat nur, wenn ihr beide die Tipp-Anzeige eingeschaltet habt (ab Werk aus).
 
+**Verschwindende Nachrichten (ab Werk aus).** Öffne im Gespräch die Informationen und dann „Verschwindende Nachrichten“. Du wählst eine Stunde, einen Tag,
+eine Woche oder vier Wochen. Das gilt für alle im Gespräch und nur für neue Nachrichten. Die Zeit beginnt bei dir mit dem Senden, bei den anderen
+mit dem Lesen. Danach löscht LiChat Text, Fotos und Dateien der Nachricht, auch dort, wo jemand sie zitiert hat. Die Uhr unter der Nachricht zeigt, wie lange sie noch bleibt.
+In Gruppen mit Verwaltern können nur sie das ändern, wenn sie es so festgelegt haben. Wer ein älteres LiChat hat, behält die Nachrichten. LiChat sagt dir, bei wem das so ist.
+Stellst du es ohne Verbindung ein, erfahren die anderen davon, sobald du wieder verbunden bist.
+Niemand kann verhindern, dass jemand eine Nachricht vorher abfotografiert oder kopiert.
+
 ## Darstellung
 
 Einstellungen → Darstellung (Ubuntu: Menü ⋮ → Darstellung).
@@ -469,6 +481,9 @@ wiederhergestellt hast. Das alte Gerät ist abgemeldet.
   „Neues Gespräch beginnen“. Der Verlauf zieht mit um.
 - Rundrufe und Gemorstes sind nicht dabei, sie bleiben auf dem Gerät.
 - Dein Mastodon-Konto ist nicht dabei, dort meldest du dich neu an.
+
+**Speicher.** Unter Ubuntu zeigt das Menü „Speicher …“, wie viel Platz LiChat auf deinem Computer belegt: nach Fotos, Videos, Dateien und Nachrichten,
+darunter je Gespräch. Ein Klick auf ein Gespräch öffnet seine Medien. Gezählt wird nur auf deinem Gerät, gelöscht wird dabei nichts.
 
 **Sicherheitscode.** In den Infos eines Gesprächs kannst du den Code mit dem anderen vergleichen. Stimmt er, spricht
 niemand dazwischen.

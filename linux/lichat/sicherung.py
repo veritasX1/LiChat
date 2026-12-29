@@ -173,7 +173,10 @@ class Backup:
         chats = {c: self.chats[c] for c in archive["chats"]}
         for cid, chat in chats.items():
             archive["chats"][cid] = {**{k: chat[k] for k in CHAT_KEYS if chat.get(k) is not None}, "personen": self._people_of(cid),
-                                     "messages": [m for m in archive["chats"][cid]["messages"] if not (self._once_closed(m) or m.get("geloescht"))]}
+                                     "messages": [m for m in archive["chats"][cid]["messages"] if not (self._once_closed(m) or m.get("geloescht") or m.get("frist"))]}
+            for i, m in enumerate(kept := archive["chats"][cid]["messages"]):          # f145: nothing that vanishes, not even quoted
+                if (m.get("antwort") or {}).get("verschwindet"):
+                    kept[i] = {**m, "antwort": {**m["antwort"], "text": ""}}
         archive["profile"].update({k: self.profiles[k] for k in OWN_AGAIN if self.profiles.get(k)})
         return archive
 

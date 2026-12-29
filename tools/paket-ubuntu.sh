@@ -16,5 +16,6 @@ cp "$HIER"/linux/lichat/*.py "$HIER/linux/lichat/style.css" "$HIER/linux/lichat/
 cp "$HIER/linux/main.py" "$HIER/linux/lichat-cli" "$HIER/linux/install.sh" "$HIER/linux/io.github.veritasx1.LiChat.svg" "$HIER/linux/io.github.veritasx1.LiChat-symbolic.svg" "$HIER/LICENSE" "$TMP/lichat/"
 cp -r "$HIER/linux/lichat/icons" "$TMP/lichat/lichat/"
 cp -r "$HIER/shared/toene/raw" "$TMP/lichat/lichat/toene"
+cp -r "$HIER/shared/schriften" "$TMP/lichat/lichat/schriften"
 tar -C "$TMP" --owner=0 --group=0 -czf "$ZIEL/lichat-ubuntu-$VERSION.tar.gz" lichat
 echo "$ZIEL/lichat-ubuntu-$VERSION.tar.gz"

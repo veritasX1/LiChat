@@ -118,7 +118,7 @@ class Side:
     def _nothing(self, *_args, **_how):
         return None
     picture = group_picture = draft_quote = set_draft_quote = question = person_of = pinned_message = typing = deleted_words = _nothing
-    has_contact_picture = receipts_for = sound_possible = sound_too_many = can_forward = can_edit = can_unsend = can_end_poll = known = _nothing
+    has_contact_picture = receipts_for = sound_possible = sound_too_many = can_forward = can_edit = can_unsend = can_end_poll = known = vanish_after = _nothing
 
     def typing_now(self, _cid):
         return []

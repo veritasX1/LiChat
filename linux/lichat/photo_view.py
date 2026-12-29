@@ -16,9 +16,9 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
-from . import bilder, klartext  # noqa: E402
+from . import bilder, film, klartext, schriften  # noqa: E402
 from .konten import is_masto  # noqa: E402
 from .account import ALBUM_MAX, ATTACHMENT_MAX, LiChatError, unb64  # noqa: E402
 
@@ -33,9 +33,14 @@ def is_photo(name):
     return mime.startswith("image/") and mime != "image/svg+xml"
 
 
+def is_media(name):
+    """What waits in the input until it is sent: photos, and videos since e3d7d0fd."""
+    return is_photo(name) or film.is_video(name)
+
+
 @dataclass(frozen=True)
 class Staged:
-    """A photo waiting in the input: its bytes and how it leaves."""
+    """A photo waiting in the input: its bytes and how it leaves. Or a video: [path] instead of the bytes, it may be larger than the memory."""
     data: bytes
     name: str = "Foto.jpg"
     mime: str = "image/jpeg"
@@ -44,17 +49,22 @@ class Staged:
     marked: bool = False
     as_file: bool = False       # at full size („Dateien“)
     alt: str = ""               # what is on it, in words – only over Mastodon
+    path: str = ""
+    seconds: float = 0.0
     small: bytes = field(default=b"", repr=False, compare=False)       # a small JPEG to show, made beside the window
 
     def ready(self):
         """With its small picture – takes a moment, so never in the window's thread."""
+        if self.path:
+            picture, seconds = film.look(self.path, SMALL_PX)
+            return replace(self, small=picture or b"", seconds=seconds or 0.0)
         picture = bilder.read_picture(self.data)
         picture.thumbnail((SMALL_PX, SMALL_PX))
         return replace(self, small=bilder.jpeg(picture, 85))
 
     def kept(self):
         """What the draft keeps of it."""
-        return {k: v for k, v in vars(self).items() if k != "small" and (k != "alt" or v)}
+        return {k: v for k, v in vars(self).items() if k != "small" and (k not in ("alt", "path", "seconds") or v)}
 
 
 def take_in(data, name, as_file=False):
@@ -111,11 +121,17 @@ class PhotoUI:
         self.fill_staged()
 
     def stage_paths(self, paths, as_file=False, cid=None):
-        """Photos from the file chooser, dropped or pasted as files. [cid]: as in stage_after."""
+        """Photos and videos from the file chooser, dropped or pasted as files. [cid]: as in stage_after."""
+        account = self.account
+
         def read():
             found, problem = [], None
             for path in paths:
                 try:
+                    if film.is_video(path):
+                        account.check_size(path.stat().st_size)
+                        found.append(Staged(b"", path.name, mimetypes.guess_type(path.name)[0], path=str(path)).ready())
+                        continue
                     if path.stat().st_size > ATTACHMENT_MAX:
                         raise LiChatError("Anhang zu groß (höchstens 100 MB)")
                     found.append(take_in(path.read_bytes(), path.name, as_file))
@@ -146,14 +162,17 @@ class PhotoUI:
                 room = max(0, most - len(self.staged))
                 self.set_staged(self.staged + found[:room])
                 if len(found) > room:
-                    problem = problem or f"Höchstens {most} Fotos auf einmal"
+                    problem = problem or f"Höchstens {most} {'Fotos' if is_masto(cid) else 'Fotos und Videos'} auf einmal"
                 if found:
                     self.input.grab_focus()
             elif found:                 # meanwhile another conversation: they wait in theirs
                 account = self.account
                 self.staged_keeper.do(lambda: account.set_draft_photos(cid, (account.draft_photos(cid) + [f.kept() for f in found])[:self.most_photos(cid)]),
                                      lambda *_: self.fill_list())
-                self.show_info(f"{'Das Foto wartet' if len(found) == 1 else 'Die Fotos warten'} im Gespräch „{account.title(cid)}“.", 10)
+                films = sum(bool(f.path) for f in found)
+                waits = "Das Video wartet" if films else "Das Foto wartet"
+                many = "Die Videos warten" if films == len(found) else "Die Fotos und Videos warten" if films else "Die Fotos warten"
+                self.show_info(f"{waits if len(found) == 1 else many} im Gespräch „{account.title(cid)}“.", 10)
             if error or problem:
                 self.show_notice(error or problem)
         from .app import Worker
@@ -184,6 +203,8 @@ class PhotoUI:
             found = []
             for kept in account.draft_photos(cid) if cid in account.chats else []:
                 try:
+                    if kept.get("path") and not Path(kept["path"]).is_file():
+                        continue                     # moved or deleted meanwhile
                     found.append(Staged(**kept).ready())
                 except bilder.PictureError:
                     continue
@@ -216,17 +237,21 @@ class PhotoUI:
             face = Gtk.Picture(paintable=self.pixelated(item.small) if item.secret else texture_of(item.small),
                                content_fit=Gtk.ContentFit.COVER, can_shrink=True)
         except (GLib.Error, OSError, bilder.PictureError):
-            face = Gtk.Image(icon_name="image-x-generic-symbolic", pixel_size=32)
-        label = f"Foto {index + 1}" + (", Einmal-Ansicht" if item.once else "") + (", verpixelt" if item.secret else "") + (f", {item.alt}" if item.alt else "")
-        button = Gtk.Button(child=in_size(face, THUMB, THUMB), css_classes=["flat", "lichat-staged"], overflow=Gtk.Overflow.HIDDEN, tooltip_text="Bearbeiten und Optionen")
+            face = Gtk.Image(icon_name="video-x-generic-symbolic" if item.path else "image-x-generic-symbolic", pixel_size=32)
+        what = "Video" if item.path else "Foto"
+        label = f"{what} {index + 1}" + (f", {film.clock(item.seconds)}" if item.seconds else "") + (", Einmal-Ansicht" if item.once else "") + (", verpixelt" if item.secret else "") + (f", {item.alt}" if item.alt else "")
+        button = Gtk.Button(child=in_size(face, THUMB, THUMB), css_classes=["flat", "lichat-staged"], overflow=Gtk.Overflow.HIDDEN, tooltip_text="Ansehen" if item.path else "Bearbeiten und Optionen")
         button.update_property([Gtk.AccessibleProperty.LABEL], [f"{label} – Optionen"])
         button.connect("clicked", lambda *_: self.photo_options(index))
         tile = Gtk.Overlay(child=button, valign=Gtk.Align.CENTER)
         away = Gtk.Button(icon_name="window-close-symbolic", css_classes=["circular", "lichat-staged-away"], halign=Gtk.Align.END, valign=Gtk.Align.START,
-                          tooltip_text="Foto entfernen")
+                          tooltip_text=f"{what} entfernen")
         away.update_property([Gtk.AccessibleProperty.LABEL], [f"{label} entfernen"])
         away.connect("clicked", lambda *_: self.set_staged([s for s in self.staged if s is not item]))
         tile.add_overlay(away)
+        if item.path:
+            tile.add_overlay(Gtk.Label(label=f"▶ {film.clock(item.seconds)}" if item.seconds else "▶", css_classes=["lichat-staged-once"], halign=Gtk.Align.START,
+                                       valign=Gtk.Align.END, can_target=False))
         if item.once:
             tile.add_overlay(Gtk.Label(label="1×", css_classes=["lichat-staged-once"], halign=Gtk.Align.START, valign=Gtk.Align.END, can_target=False))
         return tile
@@ -234,6 +259,9 @@ class PhotoUI:
     def photo_options(self, index):
         """A waiting photo: mark it up, one-time view, pixelate – like the sheet on the phone."""
         item, cid = self.staged[index], self.staged_for
+        if item.path:                    # like a video that came: the computer's own player
+            Gtk.FileLauncher.new(Gio.File.new_for_path(item.path)).launch(self, None, None)
+            return None
         dialog = Adw.AlertDialog(heading="Foto")
         options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         try:
@@ -316,19 +344,26 @@ class PhotoUI:
         self.set_staged([])
 
         def job():
-            plain = [i for i in items if not i.once and not i.secret]
+            plain = [i for i in items if not i.once and not i.secret and not i.path]
             part = account.new_album(len(plain)) if len(plain) >= 2 else None
             laid, problem, number = [], None, 0
             for place, item in enumerate(items):
-                ordinary = not item.once and not item.secret
+                ordinary = not item.once and not item.secret and not item.path
                 number += ordinary
+                last = caption if place == len(items) - 1 else ""
                 try:
+                    if item.path:
+                        if not Path(item.path).is_file():
+                            raise LiChatError(f"{item.name} ist nicht mehr da")
+                        laid.append(account.send_attachment(cid, Path(item.path), item.name, item.mime, "video", defer=True, caption=last, changed=self.upload_moved,
+                                                            **({} if laid else answer)))
+                        continue
                     laid.append(account.send_attachment(
                         cid, item.data, item.name, item.mime, "datei" if item.as_file and ordinary else "bild", once=item.once, secret=item.secret,
-                        album=part(number) if part and ordinary else None, defer=True, caption=caption if place == len(items) - 1 else "",
+                        album=part(number) if part and ordinary else None, defer=True, caption=last,
                         changed=self.upload_moved, high=self.settings["fotos_hoch"], **({} if laid else answer)))
                 except (LiChatError, bilder.PictureError) as error:
-                    problem = problem or error          # one photo not readable: the others still go
+                    problem = problem or error          # one not readable: the others still go
             if caption and begun:
                 account.set_draft(cid, "")
             for message in laid:
@@ -343,7 +378,7 @@ class PhotoUI:
             self.show_notice(error)
             self.fill_list()
             self.show_conversation()
-        self.uploader.do(job, done)
+        self.beside(sum(Path(i.path).stat().st_size for i in items if i.path and Path(i.path).is_file())).do(job, done)
 
     # -------------------------------------------------------------------------- dropped and pasted
 
@@ -490,6 +525,7 @@ class PhotoViewer(Adw.Window):
         super().__init__(title="Foto", transient_for=parent, destroy_with_parent=True, default_width=max(720, width), default_height=max(560, height),
                          css_classes=["lichat-viewer"])
         self.parent, self.cid, self.photos, self.at = parent, cid, photos, at
+        self.closed = False
         self.bytes = {}                 # attachment id → its bytes, only while the viewer is open
         self.title_line = Adw.WindowTitle()
         header = Adw.HeaderBar(title_widget=self.title_line, css_classes=["lichat-viewer-bar"])
@@ -530,7 +566,11 @@ class PhotoViewer(Adw.Window):
         return self.photos[self.at]
 
     def on_close(self, *_):
+        """The window itself stays in memory – its buttons call it, and GTK and Python each hold a part of that circle. So what is large goes by hand:
+        the photo as it is shown, 35 MB each time (1ad92bf0)."""
+        self.closed = True
         self.bytes.clear()
+        self.picture.set_paintable(None)
         self.cover_later(False)
         if getattr(self.parent, "viewer", None) is self:
             self.parent.viewer = None
@@ -597,6 +637,8 @@ class PhotoViewer(Adw.Window):
             return data, texture_of(data)
 
         def done(result, error):
+            if self.closed:
+                return
             if result:
                 if len(self.bytes) >= 6:
                     self.bytes.pop(next(iter(self.bytes)))
@@ -625,7 +667,7 @@ class PhotoViewer(Adw.Window):
         frames = animation.get_iter(None)
 
         def step():
-            if self.get_content() is None or not self.get_visible() or self.photos[self.at] is not message:
+            if self.closed or not self.get_visible() or self.photos[self.at] is not message:
                 return False
             frames.advance(None)
             self.picture.set_paintable(Gdk.Texture.new_for_pixbuf(frames.get_pixbuf()))
@@ -700,6 +742,22 @@ class PhotoViewer(Adw.Window):
 
 # ------------------------------------------------------------------------------------------ marking up
 
+def children(box):
+    out, child = [], box.get_first_child()
+    while child is not None:
+        out.append(child)
+        child = child.get_next_sibling()
+    return out
+
+
+def in_font(font):
+    """For a label: its family and weight, the size stays the button's."""
+    attributes, description = Pango.AttrList(), Pango.FontDescription(font)
+    attributes.insert(Pango.attr_family_new(description.get_family()))
+    attributes.insert(Pango.attr_weight_new(description.get_weight()))
+    return attributes
+
+
 class MarkupWindow(Adw.Window):
     """„Markieren“ before a photo leaves, like Apple's Markup: what draws stands below, what is put on the photo under „+“. Everything on the photo
     can be taken hold of again and changed (dfac119b), also after the photo was turned or cropped."""
@@ -716,15 +774,16 @@ class MarkupWindow(Adw.Window):
     ARROWS = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0), Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}
     GRIP = 18               # so near a handle is on it
 
-    def __init__(self, parent, drawing, done, make):
-        """[make]: the finished JPEG → what [done] gets, worked out beside the window."""
-        self.drawing, self.make, self.parent = drawing, make, parent
+    def __init__(self, parent, drawing, done, make, film=False, words=9):
+        """[make]: the finished JPEG → what [done] gets, worked out beside the window. [film]: [drawing] is the first picture of one, [make] gets the
+        marks alone; what changes the photo itself is left out. [words]: how large a new text is, in units."""
+        self.drawing, self.make, self.parent, self.film, self.words = drawing, make, parent, film, words
         super().__init__(title="Markieren", transient_for=parent, modal=True, default_width=max(760, parent.get_width()), default_height=max(620, parent.get_height()),
                          css_classes=["lichat-viewer"])
         self.done, self.tool, self.colour = done, "stift", bilder.COLOURS[2]
         self.surface, self.surface_for = None, None         # the photo in the size it is shown – smooth under the pointer
         self.now, self.moving, self.corner = None, None, None
-        self.thick, self.font = 1.0, bilder.FONTS[0][1]
+        self.thick, self.font, self.ground = 1.0, bilder.FONTS[0][1], "ohne"
         self.chosen, self.held, self.rubbed = None, None, None        # the mark with the frame around it; the handle in the hand; the rubber
         self.showing = self.quick = False        # the buttons are only brought in line; a click that may turn out to choose something
         header = Adw.HeaderBar(show_start_title_buttons=False, show_end_title_buttons=False, css_classes=["lichat-viewer-bar"])
@@ -745,7 +804,7 @@ class MarkupWindow(Adw.Window):
         self.canvas = Gtk.DrawingArea(hexpand=True, vexpand=True, margin_start=12, margin_end=12, margin_top=12, margin_bottom=6, focusable=True)
         self.canvas.set_draw_func(self.draw)
         self.canvas.set_cursor_from_name("crosshair")
-        self.canvas.update_property([Gtk.AccessibleProperty.LABEL], ["Foto zum Markieren"])
+        self.canvas.update_property([Gtk.AccessibleProperty.LABEL], ["Video zum Markieren" if film else "Foto zum Markieren"])
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", lambda _g, x, y: self.begin(x, y))
         drag.connect("drag-update", lambda g, x, y: self.go_on(g.get_start_point()[1] + x, g.get_start_point()[2] + y))
@@ -771,10 +830,23 @@ class MarkupWindow(Adw.Window):
         self.any_colour.connect("notify::rgba", lambda b, _p: self.other_colour(b.get_rgba()))
         self.colours.append(self.any_colour)
         self.widths = self.few(bilder.WIDTHS, "Mittel", self.other_width)
-        self.fonts = self.few(bilder.FONTS, "Schlicht", self.other_font)
-        for box in (self.widths, self.fonts):
-            box.set_margin_start(12)
-            self.colours.append(box)
+        self.widths.set_margin_start(12)
+        self.colours.append(self.widths)
+        # how words look: a line of its own, it keeps its place as well
+        schriften.ready()
+        self.fonts, self.grounds = self.few(bilder.FONTS, bilder.FONTS[0][0], self.other_font), self.few(bilder.GROUNDS, bilder.GROUNDS[0][0], self.other_ground)
+        for button in children(self.fonts):
+            button.set_child(Gtk.Label(label=button.get_label(), attributes=in_font(button.value)))          # each in itself
+        for (name, _value), sign, button in zip(bilder.GROUNDS, ("A", "A", "A"), children(self.grounds)):
+            button.set_child(Gtk.Label(label=sign, css_classes=["lichat-markup-ground-" + button.value]))
+            button.set_tooltip_text(name)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [name])
+        words = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        words.append(self.fonts)
+        words.append(self.grounds)
+        self.wording = Gtk.Stack(vhomogeneous=True)
+        self.wording.add_named(Gtk.Box(), "nichts")
+        self.wording.add_named(words, "woerter")
         self.fonts.set_visible(False)
         # what can be done with the chosen one; the line keeps its place, so that the photo does not move under the pointer
         self.actions, self.action = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER), {}
@@ -795,6 +867,8 @@ class MarkupWindow(Adw.Window):
                                    popover=Gtk.Popover(child=added))
         self.plus.update_property([Gtk.AccessibleProperty.LABEL], ["Hinzufügen"])
         for key, label in (*self.TOOLS, *self.ADDED, ("zuschneiden", "Zuschneiden")):
+            if film and key in ("lupe", "zuschneiden"):
+                continue
             below = (key, label) in self.ADDED
             button = Gtk.ToggleButton(label=f"{self.SIGNS[key]}  {label}" if key in self.SIGNS else label, css_classes=["flat"] if below else ["lichat-markup-tool"], active=key == self.tool)
             button.update_property([Gtk.AccessibleProperty.LABEL], [label])
@@ -811,6 +885,7 @@ class MarkupWindow(Adw.Window):
             if key == "linie":
                 tools.append(self.plus)
         turn = Gtk.Button(label="Drehen", css_classes=["lichat-markup-tool"])
+        turn.set_visible(not film)
         turn.connect("clicked", lambda *_: self.turn())
         tools.append(turn)
         bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_bottom=12, margin_top=4)
@@ -829,6 +904,7 @@ class MarkupWindow(Adw.Window):
         self.choices.add_named(self.shapes, "formate")
         self.choices.add_named(Gtk.Box(), "nichts")
         bottom.append(self.about)
+        bottom.append(self.wording)
         bottom.append(self.choices)
         bottom.append(tools)
         view = Adw.ToolbarView(content=self.canvas)
@@ -842,8 +918,13 @@ class MarkupWindow(Adw.Window):
         self.changed()
 
     def on_close(self, *_):
+        """As in the viewer: the window stays, the photo and every step of it go."""
+        from PIL import Image
         if getattr(self.parent, "markup", None) is self:
             self.parent.markup = None
+        self.canvas.set_draw_func(None)
+        self.surface = self.surface_for = None
+        self.drawing, self.chosen = bilder.Drawing(Image.new("RGB", (1, 1))), None
         return False
 
     @staticmethod
@@ -887,6 +968,11 @@ class MarkupWindow(Adw.Window):
         if not self.showing:
             self.font = font
             self.alter(font=font)
+
+    def other_ground(self, ground):
+        if not self.showing:
+            self.ground = ground
+            self.alter(ground=ground)
 
     def pen_of(self, mark):
         """How thick „Mittel“ is for this one."""
@@ -1001,16 +1087,17 @@ class MarkupWindow(Adw.Window):
         words = isinstance(mark, bilder.Text) if mark is not None else self.tool == "text"
         self.widths.set_visible(lines)
         self.fonts.set_visible(words)
+        self.wording.set_visible_child_name("woerter" if words else "nichts")
         coloured = hasattr(mark, "colour") if mark is not None else self.tool not in (*self.COLOURLESS, "auswahl")
         self.choices.set_visible_child_name("formate" if self.tool == "zuschneiden" else "farben" if coloured else "nichts")
         colour = tuple(getattr(mark, "colour", self.colour))
         thick = mark.width / self.drawing.unit / self.pen_of(mark) if mark is not None and lines else self.thick
-        font = mark.font if mark is not None and words else self.font
+        font, ground = (mark.font, mark.ground) if mark is not None and words else (self.font, self.ground)
         self.showing = True
         try:
             for button, one in zip(self.colour_buttons, bilder.COLOURS):
                 button.set_active(one == colour)
-            for box, fits in ((self.widths, lambda v: abs(v / thick - 1) < 0.05), (self.fonts, lambda v: v == font)):
+            for box, fits in ((self.widths, lambda v: abs(v / thick - 1) < 0.05), (self.fonts, lambda v: v == font), (self.grounds, lambda v: v == ground)):
                 button = box.get_first_child()
                 while button is not None:
                     button.set_active(fits(button.value))
@@ -1289,7 +1376,7 @@ class MarkupWindow(Adw.Window):
                 if answer == "ok" and self.chosen_mark() is mark:
                     self.alter(text=words) if words else self.remove()
             elif answer == "ok" and words:
-                self.put(bilder.Text(words, at, self.colour, self.drawing.unit * 9 * max(1, self.thick), font=self.font))
+                self.put(bilder.Text(words, at, self.colour, self.drawing.unit * self.words * max(1, self.thick), font=self.font, ground=self.ground))
         dialog.connect("response", answered)
         self.text_dialog = (dialog, entry)          # for the GUI test
         dialog.present(self)
@@ -1332,6 +1419,7 @@ class MarkupWindow(Adw.Window):
 
     def finish(self):
         from .app import Worker
+        drawing = self.drawing              # read here: closed at this moment, the window has another, empty one
         self.ready.set_sensitive(False)
         self.get_content().set_sensitive(False)
 
@@ -1343,4 +1431,4 @@ class MarkupWindow(Adw.Window):
                 return
             self.done(made)
             self.close()
-        Worker.wait(lambda: self.make(self.drawing.finish()), finished)
+        Worker.wait(lambda: self.make(drawing.overlay() if self.film else drawing.finish()), finished)

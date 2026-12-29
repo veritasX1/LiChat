@@ -11,6 +11,7 @@ window keeps LiChat running in the background (GNOME notifications); it starts a
                                           file there instead of the keyring, its own app id – Olaf's LiChat stays untouched
 """
 
+import ctypes
 import json
 import math
 import io
@@ -34,12 +35,13 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango, PangoCairo  # noqa: E402
 
-from . import VERSION, farben, klartext, update  # noqa: E402
+from . import VERSION, farben, klartext, update, verschwinden  # noqa: E402
+from .belegt_view import SpaceUI  # noqa: E402
 from .bilder import PictureError, is_heif, jpeg, read_heif  # noqa: E402
 from .calc import suggestion  # noqa: E402
 from .formatting import contact_name, formatted, group_invited, preview_text  # noqa: E402
 from .ink import InkBubble, seconds_shown  # noqa: E402
-from .photo_view import PhotoUI, in_size, is_photo  # noqa: E402
+from .photo_view import PhotoUI, in_size, is_media  # noqa: E402
 from .einladen_view import InviteUI  # noqa: E402
 from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
 from . import rundruf_view  # noqa: E402
@@ -64,6 +66,7 @@ from .datum_view import DateUI  # noqa: E402
 from .vorschau_view import PreviewUI  # noqa: E402
 from .gruppenlink_view import GroupLinkUI  # noqa: E402
 from .rollen_view import RolesUI  # noqa: E402
+from .verschwinden_view import VanishUI  # noqa: E402
 from .sicherung_view import BackupUI  # noqa: E402
 from .sticker_view import StickerUI, hang, menu_key, reachable  # noqa: E402
 
@@ -756,7 +759,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, HintUI, rundruf_view.CallUI, UpdateUI, PhoneUI, CutUI, KeysUI, TonesUI, DateUI, PreviewUI, BackupUI, RolesUI, GroupLinkUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, HintUI, rundruf_view.CallUI, UpdateUI, PhoneUI, CutUI, KeysUI, TonesUI, DateUI, PreviewUI, BackupUI, RolesUI, VanishUI, SpaceUI, GroupLinkUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -809,15 +812,27 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def on_close(self, *_):
         """Closing keeps LiChat listening (like Messages on the Mac keeps receiving); „LiChat beenden“ ends it."""
         self.leave_sound()
-        for maker in (self.round_maker, self.photo_maker):
-            if maker is not None:
-                maker.dialog.force_close()            # no camera without a window
+        for maker in self.camera_dialogs():
+            maker.dialog.force_close()            # no camera without a window
         self.pause_voice()            # nothing plays on without a window to stop it in
         if self.account is not None and self.settings["hintergrund"]:
             self.set_visible(False)
+            self.give_back()
             return True
         self.stop()
         return False
+
+    def give_back(self):
+        """Without its window LiChat runs on for days: what it needed for drawing and loading goes back to the system a moment later (1ad92bf0). About
+        50 MB, which glibc else keeps for the next time."""
+        def now():
+            if not self.get_visible() and not self.phone_busy:
+                try:
+                    ctypes.CDLL(None).malloc_trim(0)
+                except (AttributeError, OSError):
+                    pass                         # another C library: it keeps what it likes
+            return False
+        GLib.timeout_add_seconds(3, now)
 
     def stop(self):
         if self.phone_busy:
@@ -1399,6 +1414,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         menu.append("Name ändern …", "win.name")
         menu.append("Meine Geräte …", "win.geraete")
         menu.append("Sicherung …", "win.sicherung")
+        menu.append("Speicher …", "win.speicher")
         menu.append("Profilbild wählen …", "win.bild")
         menu.append("Tastaturkurzbefehle", "win.kurzbefehle")
         menu.append("Über LiChat", "win.ueber")
@@ -1673,6 +1689,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.text_setup()
         self.updates_setup()
         self.backup_setup()
+        self.space_setup()
 
         if getattr(self, "shortcuts", None) is None:
             self.add_shortcuts()
@@ -1841,8 +1858,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         return False
 
     def fill_list(self):
+        self.drop_copies()
         GLib.idle_add(self.update_dock)
         self.roles_look()
+        self.vanish_look()
         if hasattr(self, "blocked_in_menu"):
             self.show_blocked_item()
         wanted = self.search.get_text().strip().lower() if hasattr(self, "search") else ""
@@ -2058,6 +2077,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         way("Trotzdem senden", lambda: decided(lambda a: a.send_anyway(cid)))
 
     def show_conversation(self):
+        self.drop_copies()
         if getattr(self, "sound_bar", None) is not None and (self.composing or self.current != self.sound_talk.cid):
             self.leave_sound()
         if getattr(self, "mic", None) is not None:
@@ -2121,7 +2141,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.drawn_to = None
         self.start = min(self.start, max(0, len(listed) - PAGE))     # never fewer than a page
         title = self.account.title(cid)
-        self.title_box.append(Gtk.Label(label=title, css_classes=["lichat-title"]))
+        self.title_box.append(self.vanish_title(Gtk.Label(label=title, css_classes=["lichat-title"]), cid))
         fedi = self.account.is_fedi(cid)
         if fedi:
             self.fedi_title(cid)
@@ -2175,6 +2195,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.first_pill.set_visible(False)
         self.seen[cid] = len(chat["messages"])
         self.seen_now()
+        self.vanish_soon()               # also in a window that is not in front: the time of what I sent begins
         if cid == CALLS:
             self.info.set_visible(False)
         elif fedi:
@@ -2194,7 +2215,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             key = info.get("id")
             files.append((key in self.revealed, key in self.full_images, account.uploads.get(part.get("mid")), account.downloads.get(key)) if info else None)
         contact = contact_name(text) if not m.get("anhang") else None
-        return (id(m), bool(m.get("anruf")) and self.phone_rings(m), [frozen(p) for p in photos] if photos else frozen(m), files, face(m["from"]) if not m.get("system") else None,
+        return (id(m), bool(m.get("anruf")) and self.phone_rings(m) or self.vanish_older_words(cid, m), [frozen(p) for p in photos] if photos else frozen(m), files, face(m["from"]) if not m.get("system") else None,
                 face(quoted["from"]) if quoted.get("from") else None, tuple(face(u)[0] for u in m.get("reaktionen") or {}),
                 (face(contact), account.full_name(contact)) if contact else None,
                 account.once_state(m) if (m.get("anhang") or {}).get("einmal") else None,
@@ -2241,6 +2262,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             return
         if m.get("system"):
             block.append(Gtk.Label(label=m["text"], css_classes=["lichat-stamp"], wrap=True))
+            if older := self.vanish_older_words(cid, m):
+                block.append(Gtk.Label(label=older, css_classes=["lichat-stamp"], wrap=True, max_width_chars=44, justify=Gtk.Justification.CENTER))
             return
         mine = m["from"] == self.account.username
         if stamp:
@@ -2257,7 +2280,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if quoted:
             # The message this answers, small above the bubble (Olaf 09.10., card a7d9d987).
             who = "Du" if quoted.get("from") == self.account.username else self.account.display(quoted.get("from", ""))
-            said = "Nachricht widerrufen" if quoted.get("zurueckgerufen") else quoted.get("text", "")
+            said = "Nachricht widerrufen" if quoted.get("zurueckgerufen") else quoted.get("text", "") or (verschwinden.GONE if quoted.get("verschwindet") else "")
             where = f" in „{quoted['gruppe']}“" if quoted.get("gruppe") else ""
             block.append(Gtk.Label(label=f"↩ {who}{where}: {said}", css_classes=["lichat-quote"], wrap=True,
                                           max_width_chars=44, lines=2, ellipsize=Pango.EllipsizeMode.END, xalign=0,
@@ -2365,6 +2388,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         block.append(line)
         if m.get("verfaellt_um"):
             block.append(self.expiry_line(m, mine))
+        block.vanishes = self.vanish_line(m, mine, group and not m.get("morse")) if m.get("frist") else None          # f145
+        if block.vanishes is not None:
+            block.append(block.vanishes)
         if m.get("markiert"):
             block.append(Gtk.Label(label="★ Markiert", css_classes=["lichat-starred"], halign=Gtk.Align.END if mine else Gtk.Align.START))
         effect = m.get("effekt") if m.get("effekt") in EFFECTS else None
@@ -2541,6 +2567,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             receipts.connect("toggled", lambda c: self.worker.do(lambda: self.account.set_receipts_for(cid, c.get_active()),
                                                                  lambda *_: self.show_conversation()))
             box.append(receipts)
+            box.append(self.vanish_entry(cid, button.popdown))
             if not group:
                 person = next((u for u in self.account.chats[cid]["roster"] if u != self.account.username), None)
                 if person:
@@ -3062,7 +3089,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if self.get_application():
             self.get_application().withdraw_notification(f"lichat-{cid}")
         new = account.unread(cid)
-        self.worker.do(lambda: account.mark_read(cid), lambda *_: (self.update_dock(), new and self.fill_list()))
+        self.worker.do(lambda: account.mark_read(cid), lambda *_: (self.update_dock(), new and self.fill_list(), self.look_for_expired()))          # f145: with reading, their time begins
 
     def look_again(self, *_):
         """LiChat was opened or something is sent: a pause after an error ends now, not after up to a minute."""
@@ -3686,7 +3713,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
         def job():
             to = account.chat_with(message["from"])
-            account.set_draft_quote(to, {"from": message["from"], "text": Account.describe(message)[:120], "gruppe": group})
+            account.set_draft_quote(to, {"from": message["from"], "text": verschwinden.WILL_GO if message.get("frist") else Account.describe(message)[:120], "gruppe": group})
             return to
 
         def done(to, error):
@@ -4172,8 +4199,16 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         return size_text(size)
 
     def private_folder(self):
-        """Plain copies only for showing them: in the session's private folder in memory, gone at logout or the next start."""
+        """Plain copies only for showing them: in the session's private folder in memory, gone with their message (drop_copies), at logout or the next start."""
         return klartext.private()
+
+    def drop_copies(self):
+        """6216a320: a message vanished, was deleted or called back – what was opened of it must not stay behind. Whatever changes messages comes by here."""
+        if klartext.shown and self.account is not None:
+            alive = {m["anhang"].get("id") for chat in list(self.account.chats.values()) if not chat.get("geloescht")
+                     for m in list(chat["messages"]) if m.get("anhang") and not m.get("geloescht")}
+            for key in klartext.only(alive):
+                self.sticker_shown.pop(key, None)
 
     def open_attachment(self, info):
         if info.get("art") == "bild" and self.view_photo(info):
@@ -4187,6 +4222,11 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         def done(path, error):
             self.show_notice(error)
             if path is not None:
+                klartext.shown[path] = info["id"]
+                self.drop_copies()                    # it may have gone while this was fetched
+                if not path.exists():
+                    self.show_notice("Diese Nachricht ist nicht mehr da")
+                    return
                 self.last_opened = path
                 Gtk.FileLauncher.new(Gio.File.new_for_path(str(path))).launch(self, None, None)
 
@@ -4519,7 +4559,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if is_masto(cid):
             self.masto_files(paths, cid)
             return
-        photos = [p for p in paths if is_photo(p)]
+        photos = [p for p in paths if is_media(p)]
         for path in paths:
             if path not in photos:
                 self.send_attachment(path, cid=cid)
@@ -4527,7 +4567,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.stage_paths(photos, as_file, cid)
 
     def send_attachment(self, path, once=None, secret=False, caption="", cid=None):
-        """The kind from the file's type: photo, video, audio (as a voice message) or any other file. A photo waits in the
+        """The kind from the file's type: photo, video, audio (as a voice message) or any other file. A photo or video waits in the
         input first (photo_view.py)."""
         import mimetypes
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
@@ -4537,7 +4577,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if cid is None:
             self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
             return
-        if kind == "bild" and once is None:
+        if kind in ("bild", "video") and once is None:
             self.stage_paths([path], cid=cid)
             return
         answer = self.take_reply(cid)

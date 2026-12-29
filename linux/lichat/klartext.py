@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 ROOM = 64 * 1024 * 1024         # at least this much stays free
+shown = {}                      # path → attachment id: copies another program was given, or a moving sticker plays from
 _mine = {}                      # place -> (descriptor that holds the lock, folder)
 _lock = threading.Lock()
 
@@ -72,6 +73,16 @@ def private(size=0):
 def folder(size=0):
     """A folder of its own for a „with“, gone afterwards. [size]: how many bytes will lie in it, about."""
     return tempfile.TemporaryDirectory(dir=private(size))
+
+
+def only(alive):
+    """6216a320: copies of attachments that are not among [alive] any more go now, not at logout. A program that still has one open keeps what it reads.
+    → their ids"""
+    gone = {key for key in shown.values() if key not in alive}
+    for path in [path for path, key in shown.items() if key in gone]:
+        Path(path).unlink(missing_ok=True)
+        del shown[path]
+    return gone
 
 
 def file(suffix, size=0):

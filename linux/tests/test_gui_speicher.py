@@ -159,6 +159,22 @@ def main():
         until(lambda: "bild1" in window.full_images, 30)
         settle(1)
         assert len(loads) - n <= 4, "Fotos werden im Kreis geladen"
+    # closed, LiChat runs on without its window: what is free goes back to the system by itself
+    lump = [bytes(1000) for _ in range(60000)]           # small pieces, as drawing leaves them behind
+    keep = lump[::500]
+    del lump
+    before = memory()
+    window.set_setting("hintergrund", True)
+    while window.get_visible_dialog():
+        window.get_visible_dialog().force_close()          # the explanation at the first start: else it is what close() closes
+        settle(0.4)
+    window.close()
+    settle(0.3)                          # GTK closes in a moment of its own
+    assert not window.get_visible()
+    settle(4)
+    print(f"Fenster zu: {before:.0f} MB, danach {memory():.0f} MB", flush=True)
+    assert memory() < before - 25, "nichts zurückgegeben"
+    del keep
     window.stop()
     print("bestanden" if good else "NICHT bestanden")
     return 0 if good else 1

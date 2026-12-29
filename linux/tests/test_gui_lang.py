@@ -234,6 +234,7 @@ def main():
             adjustment.set_value(adjustment.get_value() + direction * 140)
             settle(0.05)
             assert key in window.blocks, "was gelesen wird, ist weg"
+            until(lambda: abs(window.blocks[key][1].compute_bounds(window.scroller)[1].get_y() - y) > 1, 2)          # a busy computer draws the next picture later
             now = window.blocks[key][1].compute_bounds(window.scroller)[1].get_y()
             assert abs(now - (y - direction * 140)) <= 2, f"gesprungen: {step}, {y} → {now}, start {window.start}"
             assert len(window.blocks) < 150, len(window.blocks)

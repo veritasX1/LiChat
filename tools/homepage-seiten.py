@@ -34,6 +34,7 @@ KOPF = """<!doctype html>
       <a href="hilfe.html"{h}>Hilfe</a>
       <a href="server.html"{s}>Eigener Server</a>
       <a href="transparenz.html"{t}>Transparenz</a>
+      <a href="fahrplan.html">Fahrplan</a>
       <a href="https://github.com/veritasX1/LiChat">GitHub</a>
     </nav>
     <a class="btn small cta" href="./#laden">Laden</a>

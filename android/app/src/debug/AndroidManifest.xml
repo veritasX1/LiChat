@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Only in the debug build: a page to measure the invisible ink without an account (07ecc820). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- only for NahProbe -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
     <application>
         <activity android:name=".InkProbe" android:exported="true" />
         <!-- … and one that makes a clip for a status smaller and plays it (7fb41993) -->
@@ -12,5 +19,7 @@
         <!-- … and the way to a Mastodon on the computer, for names below „.test“ (3f187e40) -->
         <activity android:name=".MastoStand" android:exported="true" android:theme="@android:style/Theme.NoDisplay" />
         <provider android:name=".MastoStand$Early" android:authorities="${applicationId}.mastostand" android:exported="false" android:initOrder="1000" />
+        <!-- … and one that opens a Wi-Fi of its own for phones and computers nearby (911f48aa) -->
+        <activity android:name=".NahProbe" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden" />
     </application>
 </manifest>

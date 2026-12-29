@@ -22,8 +22,8 @@ android {
         minSdk = 26
         targetSdk = 35
         buildConfigField("long", "SICHERUNG_ALLE_S", "86400L")
-        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 71          // -P…: only for trying the update
-        versionName = "1.0.69"
+        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 73          // -P…: only for trying the update
+        versionName = "1.0.71"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf((project.findProperty("abi") as String?) ?: "arm64-v8a") }          // -Pabi=x86_64: the emulator
@@ -89,7 +89,7 @@ android {
     // The notification tones, the same files as on Ubuntu
     sourceSets["main"].res.srcDir("../../shared/toene")
     // The colour combinations (card e18e7a37), the same file as on Ubuntu
-    sourceSets["main"].assets.srcDirs("../../shared/farben", "../../shared/mastodon/vorschlaege")
+    sourceSets["main"].assets.srcDirs("../../shared/farben", "../../shared/mastodon/vorschlaege", "../../shared/schriften")          // 4785b820: with their licences
 
     buildFeatures {
         compose = true

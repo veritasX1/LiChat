@@ -425,17 +425,25 @@ class VoiceUI:
 
     def look_for_expired(self):
         """What is due goes now, and the next look is when the next one is due – no clock runs while nothing is."""
-        if self.expiry_timer:
-            GLib.source_remove(self.expiry_timer)
-            self.expiry_timer = 0
         account = self.account
         gone = account.voices_over(playing=self.voice["mid"] if self.voice is not None else None)
         if gone:
             self.fill_list()
             if self.current in gone:
                 self.show_conversation()
-        due = [m["verfaellt_um"] for chat in list(account.chats.values()) for m in list(chat["messages"]) if m.get("verfaellt_um")]
-        if due and account.voice_expires:
+        self.vanish_soon()                       # f145: they have a time of their own
+        self.expiry_clock()
+        return False
+
+    def expiry_clock(self):
+        if self.expiry_timer:
+            GLib.source_remove(self.expiry_timer)
+            self.expiry_timer = 0
+        account = self.account
+        self.vanish_lines()
+        voices = account.voice_expires
+        due = [at for chat in list(account.chats.values()) for m in list(chat["messages"]) for at in (m.get("verfaellt_um") if voices else None, m.get("weg_um")) if at]
+        if due:
             def look():
                 self.expiry_timer = 0
                 self.look_for_expired()
@@ -478,6 +486,7 @@ class VoiceUI:
                 return
             self.voice_wanted = None
             self.close_voice()
+            klartext.shown[path] = key               # deleted while it pauses: the file goes at once
             voice = {"id": key, "cid": cid, "mid": mid, "from": (message or {}).get("from"), "path": path}
 
             def shown(texture):

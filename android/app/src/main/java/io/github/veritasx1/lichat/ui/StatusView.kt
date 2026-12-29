@@ -45,6 +45,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.veritasx1.lichat.Clip
+import io.github.veritasx1.lichat.ClipMaker
+import androidx.compose.ui.graphics.asImageBitmap
 import io.github.veritasx1.lichat.Hub
 import io.github.veritasx1.lichat.core.Account
 import io.github.veritasx1.lichat.core.Pictures
@@ -340,11 +342,16 @@ internal fun ClipPlayer(bytes: ByteArray, playing: Boolean, loop: Boolean, sound
 
 // ---------------------------------------------------------------------------------------------- making
 
+/** One looks at a status for a few seconds: large words. In the units of [Drawing]. */
+private const val STATUS_WORDS = 16f
+
 /** What was picked for a new one, already made ready. */
 class StatusMedia(val data: ByteArray, val clip: Clip?)
 
 @Composable
-internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, preparing: String?, failed: String?, onPick: () -> Unit, onDrop: () -> Unit, onClose: () -> Unit) {
+internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, preparing: String?, failed: String?, onPick: () -> Unit, onDrop: () -> Unit, onCamera: () -> Unit = {},
+                         onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val colors = palette()
     val status = account.status
     var text by remember { mutableStateOf("") }
@@ -354,18 +361,36 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
     var choosing by remember { mutableStateOf(false) }
     var shareAfter by remember { mutableStateOf(false) }
     var changed by remember { mutableIntStateOf(0) }
+    // 4785b820: what lies on the photo or clip. It can be changed until it is shared; only then a clip is worked out anew with it.
+    var drawing by remember(media) { mutableStateOf<Drawing?>(null) }
+    var drawn by remember(media) { mutableStateOf<android.graphics.Bitmap?>(null) }          // the finished photo, or the marks alone for a clip
+    var editing by remember(media) { mutableStateOf<Drawing?>(null) }
+    var opening by remember(media) { mutableStateOf(false) }
     val stopped = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     DisposableEffect(Unit) { onDispose { stopped.set(true) } }
     val choice = remember(version, changed) { status.choice }
     val audience = remember(version, changed) { status.audience() }
-    val busy = going != null || preparing != null
+    val busy = going != null || preparing != null || opening
     val length = text.trim().let { it.codePointCount(0, it.length) }
     val ready = !busy && (length > 0 || media != null) && length <= STATUS_TEXT_MAX && audience.isNotEmpty()
     androidx.activity.compose.BackHandler(onBack = onClose)
+    fun draw() {
+        val chosen = media ?: return; val was = drawing
+        problem = null
+        if (was != null) { editing = was.copy(); return }
+        opening = true
+        waitWork({ if (chosen.clip != null) Drawing(ClipMaker.first(chosen.clip), film = true, words = STATUS_WORDS) else Drawing(Pictures.forMarkup(chosen.data), words = STATUS_WORDS) }) { made, error ->
+            opening = false; problem = error
+            made?.let { it.write(); editing = it }
+        }
+    }
     fun publish() {
-        val said = text; val of = look
+        val said = text; val of = look; val on = drawn
         going = 0f; problem = null
-        uploadWork({ status.publish(said, of, media?.data, media?.let { if (it.clip != null) "clip" else "bild" }, media?.clip?.seconds,
+        uploadWork({
+            val clip = media?.clip?.let { if (on != null) ClipMaker.written(context, it, on) else it }
+            val data = clip?.data ?: if (on != null) Pictures.photo(Pictures.encode(on)).first else media?.data
+            if (stopped.get()) null else status.publish(said, of, data, media?.let { if (clip != null) "clip" else "bild" }, clip?.seconds,
             progress = { sent, whole -> going = (sent.toFloat() / whole.coerceAtLeast(1)) }, cancelled = { stopped.get() }) }) { id, error ->
             Hub.changed()
             if (!stopped.get()) { going = null; problem = error; if (id != null) onClose() }
@@ -380,8 +405,11 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
             Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(horizontal = 16.dp)) {
                 Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(14.dp)).then(if (media == null) Modifier.background(ground(look)) else Modifier.background(Color.Black)),
                     contentAlignment = Alignment.Center) {
-                    if (media?.clip != null) key(media) { ClipPlayer(media.data, playing = going == null, loop = true, sound = false) }
-                    else if (media != null) remember(media) { FullImages.decode(media.data, Pictures.PHOTO_PX) }?.let { Image(it, "Ausgewähltes Foto", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    if (media?.clip != null) key(media) { Box {
+                        ClipPlayer(media.data, playing = going == null && editing == null, loop = true, sound = false)
+                        drawn?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.FillBounds) }
+                    } }
+                    else if (media != null) (drawn?.asImageBitmap() ?: remember(media) { FullImages.decode(media.data, Pictures.PHOTO_PX) })?.let { Image(it, "Ausgewähltes Foto", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                     if (media == null) BasicText(text.trim(), style = style(if (text.length > 200) 16f else 24f, 600, Color.White).copy(textAlign = TextAlign.Center), overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(20.dp))
                     else if (text.isNotBlank()) BasicText(text.trim(), style = style(16f, 400, Color.White).copy(textAlign = TextAlign.Center), maxLines = 6, overflow = TextOverflow.Ellipsis,
@@ -397,8 +425,8 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(colors.cell).padding(horizontal = 14.dp, vertical = 12.dp).semantics { contentDescription = "Text für den Status" },
                     decorationBox = { inner -> Box { if (text.isEmpty()) BasicText(if (media == null) "Was gibt es Neues?" else "Text dazu", style = style(17f, 400, colors.placeholder)); inner() } })
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton("Foto oder Clip …", colors.accent, enabled = !busy, onClick = onPick)
-                    if (media != null) TextButton("Entfernen", colors.red, enabled = !busy, onClick = onDrop)
+                    if (media == null) { TextButton("Kamera", colors.accent, enabled = !busy, onClick = onCamera); TextButton("Foto oder Clip …", colors.accent, enabled = !busy, onClick = onPick) }
+                    else { TextButton("Text und mehr …", colors.accent, enabled = !busy, onClick = { draw() }); TextButton("Entfernen", colors.red, enabled = !busy, onClick = onDrop) }
                     Spacer(Modifier.weight(1f))
                     if (length > STATUS_TEXT_MAX - 100) BasicText("$length von $STATUS_TEXT_MAX", style = style(13f, 400, if (length > STATUS_TEXT_MAX) colors.red else colors.secondary))
                 }
@@ -428,6 +456,13 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
             val go = shareAfter
             choosing = false; shareAfter = false; changed++
             if (go) publish()
+        }
+        li.material.LiErscheinen(editing) { d ->
+            MarkupScreen(d, onCancel = { editing = null }) {
+                if (d.film) drawn = if (d.marks.isEmpty()) null else d.overlay()
+                else { val done = d.finished(); drawn = if (!d.canUndo) null else done }
+                drawing = d; editing = null
+            }
         }
     }
 }

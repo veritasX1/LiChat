@@ -11,9 +11,11 @@ from pathlib import Path
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
+from . import bilder, klartext
 from .account import LiChatError
 from .player import Player
-from .status import CLIP_S, TEXT_MAX, prepare_clip
+from .photo_view import MarkupWindow
+from .status import CLIP_S, TEXT_MAX, first_picture, prepare_clip
 from .sticker_view import hang, menu_key
 
 STYLES = (("blau", "Blau"), ("gruen", "Grün"), ("orange", "Orange"), ("rosa", "Rosa"), ("lila", "Lila"), ("grau", "Grau"))
@@ -581,6 +583,7 @@ class StatusMaker:
     def __init__(self, win):
         self.win, self.account, self.style = win, win.account, "blau"
         self.data = self.kind = self.seconds = self.media = self.file = None
+        self.plain = self.drawing = None           # the photo or clip without anything on it, and what is on it: it can be changed until it is shared
         self.stopped, self.share_after, win.status_maker = False, False, self
         self.dialog = Adw.Dialog(title="Neuer Status", content_width=440, content_height=620)
         self.dialog.connect("closed", self.closed)
@@ -609,11 +612,17 @@ class StatusMaker:
         self.text.get_buffer().connect("changed", self.typed)
         box.append(Gtk.ScrolledWindow(child=self.text, min_content_height=64, max_content_height=100, css_classes=["card"], hscrollbar_policy=Gtk.PolicyType.NEVER))
         line = Gtk.Box(spacing=8)
+        self.camera = Gtk.Button(label="Kamera", css_classes=["flat"])
+        self.camera.connect("clicked", lambda *_: self.film())
+        line.append(self.camera)
         self.pick = Gtk.Button(label="Foto oder Clip …", css_classes=["flat"])
         self.pick.connect("clicked", lambda *_: self.choose())
         line.append(self.pick)
+        self.mark = Gtk.Button(label="Text und mehr …", css_classes=["flat"], visible=False, tooltip_text="Texte, Emojis, Sticker und Zeichnungen auf das Foto oder den Clip setzen")
+        self.mark.connect("clicked", lambda *_: self.draw_on())
+        line.append(self.mark)
         self.drop = Gtk.Button(label="Entfernen", css_classes=["flat", "lichat-remove"], visible=False)
-        self.drop.connect("clicked", lambda *_: self.take(None, None))
+        self.drop.connect("clicked", lambda *_: self.fresh(None, None))
         line.append(self.drop)
         self.count = Gtk.Label(css_classes=["lichat-subtitle"], hexpand=True, xalign=1)
         line.append(self.count)
@@ -653,7 +662,10 @@ class StatusMaker:
         self.words.set_valign(Gtk.Align.END if self.data else Gtk.Align.CENTER)
         self.words.set_margin_bottom(12 if self.data else 0)
         self.colours.set_visible(not self.data)
-        self.drop.set_visible(bool(self.data))
+        for widget in (self.mark, self.drop):
+            widget.set_visible(bool(self.data))
+        for widget in (self.camera, self.pick):          # something else: remove this first
+            widget.set_visible(not self.data)
         (self.stage.add_css_class if self.data else self.stage.remove_css_class)("lichat-status-media")
         self.preview.set_visible(bool(self.data))
         self.share.set_sensitive((bool(text) or bool(self.data)) and len(text) <= TEXT_MAX and bool(self.account.status_audience()))
@@ -683,16 +695,33 @@ class StatusMaker:
                 pass
         dialog.open(self.win, None, chosen)
 
-    def load(self, path):
-        clip = (mimetypes.guess_type(path.name)[0] or "").startswith("video/")
+    def film(self):
+        from .status_kamera import StatusCamera
+        if self.win.status_camera is None and not self.win.phone_holds_camera():
+            StatusCamera(self.win, self.dialog, self.taken)
+
+    def taken(self, photo, film):
+        if self.stopped:
+            if film is not None:
+                film.unlink(missing_ok=True)
+        else:
+            self.load(film, photo, recorded=film is not None)
+
+    def load(self, path, photo=None, recorded=False):
+        """[path]: a file somebody chose, or what the camera [recorded] (it goes afterwards); [photo]: the bytes of a photo just taken."""
+        clip = photo is None and (mimetypes.guess_type(path.name)[0] or "").startswith("video/")
         self.busy(True)
         self.say("Der Clip wird vorbereitet …" if clip else None)
 
         def job():
             if clip:
-                return prepare_clip(path)
+                try:
+                    return prepare_clip(path)
+                finally:
+                    if recorded:
+                        path.unlink(missing_ok=True)
             try:
-                return self.account.prepare_photo(path.read_bytes())[0], None, False
+                return self.account.prepare_photo(photo or path.read_bytes())[0], None, False
             except OSError:                       # also: no picture at all
                 raise LiChatError("Dieses Foto lässt sich nicht lesen") from None
 
@@ -702,8 +731,54 @@ class StatusMaker:
             self.busy(False)
             self.say(str(error) if error else f"Der Clip ist auf die ersten {CLIP_S} Sekunden gekürzt." if made[2] else None)
             if made:
-                self.take(made[0], "clip" if clip else "bild", made[1])
+                self.fresh(made[0], "clip" if clip else "bild", made[1])
         self.win.worker.wait(job, done)
+
+    def fresh(self, data, kind, seconds=None):
+        self.plain, self.drawing = data, None
+        self.take(data, kind, seconds)
+
+    def draw_on(self):
+        """The editor of the photos. On a clip it shows the first picture, what is put there stands on all of them."""
+        clip, plain, was, file = self.kind == "clip", self.plain, self.drawing, self.file
+        self.busy(True)
+
+        def opened(drawing, error):
+            if self.stopped:
+                return
+            self.busy(False)
+            if drawing is None:
+                self.say(str(error))
+                return
+            self.markup = MarkupWindow(self.win, drawing, lambda made: self.drawn(plain, drawing, made), make, film=clip, words=16)          # a status is seen for a few seconds: large
+            self.markup.present()
+
+        def make(made):
+            if not clip:
+                return self.account.prepare_photo(made)[0], None
+            if not drawing_of[0].marks:
+                return plain, self.seconds
+            return self.with_marks(plain, made)
+        drawing_of = []
+
+        def job():
+            drawing_of.append(was.copy() if was is not None else bilder.Drawing.of(first_picture(file) if clip else plain))
+            return drawing_of[0]
+        self.win.worker.wait(job, opened)
+
+    def with_marks(self, clip, marks):
+        fd, name = klartext.file(".mp4", len(clip))
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(clip)
+            return prepare_clip(name, marks)[:2]
+        finally:
+            os.unlink(name)
+
+    def drawn(self, plain, drawing, made):
+        if not self.stopped and self.plain is plain:
+            self.drawing = drawing
+            self.take(made[0], self.kind, made[1])
 
     def take(self, data, kind, seconds=None):
         self.quiet()
@@ -723,7 +798,7 @@ class StatusMaker:
         self.look()
 
     def busy(self, on):
-        for widget in (self.pick, self.text, self.who, self.drop):
+        for widget in (self.camera, self.pick, self.mark, self.text, self.who, self.drop):
             widget.set_sensitive(not on)
         if on:
             self.share.set_sensitive(False)

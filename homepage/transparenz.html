@@ -17,6 +17,7 @@
       <a href="hilfe.html">Hilfe</a>
       <a href="server.html">Eigener Server</a>
       <a href="transparenz.html" aria-current="page">Transparenz</a>
+      <a href="fahrplan.html">Fahrplan</a>
       <a href="https://github.com/veritasX1/LiChat">GitHub</a>
     </nav>
     <a class="btn small cta" href="./#laden">Laden</a>
@@ -36,7 +37,7 @@
   </nav>
   <article>
 <h1 id="transparenzbericht-lichat-10">Transparenzbericht LiChat 1.0</h1>
-<p>Stand: 29. Dezember 2026 (Android und Server 1.0.69, Ubuntu 1.0.70) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
+<p>Stand: 29. Dezember 2026 (Fassung 1.0.71) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
 <p>Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.</p>
 <section><h2 id="kurz-gesagt">Kurz gesagt</h2>
 <ul>
@@ -129,12 +130,12 @@
 </tr>
 <tr>
 <td>Mikrofon</td>
-<td>Sprach- und Videoanrufe (nur während des Anrufs), Sprachnachrichten, Videonachrichten (nur während der Aufnahme), „Akustisch empfangen“ (höchstens 60 Sekunden, ohne Aufnahme), Akustikkopplung, Rundruf mit Tönen und Morsen mit Ton (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme)</td>
+<td>Sprach- und Videoanrufe (nur während des Anrufs), Sprachnachrichten, Videonachrichten und Videos für den Status (nur während der Aufnahme), „Akustisch empfangen“ (höchstens 60 Sekunden, ohne Aufnahme), Akustikkopplung, Rundruf mit Tönen und Morsen mit Ton (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme)</td>
 <td>erst beim Tippen darauf</td>
 </tr>
 <tr>
 <td>Kamera</td>
-<td>Videoanrufe (nur eingeschaltet und solange du den Anruf ansiehst), QR-Code scannen, Foto aufnehmen, Videonachricht (nur solange die Aufnahmeansicht offen ist), Lichtkopplung und Morsen mit Licht (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme)</td>
+<td>Videoanrufe (nur eingeschaltet und solange du den Anruf ansiehst), QR-Code scannen, Foto aufnehmen, Videonachricht und Status (nur solange die Aufnahmeansicht offen ist), Lichtkopplung und Morsen mit Licht (nur solange sie im Gespräch eingeschaltet sind, ohne Aufnahme)</td>
 <td>erst bei Benutzung, Kamera ist optional</td>
 </tr>
 <tr>
@@ -178,8 +179,8 @@
 </section><section><h2 id="was-auf-deinem-gerat-liegt">Was auf deinem Gerät liegt</h2>
 <ul>
 <li>Konto, Schlüssel, Gespräche und Profil, verschlüsselt mit AES-256-GCM. Der Schlüssel liegt auf Android im Keystore, unter Ubuntu im GNOME-Schlüsselbund.</li>
-<li>Android braucht zum Senden, Weiterleiten und Öffnen von Dateien kurz unverschlüsselte Kopien. Sie liegen nur in LiChats eigenem Speicher und werden danach gelöscht, nach einem Absturz beim nächsten Start. Dateien, die du in einer anderen App geöffnet hast, bleiben dort, bis du LiChat das nächste Mal startest.</li>
-<li>Ubuntu legt Fotos (HEIC), Videos, Aufnahmen und Tondateien beim Verarbeiten sowie zum Ansehen geöffnete Dateien kurz unverschlüsselt in einem Ordner ab, den nur du lesen kannst. Er liegt im Arbeitsspeicher und verschwindet spätestens beim Abmelden. Reicht der Platz dort nicht, etwa bei großen Videos, nimmt LiChat seinen eigenen Datenordner auf der Festplatte. Zwischenkopien löscht LiChat nach Gebrauch. Geöffnete Dateien und was nach einem Absturz liegen bleibt, löscht es beim nächsten Start.</li>
+<li>Android braucht zum Senden, Weiterleiten und Öffnen von Dateien kurz unverschlüsselte Kopien. Sie liegen nur in LiChats eigenem Speicher und werden danach gelöscht, nach einem Absturz beim nächsten Start. Dateien, die du in einer anderen App geöffnet oder dorthin geteilt hast, bleiben in LiChats Speicher, bis die Nachricht gelöscht wird, spätestens bis du LiChat das nächste Mal startest. Was die andere App selbst speichert, kann LiChat nicht löschen.</li>
+<li>Ubuntu legt Fotos (HEIC), Videos, Aufnahmen und Tondateien beim Verarbeiten sowie zum Ansehen geöffnete Dateien kurz unverschlüsselt in einem Ordner ab, den nur du lesen kannst. Er liegt im Arbeitsspeicher und verschwindet spätestens beim Abmelden. Reicht der Platz dort nicht, etwa bei großen Videos, nimmt LiChat seinen eigenen Datenordner auf der Festplatte. Zwischenkopien löscht LiChat nach Gebrauch. Geöffnete Dateien löscht es zusammen mit ihrer Nachricht, spätestens beim nächsten Start, ebenso, was nach einem Absturz liegen bleibt.</li>
 <li>Keine Sicherung in eine Cloud (Android-Backup ist ausgeschaltet).</li>
 <li><strong>Sicherung</strong> (ab Werk aus): Eine Datei in dem Ordner, den du auswählst, verschlüsselt mit AES-256-GCM. Der Schlüssel entsteht aus einem Code von 30 zufälligen Ziffern, den LiChat einmal zeigt und nicht speichert. Für die nächste Sicherung hebt LiChat den daraus berechneten Schlüssel auf dem Gerät auf, so geschützt wie die Gespräche. In der Datei stehen Verlauf, Anhänge, Einstellungen und der Zugang zu deinem Konto, aber keine Schlüssel der Gespräche: Mit Datei und Code kann jemand den gesicherten Verlauf lesen und dein Konto übernehmen, aber keine verschlüsselten Pakete von früher oder später entschlüsseln. Der Dateiname enthält Tag und Uhrzeit, keinen Namen. Wählst du einen Ordner, den eine andere App in eine Cloud überträgt, liegt die verschlüsselte Datei auch dort.</li>
 <li>Kommt ein Gerät aus einer Sicherung zurück, bekommt es neue Schlüssel, und das alte wird abgemeldet. Es bittet die Geräte deiner Gesprächspartner, es wieder aufzunehmen. Der Server sieht dabei, dass ein Gerät ein anderes ersetzt und an welche Geräte die Bitte geht, aber keine Inhalte. Deine Gesprächspartner lesen es im Gespräch, deine anderen Geräte melden es dir.</li>
@@ -225,6 +226,13 @@
 <li>Schaltest du es aus, bist du dort nicht mehr zu finden, und es kommt nichts mehr an. Dein Server behält deinen öffentlichen Namen, deinen Schlüssel und die verschlüsselten Eingänge, damit deine Kontakte dich nach dem Einschalten wieder erreichen.</li>
 <li>Willst du das nicht, lösch dein Profil endgültig. Dann bittet dein Server die anderen, es zu löschen. Auf manchen Servern erreichst du unter deiner Adresse danach niemanden mehr. Was andere Server schon haben, lässt sich nicht sicher zurückholen.</li>
 <li>Deine Gespräche in LiChat bleiben Ende-zu-Ende-verschlüsselt und getrennt davon. Nichts lässt sich von einem Netz ins andere weiterleiten.</li>
+</ul>
+<p><strong>Verschwindende Nachrichten</strong> (ab Werk aus, ab 1.0.71): Du stellst für ein Gespräch ein, nach welcher Zeit neue Nachrichten verschwinden.</p>
+<ul>
+<li>Die Einstellung und die Zeit jeder Nachricht reisen Ende-zu-Ende-verschlüsselt mit. Der Server erfährt nicht, dass eine Nachricht verschwinden soll.</li>
+<li>Gelöscht wird auf jedem Gerät von LiChat selbst: Text, Anhang und was in Antworten daraus zitiert wurde. Bei dir läuft die Zeit ab dem Senden, bei den anderen ab dem Lesen.</li>
+<li>In eine Sicherung kommen solche Nachrichten nicht.</li>
+<li>Eine Garantie ist das nicht. Ein älteres oder verändertes LiChat behält die Nachricht, und jeder kann sie vorher abfotografieren oder kopieren. Bei wem noch ein älteres LiChat läuft, zeigt dir die Einstellung, soweit LiChat es weiß.</li>
 </ul>
 <p><strong>Status für 24 Stunden</strong> (ab 1.0.55): Stellst du einen Status ein, liegt er verschlüsselt auf deinem Server. Den Schlüssel bekommt jede Person, die du ausgewählt hast, einzeln in eurem Gespräch. Keine erfährt von LiChat, wer ihn sonst sehen darf.</p>
 <ul>

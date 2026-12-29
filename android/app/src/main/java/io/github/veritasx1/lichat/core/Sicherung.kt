@@ -174,7 +174,9 @@ class Backups internal constructor(private val a: Account) {
             val told = chats.getJSONObject(cid)
             chats.put(cid, JSONObject().apply { for (k in CHAT_KEYS) if (chat.has(k) && !chat.isNull(k)) put(k, chat.get(k)) }
                 .put("personen", JSONArray(peopleOf(cid)))
-                .put("messages", JSONArray(told.optJSONArray("messages").all().filter { !(onceClosed(it) || it.has("geloescht")) })))
+                .put("messages", JSONArray(told.optJSONArray("messages").all().filter { !(onceClosed(it) || it.has("geloescht") || it.has("frist")) }.map {
+                    // f145: nothing that vanishes, not even quoted
+                    if (it.optJSONObject("antwort")?.optBoolean("verschwindet") != true) it else JSONObject(it.toString()).apply { getJSONObject("antwort").put("text", "") } })))
         }
         val profile = archive.getJSONObject("profile")
         for (k in OWN_AGAIN) if (a.profiles.has(k) && !a.profiles.isNull(k)) profile.put(k, a.profiles.get(k))
@@ -511,6 +513,7 @@ class Backups internal constructor(private val a: Account) {
                         .put("roster", JSONObject().apply { people.forEach { put(it, JSONArray()) } }).put("messages", JSONArray())
                         .apply { if (!has("removed")) put("wartet", JSONArray(people)) })
                 }
+                a.readSoFar(a.chat(here), chat.optJSONArray("messages") ?: JSONArray())
                 val before = a.chat(here).getJSONArray("messages")
                 val all = merged(chat.optJSONArray("messages").all(), before.all())
                 count += all.length() - before.length()

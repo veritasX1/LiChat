@@ -1,5 +1,6 @@
 """Everything on a photo can be changed again (dfac119b): chosen, moved, larger, turned, wider, other words, colour, font and line, to the front and behind,
 removed; one step back for each, and also after the photo itself was turned or cropped. A drawn photo, no account's. [--shots <folder>]"""
+import io
 import math
 import os
 import sys
@@ -224,6 +225,19 @@ def main():
         if results:
             break
     assert results == [want]
+    # closed right after „Fertig“, before the thread has begun: it is still this photo that leaves
+    real, late = app_module.Worker.wait, []
+    app_module.Worker.wait = lambda job, done=None: late.append((job, done))
+    second = MarkupWindow(parent, bilder.Drawing(photo), results.append, lambda data: data)
+    second.present()
+    settle(0.5)
+    second.finish()
+    second.close()
+    settle(0.4)
+    app_module.Worker.wait = real
+    (job, done), = late
+    done(job(), None)
+    assert Image.open(io.BytesIO(results[-1])).size == (1200, 800), "das leere Bild statt des Fotos"
     print("ALLES OK", flush=True)
 
 

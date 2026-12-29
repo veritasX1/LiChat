@@ -322,6 +322,7 @@ class LiChatService : Service() {
             Hub.account?.let { account -> 
                 if (runCatching { account.sendDue() }.getOrDefault(0) > 0) Hub.changed()
                 if (runCatching { account.voicesOver(playing = Hub.playing) }.getOrDefault(emptySet()).isNotEmpty()) Hub.changed()       // f096
+                if (runCatching { account.vanishing.due(playing = Hub.playing) }.getOrDefault(emptySet()).isNotEmpty() || account.vanishing.started) Hub.changed()       // f145
                 if (Hub.connected.value && runCatching { account.resendNow() }.getOrDefault(0) > 0) { Hub.sentAgain.value++; Hub.changed() }
             }
             try { Thread.sleep(15_000) } catch (_: InterruptedException) { return }
@@ -418,6 +419,7 @@ class LiChatService : Service() {
         if (news.any { it.kind == News.Kind.Settings || it.kind == News.Kind.Synced })
             for (c in account.visibleChats()) if (account.unread(c) == 0) Notifications.cancel(this, c)
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val read = readAlready(account, news).toMutableMap()
         for (item in news) {
             if (item.kind == News.Kind.Hint && item.chat != null) {
                 val now = account.hints.now(item.chat)          // begun and over may have come together
@@ -429,6 +431,7 @@ class LiChatService : Service() {
                 if (item.text == "verpasst") { if (!item.silent) AnrufDienst.missed(this, item.chat, account.display(item.from), item.attachment?.optBoolean("bild") == true) } else Telefon.heard(this, account, item)
             }
             if (item.kind != News.Kind.Text || item.from == account.username) continue
+            if (item.chat != null && read.merge(item.chat, -1, Int::plus)!! >= 0) continue          // neither banner nor tone
             if (Hub.visible && Hub.openChat == item.chat) continue
             if (item.chat != null && account.quiet(item.chat) && !item.mention) continue   // muted or archived – but a mention comes through (d54175ed)
             val shown = Settings.notifying(this)
@@ -469,3 +472,9 @@ class BootReceiver : BroadcastReceiver() {
         }
     }
 }
+
+/** 8db81f59: how many of the first messages of each conversation came in together with the word that I read them on another device – the twin of
+ *  read_already in app.py. */
+internal fun readAlready(account: Account, news: List<News>): Map<String, Int> =
+    news.filter { it.kind == News.Kind.Text && it.chat != null && it.from != account.username }.groupingBy { it.chat!! }.eachCount()
+        .mapValues { (cid, came) -> if (account.chats.optJSONObject(cid)?.optString("gelesen_mid").isNullOrEmpty()) 0 else came - account.unread(cid) }

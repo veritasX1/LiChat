@@ -147,9 +147,18 @@ httpd.serve_forever()
         wait { Telefon.now?.phase == "klingelt" }; assertTrue(lines.isEmpty()); assertTrue(notes.allNotifications.any { it.channelId == AnrufDienst.CALLS && it.fullScreenIntent != null })
         max.phone.end(first); comes(); wait { Telefon.now == null }; assertFalse(notes.allNotifications.any { it.channelId == AnrufDienst.CALLS })
         assertTrue(notes.allNotifications.any { it.extras.getCharSequence("android.text").toString() == "Verpasster Anruf" })
-        val id = max.phone.call(cid, SDP); comes(); wait { Telefon.now?.id == id }; Telefon.accept(); wait { Telefon.now?.phase == "verbindet" }
+        val id = max.phone.call(cid, SDP); comes(); wait { Telefon.now?.id == id }; assertEquals("Sprachanruf", line(cid)); Telefon.accept(); wait { Telefon.now?.phase == "verbindet" }
         wait { told(max).contains("an") }; assertTrue(max.phone.ways(id, listOf(WAY))); comes(); wait { "wege 1" in lines[0].got }
         lines[0].state(Leitung.State.Failed); wait { Telefon.now?.phase == "vorbei" }; assertEquals(Telefon.NO_WAY, Telefon.now!!.said)
+    }
+
+    private fun line(cid: String) = erika.chat(cid).getJSONArray("messages").let { io.github.veritasx1.lichat.ui.lastLine(it.getJSONObject(it.length() - 1), erika.username) }
+
+    /** 4c1c3971: in the list it is a call while it rings, and missed only then. */
+    @Test
+    fun missedOnlyAfterwards() {
+        fake(); val cid = erika.others(max.username, max); val id = max.phone.call(cid, SDP, picture = true); comes(); wait { Telefon.now?.id == id }
+        assertEquals("Videoanruf", line(cid)); max.phone.end(id); comes(); wait { Telefon.now?.phase != "klingelt" }; assertEquals("Verpasster Videoanruf", line(cid))
     }
 
     /** Hung up without a network: the screen goes away all the same, the other side hears of it once there is one, and before the next call. */

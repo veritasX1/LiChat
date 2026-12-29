@@ -1,0 +1,244 @@
+{
+ "hinweis": "Texte auf einem Foto oder Video. schriften: in dieser Reihenfolge, die erste gilt am Anfang; datei in shared/schriften mit SHA-256. flaechen: ohne; voll: in der Farbe des Texts; halb: dieselbe, halb durchsichtig. Mit Fläche sind die Buchstaben weiß oder schwarz (schrift_auf), ohne haben sie die Farbe selbst. rand: So viel ragt die Fläche an jeder Seite über den Text, als Teil der Schriftgröße; ecke: ihr Radius. Der Rahmen zum Anfassen liegt um die Fläche. fremde_zeichen: Diese Texte hat nicht jede Schrift, dann zeichnet das System die fehlenden Buchstaben, nie ein leeres Kästchen. neuer_text: Ein neuer Text, mit seiner Fläche so breit wie „text“, wird auf einem Foto der Breite „foto“ um diesen Faktor kleiner (auf vier Stellen). Wird er später geändert, bleibt die Größe. Auf ein Video kommt ein durchsichtiges Bild in der Größe des Videos, über jedes Einzelbild gelegt.",
+ "schriften": [
+  {
+   "schluessel": "klassisch",
+   "name": "Klassisch",
+   "datei": "klassisch.otf",
+   "sha256": "5308f58b1e0084025a61c0e4add9834d6484eb4d9645a014bcea84a99a3ea1b8"
+  },
+  {
+   "schluessel": "handschrift",
+   "name": "Handschrift",
+   "datei": "handschrift.ttf",
+   "sha256": "b03b22c38ecb38ea5353a7ba9aa6611c985637dc61cf13178994e6b372bd38d7"
+  },
+  {
+   "schluessel": "schwungvoll",
+   "name": "Schwungvoll",
+   "datei": "schwungvoll.ttf",
+   "sha256": "c8f7ee5af5c2d6d27ce9b2a52fce0339299ee661d1555c05caf5f8ff491a7da7"
+  },
+  {
+   "schluessel": "buch",
+   "name": "Buch",
+   "datei": "buch.ttf",
+   "sha256": "32baf740eac1bf3f257904a6cf89e4e067ca1566b375bf22f743a26fc88b3791"
+  },
+  {
+   "schluessel": "plakat",
+   "name": "Plakat",
+   "datei": "plakat.ttf",
+   "sha256": "29b4b80fb4fe9f6afa591e031d2220f6a7188865e3ec283f3d491a5021f5f116"
+  },
+  {
+   "schluessel": "schreibmaschine",
+   "name": "Schreibmaschine",
+   "datei": "schreibmaschine.ttf",
+   "sha256": "2204d4e43e47304a60fe0a5a3f70c49bcf61da2dfb0aba008fe2737f130193ca"
+  }
+ ],
+ "flaechen": [
+  {
+   "schluessel": "ohne",
+   "name": "Ohne Fläche"
+  },
+  {
+   "schluessel": "voll",
+   "name": "Fläche"
+  },
+  {
+   "schluessel": "halb",
+   "name": "Durchsichtige Fläche"
+  }
+ ],
+ "deckkraft": {
+  "voll": 1,
+  "halb": 0.5
+ },
+ "rand": {
+  "seite": 0.35,
+  "oben": 0.1,
+  "ecke": 0.25
+ },
+ "schrift_auf": [
+  {
+   "farbe": [
+    0,
+    0,
+    0
+   ],
+   "schrift": [
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "farbe": [
+    255,
+    255,
+    255
+   ],
+   "schrift": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "farbe": [
+    255,
+    59,
+    48
+   ],
+   "schrift": [
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "farbe": [
+    255,
+    204,
+    0
+   ],
+   "schrift": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "farbe": [
+    52,
+    199,
+    89
+   ],
+   "schrift": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "farbe": [
+    0,
+    122,
+    255
+   ],
+   "schrift": [
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "farbe": [
+    255,
+    149,
+    0
+   ],
+   "schrift": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "farbe": [
+    175,
+    82,
+    222
+   ],
+   "schrift": [
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "farbe": [
+    128,
+    128,
+    128
+   ],
+   "schrift": [
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "farbe": [
+    148,
+    148,
+    148
+   ],
+   "schrift": [
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "farbe": [
+    150,
+    150,
+    150
+   ],
+   "schrift": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "farbe": [
+    0,
+    255,
+    255
+   ],
+   "schrift": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "neuer_text": [
+  {
+   "foto": 1000,
+   "text": 200,
+   "faktor": 1.0
+  },
+  {
+   "foto": 1000,
+   "text": 940,
+   "faktor": 1.0
+  },
+  {
+   "foto": 1000,
+   "text": 941,
+   "faktor": 0.9989
+  },
+  {
+   "foto": 1000,
+   "text": 1880,
+   "faktor": 0.5
+  },
+  {
+   "foto": 720,
+   "text": 3000,
+   "faktor": 0.2256
+  }
+ ],
+ "fremde_zeichen": [
+  "Привет, как дела?",
+  "Καλημέρα",
+  "STRAẞE",
+  "Schön 😀",
+  "ÄÖÜ äöü ß é € „so“ – …"
+ ]
+}

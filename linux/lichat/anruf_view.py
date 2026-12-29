@@ -306,9 +306,8 @@ class PhoneUI:
         self.screen_locked = locked
         if self.telefon is not None:
             self.telefon.lock(locked)
-        for maker in (self.round_maker, self.photo_maker):
-            if maker is not None:
-                maker.screen(locked)
+        for maker in self.camera_dialogs():
+            maker.screen(locked)
 
     def phone_ready(self):
         if self.telefon is None and not self.phone_ended:
@@ -376,9 +375,8 @@ class PhoneUI:
         """Nothing else speaks or listens during a call."""
         self.pause_voice()
         self.leave_sound()
-        for maker in (self.round_maker, self.photo_maker):
-            if maker is not None:
-                maker.dialog.force_close()
+        for maker in self.camera_dialogs():
+            maker.dialog.force_close()
 
     def phone_lacks(self):
         """Ubuntu does not bring everything for it: said once it is needed, with the command to copy."""

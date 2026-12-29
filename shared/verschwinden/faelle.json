@@ -1,0 +1,756 @@
+{
+ "hinweis": "Verschwindende Nachrichten (f145), ich bin „erika“. worte: Sekunden und wie sie heißen. frist: was in einer Nachricht stehen darf (null: das Feld zählt nicht, die Nachricht kommt an). noch_nicht: Namen, ob ein eigenes Gerät dabei ist, der Satz unter der Einstellung. aelter: Namen und der Satz im Gespräch, unter der Zeile vom Einschalten. faelle: gespraech, wie es im Konto liegt, einmal nachgesehen um „jetzt“: weg_um (alle, die danach eins haben), bleibt, ungelesen, zitate (Text danach). zitat: ein Zitat, das ankommt, und was davon bleibt; da: ob die zitierte Nachricht hier liegt. rest: Frist, was davon übrig ist (null: läuft noch nicht) und was neben der Uhr steht. Aufgerundet; ergibt das eine volle größere Einheit, steht diese da. nachsenden: gilt = die Zeit hier, vorher = der Stand der Gruppe, solange meine Wahl geschuldet ist (verschwinden_schuldig.vorher), null: nichts geschuldet. was: wahl (ich wähle s), abholen (nach dem Abholen), kommt (s von jemand anderem oder einem anderen Gerät von mir), mitgebracht (s mit „bisher“). weg: gut, netz (kein Weg zum Server oder er ist überlastet), nein (jede andere Antwort). darf: ob ich es ändern darf; drin: ob ich noch im Gespräch bin. danach: gilt, vorher, gesendet (die Werte, die hinausgingen), zeilen (neue graue Zeilen im Verlauf). saetze: unter der Einstellung, solange etwas geschuldet ist; und die Zeile, wenn sie nicht übernommen wurde.",
+ "worte": [
+  [
+   0,
+   "Aus"
+  ],
+  [
+   3600,
+   "1 Stunde"
+  ],
+  [
+   86400,
+   "1 Tag"
+  ],
+  [
+   604800,
+   "1 Woche"
+  ],
+  [
+   2419200,
+   "4 Wochen"
+  ],
+  [
+   7200,
+   "2 Stunden"
+  ],
+  [
+   172800,
+   "2 Tage"
+  ],
+  [
+   300,
+   "5 Minuten"
+  ],
+  [
+   60,
+   "1 Minute"
+  ],
+  [
+   90,
+   "2 Minuten"
+  ]
+ ],
+ "frist": [
+  [
+   3600,
+   3600
+  ],
+  [
+   60,
+   60
+  ],
+  [
+   59,
+   null
+  ],
+  [
+   0,
+   null
+  ],
+  [
+   -3600,
+   null
+  ],
+  [
+   31622400,
+   31622400
+  ],
+  [
+   31622401,
+   null
+  ],
+  [
+   "3600",
+   null
+  ],
+  [
+   3600.5,
+   null
+  ],
+  [
+   true,
+   null
+  ],
+  [
+   null,
+   null
+  ]
+ ],
+ "aelter": [
+  [["Lena"], "Lena hat vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."],
+  [["Lena", "Max", "Bernd"], "3 Personen haben vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."]
+ ],
+ "noch_nicht": [
+  [
+   [],
+   false,
+   ""
+  ],
+  [
+   [
+    "Lena"
+   ],
+   false,
+   "Bei Lena verschwinden sie noch nicht, dafür braucht Lena ein neueres LiChat."
+  ],
+  [
+   [
+    "Lena",
+    "Max",
+    "Bernd"
+   ],
+   false,
+   "Bei 3 Personen verschwinden sie noch nicht."
+  ],
+  [
+   [],
+   true,
+   "Auf deinem anderen Gerät verschwinden sie noch nicht, dafür braucht es ein neueres LiChat."
+  ],
+  [
+   [
+    "Lena"
+   ],
+   true,
+   "Bei Lena verschwinden sie noch nicht, dafür braucht Lena ein neueres LiChat. Auf deinem anderen Gerät verschwinden sie noch nicht, dafür braucht es ein neueres LiChat."
+  ]
+ ],
+ "zitat": [
+  {
+   "antwort": {
+    "mid": "aaaaaaaaaaaaaaaa",
+    "from": "max",
+    "text": "Hallo",
+    "verschwindet": true
+   },
+   "da": true,
+   "bleibt": "Hallo"
+  },
+  {
+   "antwort": {
+    "mid": "aaaaaaaaaaaaaaaa",
+    "from": "max",
+    "text": "Hallo",
+    "verschwindet": true
+   },
+   "da": false,
+   "bleibt": ""
+  },
+  {
+   "antwort": {
+    "mid": "aaaaaaaaaaaaaaaa",
+    "from": "max",
+    "text": "Hallo"
+   },
+   "da": false,
+   "bleibt": "Hallo"
+  }
+ ],
+ "faelle": [
+  {
+   "name": "Gesendetes läuft ab dem Senden, Empfangenes ab dem Lesen",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "erika",
+      "text": "a",
+      "at": 1000,
+      "frist": 3600,
+      "status": "gesendet",
+      "gesendet": 1010
+     },
+     {
+      "mid": "bbbbbbbbbbbbbbbb",
+      "from": "max",
+      "text": "b",
+      "at": 1000,
+      "frist": 3600
+     },
+     {
+      "mid": "cccccccccccccccc",
+      "from": "max",
+      "text": "c",
+      "at": 1100,
+      "frist": 3600
+     }
+    ],
+    "gelesen_mid": "bbbbbbbbbbbbbbbb"
+   },
+   "jetzt": 2000,
+   "weg_um": {
+    "aaaaaaaaaaaaaaaa": 4610,
+    "bbbbbbbbbbbbbbbb": 5600
+   },
+   "bleibt": [
+    "aaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbb",
+    "cccccccccccccccc"
+   ],
+   "ungelesen": 1
+  },
+  {
+   "name": "Was nicht hinausging, wartet",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "erika",
+      "text": "a",
+      "at": 1000,
+      "frist": 60,
+      "status": "fehler"
+     },
+     {
+      "mid": "bbbbbbbbbbbbbbbb",
+      "from": "erika",
+      "text": "b",
+      "at": 1000,
+      "frist": 60,
+      "status": "geplant"
+     },
+     {
+      "mid": "cccccccccccccccc",
+      "from": "erika",
+      "text": "c",
+      "at": 1000,
+      "frist": 60,
+      "status": "wartet"
+     }
+    ]
+   },
+   "jetzt": 999999,
+   "weg_um": {},
+   "bleibt": [
+    "aaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbb",
+    "cccccccccccccccc"
+   ],
+   "ungelesen": 0
+  },
+  {
+   "name": "Vorbei: weg samt Zitat, der Rest bleibt",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "max",
+      "text": "a",
+      "at": 1000,
+      "frist": 60,
+      "weg_um": 1500
+     },
+     {
+      "mid": "bbbbbbbbbbbbbbbb",
+      "from": "erika",
+      "text": "b",
+      "at": 1100,
+      "antwort": {
+       "mid": "aaaaaaaaaaaaaaaa",
+       "from": "max",
+       "text": "a"
+      }
+     },
+     {
+      "mid": "cccccccccccccccc",
+      "from": "max",
+      "text": "c",
+      "at": 1200
+     }
+    ],
+    "gelesen_mid": "cccccccccccccccc"
+   },
+   "jetzt": 1500,
+   "weg_um": {},
+   "bleibt": [
+    "bbbbbbbbbbbbbbbb",
+    "cccccccccccccccc"
+   ],
+   "ungelesen": 0,
+   "zitate": {
+    "bbbbbbbbbbbbbbbb": ""
+   }
+  },
+  {
+   "name": "Die Lesemarke verschwindet mit, Neues bleibt ungelesen",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "max",
+      "text": "a",
+      "at": 900
+     },
+     {
+      "mid": "bbbbbbbbbbbbbbbb",
+      "from": "max",
+      "text": "b",
+      "at": 1000,
+      "frist": 60,
+      "weg_um": 1500
+     },
+     {
+      "mid": "cccccccccccccccc",
+      "from": "max",
+      "text": "c",
+      "at": 1400
+     }
+    ],
+    "gelesen_mid": "bbbbbbbbbbbbbbbb"
+   },
+   "jetzt": 1500,
+   "weg_um": {},
+   "bleibt": [
+    "aaaaaaaaaaaaaaaa",
+    "cccccccccccccccc"
+   ],
+   "ungelesen": 1
+  },
+  {
+   "name": "Die Lesemarke war die einzige, Neues bleibt ungelesen",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "bbbbbbbbbbbbbbbb",
+      "from": "max",
+      "text": "b",
+      "at": 1000,
+      "frist": 60,
+      "weg_um": 1500
+     },
+     {
+      "mid": "cccccccccccccccc",
+      "from": "max",
+      "text": "c",
+      "at": 1400
+     }
+    ],
+    "gelesen_mid": "bbbbbbbbbbbbbbbb"
+   },
+   "jetzt": 1500,
+   "weg_um": {},
+   "bleibt": [
+    "cccccccccccccccc"
+   ],
+   "ungelesen": 1
+  },
+  {
+   "name": "Ungelesen gelöscht läuft auch",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "max",
+      "text": "a",
+      "at": 1000,
+      "frist": 60,
+      "geloescht": 1200
+     }
+    ]
+   },
+   "jetzt": 1300,
+   "weg_um": {
+    "aaaaaaaaaaaaaaaa": 1360
+   },
+   "bleibt": [
+    "aaaaaaaaaaaaaaaa"
+   ],
+   "ungelesen": 0
+  },
+  {
+   "name": "Angeheftet und als Antwort begonnen",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "max",
+      "text": "a",
+      "at": 1000,
+      "frist": 60,
+      "weg_um": 1500
+     }
+    ],
+    "gelesen_mid": "aaaaaaaaaaaaaaaa",
+    "nachricht_angeheftet": "aaaaaaaaaaaaaaaa",
+    "entwurf_antwort": "aaaaaaaaaaaaaaaa"
+   },
+   "jetzt": 1600,
+   "weg_um": {},
+   "bleibt": [],
+   "ungelesen": 0,
+   "angeheftet": null
+  },
+  {
+   "name": "Ohne Frist bleibt alles, auch wenn es eingeschaltet ist",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "max",
+      "text": "a",
+      "at": 1000
+     }
+    ],
+    "gelesen_mid": "aaaaaaaaaaaaaaaa",
+    "verschwinden": 3600
+   },
+   "jetzt": 9999999,
+   "weg_um": {},
+   "bleibt": [
+    "aaaaaaaaaaaaaaaa"
+   ],
+   "ungelesen": 0
+  }
+ ],
+ "rest": [
+  [
+   3600,
+   null,
+   "1 Stunde"
+  ],
+  [
+   3600,
+   3600,
+   "noch 1 Stunde"
+  ],
+  [
+   3600,
+   3541,
+   "noch 1 Stunde"
+  ],
+  [
+   3600,
+   3540,
+   "noch 59 Minuten"
+  ],
+  [
+   86400,
+   86399,
+   "noch 1 Tag"
+  ],
+  [
+   86400,
+   82801,
+   "noch 1 Tag"
+  ],
+  [
+   86400,
+   82800,
+   "noch 23 Stunden"
+  ],
+  [
+   604800,
+   90000,
+   "noch 2 Tage"
+  ],
+  [
+   604800,
+   518401,
+   "noch 1 Woche"
+  ],
+  [
+   604800,
+   518400,
+   "noch 6 Tage"
+  ],
+  [
+   3600,
+   61,
+   "noch 2 Minuten"
+  ],
+  [
+   3600,
+   20,
+   "noch 1 Minute"
+  ],
+  [
+   3600,
+   -5,
+   "noch 1 Minute"
+  ],
+  [
+   2419200,
+   2419200,
+   "noch 4 Wochen"
+  ],
+  [
+   2419200,
+   604801,
+   "noch 2 Wochen"
+  ]
+ ],
+ "nachsenden": [
+  {
+   "name": "gewählt, mit Netz",
+   "gilt": 0,
+   "vorher": null,
+   "was": "wahl",
+   "s": 3600,
+   "weg": "gut",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 3600,
+    "vorher": null,
+    "gesendet": [
+     3600
+    ],
+    "zeilen": 1
+   }
+  },
+  {
+   "name": "dasselbe noch einmal gewählt: nichts",
+   "gilt": 3600,
+   "vorher": null,
+   "was": "wahl",
+   "s": 3600,
+   "weg": "gut",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 3600,
+    "vorher": null,
+    "gesendet": [],
+    "zeilen": 0
+   }
+  },
+  {
+   "name": "gewählt ohne Netz: gilt hier, geschuldet",
+   "gilt": 0,
+   "vorher": null,
+   "was": "wahl",
+   "s": 3600,
+   "weg": "netz",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 3600,
+    "vorher": 0,
+    "gesendet": [],
+    "zeilen": 1
+   }
+  },
+  {
+   "name": "noch einmal anders gewählt ohne Netz: vorher bleibt der Stand der Gruppe",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "wahl",
+   "s": 86400,
+   "weg": "netz",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 86400,
+    "vorher": 0,
+    "gesendet": [],
+    "zeilen": 1
+   }
+  },
+  {
+   "name": "ohne Netz zurück auf den Stand der Gruppe: bleibt geschuldet, vielleicht kam das erste doch an",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "wahl",
+   "s": 0,
+   "weg": "netz",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 0,
+    "vorher": 0,
+    "gesendet": [],
+    "zeilen": 1
+   }
+  },
+  {
+   "name": "geschuldet, dasselbe gewählt, wieder Netz: geht hinaus, keine zweite Zeile",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "wahl",
+   "s": 3600,
+   "weg": "gut",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 3600,
+    "vorher": null,
+    "gesendet": [
+     3600
+    ],
+    "zeilen": 0
+   }
+  },
+  {
+   "name": "gewählt, der Server lehnt ab: zurückgenommen, keine Zeile",
+   "gilt": 0,
+   "vorher": null,
+   "was": "wahl",
+   "s": 3600,
+   "weg": "nein",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 0,
+    "vorher": null,
+    "gesendet": [],
+    "zeilen": 0
+   }
+  },
+  {
+   "name": "beim nächsten Abholen: geht hinaus, keine zweite Zeile",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "abholen",
+   "weg": "gut",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 3600,
+    "vorher": null,
+    "gesendet": [
+     3600
+    ],
+    "zeilen": 0
+   }
+  },
+  {
+   "name": "beim Abholen wieder kein Netz: bleibt geschuldet",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "abholen",
+   "weg": "netz",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 3600,
+    "vorher": 0,
+    "gesendet": [],
+    "zeilen": 0
+   }
+  },
+  {
+   "name": "beim Abholen lehnt der Server ab: wie vorher, mit Zeile",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "abholen",
+   "weg": "nein",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 0,
+    "vorher": null,
+    "gesendet": [],
+    "zeilen": 1
+   }
+  },
+  {
+   "name": "inzwischen darf ich es nicht mehr: wie vorher, mit Zeile, nichts gesendet",
+   "gilt": 3600,
+   "vorher": 86400,
+   "was": "abholen",
+   "weg": "gut",
+   "darf": false,
+   "drin": true,
+   "danach": {
+    "gilt": 86400,
+    "vorher": null,
+    "gesendet": [],
+    "zeilen": 1
+   }
+  },
+  {
+   "name": "inzwischen aus dem Gespräch: nur die Schuld geht",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "abholen",
+   "weg": "gut",
+   "darf": true,
+   "drin": false,
+   "danach": {
+    "gilt": 3600,
+    "vorher": null,
+    "gesendet": [],
+    "zeilen": 0
+   }
+  },
+  {
+   "name": "jemand anders entscheidet: das gilt, nichts mehr geschuldet",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "kommt",
+   "s": 86400,
+   "weg": "gut",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 86400,
+    "vorher": null,
+    "gesendet": [],
+    "zeilen": 1
+   }
+  },
+  {
+   "name": "jemand anders entscheidet dasselbe: nichts mehr geschuldet, keine Zeile",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "kommt",
+   "s": 3600,
+   "weg": "gut",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 3600,
+    "vorher": null,
+    "gesendet": [],
+    "zeilen": 0
+   }
+  },
+  {
+   "name": "mitgebracht zählt nicht als Entscheidung",
+   "gilt": 3600,
+   "vorher": 0,
+   "was": "mitgebracht",
+   "s": 86400,
+   "weg": "gut",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 3600,
+    "vorher": 0,
+    "gesendet": [],
+    "zeilen": 0
+   }
+  },
+  {
+   "name": "nichts geschuldet: beim Abholen geht nichts hinaus",
+   "gilt": 3600,
+   "vorher": null,
+   "was": "abholen",
+   "weg": "gut",
+   "darf": true,
+   "drin": true,
+   "danach": {
+    "gilt": 3600,
+    "vorher": null,
+    "gesendet": [],
+    "zeilen": 0
+   }
+  }
+ ],
+ "saetze": {
+  "spaeter": "Die anderen erfahren davon, sobald du wieder verbunden bist.",
+  "nicht_uebernommen": "Deine Änderung an den verschwindenden Nachrichten wurde nicht übernommen."
+ }
+}

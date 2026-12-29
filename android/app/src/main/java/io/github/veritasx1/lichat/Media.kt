@@ -217,8 +217,7 @@ class Media(private val context: Context) {
     }
 
     /** Where an opened file goes – only LiChat's cache. */
-    fun fileFor(info: JSONObject): File = File(File(context.cacheDir, "geoeffnet").apply { mkdirs() },
-        info.optString("name", "anhang").replace('/', '_').ifBlank { "anhang" })
+    fun fileFor(info: JSONObject): File = Klartext.file(context, info)
 
     /** A video or a file opened in the app that can show it; the plain copy only in LiChat's cache. Null, or a problem. */
     fun view(bytes: ByteArray, info: JSONObject): String? {

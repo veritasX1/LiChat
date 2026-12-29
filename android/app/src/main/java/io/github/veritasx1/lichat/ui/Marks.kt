@@ -33,7 +33,7 @@ sealed class Mark {
     data class Stroke(val points: List<Offset>, val color: Int, val width: Float, val marker: Boolean, val pencil: Boolean = false, override val angle: Float = 0f) : Mark()
     /** [angle]: never for an arrow or a line, their two ends say it. */
     data class Shape(val kind: Tool, val a: Offset, val b: Offset, val color: Int, val width: Float, override val angle: Float = 0f) : Mark()
-    data class Label(val text: String, val at: Offset, val color: Int, val size: Float, override val angle: Float = 0f, val font: Font = Font.Plain) : Mark()
+    data class Label(val text: String, val at: Offset, val color: Int, val size: Float, override val angle: Float = 0f, val font: Font = Font.Classic, val ground: Ground = Ground.None) : Mark()
     data class Sticker(val emoji: String, val at: Offset, val size: Float, override val angle: Float = 0f) : Mark()
     /** Written in a field of its own; the points around 0, one high. [size]: its height. */
     data class Signature(val strokes: List<List<Offset>>, val wide: Float, val at: Offset, val color: Int, val size: Float, override val angle: Float = 0f) : Mark()
@@ -41,8 +41,24 @@ sealed class Mark {
     data class Lens(val at: Offset, val size: Float, override val angle: Float = 0f) : Mark()
 }
 
-enum class Font(val title: String, val face: Typeface) {
-    Plain("Schlicht", Typeface.DEFAULT_BOLD), Book("Buch", Typeface.create(Typeface.SERIF, Typeface.BOLD)), Typewriter("Schreibmaschine", Typeface.create(Typeface.MONOSPACE, Typeface.BOLD))
+/** For words on a photo or video (4785b820), the same as on Ubuntu; they come with LiChat (shared/schriften). A letter one of them lacks is
+ *  drawn with the system's font. */
+enum class Font(val title: String, val file: String) {
+    Classic("Klassisch", "klassisch.otf"), Handwriting("Handschrift", "handschrift.ttf"), Flowing("Schwungvoll", "schwungvoll.ttf"), Book("Buch", "buch.ttf"),
+    Poster("Plakat", "plakat.ttf"), Typewriter("Schreibmaschine", "schreibmaschine.ttf");
+
+    val face: Typeface by lazy { runCatching { Typeface.createFromAsset(files, file) }.getOrNull() ?: Typeface.DEFAULT_BOLD }
+
+    companion object { var files: android.content.res.AssetManager? = null }
+}
+
+/** The area behind words, in their colour; the letters are black or white then. */
+enum class Ground(val title: String, val alpha: Int) { None("Ohne Fläche", 0), Full("Fläche", 255), Half("Durchsichtige Fläche", 128) }
+
+/** White or black on this colour: white as long as it can be read well there (contrast 3 : 1, as for all large letters). */
+fun writtenOn(color: Int): Int {
+    fun light(shift: Int): Double { val v = (color shr shift and 255) / 255.0; return if (v <= 0.04045) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4) }
+    return if (1.05 / (0.2126 * light(16) + 0.7152 * light(8) + 0.0722 * light(0) + 0.05) >= 3) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
 }
 
 enum class Tool(val title: String, val spoken: String = title) {
@@ -78,7 +94,7 @@ fun Mark.half(): Size {
     return when (this) {
         is Mark.Stroke -> box().let { Size((it.width() + width) / 2, (it.height() + width) / 2) }
         is Mark.Shape -> box().let { Size((it.width() + width) / 2, (it.height() + width) / 2) }
-        is Mark.Label -> words(text, lettering(size, font))
+        is Mark.Label -> words(text, lettering(size, font)).let { if (ground == Ground.None) it else Size(it.width + size * 0.35f, it.height + size * 0.1f) }
         is Mark.Sticker -> words(emoji, lettering(size))
         is Mark.Signature -> Size(size * wide / 2, size / 2)
         is Mark.Lens -> Size(size / 2, size / 2)
@@ -226,6 +242,9 @@ private fun bubble(box: RectF) = Path().apply {
     close()
 }
 
+/** How much smaller a new text gets that is [text] wide with its area, on a photo [photo] wide (shared/texte/faelle.json: neuer_text). */
+internal fun fitting(photo: Float, text: Float) = min(1f, photo * 0.94f / text)
+
 /** Draws the marks onto a canvas: picture pixels × [scale], moved by ([dx], [dy]) – for the screen and the file. [picture]: what a lens enlarges. */
 fun paintMarks(canvas: Canvas, marks: List<Mark>, scale: Float = 1f, dx: Float = 0f, dy: Float = 0f, picture: Bitmap? = null) {
     canvas.save()
@@ -260,11 +279,15 @@ fun paintMarks(canvas: Canvas, marks: List<Mark>, scale: Float = 1f, dx: Float =
             }
             is Mark.Label -> {
                 val paint = lettering(mark.size, mark.font); val y = -(paint.ascent() + paint.descent()) / 2
-                // a thin edge, so it reads on any picture
-                paint.style = Paint.Style.STROKE; paint.strokeJoin = Paint.Join.ROUND; paint.strokeWidth = mark.size / 14
-                paint.color = if (mark.color == MARKUP_COLORS[1]) 0x8C000000.toInt() else 0x73FFFFFF
-                canvas.drawText(mark.text, 0f, y, paint)
-                paint.style = Paint.Style.FILL; paint.color = mark.color
+                if (mark.ground == Ground.None) {          // a thin edge, so it reads on any picture
+                    paint.style = Paint.Style.STROKE; paint.strokeJoin = Paint.Join.ROUND; paint.strokeWidth = mark.size / 14
+                    paint.color = if (mark.color == MARKUP_COLORS[1]) 0x8C000000.toInt() else 0x73FFFFFF
+                    canvas.drawText(mark.text, 0f, y, paint)
+                } else {
+                    val h = mark.half(); val r = min(mark.size * 0.25f, h.height)
+                    canvas.drawRoundRect(RectF(-h.width, -h.height, h.width, h.height), r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = mark.color; alpha = mark.ground.alpha })
+                }
+                paint.style = Paint.Style.FILL; paint.color = if (mark.ground == Ground.None) mark.color else writtenOn(mark.color)
                 canvas.drawText(mark.text, 0f, y, paint)
             }
             is Mark.Sticker -> lettering(mark.size).let { canvas.drawText(mark.emoji, 0f, -(it.ascent() + it.descent()) / 2, it) }
@@ -298,8 +321,9 @@ data class Frame(val scale: Float, val dx: Float, val dy: Float) {
 /** What is asked for on a layer of its own. [mark]: the one whose words are changed. */
 data class Asking(val tool: Tool, val at: Offset, val mark: Int? = null)
 
-/** The picture being marked up, with a way back for every step, and what the fingers do to it. */
-class Drawing(first: Bitmap) {
+/** The picture being marked up, with a way back for every step, and what the fingers do to it. [film]: the picture is the first one of a video, the
+ *  marks lie over all of it; what changes the photo itself is left out. [words]: how large a new text is, in [unit]s. */
+class Drawing(first: Bitmap, val film: Boolean = false, private val words: Float = 9f) {
     private data class Step(val picture: Bitmap, val marks: List<Mark>)
 
     var picture by mutableStateOf(first); private set
@@ -313,7 +337,8 @@ class Drawing(first: Bitmap) {
     var asking by mutableStateOf<Asking?>(null)
     private var ownColor by mutableIntStateOf(MARKUP_COLORS[2])
     private var ownThick by mutableFloatStateOf(1f)
-    private var ownFont by mutableStateOf(Font.Plain)
+    private var ownFont by mutableStateOf(Font.Classic)
+    private var ownGround by mutableStateOf(Ground.None)
     private var zoom by mutableFloatStateOf(1f)
     private var pan by mutableStateOf(Offset.Zero)
     private val before = mutableStateListOf<Step>()
@@ -331,6 +356,7 @@ class Drawing(first: Bitmap) {
 
     val color get() = mark?.colour ?: ownColor
     val font get() = (mark as? Mark.Label)?.font ?: ownFont
+    val ground get() = (mark as? Mark.Label)?.ground ?: ownGround
     val thick get() = when (val m = mark) { is Mark.Stroke -> m.width / unit / penOf(m); is Mark.Shape -> m.width / unit; else -> ownThick }
     val hasColor get() = mark?.let { it.colour != null } ?: (tool.pen || tool.shape || tool == Tool.Text || tool == Tool.Signature)
     val hasLine get() = mark?.let { !it.placed } ?: (tool.pen || tool.shape)
@@ -345,6 +371,8 @@ class Drawing(first: Bitmap) {
     }
 
     fun take(font: Font) { ownFont = font; alter { if (it is Mark.Label) it.copy(font = font) else it } }
+
+    fun take(ground: Ground) { ownGround = ground; alter { if (it is Mark.Label) it.copy(ground = ground) else it } }
 
     fun thicker(thick: Float) {
         ownThick = thick
@@ -400,7 +428,10 @@ class Drawing(first: Bitmap) {
     /** The answer to [asking] for words: new ones, or others for the mark. Without any it goes. */
     fun words(text: String) {
         val ask = asking ?: return; asking = null
-        if (ask.mark == null) { if (text.isNotBlank()) add(Mark.Label(text.trim(), ask.at, ownColor, unit * 9 * max(1f, ownThick), font = ownFont)); return }
+        if (ask.mark == null) { if (text.isNotBlank()) {
+            val new = Mark.Label(text.trim(), ask.at, ownColor, unit * words * max(1f, ownThick), font = ownFont, ground = ownGround)
+            add(new.copy(size = new.size * fitting(picture.width.toFloat(), 2 * new.half().width)))          // a long one is smaller, so that all of it can be read
+        }; return }
         chosen = ask.mark
         if (text.isBlank()) remove() else alter { if (it is Mark.Label) it.copy(text = text.trim()) else it }
     }
@@ -433,6 +464,16 @@ class Drawing(first: Bitmap) {
             else -> {}
         }
     }
+
+    /** Straight to writing, into the middle. */
+    fun write() { choose(Tool.Text); asking = Asking(Tool.Text, Offset(picture.width / 2f, picture.height / 2f)) }
+
+    /** To go on with it and still be able to give it up. */
+    fun copy() = Drawing(picture, film, words).also { it.marks = marks; it.before.addAll(before); it.after.addAll(after); it.tool = if (tool == Tool.Crop) Tool.Pen else tool
+        it.ownColor = ownColor; it.ownThick = ownThick; it.ownFont = ownFont; it.ownGround = ownGround }
+
+    /** Only the marks, on nothing, as large as the picture: to be laid over a film. */
+    fun overlay(): Bitmap = Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888).also { paintMarks(Canvas(it), marks) }
 
     fun finished(): Bitmap { applyCrop(); return flatten(picture, marks) }
 

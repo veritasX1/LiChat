@@ -129,7 +129,7 @@ fun RoundBubble(info: JSONObject, playing: Boolean, paused: Boolean, progress: (
 }
 
 @Composable
-private fun Ring(share: Float, color: Color, modifier: Modifier) = Canvas(modifier) {
+internal fun Ring(share: Float, color: Color, modifier: Modifier) = Canvas(modifier) {
     val w = 3.dp.toPx()
     drawArc(color, -90f, 360f * share.coerceIn(0f, 1f), false, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
 }

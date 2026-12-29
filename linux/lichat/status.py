@@ -96,8 +96,9 @@ def announced(data, received):
 ONLY_THIS_FILE = ("-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi,mpegts,mpeg,ogg,flv,asf,gif")
 
 
-def prepare_clip(path):
-    """A video made ready: at most 30 seconds, 720 lines (1280 the long way), nothing about place, device or time → (bytes, seconds, whether it was cut)."""
+def prepare_clip(path, marks=None):
+    """A video made ready: at most 30 seconds, 720 lines (1280 the long way), nothing about place, device or time → (bytes, seconds, whether it was cut).
+    [marks]: a PNG as large as the video, laid over every picture (4785b820)."""
     import subprocess
     from . import klartext
 
@@ -114,10 +115,14 @@ def prepare_clip(path):
     with place as folder:
         target = os.path.join(folder, "clip.mp4")
         try:
-            whole = seconds(path)
+            whole, over = seconds(path), []
+            if marks is not None:
+                with open(os.path.join(folder, "darauf.png"), "wb") as f:
+                    f.write(marks)
+                over = ["-protocol_whitelist", "file", "-format_whitelist", "png_pipe", "-i", os.path.join(folder, "darauf.png")]
             for quality in ("24", "30"):
-                made = subprocess.run(["ffmpeg", "-v", "error", "-y", *ONLY_THIS_FILE, "-i", str(path), "-t", str(CLIP_S), "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
-                                       "-vf", "scale='if(gte(iw,ih),min(1280,iw),min(720,iw))':'if(gte(iw,ih),min(720,ih),min(1280,ih))':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=fps=30,format=yuv420p",
+                made = subprocess.run(["ffmpeg", "-v", "error", "-y", *ONLY_THIS_FILE, "-i", str(path), *over, "-t", str(CLIP_S), "-map", "[bild]", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+                                       "-filter_complex", ("[0:v:0][1:v:0]overlay=0:0:format=auto," if over else "[0:v:0]") + "scale='if(gte(iw,ih),min(1280,iw),min(720,iw))':'if(gte(iw,ih),min(720,ih),min(1280,ih))':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=fps=30,format=yuv420p[bild]",
                                        "-c:v", "libx264", "-preset", "veryfast", "-crf", quality, "-maxrate", "5M", "-bufsize", "8M", "-c:a", "aac", "-b:a", "128k", "-ac", "2",
                                        "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart", target], capture_output=True, timeout=600)
                 if made.returncode:
@@ -128,6 +133,18 @@ def prepare_clip(path):
                 return f.read(), min(seconds(target), CLIP_S), whole > CLIP_S + 0.5
         except (OSError, subprocess.TimeoutExpired):
             raise LiChatError("Zum Umrechnen von Videos fehlt ffmpeg") from None
+
+
+def first_picture(path):
+    """Of a clip that was made ready, as PNG."""
+    import subprocess
+    try:
+        made = subprocess.run(["ffmpeg", "-v", "error", *ONLY_THIS_FILE, "-i", str(path), "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        made = None
+    if made is None or made.returncode or not made.stdout:
+        raise LiChatError("Dieses Video lässt sich nicht lesen")
+    return made.stdout
 
 
 class Status:

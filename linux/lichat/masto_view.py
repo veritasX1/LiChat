@@ -19,7 +19,7 @@ from .photo_view import in_size, is_photo, texture_of  # noqa: E402
 BLOCKING = "Das gilt in deinem ganzen Mastodon-Konto, nicht nur in LiChat."
 ONLY_SENT = "Mastodon meldet nicht, ob eine Nachricht angekommen ist oder gelesen wurde. Deshalb steht hier nur „Gesendet“."
 KEPT_BACK = "Dein Server hat eine Nachricht nicht als private angenommen. LiChat sendet deshalb nichts mehr über ihn. Unter „Mastodon-Konto …“ kannst du das ändern."
-NOT_ALONE = ("win.koppler", "win.rundruf", "win.funkgeraet", "win.name", "win.geraete", "win.sicherung", "win.bild", "win.lesebestaetigungen", "win.tippanzeige", "win.fotos_hoch", "win.linkvorschau")
+NOT_ALONE = ("win.koppler", "win.rundruf", "win.funkgeraet", "win.name", "win.geraete", "win.sicherung", "win.speicher", "win.bild", "win.lesebestaetigungen", "win.tippanzeige", "win.fotos_hoch", "win.linkvorschau")
 
 
 class MastoListener:

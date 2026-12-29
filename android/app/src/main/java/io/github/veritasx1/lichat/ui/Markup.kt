@@ -96,11 +96,11 @@ fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, onDone: () -> Unit) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { TextButton("Fertig", colors.accentOnBlack, 600, onClick = onDone) }
         }
         MarkupCanvas(drawing, Modifier.weight(1f).fillMaxWidth().clipToBounds())
-        // Three rows that stay as high as they are, so the photo does not jump when something is chosen
+        // Rows that stay as high as they are, so the photo does not jump when something is chosen
         Row(Modifier.fillMaxWidth().height(44.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val mark = drawing.mark
             if (mark == null) BasicText(if (drawing.marks.isEmpty() || drawing.tool == Tool.Crop) "" else if (drawing.tool == Tool.Rubber) "Fahr über ein Element, um es wegzunehmen"
-                else if (drawing.tool == Tool.Select) "Tipp auf ein Element, um es zu ändern" else "Mit „Auswählen“ änderst du, was schon auf dem Foto ist",
+                else if (drawing.tool == Tool.Select) "Tipp auf ein Element, um es zu ändern" else "Mit „Auswählen“ änderst du, was schon auf dem ${if (drawing.film) "Clip" else "Foto"} ist",
                 style = style(13f, 400, Color(0xB3FFFFFF)), modifier = Modifier.padding(horizontal = 12.dp))
             else {
                 if (mark is Mark.Label) TextButton("Ändern", Color.White) { drawing.asking = Asking(Tool.Text, mark.at, drawing.chosen) }
@@ -128,9 +128,24 @@ fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, onDone: () -> Unit) {
                 val on = kotlin.math.abs(thick / drawing.thick - 1) < 0.05f
                 Choice(name, on, { drawing.thicker(thick) }) { Box(Modifier.size((6 + 6 * i).dp).clip(CircleShape).background(if (on) colors.accentOnBlack else Color.White)) }
             }
-            if (drawing.hasFont) Font.entries.forEach { f ->
-                Choice(f.title, f == drawing.font, { drawing.take(f) }) {
-                    BasicText("Aa", style = style(18f, 700, if (f == drawing.font) colors.accentOnBlack else Color.White).copy(fontFamily = androidx.compose.ui.text.font.FontFamily(f.face)))
+        }
+        Row(Modifier.fillMaxWidth().height(44.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun Look(name: String, on: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) =
+                Box(Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).selectable(on, role = Role.RadioButton, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = name }.padding(horizontal = 9.dp),
+                    contentAlignment = Alignment.Center) { content() }
+            if (drawing.hasFont) {
+                Ground.entries.forEach { g ->
+                    val on = g == drawing.ground
+                    Look(g.title, on, { drawing.take(g) }) {
+                        Box(Modifier.size(28.dp).border(if (on) 2.dp else 0.dp, if (on) colors.accentOnBlack else Color.Transparent, RoundedCornerShape(8.dp)).padding(3.dp).clip(RoundedCornerShape(5.dp))
+                            .background(Color.White.copy(alpha = g.alpha / 255f)), contentAlignment = Alignment.Center) { BasicText("A", style = style(15f, 700, if (g == Ground.None) Color.White else Color.Black)) }
+                    }
+                }
+                Font.entries.forEach { f ->          // each in itself
+                    Look(f.title, f == drawing.font, { drawing.take(f) }) {
+                        BasicText(f.title, maxLines = 1, style = style(17f, 400, if (f == drawing.font) colors.accentOnBlack else Color.White).copy(fontFamily = androidx.compose.ui.text.font.FontFamily(f.face)))
+                    }
                 }
             }
         }
@@ -142,8 +157,8 @@ fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, onDone: () -> Unit) {
                 BasicText(title, style = style(15f, 600, if (on) Color.Black else Color.White), modifier = Modifier.clip(RoundedCornerShape(18.dp))
                     .background(if (on) Color.White else Color(0x33FFFFFF)).clickable(role = Role.Button, onClick = onClick)
                     .semantics { if (spoken != title) contentDescription = spoken; selected = on }.padding(horizontal = 12.dp, vertical = 9.dp))
-            Tool.entries.forEach { t -> Chip(t.title, t.spoken, t == drawing.tool) { drawing.choose(t) } }
-            Chip("Drehen", "Drehen", false) { drawing.turn() }
+            Tool.entries.filter { !drawing.film || it != Tool.Lens && it != Tool.Crop }.forEach { t -> Chip(t.title, t.spoken, t == drawing.tool) { drawing.choose(t) } }
+            if (!drawing.film) Chip("Drehen", "Drehen", false) { drawing.turn() }
         }
     }
     li.material.LiErscheinen(drawing.asking?.takeIf { it.tool == Tool.Text }, li.material.LiAuftrittArt.DIALOG) { ask ->
@@ -153,7 +168,7 @@ fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, onDone: () -> Unit) {
         androidx.compose.runtime.LaunchedEffect(ask) { runCatching { focus.requestFocus() } }
         Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x99000000)).imePadding(), contentAlignment = Alignment.Center) {
             Column(Modifier.liDialogFlaeche().padding(24.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).padding(16.dp)) {
-                BasicTextField(typed, { typed = it }, singleLine = true, textStyle = style(20f, 600, colors.label), cursorBrush = SolidColor(colors.accent),
+                BasicTextField(typed, { typed = it }, singleLine = true, textStyle = style(22f, 400, colors.label).copy(fontFamily = androidx.compose.ui.text.font.FontFamily(drawing.font.face)), cursorBrush = SolidColor(colors.accent),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Text" },
                     decorationBox = { inner -> Box { if (typed.text.isEmpty()) BasicText("Text", style = style(20f, 400, colors.placeholder)); inner() } })
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -198,7 +213,7 @@ fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, onDone: () -> Unit) {
 @Composable
 private fun MarkupCanvas(drawing: Drawing, modifier: Modifier) {
     val accent = Color(0xFF007AFF)
-    Canvas(modifier.semantics { contentDescription = "Foto zum Markieren" }.pointerInput(drawing) {
+    Canvas(modifier.semantics { contentDescription = if (drawing.film) "Clip zum Markieren" else "Foto zum Markieren" }.pointerInput(drawing) {
         var tapped = 0L; var tappedAt = Offset.Zero
         fun frame() = drawing.frame(size.width.toFloat(), size.height.toFloat())
         awaitEachGesture {

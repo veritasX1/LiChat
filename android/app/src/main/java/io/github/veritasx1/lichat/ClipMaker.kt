@@ -76,8 +76,29 @@ object ClipMaker {
         } catch (e: Exception) { target.delete(); throw e }
     }
 
+    /** The first picture of a clip that was made ready, as large as it is. */
+    fun first(clip: Clip): android.graphics.Bitmap = MediaMetadataRetriever().let { r ->
+        try {
+            r.setDataSource(object : android.media.MediaDataSource() {
+                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                    if (position >= clip.data.size) return -1
+                    return minOf(size, clip.data.size - position.toInt()).also { System.arraycopy(clip.data, position.toInt(), buffer, offset, it) }
+                }
+                override fun getSize() = clip.data.size.toLong()
+                override fun close() {}
+            })
+            r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST)
+        } catch (_: Exception) { null } finally { runCatching { r.release() } }
+    } ?: throw LiChatException("Dieses Video lässt sich nicht lesen")
+
+    /** The clip with [marks] on every picture (4785b820). Not on the main thread. */
+    fun written(context: Context, clip: Clip, marks: android.graphics.Bitmap): Clip {
+        val file = fresh(context)
+        return try { file.writeBytes(clip.data); prepare(context, Uri.fromFile(file), marks).let { Clip(it.data, it.seconds, clip.cut) } } finally { file.delete() }
+    }
+
     /** Not on the main thread. */
-    fun prepare(context: Context, uri: Uri): Clip {
+    fun prepare(context: Context, uri: Uri, marks: android.graphics.Bitmap? = null): Clip {
         val broken = "Dieses Video lässt sich nicht lesen"
         val (size, whole) = MediaMetadataRetriever().let { r ->
             try {
@@ -93,7 +114,7 @@ object ClipMaker {
         val target = File(folder(context).apply { mkdirs() }, java.util.UUID.randomUUID().toString() + ".mp4")
         try {
             for (bitrate in intArrayOf(4_000_000, 2_000_000)) {
-                while (true) try { export(context, uri, target, size, bitrate, Way.entries[way[0]]); break } catch (e: ExportException) {
+                while (true) try { export(context, uri, target, size, bitrate, Way.entries[way[0]], marks = marks); break } catch (e: ExportException) {
                     android.util.Log.w("LiChat", "Clip: ${Way.entries[way[0]]} ${e.errorCodeName}")
                     if (e.errorCode !in NOT_FOR_THIS_DECODER || ++way[0] > Way.entries.lastIndex)
                         throw LiChatException(if (demanding(context, uri)) "Dieses Handy kann das Video nicht umrechnen. Nimm eines in Full HD ohne HDR." else "Dieses Video lässt sich nicht umrechnen")
@@ -130,7 +151,15 @@ object ClipMaker {
         } catch (_: Exception) { false } finally { reader.release() }
     }
 
-    private fun export(context: Context, uri: Uri, target: File, size: Pair<Int, Int>, bitrate: Int, way: Way, longest: Number = STATUS_CLIP_S, fit: Int = Presentation.LAYOUT_SCALE_TO_FIT) {
+    /** For media3's shader: it multiplies the colours by their opacity itself, in an Android picture they already are. Drawn twice, everything
+     *  half transparent came out too dark (4785b820). Not for a Canvas. */
+    internal fun straight(marks: android.graphics.Bitmap): android.graphics.Bitmap {
+        val pixels = IntArray(marks.width * marks.height).also { marks.getPixels(it, 0, marks.width, 0, 0, marks.width, marks.height) }
+        return android.graphics.Bitmap.createBitmap(marks.width, marks.height, android.graphics.Bitmap.Config.ARGB_8888).apply { isPremultiplied = false; setPixels(pixels, 0, width, 0, 0, width, height) }
+    }
+
+    private fun export(context: Context, uri: Uri, target: File, size: Pair<Int, Int>, bitrate: Int, way: Way, longest: Number = STATUS_CLIP_S, fit: Int = Presentation.LAYOUT_SCALE_TO_FIT,
+                       marks: android.graphics.Bitmap? = null) {
         val done = CountDownLatch(1)
         var failed: Exception? = null
         var running: Transformer? = null
@@ -139,8 +168,10 @@ object ClipMaker {
             try {
                 val item = MediaItem.Builder().setUri(uri)
                     .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs((longest.toDouble() * 1000).toLong()).build()).build()
-                val effects = listOf<Effect>(FrameDropEffect.createDefaultFrameDropEffect(30f),
-                    Presentation.createForWidthAndHeight(size.first, size.second, fit))
+                val over = marks?.let { if (it.width == size.first && it.height == size.second) it else android.graphics.Bitmap.createScaledBitmap(it, size.first, size.second, true) }
+                val effects = listOfNotNull<Effect>(FrameDropEffect.createDefaultFrameDropEffect(30f),
+                    Presentation.createForWidthAndHeight(size.first, size.second, fit),
+                    over?.let { androidx.media3.effect.OverlayEffect(com.google.common.collect.ImmutableList.of<androidx.media3.effect.TextureOverlay>(androidx.media3.effect.BitmapOverlay.createStaticBitmapOverlay(straight(it)))) })
                 val edited = EditedMediaItem.Builder(item).setEffects(Effects(emptyList(), effects)).build()
                 val whole = Composition.Builder(EditedMediaItemSequence(edited))
                     .setHdrMode(if (way == Way.SOFTWARE_PLAIN) Composition.HDR_MODE_EXPERIMENTAL_FORCE_INTERPRET_HDR_AS_SDR          // a little pale, but there
