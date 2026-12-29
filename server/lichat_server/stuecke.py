@@ -115,7 +115,7 @@ class Pieces:
         for (attachment,) in self.store.db.execute("SELECT id FROM teile WHERE da = size").fetchall():
             try:
                 self._finish(attachment)
-            except KeyError:
+            except (KeyError, Elsewhere):
                 pass
 
     def _row(self, device, attachment):
@@ -123,7 +123,7 @@ class Pieces:
         if self.store.db.execute("SELECT 1 FROM teile WHERE id = ? AND device = ? AND da = size", (attachment, device)).fetchone():
             try:
                 self._finish(attachment)          # cut off right before: nobody may hear „all there“ of what is not an attachment yet
-            except KeyError:
+            except (KeyError, Elsewhere):
                 pass
         return self.store.db.execute("SELECT size, da FROM teile WHERE id = ?1 AND device = ?2 UNION ALL SELECT size, size FROM attachments WHERE id = ?1 AND device = ?2",
                                      (attachment, device)).fetchone()
@@ -162,8 +162,16 @@ class Pieces:
                 return size
             raise KeyError(attachment)
         with out:
-            out.truncate(start)
-            out.seek(start)
+            with state.lock:
+                if state.turn != turn:             # before this one got to the file: what is there now is the newer one's (323e61fa)
+                    raise Elsewhere(state.there)
+                real = os.fstat(out.fileno()).st_size
+                if real < start:                   # something cut it off: no gap of zeros, it goes on where the file ends
+                    state.there = real
+                    self.store.db.execute("UPDATE teile SET da = ? WHERE id = ?", (real, attachment))
+                    raise Elsewhere(real)
+                out.truncate(start)
+                out.seek(start)
             try:
                 while left:
                     try:
@@ -200,6 +208,14 @@ class Pieces:
                 if self.store.db.execute("SELECT 1 FROM attachments WHERE id = ?", (attachment,)).fetchone():
                     return               # somebody else was quicker
                 raise KeyError(attachment)               # given up meanwhile
+            try:
+                real = self.path(attachment).stat().st_size
+            except FileNotFoundError:
+                real = row[1]
+            if real != row[1]:           # whatever cut it off: it goes on where the file ends
+                self.store.db.execute("UPDATE teile SET da = ? WHERE id = ?", (min(real, row[1] - 1), attachment))
+                self._closed(attachment)
+                raise Elsewhere(min(real, row[1] - 1))
             try:
                 self.path(attachment).rename(self.store.attachment_path(attachment))
             except FileNotFoundError:

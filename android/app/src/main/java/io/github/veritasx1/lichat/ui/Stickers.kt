@@ -383,7 +383,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
         contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.liBlattFlaeche().fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).background(colors.grouped)
             .clickable(enabled = false) {}.windowInsetsPadding(WindowInsets.navigationBars)) {
-            Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+            BarBox {
                 BasicText("Sticker", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
                 Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
             }
@@ -501,7 +501,7 @@ fun StickerPackPreview(pack: StickerPack, onAdd: () -> Unit, onCancel: () -> Uni
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
     Column(Modifier.liBlattFlaeche().fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
             BasicText("Sticker-Paket", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Hinzufügen", colors.accent, 600, onClick = onAdd) }
@@ -539,7 +539,7 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
         }
     }
     Column(Modifier.liBlattFlaeche().fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
             BasicText("Eigener Sticker", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) {

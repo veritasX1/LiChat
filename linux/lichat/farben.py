@@ -134,8 +134,31 @@ def is_dark(key, dark):
     return version(find(key), dark)[1]
 
 
-def named(key, dark):
+def stronger(colors):
+    """High contrast, switched on for the whole computer (cc5b47c2): the same colours, each only as much darker or lighter as 4.5 : 1 takes."""
+    ground = rgb(colors["lc_ground"])
+
+    def solid(text):
+        if text.startswith("#"):
+            return rgb(text)
+        *color, alpha = (float(v) for v in text[5:-1].split(","))
+        return mixed(ground, color, alpha)
+    colors = {**colors, "lc_suggestion": colors["lc_theirs"], "lc_on_mine_quiet": colors["lc_on_mine"]}
+    plain = [solid(colors[n]) for n in ("lc_ground", "lc_side", "lc_raised", "lc_field", "lc_theirs")]
+    grounds = plain + [mixed(g, (120, 120, 128), 0.14) for g in plain[:3]]          # search field, hovered rows
+    for name in ("text", "quiet", "quiet_always", "grey", "tool", "pin_name", "empty", "placeholder", "accent", "action", "read", "pinned", "unread", "red", "fedi_text"):
+        colors[f"lc_{name}"] = hexa(readable(solid(colors[f"lc_{name}"]), grounds))
+    for name in ("mine", "pill"):
+        colors[f"lc_{name}"] = hexa(readable(solid(colors[f"lc_{name}"]), [rgb(colors["lc_on_mine"])]))
+    return colors
+
+
+def named(key, dark, strong=False):
     """What style.css calls @lc_…, for the chosen combination."""
+    return stronger(_named(key, dark)) if strong else _named(key, dark)
+
+
+def _named(key, dark):
     t = tones(key, dark)
     grounds = [rgb(BLAU[n][dark]) for n in ("lc_ground", "lc_side", "lc_raised")] if t is None else t["grounds"]
     there = fediverse(*(rgb(BLAU[n][dark]) for n in ("lc_mine", "lc_theirs"))) if t is None else fediverse(t["mine"], t["theirs"])
@@ -149,12 +172,13 @@ def named(key, dark):
     return {**{f"lc_{name}": hexa(t[value]) for name, value in colors.items()}, **there}
 
 
-def css(key, dark, variables=True):
+def css(key, dark, variables=True, strong=False):
     """The colours as CSS: style.css's names, and outside of Blau also libadwaita's (dialogs, menus, switches, selection)."""
-    out = [f"@define-color {name} {value};" for name, value in named(key, dark).items()]
+    colors = named(key, dark, strong)
+    out = [f"@define-color {name} {value};" for name, value in colors.items()]
     t = tones(key, dark)
     if t is None:            # the buttons in LiChat's blue too, not in the system's accent colour (Michelle 27.12.: white on Ubuntu's orange is 3.4)
-        theme = {"accent_color": BLAU["lc_action"][dark], "accent_bg_color": BLAU["lc_mine"][dark], "accent_fg_color": BLAU["lc_on_mine"][dark]}
+        theme = {"accent_color": colors["lc_action"], "accent_bg_color": colors["lc_mine"], "accent_fg_color": colors["lc_on_mine"]}
         out += [f"@define-color {name} {value};" for name, value in theme.items()]
         if variables:
             out.append(":root { " + " ".join(f"--{n.replace('_', '-')}: {v};" for n, v in theme.items()) + " }")

@@ -231,6 +231,12 @@ Die Apps zeigen den Status erst, wenn der Server aktualisiert ist.
 
 Die Apps verbinden sich danach von selbst neu. Was in der kurzen Pause gesendet wurde, geht automatisch nach.
 
+## Wie viele Geräte ein Server schafft
+
+Jede offene App hält eine wartende Verbindung zum Server, damit Nachrichten sofort ankommen. Der Container hat dafür 128 Plätze. Einen Teil hält der
+Server für alles andere frei. Sind keine mehr frei, kommen Nachrichten trotzdem an, aber etwas später, weil die App dann in Abständen nachfragt. Die Zahl
+steht in `deploy/Dockerfile` hinter `--threads`. Es darf nur einen Worker geben, denn die wartenden Verbindungen liegen im Speicher dieses einen Prozesses.
+
 ## Mit anderen Servern verbinden (in Erprobung)
 
 Ab Werk aus, ab 1.0.53 möglich. Bisher ist das nur mit Testservern geprüft, noch nicht zwischen zwei Servern im Internet. Eingeschaltet können eure Leute mit Personen auf anderen LiChat-Servern schreiben, auch in Gruppen und mit Fotos, Sprachnachrichten und Dateien.

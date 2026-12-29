@@ -185,7 +185,7 @@ httpd.serve_forever()
         val cid = erika.start(listOf("bernd")); bernd.fetch()
         erika.sendAttachment(cid, boxed(500) { 7 }, "Videonachricht.mp4", "video/mp4", "video", 2.0, round = true)
         assertEquals("Videonachricht", bernd.fetch().single { it.kind == News.Kind.Text }.text)
-        bernd.forward(cid, last(bernd, cid).getString("mid"), cid); erika.fetch()
+        bernd.forward(cid, last(bernd, cid).getString("mid"), cid) { f, mime, kind -> Account.PassedOn(f, mime, kind) }; erika.fetch()
         val info = last(erika, cid).getJSONObject("anhang")
         assertTrue(info.getBoolean("rund")); assertEquals(2.0, info.getDouble("dauer"), 0.0)
     }
@@ -290,6 +290,7 @@ httpd.serve_forever()
         val erika = person("erika"); val bernd = person("bernd")
         val cid = erika.start(listOf("bernd"))
         bernd.fetch()
+        erika.fileNames = true
         val document = ByteArray(150_000).also { java.util.Random(7).nextBytes(it) }
         erika.sendAttachment(cid, document, "Plan.pdf", "application/pdf", "datei")
         erika.sendAttachment(cid, byteArrayOf(0, 1, 2), "Sprachnachricht.m4a", "audio/mp4", "sprache", durationS = 3.42)
@@ -691,6 +692,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         // secret + overview
         erika.sendAttachment(cid, byteArrayOf(1, 2, 3), "geheim.jpg", "image/jpeg", "bild", preview = byteArrayOf(4, 5), secret = true)
         erika.send(cid, "Plan auf https://example.org/plan.")
+        erika.fileNames = true
         erika.sendAttachment(cid, byteArrayOf(9), "Plan.pdf", "application/pdf", "datei")
         erna.fetch()
         val media = erna.media(cid)
@@ -701,15 +703,15 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         try { erika.sendAttachment(cid, byteArrayOf(1), "a.pdf", "application/pdf", "datei", once = true); throw AssertionError("nur Fotos") } catch (e: LiChatException) { }
     }
 
-    /** ebc3d629: a taken user name brings free ones, from the real name first; the invitation stays usable. */
+    /** ebc3d629: a taken user name brings free ones, by the user name alone; the invitation stays usable. */
     @Test
     fun takenNameSuggestions() {
         person("erika")
         val invite = invites.removeFirst()
         val folder = File(root, "erika-zwei")
-        val error = try { Account.register(folder, url, invite, "erika", "Erika", "Müller") { KeyVault.Plain.create(folder) }; null } catch (e: LiChatException) { e }
-        assertEquals(listOf("erika.mueller", "erika.m", "e.mueller"), error!!.suggestions)
-        assertEquals("erika.mueller", Account.register(folder, url, invite, error.suggestions[0]) { KeyVault.Plain.create(folder) }.username)
+        val error = try { Account.register(folder, url, invite, "erika") { KeyVault.Plain.create(folder) }; null } catch (e: LiChatException) { e }
+        assertEquals(listOf("erika2", "erika3", "erika7"), error!!.suggestions)
+        assertEquals("erika2", Account.register(folder, url, invite, error.suggestions[0]) { KeyVault.Plain.create(folder) }.username)
     }
 
     /** Michelle's Mac points: unread marker + „als ungelesen“, receipts per chat, blocking + filters, „Zuletzt gelöscht“. */
@@ -847,6 +849,8 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         bernd.markRead(cid); erika.fetch()
         assertEquals("gegenseitig", "zugestellt", erika.tick(cid, mine()).first)
         erika.readReceipts = true
+        assertEquals("not told afterwards", "zugestellt", erika.tick(cid, mine()).first)
+        erika.send(cid, "Hallo"); bernd.fetch(); bernd.markRead(cid); erika.fetch()
         assertEquals("gelesen", erika.tick(cid, mine()).first)
         // Not sent: marked, and sent again with the same mid.
         val server = File(root, "server")
@@ -882,7 +886,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertTrue(cli("erna", "abholen").contains("Foto: Der Garten im Oktober"))
         val file = File(root, "notiz.txt").apply { writeText("Kohle") }
         cli("erna", "datei", cid, file.absolutePath, "--text", "Einkaufsliste", "für", "Samstag")
-        assertEquals(listOf("Datei: notiz.txt: Einkaufsliste für Samstag"), erika.fetch().filter { it.attachment != null }.map { it.text })
+        assertEquals(listOf("Datei: Dokument.txt: Einkaufsliste für Samstag"), erika.fetch().filter { it.attachment != null }.map { it.text })          // Ubuntu sends the real name only after having asked
     }
 
     /** Card 1a682a79: a voice message's real wave goes along (50 bars 0…31), a forged one is dropped, heard is remembered. */
@@ -1403,6 +1407,43 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         assertEquals(mapOf("max" to listOf(1)), erika.pollResult(erika.findMessage(cid, early)!!)); assertFalse(erika.chat(cid).has("umfrage_frueh"))
     }
 
+    /** 1ede65eb: a contact link takes only names. */
+    @Test
+    fun onlyANameInAContactLink() {
+        fun name(n: String) = Account.parseContactUri("lichat://kontakt?name=" + java.net.URLEncoder.encode(n, "UTF-8") + "&server=https%3A%2F%2Flichat.example.org&fp=ab")?.second
+        for (good in listOf("erika", "erika.mustermann", "max@lichat.example.org", "max@127.0.0.1:8090")) assertEquals(good, name(good))
+        for (bad in listOf("", "a", "Dein Konto läuft ab.\nTippe auf Hinzufügen", "erika mustermann", "x".repeat(3000), "erika@", "erika\u202Eakire", "erika@a b")) assertEquals(bad, null, name(bad))
+        assertEquals(null, Account.parseContactUri("lichat://kontakt?name=%zz"))
+    }
+
+    /** Mutual: with mine off nobody's reading is kept here, or it would all be told once I switch them on. */
+    @Test
+    fun readWhileMineWereOff() {
+        val erika = person("erika"); val max = person("bernd"); val cid = erika.start(listOf("bernd")); max.fetch(); max.readReceipts = true; erika.readReceipts = false
+        fun asked(text: String): JSONObject { erika.send(cid, text); max.fetch(); max.markRead(cid); erika.fetch(); return last(erika, cid) }
+        val off = asked("eins"); assertFalse(off.has("gelesen")); assertTrue(off.getJSONObject("zugestellt").has("bernd")); erika.readReceipts = true; assertEquals("zugestellt", erika.tick(cid, off).first)
+        assertTrue(asked("zwei").getJSONObject("gelesen").has("bernd"))
+    }
+
+    /** 80fabe7c: switched on, for all or for one conversation, here or on another device – what was read before stays untold. */
+    @Test
+    fun readWithoutReceiptsIsNeverToldLater() {
+        for (switch in listOf("alle", "gespraech", "geraet")) {
+            val erika = person("erika-$switch"); val max = person("max-$switch"); erika.readReceipts = true
+            val cid = erika.start(listOf(max.username)); max.fetch()
+            erika.send(cid, "Gelesen mit aus"); max.fetch(); max.markRead(cid); erika.send(cid, "Noch nicht gelesen"); max.fetch()
+            when (switch) {
+                "alle" -> max.readReceipts = true
+                "gespraech" -> max.setReceiptsFor(cid, true)
+                else -> { val tablet = link(max); tablet.fetch(); max.fetch(); tablet.fetch(); tablet.readReceipts = true; max.fetch(); assertTrue(max.readReceipts) }
+            }
+            max.markRead(cid); erika.fetch()
+            val all = erika.chat(cid).getJSONArray("messages"); fun find(text: String) = (0 until all.length()).map { all.getJSONObject(it) }.first { it.optString("text") == text }
+            val old = find("Gelesen mit aus"); val new = find("Noch nicht gelesen")
+            assertFalse(switch, old.has("gelesen")); assertEquals(switch, "gelesen", erika.tick(cid, new).first)
+        }
+    }
+
     /** Card 49bec05f: forward (attachments sent anew), protect, pin for everyone, star only here, info, private reply. */
     @Test
     fun messageActions() {
@@ -1411,6 +1452,7 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         val alone = erika.start(listOf("erna"))
         bernd.fetch(); erna.fetch()
         bernd.send(group, "Ich bring Senf mit")
+        bernd.fileNames = true; erna.fileNames = true; erika.fileNames = true
         bernd.sendAttachment(group, "Kohle 3 kg".toByteArray(), "Liste.txt", "text/plain", "datei", caption = "Einkauf")
         erika.fetch()
         val list = erika.chat(group).getJSONArray("messages")

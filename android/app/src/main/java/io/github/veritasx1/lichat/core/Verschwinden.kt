@@ -146,7 +146,7 @@ class Vanishing internal constructor(private val a: Account) {
     internal fun begin(chat: JSONObject, now: Long = now()): Boolean {
         val timed = messages(chat).withIndex().filter { (_, m) -> m.has("frist") && !m.has("weg_um") }.ifEmpty { return false }
         val read = a.readIndex(chat); var began = false
-        for ((i, m) in timed) begins(m, a.username, read == null || i <= read, now)?.let { m.put("weg_um", it + m.getLong("frist")); began = true }
+        for ((i, m) in timed) if (!a.phone.goesOn(m)) begins(m, a.username, read == null || i <= read, now)?.let { m.put("weg_um", it + m.getLong("frist")); began = true }
         return began
     }
 
@@ -238,9 +238,11 @@ class Vanishing internal constructor(private val a: Account) {
 
         fun older(names: List<String>) = (if (names.size == 1) "${names[0]} hat" else "${names.size} Personen haben") + " vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."
 
-        /** When its time starts, or null: not yet. What did not go out waits; what was deleted unread runs too. */
+        /** When its time starts, or null: not yet. What did not go out waits; what was deleted unread runs too. The line of a call: once it is over
+         *  ([Phone.goesOn] is asked before), a missed one once it was seen. */
         internal fun begins(m: JSONObject, me: String, read: Boolean, now: Long): Long? =
-            if (m.optString("from") == me) { if (m.optString("status") in setOf("wartet", "fehler", "geplant")) null else m.optLong("gesendet").takeIf { it > 0 } ?: m.optLong("at", now) }
+            if (m.has("anruf")) now.takeIf { read || !missedCall(m, me) }
+            else if (m.optString("from") == me) { if (m.optString("status") in setOf("wartet", "fehler", "geplant")) null else m.optLong("gesendet").takeIf { it > 0 } ?: m.optLong("at", now) }
             else if (read || m.has("geloescht")) now else null
     }
 }

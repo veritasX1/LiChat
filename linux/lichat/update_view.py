@@ -8,7 +8,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import VERSION, update  # noqa: E402
+from . import VERSION, hinweise, update  # noqa: E402
 
 NOTE = "lichat-update"
 MENU = "Softwareupdate …"
@@ -77,7 +77,7 @@ class UpdateUI:
             if failed is not None:
                 self.updates.set(error=f"LiChat {failed} ließ sich auf diesem Rechner nicht starten. Die bisherige Version läuft weiter.".replace("  ", " "))
             if not self.separate:              # a team account beside mine looks only when it is asked
-                threading.Thread(target=self.updates.by_itself, args=(lambda: self.settings["updates"], lambda *found: GLib.idle_add(self.update_ready, *found)), daemon=True).start()
+                threading.Thread(target=self.updates.by_itself, args=(lambda: bool(self.settings["updates"]), lambda *found: GLib.idle_add(self.update_ready, *found)), daemon=True).start()
         action = Gio.SimpleAction.new("updates", None)
         action.connect("activate", lambda *_: self.show_updates())
         self.add_action(action)
@@ -125,18 +125,20 @@ class UpdateUI:
 
     # ------------------------------------------------------------------------------------------ „Softwareupdate“
 
+    def set_updates(self, on):
+        self.set_setting("updates", on)
+        self.set_setting("updates_gefragt", True)
+        if on:
+            self.updates.net.set()
+
     def show_updates(self):
         dialog = Adw.Dialog(title="Softwareupdate", content_width=460)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_start=18, margin_end=18, margin_top=6, margin_bottom=24)
-        switch = Adw.SwitchRow(title="Automatisch nach Updates suchen", active=self.settings["updates"])
+        switch = Adw.SwitchRow(title="Automatisch nach Updates suchen", active=bool(self.settings["updates"]))
 
-        def switched(*_):
-            self.set_setting("updates", switch.get_active())
-            if switch.get_active():
-                self.updates.net.set()
-        switch.connect("notify::active", switched)
+        switch.connect("notify::active", lambda *_: self.set_updates(switch.get_active()))
         group = Adw.PreferencesGroup(description=f"LiChat {VERSION}. Fragt nur lisoftware.de nach der neuesten Version, ohne Kennung oder Gerätedaten. "
-                                                 "Installiert wird erst, wenn du es antippst.")
+                                                 "Installiert wird erst, wenn du es antippst.\n\n" + hinweise.say("updates"))
         group.add(switch)
         self.update_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["card", "lichat-update-box"])
         page.append(self.update_box)

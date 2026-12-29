@@ -7,10 +7,16 @@ plugins {
     id("io.github.takahirom.roborazzi")
 }
 
-// Olaf's LiChat (release) is signed with its own key (~/Dokumente/Signaturschlüssel/LiChat, copy on the Pi).
+// The release is signed with its own key, named in keystore.properties (never in the repository).
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("keystore.properties")
     if (file.exists()) file.inputStream().use { load(it) }
+}
+
+// Without the key there is no release: signed with the debug key it would look like one, and no LiChat could be updated with it.
+gradle.taskGraph.whenReady {
+    if (keystoreProperties.isEmpty() && allTasks.any { it.project == project && Regex("(package|assemble|bundle|sign)Release(Bundle)?").matches(it.name) })
+        throw GradleException("Release ohne Signaturschlüssel: android/keystore.properties fehlt (storeFile, storePassword, keyAlias, keyPassword). Zum Ausprobieren: assembleDebug")
 }
 
 android {
@@ -22,8 +28,8 @@ android {
         minSdk = 26
         targetSdk = 35
         buildConfigField("long", "SICHERUNG_ALLE_S", "86400L")
-        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 75          // -P…: only for trying the update
-        versionName = "1.0.73"
+        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 76          // -P…: only for trying the update
+        versionName = "1.0.74"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         ndk { abiFilters += listOf((project.findProperty("abi") as String?) ?: "arm64-v8a") }          // -Pabi=x86_64: the emulator
@@ -60,7 +66,7 @@ android {
             manifestPlaceholders["appLabel"] = "LiChat"
             manifestPlaceholders["testVor"] = ""
             buildConfigField("String", "UPDATE_QUELLE", "\"https://lisoftware.de/lichat/download/\"")
-            signingConfig = if (keystoreProperties.isNotEmpty()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             // Not shrunk for now: JNA and the uniffi bindings work by reflection – safe first, smaller later.
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -89,7 +95,7 @@ android {
     // The notification tones, the same files as on Ubuntu
     sourceSets["main"].res.srcDir("../../shared/toene")
     // The colour combinations (card e18e7a37), the same file as on Ubuntu
-    sourceSets["main"].assets.srcDirs("../../shared/farben", "../../shared/mastodon/vorschlaege", "../../shared/schriften")          // 4785b820: with their licences
+    sourceSets["main"].assets.srcDirs("../../shared/farben", "../../shared/mastodon/vorschlaege", "../../shared/schriften", "../../shared/hinweise")          // 4785b820: with their licences
 
     buildFeatures {
         compose = true

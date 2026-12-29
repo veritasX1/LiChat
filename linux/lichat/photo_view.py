@@ -18,7 +18,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
-from . import bilder, film, klartext, schriften  # noqa: E402
+from . import bilder, film, klartext, oeffnen, schriften, textur  # noqa: E402
 from .konten import is_masto  # noqa: E402
 from .account import ALBUM_MAX, ATTACHMENT_MAX, PLAIN, CannotClean, LiChatError, NotClean, unb64  # noqa: E402
 
@@ -102,10 +102,14 @@ def _taken(data, name, as_file):
 
 
 def texture_of(data):
-    """A picture's texture. HEIC always goes through bilder.py, which looks at its size before unpacking it."""
+    """A picture's texture. Its size is looked at before it is unpacked, HEIC in bilder.py; a very large JPEG a little smaller."""
     if bilder.is_heif(data):
         data = bilder.jpeg(bilder.read_picture(data))
-    return Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+    if not textur.fits(data):
+        data = textur.smaller(data, 8192)
+        if data is None:
+            raise bilder.PictureError(bilder.TOO_LARGE)
+    return textur.texture(data, textur.WHOLE * 2)
 
 
 def in_size(picture, width, height):
@@ -276,7 +280,7 @@ class PhotoUI:
         """A waiting photo: mark it up, one-time view, pixelate – like the sheet on the phone."""
         item, cid = self.staged[index], self.staged_for
         if item.path:                    # like a video that came: the computer's own player
-            Gtk.FileLauncher.new(Gio.File.new_for_path(item.path)).launch(self, None, None)
+            oeffnen.file(item.path, self, self.show_notice)
             return None
         dialog = Adw.AlertDialog(heading="Foto")
         options = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -675,7 +679,7 @@ class PhotoViewer(Adw.Window):
         self.picture.reset()
         self.picture.update_property([Gtk.AccessibleProperty.LABEL], [f"Foto von {self.title_line.get_title()}"])
         try:
-            self.picture.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(unb64(info["vorschau"]))))
+            self.picture.set_paintable(textur.texture(unb64(info["vorschau"])))
         except (KeyError, ValueError, GLib.Error):
             self.picture.set_paintable(None)
         self.wait.set_label("Lädt …")
@@ -697,7 +701,7 @@ class PhotoViewer(Adw.Window):
             self.wait.set_visible(result is None)
             if result is None:
                 self.wait.set_label("Foto ließ sich nicht laden")
-            elif info.get("mime") == "image/gif" and Gtk.Settings.get_default().get_property("gtk-enable-animations"):
+            elif info.get("mime") == "image/gif" and textur.fits(result[0], textur.MOVING) and Gtk.Settings.get_default().get_property("gtk-enable-animations"):
                 self.play_gif(result[0], message)
             else:
                 self.picture.set_paintable(result[1])

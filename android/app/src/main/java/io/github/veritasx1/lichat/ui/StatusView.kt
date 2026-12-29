@@ -398,7 +398,7 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
     }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(colors.grouped).pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.statusBars)) {
-            Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+            BarBox {
                 Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onClose) }
                 BasicText("Neuer Status", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             }

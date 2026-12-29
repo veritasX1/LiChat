@@ -12,7 +12,7 @@ CODE="${LICHAT_CODE:-$(sed -nE 's/^ *versionCode = .*\?: ([0-9]+).*/\1/p' "$HIER
 test -n "$CODE" || { echo "versionCode nicht gefunden"; exit 1; }
 echo "{\"version\": \"$VERSION\", \"code\": $CODE}" > "$TMP/lichat/paket.json"
 test -f "$HIER/linux/lichat/lichat_core.abi3.so" || { echo "Kern fehlt – erst tools/kern-python.sh"; exit 1; }
-cp "$HIER"/linux/lichat/*.py "$HIER/linux/lichat/style.css" "$HIER/linux/lichat/lichat_core.abi3.so" "$HIER/shared/farben/farben.json" "$HIER/shared/mastodon/vorschlaege/mastodon-server.json" "$TMP/lichat/lichat/"
+cp "$HIER"/linux/lichat/*.py "$HIER/linux/lichat/style.css" "$HIER/linux/lichat/lichat_core.abi3.so" "$HIER/shared/farben/farben.json" "$HIER/shared/mastodon/vorschlaege/mastodon-server.json" "$HIER/shared/hinweise/hinweise.json" "$TMP/lichat/lichat/"
 cp "$HIER/linux/main.py" "$HIER/linux/lichat-cli" "$HIER/linux/install.sh" "$HIER/linux/io.github.veritasx1.LiChat.svg" "$HIER/linux/io.github.veritasx1.LiChat-symbolic.svg" "$HIER/LICENSE" "$TMP/lichat/"
 cp -r "$HIER/linux/lichat/icons" "$TMP/lichat/lichat/"
 cp -r "$HIER/shared/toene/raw" "$TMP/lichat/lichat/toene"

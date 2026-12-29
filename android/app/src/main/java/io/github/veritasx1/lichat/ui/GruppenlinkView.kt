@@ -51,7 +51,7 @@ import java.util.Locale
 /* A link into a group (core/Gruppenlink.kt, 34cf8ab6): making and passing it on, asking to be let in, and who waits for an answer.
    The words are those of Ubuntu's gruppenlink_view.py. */
 
-private const val ABOUT = "Wer den Link öffnet, kann um Aufnahme bitten. Schick ihn nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben."
+private const val ABOUT = "Wer den Link öffnet, kann um Aufnahme bitten. Schick ihn nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben. Im Link stehen der Name der Gruppe, dein Name und dein Server."
 private const val CONFIRM = "Du entscheidest bei jeder Person. Wer schon einmal entfernt wurde, muss immer warten."
 private const val TAKE_BACK = "Wer den Link hat, kommt damit nicht mehr in die Gruppe. Offene Bitten verfallen. Wer schon dabei ist, bleibt."
 
@@ -80,14 +80,7 @@ fun GroupLinkScreen(title: String, link: GroupLink?, busy: Boolean, failed: Stri
     fun Row(text: String, red: Boolean = false, onClick: () -> Unit) = BasicText(text, style = style(17f, 400, if (busy) colors.tertiary else if (red) colors.red else colors.accent),
         modifier = Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = onClick).padding(16.dp))
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
-            Row(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onBack)
-                .semantics(mergeDescendants = true) { contentDescription = "Zurück zu Info" }.heightIn(min = 44.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphIcon(Glyph.Back, colors.accent, 24.dp)
-                BasicText("Info", style = style(17f, 400, colors.accent), modifier = Modifier.clearAndSetSemantics { })
-            }
-            BasicText("Einladungslink", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
-        }
+        Title("Einladungslink", "Info", onBack)
         FailedNote(failed, onFailedSeen)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars)) {
             if (link == null) {

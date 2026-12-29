@@ -70,14 +70,7 @@ fun ToneScreen(title: String, back: String, chosen: String?, standard: String?, 
         }
     }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
-            Row(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onBack)
-                .semantics(mergeDescendants = true) { contentDescription = "Zurück zu $back" }.heightIn(min = 44.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphIcon(Glyph.Back, colors.accent, 24.dp)
-                BasicText(back, style = style(17f, 400, colors.accent), modifier = Modifier.clearAndSetSemantics { })
-            }
-            BasicText(title, style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).offset(x = 24.dp))
-        }
+        Title(title, back, onBack)
         LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
             item {
                 Section(null, footer = "Mit ▶ hörst du einen Ton an, so laut wie eine Mitteilung. Ein Tipp auf die Zeile wählt ihn aus. Ist das Handy stumm, bleibt auch die Probe still." +

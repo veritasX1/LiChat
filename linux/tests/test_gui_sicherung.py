@@ -102,6 +102,23 @@ def main():
     assert "Sicherungen" in said and any((w.get_tooltip_text() or "").endswith("/Sicherungen") for w in walk(win.backup_dialog))        # its name, the path when pointing at it
     assert any(t.startswith("heute, ") for t in said) and code not in str(max_.profiles) and code[-5:] not in said
     shot(win, "sicherung-3-an.png")
+    # what is not in it, and that another folder leaves the old ones where they are
+    max_.profiles["sicherung"]["ohne"] = 3
+    win.draw_backup()
+    settle(0.3)
+    assert "In der letzten Sicherung fehlen 3 Bilder oder Dateien" in " ".join(texts(win.backup_dialog))
+    shot(win, "sicherung-3b-fehlt.png")
+    max_.profiles["sicherung"]["ohne"] = 0
+    elsewhere = root / "Anderswo"
+    elsewhere.mkdir()
+    win.backup_folder_chosen(str(elsewhere))
+    until(lambda: win.backup_said[0])
+    assert "bleiben im Ordner, bis du sie selbst löschst" in win.backup_said[0] and source.exists()
+    source.unlink()
+    win.backup_folder_chosen(str(folder))
+    until(lambda: win.backup_said[0])
+    settle(0.3)
+    source, = folder.iterdir()
     win.backup_switch.set_active(False)
     assert max_.backup["anhaenge"] is False and max_.backup["schluessel"]
 

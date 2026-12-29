@@ -6,6 +6,7 @@ import io.github.veritasx1.lichat.core.LiChatException
 import io.github.veritasx1.lichat.core.News
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -177,6 +178,14 @@ httpd.serve_forever()
         // without the preview it does not say who: no answer; with the app lock neither
         Settings.setPreview(context, false); comes("Eins"); assertEquals(listOf("Gelesen"), labels()); Settings.setLock(context, true); comes("Zwei"); assertEquals(emptyList<String>(), labels())
         Settings.setLock(context, false); Settings.setPreview(context, true); comes("Drei")
+        // switched off, or the app lock on: what is shown already loses names and words, and an earlier one does not come back
+        fun words() = manager.allNotifications.joinToString { n -> n.extras.keySet().map { n.extras.get(it) }.joinToString { if (it is Array<*>) it.joinToString() else it.toString() } }
+        for (off in listOf({ Settings.setPreview(context, false) }, { Settings.setLock(context, true) })) {
+            comes("Vier Uhr am See"); AnrufDienst.missed(context, cid, "Max Mustermann"); Notifications.hint(context, cid, "Max Mustermann", "ton", 60.0); assertTrue("Vier Uhr" in words() && "Mustermann" in words())
+            off(); assertFalse(words(), "Uhr" in words() || "Mustermann" in words()); assertEquals("missed and message", 2, manager.allNotifications.size); assertTrue("Verpasster Anruf" in words())
+            Notifications.again(context, cid); assertFalse("Uhr" in words()); Settings.setPreview(context, true); Settings.setLock(context, false); Notifications.cancel(context, cid)
+        }
+        comes("Drei")
         // no connection: it stands in the conversation and says so
         val token = erika.server.token; erika.server.token = "falsch"; MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.REPLY, cid, "Unterwegs"); erika.server.token = token; later()
         val failed = manager.allNotifications.single { it.extras.getCharSequence("android.title").toString() == "Antwort nicht gesendet" }; assertTrue("versucht es wieder" in failed.extras.getCharSequence("android.text").toString())
@@ -185,5 +194,50 @@ httpd.serve_forever()
         comes("Fünf"); MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.REPLY, cid, "Ja"); comes("Sechs"); later(); assertEquals("Sechs", note()?.extras?.getCharSequence("android.text").toString()); Notifications.cancel(context, cid)
         // not possible at all: the words are kept
         comes("Vier"); erika.leave(cid); MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.REPLY, cid, "Zu spät"); assertEquals("Zu spät", erika.draft(cid)); Settings.setPreview(context, false)
+    }
+
+    @Test
+    fun whoCallsIsNotShownToEverybody() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        fun shown(guarded: Boolean, mine: Boolean) = AnrufDienst.named(context, guarded, mine)
+        for (mine in listOf(true, false)) { Settings.setPreview(context, false); Settings.setLock(context, false); assertFalse(shown(true, mine)); assertTrue(shown(false, mine))
+            Settings.setPreview(context, true); assertTrue(shown(true, mine)); Settings.setLock(context, true); assertFalse(shown(true, mine)); assertEquals(mine, shown(false, mine)) }
+        Settings.setLock(context, false); Settings.setPreview(context, false)
+    }
+
+    /** MainActivity is open to every app: a recording begins only if LiChat itself asked for it, once and right then. */
+    @Test
+    fun noOtherAppBeginsARecording() {
+        val cid = "ab".repeat(16); assertEquals(null, Hub.toSpeak(cid)); Hub.speakTo(cid); assertEquals(null, Hub.toSpeak("anders")); assertEquals(null, Hub.toSpeak(cid))
+        Hub.speakTo(cid); assertEquals(cid, Hub.toSpeak(cid)); assertEquals(null, Hub.toSpeak(cid))
+        Hub.speakTo(cid); android.os.SystemClock.setCurrentTimeMillis(android.os.SystemClock.uptimeMillis() + 11_000); assertEquals(null, Hub.toSpeak(cid))
+    }
+
+    /** Before a backup code and before another device comes in: the phone's own lock once more – where there is one. */
+    @Test
+    @Config(sdk = [28])
+    fun thePhonesLockIsAskedOnceMore() {
+        val activity = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).get(); val lock = org.robolectric.Shadows.shadowOf(activity.getSystemService(android.app.KeyguardManager::class.java))
+        var went = 0; lock.setIsDeviceSecure(false); activity.confirm("Sicherung erstellen") { went++ }; assertEquals("no lock: nobody is shut out", 1, went)
+        lock.setIsDeviceSecure(true)
+        for ((answer, after) in listOf(android.app.Activity.RESULT_CANCELED to 1, android.app.Activity.RESULT_OK to 2)) {
+            activity.confirm("Sicherung erstellen") { went++ }; assertEquals("asked first", 1, went); assertTrue(AppLock.prompting)
+            val shadow = org.robolectric.Shadows.shadowOf(activity); shadow.receiveResult(shadow.nextStartedActivityForResult.intent, answer, null); assertEquals(after, went); assertFalse(AppLock.prompting)
+        }
+    }
+
+    /** d1e25644: a file is what its name says. */
+    @Test
+    fun aFileIsWhatItsNameSays() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication(); val media = Media(app); val installer = "application/vnd.android.package-archive"
+        fun open(name: String, mime: String): Pair<String?, android.content.Intent?> {
+            val file = java.io.File(app.cacheDir, "geoeffnet/$name").apply { parentFile!!.mkdirs(); writeText("x") }
+            val said = media.viewFile(file, org.json.JSONObject().put("name", name).put("mime", mime)); val begun = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+            return said to (begun?.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT) ?: begun)
+        }
+        for (mime in listOf(installer, "Application/VND.android.package-archive", "$installer; a=b")) assertEquals("Die Datei ist nicht, was ihr Name sagt." to null, open("Urlaub", mime))
+        org.robolectric.Shadows.shadowOf(android.webkit.MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("jpg", "image/jpeg")
+        assertEquals("image/jpeg", open("Urlaub.jpg", installer).second!!.type); assertEquals("application/x-eigen", open("Plan.xyz", "application/x-eigen").second!!.type)
+        assertEquals(installer, open("LiChat.apk", "image/jpeg").second!!.type)
     }
 }

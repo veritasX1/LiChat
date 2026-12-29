@@ -40,9 +40,8 @@ class Requests:
 
     def set_requests_wanted(self, on):
         with self.lock:
-            self.profiles["anfragen_an"] = bool(on)
+            self._keep_setting("anfragen_an", on)
             self._request_key_checked = 0
-            self.save()
         self._tell_own_devices({"t": "einstellungen", "anfragen_an": bool(on)})
         if self.connected:
             self._keep_request_key()

@@ -104,6 +104,23 @@ def main():
             assert window.has_css_class("lichat-dark") == manager.get_dark() == farben.is_dark(combination["id"], dark)
             measure(combination["id"], dark, f"{combination['id']}-{mode}.png")
 
+    # high contrast, switched on for the whole computer while LiChat runs (cc5b47c2)
+    window.choose_look("farben", "blau")
+    real, app_module.strong = app_module.strong, lambda: True
+    for mode in ("hell", "dunkel"):
+        window.choose_look("erscheinungsbild", mode)
+        manager.notify("high-contrast")
+        settle(0.3)
+        at, values = picture(window, f"kontrast-{mode}.png"), farben.named("blau", mode == "dunkel", True)
+        mine = next(b for b in bubbles() if b.has_css_class("lichat-mine"))
+        ok, box = mine.compute_bounds(window)
+        assert near(at(box.get_x() + 5, box.get_y() + box.get_height() / 2), farben.rgb(values["lc_mine"])) and window.has_css_class("lichat-strong")
+    app_module.strong = real
+    manager.notify("high-contrast")
+    settle(0.3)
+    assert not window.has_css_class("lichat-strong")
+    measure("blau", True)
+
     # „Automatisch“: a one-sided palette forces its side, afterwards the system decides again
     one = next(c for c in more if ("hell" if was_dark else "dunkel") in c and len(c) == 3)
     window.choose_look("erscheinungsbild", "auto")

@@ -11,7 +11,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
-from . import klartext  # noqa: E402
+from . import klartext, textur  # noqa: E402
 from .account import CALLS, unb64  # noqa: E402
 from .player import NO_SOUND, Player  # noqa: E402
 from .recorder import TOO_LOUD, Recorder  # noqa: E402
@@ -380,7 +380,7 @@ class VoiceUI:
         info, cid, mid, size = message["anhang"], self.current, message.get("mid"), self.ROUND
         still = None
         try:
-            still = Gdk.Texture.new_from_bytes(GLib.Bytes.new(unb64(info["vorschau"])))
+            still = textur.texture(unb64(info["vorschau"]))
         except (KeyError, ValueError, GLib.Error):
             pass
         picture = Gtk.Picture(paintable=still, can_shrink=True, content_fit=Gtk.ContentFit.COVER)

@@ -16,7 +16,7 @@ from pathlib import Path
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .player import Player
-from . import klartext, sticker as core, tgs_zeichnen
+from . import hinweise, klartext, sticker as core, tgs_zeichnen
 from .fedi_view import NOT_HERE as FEDI_NOT
 from .konten import is_masto
 from .photo_view import is_media
@@ -36,7 +36,7 @@ SHAPES = (("quadrat", "Quadrat"), ("kreis", "Kreis"), ("freistellen", "Freistell
 FOLDER_FILES = 400      # at most this many files are read from a chosen folder
 IMPORT_PATTERNS = ("*.wastickers", "*.zip", "*.rar", "*.7z", "*.tar.gz", "*.tgz", "*.tar", "*.webp", "*.png", "*.jpg",
                    "*.jpeg", "*.tgs", "*.webm", "*.gif")
-SIGNAL_QUESTION = "Lädt das Paket einmal von Signal (cdn.signal.org). Danach bleibt alles auf diesem Gerät."
+SIGNAL_QUESTION = hinweise.say("signal") + " Danach bleibt alles auf diesem Gerät."
 
 
 # ---------------------------------------------------------------------------------------------- without a display
@@ -1191,8 +1191,6 @@ class StickerUI:
         dialog.set_response_appearance("sticker", Adw.ResponseAppearance.SUGGESTED)
         dialog.set_default_response("sticker")
         dialog.set_close_response("abbrechen")
-
-        cid = self.current          # another one may be open by the time of the answer
 
         def answered(_d, answer):
             if answer == "datei":

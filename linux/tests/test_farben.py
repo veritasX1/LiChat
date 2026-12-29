@@ -45,6 +45,19 @@ def main():
                 assert min(farben.distance(n["lc_fedi"], n["lc_mine"]), farben.distance(n["lc_fedi"], n["lc_theirs"])) >= cases["abstand"], (c["id"], name)
     assert sorted(other) == sorted(cases["betroffen"]), set(other) ^ set(cases["betroffen"])
     assert [c["name"] for c in farben.search("dracula")][:1] == ["Dracula"]
+    # cc5b47c2: with high contrast everything written reaches 4.5, in every combination; without it nothing changes
+    white = farben.WHITE
+    assert farben.worst(farben.rgb(farben.named("blau", False)["lc_mine"]), [white]) < 4.5, "so ist Blau ohne hohen Kontrast"
+    for c in own + more:
+        for name in ("hell", "dunkel"):
+            if name in c or c["id"] == "blau":
+                n = {k: farben.rgb(v) for k, v in farben.named(c["id"], name == "dunkel", True).items()}
+                on = [n[f"lc_{g}"] for g in ("ground", "side", "raised", "field", "theirs")]
+                for word in ("text", "quiet", "quiet_always", "grey", "tool", "pin_name", "empty", "placeholder", "accent", "action", "read", "pinned", "red", "fedi_text"):
+                    assert farben.worst(n[f"lc_{word}"], on) >= 4.48, (c["id"], name, word, farben.worst(n[f"lc_{word}"], on))
+                pairs = [("on_mine", "mine"), ("on_mine_quiet", "mine"), ("on_mine", "pill"), ("accent", "suggestion"), ("on_theirs", "theirs")]
+                assert all(farben.contrast(n[f"lc_{a}"], n[f"lc_{b}"]) >= 4.48 for a, b in pairs), (c["id"], name)
+    assert f"@define-color accent_bg_color {farben.named('blau', False, True)['lc_mine']};" in farben.css("blau", False, strong=True)
     print("Farben: alles in Ordnung")
 
 

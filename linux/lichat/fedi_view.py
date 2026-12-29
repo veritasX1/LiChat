@@ -11,6 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 
+from . import oeffnen  # noqa: E402
 from .account import find_links  # noqa: E402
 from .fedi import server_of, why  # noqa: E402
 from .konten import is_masto  # noqa: E402
@@ -214,7 +215,7 @@ class FediUI:
         dialog.add_response("nein", "Abbrechen")
         dialog.add_response("ja", "Öffnen")
         dialog.set_response_appearance("ja", Adw.ResponseAppearance.SUGGESTED)
-        dialog.connect("response", lambda _d, answer: answer == "ja" and Gtk.UriLauncher.new(link["url"]).launch(self, None, None))
+        dialog.connect("response", lambda _d, answer: answer == "ja" and oeffnen.link(link["url"], self, self.show_notice))
         self.fedi_dialog = dialog
         dialog.present(self)
 

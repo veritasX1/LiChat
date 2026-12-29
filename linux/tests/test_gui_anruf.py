@@ -6,12 +6,14 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 from wsgiref.simple_server import make_server
 
 os.environ["LICHAT_MIKROFON"] = "audiotestsrc is-live=true wave=sine freq=440 volume=0.3"
 os.environ["LICHAT_LAUTSPRECHER"] = "fakesink sync=true"
 
 from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle
+import gesagt
 
 from gi.repository import Adw, Gtk  # noqa: E402
 
@@ -34,6 +36,7 @@ def until(what, seconds=15):
 
 def main():
     headless_only()
+    gesagt.said_before()
     server = create_app(str(Path(SCRATCH) / "server"))
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
@@ -211,6 +214,44 @@ def main():
     assert until(lambda: there.now and there.now.said == "Abgelehnt"), "schließen heißt ablehnen"
     there.away()
     bother.reset("show-banners")
+
+    # 930e680d: nothing chosen yet. It rings and says over „Annehmen“ what they learn; the notification alone takes no call; afterwards it asks
+    win.set_setting("anrufe", None)
+    there.call(max_, cid)
+    assert until(lambda: phase() == "klingelt" and win.phone_window.get_mapped())
+    settle(0.4)
+    said = next(x for x in labels(win.phone_window) if x.startswith("Mit „Annehmen“ erfahren"))
+    assert "Max Mustermann" in said and said.endswith("Das gilt nur für diesen Anruf."), said
+    shot(win.phone_window, "anruf-9-noch-offen.png")
+    win.phone_from_note("annehmen")
+    settle(0.5)
+    assert phase() == "klingelt", "erst lesen, dann annehmen"
+    press("Annehmen")
+    assert until(lambda: phase() == "spricht")
+    settle(0.3)
+    assert win.seen_question is None
+    there.hang_up()
+    assert until(lambda: win.seen_question is not None)
+    assert win.seen_question.get_heading() == "Wie möchtest du künftig telefonieren?"
+    win.seen_question.emit("response", "aus")
+    win.get_visible_dialog().force_close()
+    win.telefon.away(), there.away()
+    assert until(lambda: win.telefon.now is None and there.now is None)
+
+    # Switched off: nothing rings, nothing goes back, they see „Keine Antwort“; here it is a missed call
+    from lichat import anrufe
+    usual, anrufe.RING, telefon.RING, win.last_notification = anrufe.RING, 4, 4, None
+    before, calls = len(me.chats[cid]["messages"]), []
+    with mock.patch.object(me, "phone_decline", side_effect=calls.append):
+        there.call(max_, cid)
+        assert until(lambda: there.now and there.now.phase == "ruft" and len(me.chats[cid]["messages"]) > before)
+        settle(1)
+        assert win.telefon.now is None and not win.phone_window.get_visible() and not win.phone_again and win.last_notification is None
+        assert until(lambda: there.now and there.now.said == "Keine Antwort"), there.now
+    assert not calls and me.chats[cid]["messages"][-1]["text"].startswith("Verpasst"), me.chats[cid]["messages"][-1]
+    anrufe.RING = telefon.RING = usual
+    there.away()
+    win.set_setting("anrufe", "direkt")
 
     # Ubuntu lacks something
     leitung.possible, fine = lambda: "Zum Telefonieren fehlt das Paket gstreamer1.0-nice.", leitung.possible

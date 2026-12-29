@@ -331,7 +331,14 @@ class Phone:
         # the number only for „gelesen bis hierher“: find_message leaves it out, so nobody edits, answers or takes back this line
         line = {"from": who, "system": True, "at": int(time.time()), "mid": id, "anruf": {"id": id, "art": kind, "stand": how}}
         line["text"] = line_text(line["anruf"], who == self.username)
+        if frist := self.vanish_after(cid):
+            line["frist"] = frist                    # each device for itself, nothing of it goes out
         self.chats[cid]["messages"].append(line)
+
+    def calling(self, message):
+        """Is this the line of the call that goes on right now?"""
+        call = self._phone
+        return bool(call and (message.get("anruf") or {}).get("id") == call["id"])
 
     def phone_lost(self, cid, id):
         """It rang and was over before anybody could be told (both came together): "ton" or "bild"; None: not missed."""

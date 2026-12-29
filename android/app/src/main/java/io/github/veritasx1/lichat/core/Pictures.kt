@@ -63,6 +63,15 @@ object Pictures {
     /** A picture sent as a file: full size, upright, JPEG 95 – only the metadata (EXIF: place, camera, time) stays behind. */
     fun withoutMetadata(source: ByteArray): ByteArray = jpeg(upright(source, Int.MAX_VALUE / 4), 95)
 
+    /** A JPEG that says more than its picture: EXIF, XMP, IPTC or a comment – LiChat's own never do. */
+    fun noted(data: ByteArray): Boolean {
+        fun at(i: Int) = data[i].toInt() and 0xFF
+        if (data.size < 4 || at(0) != 0xFF || at(1) != 0xD8) return false
+        var i = 2
+        while (i + 4 <= data.size && at(i) == 0xFF) { when (at(i + 1)) { 0xE1, 0xED, 0xFE -> return true; 0xDA -> return false }; i += 2 + (at(i + 2) shl 8 or at(i + 3)) }
+        return false
+    }
+
     /** A photo as it leaves (card 9780f3a0): upright, at most 2048 px, JPEG without EXIF – and a small preview (320 px). */
     fun photo(source: ByteArray, hoch: Boolean = false): Pair<ByteArray, ByteArray> {
         val px = if (hoch) HOCH_PX else PHOTO_PX

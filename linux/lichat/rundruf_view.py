@@ -6,7 +6,7 @@ from gi.repository import Gtk
 from .account import CALLS
 
 SIGN = "lichat-akustik-symbolic"
-WARNING = "Unverschlüsselt: Alle in der Nähe können mitlesen, und niemand kann sicher sagen, wer ruft."
+WARNING = "Alle, die ihn empfangen, können mitlesen, über Meshtastic auch kilometerweit. Niemand kann sicher sagen, wer ruft."
 MARKS = {"ton": "Rundruf mit Tönen", "funk": "Rundruf per Bluetooth", "mesh": "Rundruf über Meshtastic", "alle": "Rundruf auf allen Wegen"}
 HOW = "Klicke auf „Zuhören“. Dann hört LiChat auf Töne, Morsezeichen und Bluetooth zugleich, und du kannst selbst rufen."
 
@@ -23,15 +23,18 @@ class CallUI:
     def show_call_offer(self):
         self.call_button.set_visible(self.current == CALLS and not self.composing and getattr(self, "sound_bar", None) is None)
 
-    def call_carriers(self, level):
-        """The ways of this computer; what turns out to be missing says so itself."""
+    def call_carriers(self, level, on):
+        """The ways of this computer, [on]: those the person switched on (930e680d); what turns out to be missing says so itself."""
         from . import rundruf
-        return [rundruf.Toene(level), rundruf.Funk()] + ([rundruf.Meshtastic(self.settings["funkgeraet"])] if self.settings["funkgeraet"] else [])
+        return ([rundruf.Toene(level)] + [rundruf.Funk()] * ("rundruf_bluetooth" in on)
+                + ([rundruf.Meshtastic(self.settings["funkgeraet"])] if self.settings["funkgeraet"] and "rundruf_meshtastic" in on else []))
 
-    def listen_to_all(self):
+    def listen_to_all(self, on=None):
         from . import rundruf
         if self.phone_holds_mic():
             return
+        if on is None:
+            return self.before_listening(self.listen_to_all)
         self.leave_sound()
         self.sound_way, self.sound_open_now, self.sound_met = None, False, False
         small = {"wrap": True, "xalign": 0, "css_classes": ["lichat-subtitle"]}
@@ -81,6 +84,8 @@ class CallUI:
                 self.show_conversation()
 
         def without(missing):
+            missing = {name: "Unter „Was andere sehen“ ausgeschaltet." for id, name in (("rundruf_bluetooth", "Bluetooth"), ("rundruf_meshtastic", "Meshtastic")) if self.way_off(id) and id not in on
+                       and (id == "rundruf_bluetooth" or self.settings["funkgeraet"])} | missing
             self.call_without.set_label("\n".join(f"Ohne {what}: {why}" for what, why in missing.items()))
             self.call_without.set_visible(bool(missing))
             level.set_visible("ton" in talk.ways and not talk.sending)
@@ -100,7 +105,7 @@ class CallUI:
             self.call_line.set_visible(True)
             talk.open()
         self.calls_known = self.calls_known or set()
-        carriers = self.call_carriers(lambda loud: level.set_value(loud ** 0.5))
+        carriers = self.call_carriers(lambda loud: level.set_value(loud ** 0.5), on)
         for one in carriers:
             if hasattr(one, "known"):          # a phone calls for half a minute: closed and opened again, that is no new call
                 one.known = self.calls_known

@@ -161,6 +161,18 @@ httpd.serve_forever()
         assertEquals("Videoanruf", line(cid)); max.phone.end(id); comes(); wait { Telefon.now?.phase != "klingelt" }; assertEquals("Verpasster Videoanruf", line(cid))
     }
 
+    /** In a conversation whose messages vanish, that somebody called does too: from the end of the call, or once the missed one is read. */
+    @Test
+    fun theLineVanishesAsWell() {
+        fake(); val cid = erika.others(max.username, max); erika.vanishing.set(cid, 3600); max.fetch()
+        fun all(who: Account) = who.chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).map(a::getJSONObject) }.filter { it.has("anruf") }
+        val now = System.currentTimeMillis() / 1000; val id = erika.phone.call(cid, SDP); max.fetch(); assertEquals(3600L, all(erika).single().getLong("frist"))
+        erika.vanishing.due(now + 4000); max.vanishing.due(now + 4000); assertEquals("while it rings it stays", listOf(1, 1), listOf(erika, max).map { all(it).size })
+        erika.phone.end(id); max.fetch(); erika.vanishing.due(now); assertTrue(all(erika).single().getLong("weg_um") in now + 3600..now + 3660)
+        erika.vanishing.due(now + 3700); assertEquals(0, all(erika).size); max.vanishing.due(now + 3700); assertEquals("not read yet", 1, all(max).size)
+        max.markRead(cid); max.vanishing.due(now + 90_000); assertEquals(0, all(max).size)
+    }
+
     /** Hung up without a network: the screen goes away all the same, the other side hears of it once there is one, and before the next call. */
     @Test
     fun hungUpOffline() {
@@ -212,7 +224,7 @@ httpd.serve_forever()
         fake(); val cid = erika.others(max.username, max); late = true
         try {
             Telefon.call(context, erika, cid, video = true); wait { lines.size == 1 && lines[0].slow != null }; Telefon.seen(false); lines[0].slow!!(); wait { Telefon.now?.id?.isNotEmpty() == true }
-            Thread.sleep(200); assertFalse("vorn" in lines[0].eyes); Telefon.seen(true); wait { lines[0].eyes.last() == "vorn" }; Telefon.hangUp(); wait { Telefon.now?.phase == "vorbei" }; Telefon.away(); wait { Telefon.now == null }; told(max)
+            Thread.sleep(200); assertFalse("vorn" in lines[0].eyes); Telefon.seen(true); wait { lines[0].eyes.last() == "vorn" }; Telefon.hangUp(); wait { Telefon.now?.phase == "vorbei" }; Telefon.away(); wait { Telefon.now == null }; Telefon.farewell.submit {}.get(); told(max)          // it has gone out
             max.phone.call(cid, SDP, picture = true); comes(); wait { Telefon.now?.phase == "klingelt" }; Telefon.accept(true); wait { lines.size == 2 && lines[1].slow != null }; Telefon.seen(false); lines[1].slow!!(); wait { Telefon.now?.phase == "verbindet" }
             Thread.sleep(300); assertFalse("vorn" in lines[1].eyes); assertEquals(listOf("antrue", "bildfalse"), bild(max).filter { !it.startsWith("weg") }); Telefon.seen(true); wait { lines[1].eyes.last() == "vorn" }
         } finally { late = false }

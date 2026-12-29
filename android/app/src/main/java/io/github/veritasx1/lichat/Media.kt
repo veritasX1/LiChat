@@ -141,6 +141,21 @@ class Media(private val context: Context) {
         }
     }
 
+    /** Passed on: whoever sent it may not have cleaned it, or it was their choice – then it is asked for here again. */
+    fun passOn(account: Account, from: String, mid: String, to: String, anyway: Boolean = false): JSONObject {
+        val out = plain("weiter-aus-${java.util.UUID.randomUUID()}")
+        fun asItIs(file: File, mime: String, what: String) = if (anyway) Account.PassedOn(file, mime, "datei") else throw NotClean(what)
+        return try { account.forward(from, mid, to) { file, mime, kind -> when {
+            mime.startsWith("image/") -> try {
+                val bytes = file.readBytes(); val gif = io.github.veritasx1.lichat.core.Gif.isGif(bytes)
+                val picture = if (gif) io.github.veritasx1.lichat.core.Gif.withoutMetadata(bytes) else Pictures.withoutMetadata(bytes)
+                out.writeBytes(picture); Account.PassedOn(out, if (gif) "image/gif" else "image/jpeg", "bild", Pictures.photo(picture).second)
+            } catch (_: Exception) { asItIs(file, mime, PHOTO) }
+            mime.startsWith("video/") -> if (clean(file, out, anyway)) Account.PassedOn(out, "video/mp4", kind) else asItIs(file, mime, FILM)
+            else -> if (clean(file, out)) Account.PassedOn(out, "audio/mp4", kind) else asItIs(file, mime, SOUND)
+        } } } finally { out.delete() }
+    }
+
     /** Copies the audio and video tracks into a fresh MP4 – samples unchanged, nothing else: no place, no user data,
      *  no camera; only the rotation is kept so the video stands upright. Null when it cannot be read. */
     fun clean(bytes: ByteArray, suffix: String): ByteArray? {
@@ -242,8 +257,10 @@ class Media(private val context: Context) {
     /** Olaf 12.11.: an APK opens Android's installer (LiChat may hand it over: REQUEST_INSTALL_PACKAGES – Android asks once
      *  whether LiChat may install apps). */
     fun viewFile(file: File, info: JSONObject): String? {
-        val apk = file.name.endsWith(".apk", ignoreCase = true)
-        val mime = if (apk) "application/vnd.android.package-archive" else info.optString("mime", "application/octet-stream")
+        // What the sender calls it does not count where the name says something else (d1e25644).
+        val app = "application/vnd.android.package-archive"; val apk = file.name.endsWith(".apk", ignoreCase = true)
+        val mime = if (apk) app else android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: info.optString("mime").trim().lowercase().ifEmpty { "application/octet-stream" }
+        if (!apk && mime.startsWith(app)) return "Die Datei ist nicht, was ihr Name sagt."
         val uri = FileProvider.getUriForFile(context, context.packageName + ".dateien", file)
         if (apk) {
             val install = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)

@@ -55,7 +55,7 @@ class VerschwindenTest : WithServer() {
         for (case in all.getJSONArray("faelle").all().map { it as JSONObject }) {
             val name = case.getString("name")
             val chat = JSONObject(case.getJSONObject("gespraech").toString()).put("roster", JSONObject()).put("title", ""); erika.chats.put(cid, chat)
-            erika.vanishing.due(case.getLong("jetzt"))
+            erika.phone.pretend(case.optString("laeuft").ifEmpty { null }); erika.vanishing.due(case.getLong("jetzt")); erika.phone.pretend(null)
             val left = messages(erika, cid)
             assertEquals(name, case.getJSONObject("weg_um").let { o -> o.keys().asSequence().associateWith { o.getLong(it) } }, left.filter { it.has("weg_um") }.associate { it.getString("mid") to it.getLong("weg_um") })
             assertEquals(name, case.getJSONArray("bleibt").all(), left.map { it.getString("mid") })

@@ -6,6 +6,7 @@ from pathlib import Path
 from wsgiref.simple_server import make_server
 
 from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle, until, walk
+import gesagt
 from test_gui_farben import picture
 
 from gi.repository import Adw, Gtk  # noqa: E402
@@ -33,6 +34,7 @@ class Speaker:
 
 def main():
     headless_only()
+    gesagt.said_before()
     server = create_app(str(Path(SCRATCH) / "server"))
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -64,7 +66,7 @@ def main():
 
     here, there = sides.side(), sides.side()
     bus = CallBus({"/org/bluez/hci0/dev_a": lichat_core.Rundruf(False).senden("Hallo per Funk", 6)})
-    win.call_carriers = lambda level: [rundruf.Toene(level, Speaker(here), here), rundruf.Funk(bus, call_s=1.5)]
+    win.call_carriers = lambda level, on: [rundruf.Toene(level, Speaker(here), here), rundruf.Funk(bus, call_s=1.5)]
     heard = rundruf.Kern(True)
     got = []
     there.start(got.extend, None, None, ear=heard)

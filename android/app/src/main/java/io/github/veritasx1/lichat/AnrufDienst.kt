@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import io.github.veritasx1.lichat.core.Hinweise
 import io.github.veritasx1.lichat.ui.AnrufBild
 
 /** Rings, and while we talk it keeps the microphone open when LiChat is not on the screen (Android allows that only to such a service). */
@@ -33,7 +34,8 @@ class AnrufDienst : Service() {
         const val CALLS = "anrufe"
         private const val RINGS = 7401
         private const val TALKS = 7402
-        private const val MISSED = "anruf-verpasst"
+        internal const val MISSED = "anruf-verpasst"
+        internal const val MISSED_ONES = "verpasst"
 
         fun channel(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CALLS, "Anrufe", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Klingelt, wenn dich jemand in LiChat anruft"
@@ -43,6 +45,10 @@ class AnrufDienst : Service() {
 
         /** Who calls: on the lock screen only with „Absender und Text zeigen“, and never with the app lock on. */
         fun named(context: Context) = Settings.preview(context) && !Settings.lock(context)
+
+        /** The same for the call's own page, from the first ring to the last word: the unlocked phone shows it, too – with the app lock only for a
+         *  call of my own, which began in the unlocked app. */
+        internal fun named(context: Context, guarded: Boolean, mine: Boolean) = named(context) || !guarded && (mine || !Settings.lock(context))
 
         private fun open(context: Context, action: String? = null) = PendingIntent.getActivity(context, action.hashCode(), Intent(context, AnrufActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -71,12 +77,15 @@ class AnrufDienst : Service() {
         /** „Verpasster Anruf“ beside the messages of that conversation; reading it takes both away. */
         fun missed(context: Context, cid: String, name: String, video: Boolean = false) {
             if (!Settings.notifying(context) || Hub.visible && Hub.openChat == cid) return
-            context.getSystemService(NotificationManager::class.java).notify(MISSED, cid.hashCode(), Notification.Builder(context, Toene.channel(context, Toene.general(context, false))).setGroup("verpasst").setSmallIcon(R.drawable.ic_stat_lichat)
+            context.getSystemService(NotificationManager::class.java).notify(MISSED, cid.hashCode(), Notification.Builder(context, Toene.channel(context, Toene.general(context, false))).setGroup(MISSED_ONES).setSmallIcon(R.drawable.ic_stat_lichat)
                 .setAutoCancel(true).setCategory(if (Build.VERSION.SDK_INT >= 31) Notification.CATEGORY_MISSED_CALL else Notification.CATEGORY_CALL)
                 .setContentTitle(if (named(context)) name else Notifications.appName(context)).setContentText(if (video) "Verpasster Videoanruf" else "Verpasster Anruf")
                 .setContentIntent(PendingIntent.getActivity(context, cid.hashCode(), Intent(context, MainActivity::class.java).putExtra("gespraech", cid).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
         }
         fun cancelMissed(context: Context, cid: String) = context.getSystemService(NotificationManager::class.java).cancel(MISSED, cid.hashCode())
+
+        /** Names are not to be shown any more: the one of a running call, too. */
+        fun discreet(context: Context) { val call = Telefon.now ?: return; if (shown == "spricht") context.getSystemService(NotificationManager::class.java).notify(TALKS, talking(context, call)) }
 
         /** No call is running in this process: what a former one left rings on forever otherwise. */
         fun quiet(context: Context) = context.getSystemService(NotificationManager::class.java).run { cancel(RINGS); cancel(TALKS) }
@@ -146,12 +155,20 @@ class AnrufActivity : ComponentActivity() {
     private fun take(intent: Intent?) {
         val action = intent?.action; val cid = intent?.getStringExtra("wen"); val video = intent?.getBooleanExtra("bild", false) == true
         setIntent(Intent(this, AnrufActivity::class.java))          // turned or brought back: not once more
-        if (action == "annehmen") accept(false)
-        if (action == "anrufen" && cid != null) { val account = Hub.account ?: return; expecting = true; allowed(video) { eye -> if (video && !eye) { problem.value = NO_EYE; if (Telefon.now == null) wait = true } else Telefon.call(this, account, cid, video) } }
+        // 930e680d: the notification has no room for what others learn; until a choice is made the page says it, and it goes on ringing
+        if (action == "annehmen" && Hinweise.calls(this) == "direkt") accept(false)
+        if (action == "anrufen" && cid != null) { val account = Hub.account ?: return; expecting = true; told { allowed(video) { eye -> if (video && !eye) { problem.value = NO_EYE; if (Telefon.now == null) wait = true } else Telefon.call(this, account, cid, video) } } }
     }
 
+    private var asking by mutableStateOf<(() -> Unit)?>(null)
+    /** A call was taken without a choice; asked once it is over. */
+    private var later by mutableStateOf(false)
+    /** What the other side learns, before the first call of one's own. */
+    private fun told(go: () -> Unit) { if (Hinweise.calls(this) == "direkt") go() else asking = go }
+
     private fun toChat(cid: String, speak: Boolean = false) {
-        startActivity(Intent(this, MainActivity::class.java).putExtra("gespraech", cid).putExtra("sprechen", speak).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        if (speak) Hub.speakTo(cid)
+        startActivity(Intent(this, MainActivity::class.java).putExtra("gespraech", cid).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 
     @Suppress("DEPRECATION")
@@ -161,23 +178,35 @@ class AnrufActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         else window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         if (Settings.lock(this) && Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
-        take(intent)
+        take(intent); guard()
         setContent {
             val call = Telefon.now
-            LaunchedEffect(call == null, expecting, wait) { if (call != null) expecting = false else if (!expecting && !wait) finishAndRemoveTask() }
+            LaunchedEffect(call?.phase) { if (call?.phase == "spricht" && Hinweise.calls(this@AnrufActivity) == null) later = true }
+            LaunchedEffect(call == null, expecting, wait, later) { if (call != null) expecting = false else if (!expecting && !wait && !later) finishAndRemoveTask() }
             val pictures = call != null && (call.camera || call.theirs) && call.phase !in listOf("klingelt", "vorbei")
             LaunchedEffect(pictures) { val on = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON; if (pictures) window.addFlags(on) else window.clearFlags(on) }
-            val guarded = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-            // before it is taken: on the lock screen the same rule as for messages; with the app lock never
-            val named = call == null || call.phase != "klingelt" || AnrufDienst.named(this) || !guarded && !Settings.lock(this)
+            val named = call == null || AnrufDienst.named(this, guarded, call.out)
             val picture = remember(call?.cid, named) { if (named) call?.let { c -> Hub.account?.let { a -> a.phone.partner(c.cid)?.let(a::picture) } } else null }
             AnrufBild(call, named, picture, problem.value, chat = !guarded && !Settings.lock(this),
                 onAccept = ::accept, onDecline = { Telefon.decline() }, onHangUp = { if (call == null) { expecting = false; wait = false; finishAndRemoveTask() } else Telefon.hangUp() },
-                onMute = Telefon::mute, onOutlet = Telefon::outlet, onCamera = ::camera, onTurn = Telefon::turn,
+                onMute = Telefon::mute, onOutlet = Telefon::outlet, onCamera = ::camera, onTurn = Telefon::turn, chosen = Hinweise.calls(this) != null,
                 onWrite = { call?.let { c -> if (c.phase == "klingelt") Telefon.decline() else Telefon.away(); toChat(c.cid) } },
                 onSpeak = { call?.let { c -> Telefon.away(); toChat(c.cid, speak = true) } })
+            if (asking != null || later && (call == null || call.phase == "vorbei")) {
+                val dark = when (Settings.appearance(this)) { "hell" -> false; "dunkel" -> true; else -> androidx.compose.foundation.isSystemInDarkTheme() }
+                androidx.compose.runtime.CompositionLocalProvider(io.github.veritasx1.lichat.ui.LocalPalette provides remember(dark) { io.github.veritasx1.lichat.ui.paletteFor(this, Settings.colors(this), dark) }) {
+                    val go = asking
+                    if (go != null) io.github.veritasx1.lichat.ui.AnrufFrage(Hinweise.calls(this) == "aus", { asking = null; expecting = false; wait = false }) { asking = null; Hinweise.setCalls(this, "direkt"); go() }
+                    else io.github.veritasx1.lichat.ui.AnrufKuenftig({ later = false }) { how -> Hinweise.setCalls(this, how); later = false } }
+            }
         }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
+    /** Locked or unlocked while the call is on the screen. */
+    private var guarded by mutableStateOf(true)
+    private fun guard() { guarded = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }
+    override fun onResume() { super.onResume(); guard() }
+    override fun onPause() { super.onPause(); guard() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); guard() }
 }

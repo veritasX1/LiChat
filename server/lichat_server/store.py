@@ -8,6 +8,7 @@ Rules from the concept (Olaf's note 1a8a84fc, Michelle's test plan S3):
 - registration only with a single-use invitation, no phone number.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ from pathlib import Path
 from .stuecke import Limits, NoRoom, Pieces
 
 KEEP_UNFETCHED = 30 * 24 * 3600      # seconds
+DEVICES = 20                         # one person's; whoever has more already keeps them (323e61fa)
 KEEP_ONCE = 14 * 24 * 3600           # one-time pictures nobody opened (Michelle fe9f2029)
 MAX_KEY_PACKAGES = 100               # per device
 ADDRESS = re.compile(r"(?=.*\.)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*")       # as in the core, is_address
@@ -38,6 +40,10 @@ NEW_EACH = 10                     # from one server to one person in a day, answ
 BLOCKED_SERVERS = 500             # that one person wants no requests from
 KEY_GRACE = 7 * 24 * 3600            # how long an old delivery key still opens the door, so that everybody can get the new one
 OUTBOX_PACKETS, OUTBOX_BYTES = 5000, 64 * 1024 * 1024        # waiting for one other server
+COME_IN = 2000               # requests from other servers not looked at yet: normally none
+# What waits for a full mailbox there counts on its own, else one forgotten phone would close the way to everybody on that server.
+FULL_PACKETS, FULL_BYTES = 500, 8 * 1024 * 1024              # … for one device
+FULL_PACKETS_ALL, FULL_BYTES_ALL = 2500, 32 * 1024 * 1024    # … for all of them there
 LIST_MAX = 4096      # entries of a list of devices: what the apps check at most (geraete.rs)
 INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
@@ -77,6 +83,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS devices (
                 id TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
                 token TEXT NOT NULL UNIQUE, identity TEXT NOT NULL, created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS ersatz (          -- a device back from a backup, and the one it stands in for
+                neu TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, alt TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS key_packages (
                 id INTEGER PRIMARY KEY, device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
                 blob BLOB NOT NULL);
@@ -143,6 +151,9 @@ class Store:
                 id INTEGER PRIMARY KEY, adresse TEXT NOT NULL, schluessel TEXT NOT NULL, geraete TEXT NOT NULL, blob BLOB NOT NULL,
                 kennung TEXT NOT NULL, erstellt REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS ausgang_adresse ON ausgang(adresse, id);
+            -- Requests from other servers just come in: kept before the answer, looked at after it – so the answer says nothing about the name.
+            CREATE TABLE IF NOT EXISTS eingang (
+                id INTEGER PRIMARY KEY, art TEXT NOT NULL, name TEXT NOT NULL, adresse TEXT NOT NULL, wer TEXT NOT NULL, paket BLOB NOT NULL, seit REAL NOT NULL);
             -- Came from another server already: the same packet sent again is not delivered twice.
             CREATE TABLE IF NOT EXISTS angekommen (
                 adresse TEXT NOT NULL, kennung TEXT NOT NULL, antwort TEXT NOT NULL, erstellt REAL NOT NULL, PRIMARY KEY (adresse, kennung)) WITHOUT ROWID;
@@ -166,6 +177,12 @@ class Store:
 
         if "art" not in [row[1] for row in self.db.execute("PRAGMA table_info(messages)")]:          # a18c028c
             self.db.execute("ALTER TABLE messages ADD COLUMN art TEXT")
+        if "token_neu" not in [row[1] for row in self.db.execute("PRAGMA table_info(devices)")]:       # renew_token
+            self.db.execute("ALTER TABLE devices ADD COLUMN token_neu TEXT")
+        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS devices_token_neu ON devices (token_neu)")
+        if "voll" not in [row[1] for row in self.db.execute("PRAGMA table_info(ausgang)")]:          # 323e61fa; an older version leaves them empty
+            self.db.execute("ALTER TABLE ausgang ADD COLUMN voll TEXT")
+            self.db.execute("ALTER TABLE ausgang ADD COLUMN ab REAL")
         self.pieces.finish_all()
 
     @property
@@ -179,14 +196,23 @@ class Store:
             self.local.connection = connection
         return connection
 
+    @contextlib.contextmanager
+    def change(self):
+        """What belongs together: all of it, or nothing when anything goes wrong on the way (323e61fa)."""
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            yield
+
     # Invitations ---------------------------------------------------------------------------------
 
-    def create_invite(self, note="", days=INVITE_DAYS, watch=False):
+    def create_invite(self, note="", days=INVITE_DAYS, watch=False, operator=False):
         """A code people can type: 16 signs from an alphabet without I, L, O, 0, 1 (nothing to mix up – Olaf could not
         tell I from l), in groups of four: „K7QX-…“. 16 of 31 signs ≈ 79 bits, plus the register limit of 10 per hour."""
         code = "-".join("".join(secrets.choice(INVITE_ALPHABET) for _ in range(4)) for _ in range(4))
-        with self.lock:
+        with self.change():
             self.db.execute("INSERT INTO invites VALUES (?, ?, ?)", (code, self.clock() + days * 86400, note))
+            if operator:
+                self.db.execute("INSERT INTO betreiber_einladung VALUES (?)", (code,))
             if watch:
                 self.db.execute("DELETE FROM invite_used WHERE expires < ?", (self.clock(),))
                 self.db.execute("INSERT INTO invite_used VALUES (?, ?, NULL, ?)", (code, note, self.clock() + 3600))
@@ -194,10 +220,7 @@ class Store:
 
     def create_operator_invite(self):
         """Whoever signs up with it runs this server. A day, once."""
-        code = self.create_invite("Betreiber", days=1)
-        with self.lock:
-            self.db.execute("INSERT INTO betreiber_einladung VALUES (?)", (code,))
-        return code
+        return self.create_invite("Betreiber", days=1, operator=True)
 
     def who_invites(self):
         return self.db.execute("SELECT wert FROM einstellungen WHERE name = 'einladen'").fetchone()[0]
@@ -269,7 +292,7 @@ class Store:
         """Creates the account with its first device. Returns (device_id, token) or raises KeyError /
         ValueError. A taken name does not use up the invitation (Olaf 09.10. – trying another name must work); guessing
         names stays limited by the register limit (10 per hour and address)."""
-        with self.lock:
+        with self.change():
             code = str(invite).strip()
             row = self.db.execute("SELECT expires FROM invites WHERE code = ?", (code,)).fetchone()
             if row is None:
@@ -296,6 +319,22 @@ class Store:
         """Another device of an existing account (called by an already signed-in device)."""
         with self.lock:
             return self._add_device(username, identity)
+
+    def device_room(self, username):
+        return self.db.execute("SELECT COUNT(*) FROM devices WHERE username = ?", (username,)).fetchone()[0] < DEVICES
+
+    def replace_device(self, username, old, identity):
+        """[old] came back from a backup as a new device and is signed out right after. So that never fails for want of room: each may bring one
+        beyond it, begun anew the one before goes – and a new one brings none before its old one is gone. None: no room."""
+        with self.change():
+            if not self.device_room(username):
+                if self.db.execute("SELECT 1 FROM ersatz e JOIN devices d ON d.id = e.alt WHERE e.neu = ?", (old,)).fetchone():
+                    return None
+                for (unfinished,) in self.db.execute("SELECT neu FROM ersatz WHERE alt = ?", (old,)).fetchall():
+                    self._forget_device(unfinished)
+            device, token = self._add_device(username, identity)
+            self.db.execute("INSERT INTO ersatz (neu, alt) VALUES (?, ?)", (device, old))
+            return device, token
 
     def _add_device(self, username, identity):
         device = secrets.token_hex(8)
@@ -381,10 +420,10 @@ class Store:
     def link_finish(self, code, secret):
         """The new device signs in with the confirmed key – once. (device, token, username) or None."""
         key = invite_key(code)
-        with self.lock:
+        with self.change():
             row = self.db.execute("SELECT username, identity FROM links WHERE code = ? AND expires >= ? AND proof = ? AND confirmed = 1 "
                                   "AND device IS NULL", (key, self.clock(), token_hash(secret))).fetchone()
-            if row is None:
+            if row is None or not self.device_room(row[0]):       # confirmed several at once
                 return None
             device, token = self._add_device(row[0], row[1])
             self.db.execute("UPDATE links SET device = ? WHERE code = ?", (device, key))
@@ -392,27 +431,35 @@ class Store:
 
     def remove_own_device(self, username, device):
         """One of my other devices signs out (from the list of my devices). False if it is not mine."""
-        with self.lock:
+        with self.change():
             if not self.db.execute("SELECT 1 FROM devices WHERE id = ? AND username = ?", (device, username)).fetchone():
                 return False
             self._forget_device(device)
             return True
 
     def renew_token(self, device):
-        """A new token for this device – the old one stops working at once (Michelle zu f09a8086: copies of an old
-        account.json must not keep fetching)."""
+        """A new token for this device. The old one works until the new one is used for the first time, and not any longer (Michelle zu
+        f09a8086: copies of an old account.json must not keep fetching): so a device always has one that counts, even if this answer
+        never arrived or was not written down."""
         token = secrets.token_urlsafe(32)
         with self.lock:
-            self.db.execute("UPDATE devices SET token = ? WHERE id = ?", (token_hash(token), device))
+            self.db.execute("UPDATE devices SET token_neu = ? WHERE id = ?", (token_hash(token), device))
         return token
 
     def device_for_token(self, token):
         """(device_id, username) for a bearer token, or None."""
-        row = self.db.execute("SELECT id, username FROM devices WHERE token = ?", (token_hash(token),)).fetchone()
-        return tuple(row) if row else None
+        mark = token_hash(token)
+        # both at once: asked one after the other, another request could make the new one the only one in between, and neither would find it
+        row = self.db.execute("SELECT id, username, token = ? FROM devices WHERE token = ? OR token_neu = ?", (mark, mark, mark)).fetchone()
+        if not row:
+            return None
+        if not row[2]:          # used for the first time: from now on the only one
+            with self.lock:
+                self.db.execute("UPDATE devices SET token = token_neu, token_neu = NULL WHERE token_neu = ?", (mark,))
+        return row[0], row[1]
 
     def remove_device(self, device):
-        with self.lock:
+        with self.change():
             self._forget_device(device)
 
     def devices(self, username):
@@ -484,7 +531,7 @@ class Store:
         """[instead]: in place of the supply still there (its packages say something that no longer holds). [whole]: those with the
         whole address."""
         table = "ganze_pakete" if whole else "key_packages"
-        with self.lock:
+        with self.change():
             if instead and len(blobs) <= MAX_KEY_PACKAGES:
                 self.db.execute(f"DELETE FROM {table} WHERE device = ?", (device,))
             have = self.db.execute(f"SELECT COUNT(*) FROM {table} WHERE device = ?", (device,)).fetchone()[0]
@@ -504,7 +551,7 @@ class Store:
         when none is left, the device's last-resort package (kept)."""
         out = []
         supply, reserve = ("ganze_pakete", "ganze_reserve") if whole else ("key_packages", "last_resort")
-        with self.lock:
+        with self.change():
             for device, _identity in self.db.execute(
                     "SELECT id, identity FROM devices WHERE username = ? ORDER BY created", (username,)).fetchall():
                 if only and device != only:
@@ -529,20 +576,23 @@ class Store:
         """Puts one encrypted message into the mailbox of each device. Unknown devices are skipped
         and reported, so the sender can refresh its view of the recipient; a full mailbox too.
         [kind]: „fediverse“ – only this server says that, never whoever sends a packet (fediverse.py)."""
+        with self.change():
+            return self._deliver(devices, blob, kind)
+
+    def _deliver(self, devices, blob, kind=None):
         known, unknown, full = [], [], []
-        with self.lock:
-            for device in devices:
-                if self.db.execute("SELECT 1 FROM devices WHERE id = ?", (device,)).fetchone():
-                    count, size = self.db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(blob)), 0) FROM messages WHERE device = ?",
-                                                  (device,)).fetchone()
-                    if count >= MAILBOX_MESSAGES or size + len(blob) > MAILBOX_BYTES:
-                        full.append(device)
-                        continue
-                    self.db.execute("INSERT INTO messages (device, blob, received, art) VALUES (?, ?, ?, ?)",
-                                    (device, blob, self.clock(), kind))
-                    known.append(device)
-                else:
-                    unknown.append(device)
+        for device in devices:
+            if self.db.execute("SELECT 1 FROM devices WHERE id = ?", (device,)).fetchone():
+                count, size = self.db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(blob)), 0) FROM messages WHERE device = ?",
+                                              (device,)).fetchone()
+                if count >= MAILBOX_MESSAGES or size + len(blob) > MAILBOX_BYTES:
+                    full.append(device)
+                    continue
+                self.db.execute("INSERT INTO messages (device, blob, received, art) VALUES (?, ?, ?, ?)",
+                                (device, blob, self.clock(), kind))
+                known.append(device)
+            else:
+                unknown.append(device)
         return known, unknown, full
 
     def fetch(self, device, limit=100):
@@ -567,6 +617,7 @@ class Store:
             self.db.execute("DELETE FROM zustellschluessel WHERE gueltig_bis < ?", (now,))
             self.db.execute("DELETE FROM anfragen WHERE eingang < ?", (now - KEEP_UNFETCHED,))
             self.db.execute("DELETE FROM beitritte WHERE eingang < ?", (now - KEEP_UNFETCHED,))
+            self.db.execute("DELETE FROM eingang WHERE seit < ?", (now - KEEP_UNFETCHED,))
             self.db.execute("DELETE FROM ausgang WHERE erstellt < ?", (now - KEEP_UNFETCHED,))
             self.db.execute("DELETE FROM angekommen WHERE erstellt < ?", (now - KEEP_UNFETCHED - 86400,))
             # Changes as long as unfetched messages; what only says who may change next, a year (else a quiet group is open).
@@ -708,6 +759,23 @@ class Store:
                                 "ORDER BY eingang, rowid LIMIT 1)", (username, loudest))
             self.db.execute("INSERT INTO anfragen VALUES (?, ?, ?, ?, ?, ?)", (secrets.token_hex(8), username, address, who, packet, self.clock()))
 
+    def come_in(self, kind, name, address, who, packet):
+        """Kept whether there is somebody of that [name] or not. False: too much lies here already."""
+        with self.change():
+            if self.db.execute("SELECT COUNT(*) FROM eingang").fetchone()[0] >= COME_IN:
+                return False
+            self.db.execute("INSERT INTO eingang (art, name, adresse, wer, paket, seit) VALUES (?, ?, ?, ?, ?, ?)", (kind, name, address, who, packet, self.clock()))
+            return True
+
+    def come_in_next(self, skip=()):
+        """→ (id, kind, name, address, who, packet) of the oldest one, or None."""
+        return self.db.execute("SELECT id, art, name, adresse, wer, paket FROM eingang WHERE id NOT IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 1",
+                               (json.dumps(list(skip)),)).fetchone()
+
+    def come_in_done(self, number):
+        with self.lock:
+            self.db.execute("DELETE FROM eingang WHERE id = ?", (number,))
+
     def request_blocks(self, username):
         """The servers this person wants no requests from."""
         return [row[0] for row in self.db.execute("SELECT adresse FROM anfragen_gesperrt WHERE username = ? ORDER BY adresse", (username,))]
@@ -743,7 +811,7 @@ class Store:
     # Joining a group by its link ------------------------------------------------------------------
 
     def set_joins(self, username, wanted):
-        with self.lock, self.db:
+        with self.change():
             if wanted:
                 self.db.execute("INSERT OR IGNORE INTO beitritte_offen VALUES (?)", (username,))
             else:
@@ -786,36 +854,95 @@ class Store:
         return row[0] if row else None
 
     def deliver_from(self, address, mark, username, devices, blob):
-        """A packet from another server for devices of [username] – once, however often it is sent. → (answer, devices to ring for)"""
-        row = self.db.execute("SELECT antwort FROM angekommen WHERE adresse = ? AND kennung = ?", (address, mark)).fetchone()
-        if row:
-            return json.loads(row[0]), []
-        theirs = {d["device"] for d in self.devices(username)}
-        known, unknown, full = self.deliver([d for d in devices if d in theirs], blob)
-        answer = {"unknown": sorted(set(unknown) | set(devices) - theirs), "full": full}
-        with self.lock:
-            self.db.execute("INSERT OR IGNORE INTO angekommen VALUES (?, ?, ?, ?)", (address, mark, json.dumps(answer), self.clock()))
+        """A packet from another server for devices of [username] – once, however often it is sent. Whose mailbox was full gets it when
+        it is sent again and there is room. → (answer, devices to ring for)"""
+        with self.change():
+            row = self.db.execute("SELECT antwort FROM angekommen WHERE adresse = ? AND kennung = ?", (address, mark)).fetchone()
+            before = json.loads(row[0]) if row else None
+            if before and not before["full"]:
+                return before, []
+            theirs = {d["device"] for d in self.devices(username)}
+            known, unknown, full = self._deliver([d for d in (before["full"] if before else devices) if d in theirs], blob)
+            answer = {"unknown": before["unknown"] if before else sorted(set(unknown) | set(devices) - theirs), "full": full}
+            self.db.execute("INSERT INTO angekommen VALUES (?, ?, ?, ?) ON CONFLICT (adresse, kennung) DO UPDATE SET antwort = excluded.antwort",
+                            (address, mark, json.dumps(answer), self.clock()))
         return answer, known
 
-    def outbox_put(self, address, key, devices, blob, mark):
-        with self.lock:
-            count, size = self.db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(blob)), 0) FROM ausgang WHERE adresse = ?", (address,)).fetchone()
-            if count >= OUTBOX_PACKETS or size + len(blob) > OUTBOX_BYTES:
-                return False
-            self.db.execute("INSERT INTO ausgang (adresse, schluessel, geraete, blob, kennung, erstellt) VALUES (?, ?, ?, ?, ?, ?)",
-                            (address, key, json.dumps(devices), blob, mark, self.clock()))
-            return True
+    # What waits for another server, in the order it was written. [voll]: this one device's mailbox there was full; its packets wait until
+    # [ab], then the oldest of them goes to see whether there is room.
 
-    def outbox_next(self, address, count, size):
-        """The oldest ones, together at most [size] bytes – but always one."""
+    def _outbox_insert(self, address, key, devices, blob, mark, since, full=None, until=None):
+        self.db.execute("INSERT INTO ausgang (adresse, schluessel, geraete, blob, kennung, erstellt, voll, ab) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (address, key, json.dumps(devices), blob, mark, since, full, until))
+
+    def outbox_put(self, address, key, devices, blob, mark):
+        """→ (those of [devices] it waits for because their mailbox is full, those it is not kept for: too much is waiting)."""
+        with self.change():
+            full = self._outbox_behind(address)
+            behind = [d for d in devices if d in full]            # what is older goes first
+            others, kept = [d for d in devices if d not in full], []
+            if others:
+                count, size = self.db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(blob)), 0) FROM ausgang WHERE adresse = ? AND voll IS NULL", (address,)).fetchone()
+                if count >= OUTBOX_PACKETS or size + len(blob) > OUTBOX_BYTES:
+                    return [], devices
+                self._outbox_insert(address, key, others, blob, mark, self.clock())
+            for device in behind:
+                if self._outbox_room_for(full, device, len(blob)):
+                    self._outbox_insert(address, key, [device], blob, secrets.token_hex(16), self.clock(), device, full[device][0])
+                    kept.append(device)
+            return kept, [d for d in behind if d not in kept]
+
+    def _outbox_behind(self, address):
+        """{device whose mailbox is full: [when to look again, packets, bytes]}"""
+        return {d: list(more) for d, *more in self.db.execute(
+            "SELECT voll, MIN(ab), COUNT(*), SUM(LENGTH(blob)) FROM ausgang WHERE adresse = ? AND voll IS NOT NULL GROUP BY voll", (address,))}
+
+    @staticmethod
+    def _outbox_room_for(full, device, size):
+        """Room for one more packet behind that full mailbox – then it is counted in [full]."""
+        there = full.setdefault(device, [None, 0, 0])
+        if there[1] >= FULL_PACKETS or there[2] + size > FULL_BYTES or sum(f[1] for f in full.values()) >= FULL_PACKETS_ALL or sum(f[2] for f in full.values()) + size > FULL_BYTES_ALL:
+            return False
+        there[1], there[2] = there[1] + 1, there[2] + size
+        return True
+
+    def outbox_next(self, address, count, size, skip=()):
+        """The oldest ones whose time has come, together at most [size] bytes – but always one."""
+        look = [row[0] for row in self.db.execute("SELECT MIN(id) FROM ausgang WHERE adresse = ? AND voll IS NOT NULL GROUP BY voll HAVING MIN(ab) <= ?", (address, self.clock()))]
         out, total = [], 0
-        for i, key, devices, blob, mark in self.db.execute("SELECT id, schluessel, geraete, blob, kennung FROM ausgang WHERE adresse = ? ORDER BY id LIMIT ?",
-                                                           (address, count)):
+        for i, key, devices, blob, mark, full in self.db.execute(
+                "SELECT id, schluessel, geraete, blob, kennung, voll FROM ausgang WHERE adresse = ? AND (voll IS NULL OR id IN (SELECT value FROM json_each(?))) "
+                "AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT ?", (address, json.dumps(look), json.dumps(list(skip)), count)):
             total += len(blob)
             if out and total > size:
                 break
-            out.append({"id": i, "schluessel": key, "geraete": json.loads(devices), "blob": blob, "kennung": mark})
+            out.append({"id": i, "schluessel": key, "geraete": json.loads(devices), "blob": blob, "kennung": mark, "voll": full})
         return out
+
+    def outbox_full(self, address, row, full, wait):
+        """The mailboxes of [full] had no room for this packet: it waits, for each of them on its own. Returns those it is not kept for."""
+        until = self.clock() + wait
+        with self.change():
+            # Another mark: an older server says „full“ for the same one ever after.
+            behind, over = self._outbox_behind(address), []
+            for device in full:
+                if not self._outbox_room_for(behind, device, len(row["blob"])):
+                    over.append(device)
+                    continue
+                self.db.execute("INSERT INTO ausgang (adresse, schluessel, geraete, blob, kennung, erstellt, voll, ab) "
+                                "SELECT adresse, schluessel, ?, blob, ?, erstellt, ?, ? FROM ausgang WHERE id = ?", (json.dumps([device]), secrets.token_hex(16), device, until, row["id"]))
+            self.db.execute("DELETE FROM ausgang WHERE id = ?", (row["id"],))
+            return over
+
+    def outbox_still_full(self, address, row, wait):
+        with self.change():
+            self.db.execute("UPDATE ausgang SET kennung = ? WHERE id = ?", (secrets.token_hex(16), row["id"]))
+            self.db.execute("UPDATE ausgang SET ab = ? WHERE adresse = ? AND voll = ?", (self.clock() + wait, address, row["voll"]))
+
+    def outbox_room(self, address, device):
+        """There is room again: all of it may go."""
+        with self.lock:
+            self.db.execute("UPDATE ausgang SET voll = NULL, ab = NULL WHERE adresse = ? AND voll = ?", (address, device))
 
     def outbox_done(self, ids):
         with self.lock:
@@ -826,8 +953,9 @@ class Store:
         return self.db.execute("SELECT adresse, SUM(n) FROM (SELECT adresse, 0 AS n FROM andere_server UNION ALL SELECT adresse, 1 FROM ausgang) "
                                "GROUP BY adresse ORDER BY adresse").fetchall()
 
-    def outbox_addresses(self):
-        return [row[0] for row in self.db.execute("SELECT DISTINCT adresse FROM ausgang")]
+    def outbox_addresses(self, due=False):
+        """[due]: only those for which something may go now."""
+        return [row[0] for row in self.db.execute("SELECT DISTINCT adresse FROM ausgang WHERE NOT ? OR voll IS NULL OR ab <= ?", (due, self.clock()))]
 
     def outbox_marks(self, address):
         return {row[0] for row in self.db.execute("SELECT kennung FROM ausgang WHERE adresse = ?", (address,))}
@@ -837,7 +965,7 @@ class Store:
     def create_pin(self, username, minutes=10):
         """A PIN for „Kontakt hinzufügen“: 8 signs without I/L/O/0/1, 10 minutes, once; the user's earlier PIN goes."""
         pin = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(4)) + "-" + "".join(secrets.choice(INVITE_ALPHABET) for _ in range(4))
-        with self.lock:
+        with self.change():
             self.db.execute("DELETE FROM pins WHERE username = ? OR expires < ?", (username, self.clock()))
             self.db.execute("INSERT INTO pins VALUES (?, ?, ?)", (pin, username, self.clock() + minutes * 60))
         return pin

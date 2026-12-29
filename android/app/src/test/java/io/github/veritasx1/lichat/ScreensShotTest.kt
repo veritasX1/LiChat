@@ -447,7 +447,7 @@ httpd.serve_forever()
     @Test
     fun backupOn() {
         var got = ""
-        shot("6h-sicherung-an", content = backups(io.github.veritasx1.lichat.ui.BackupState(true, "Sicherungen", "heute, 14:03", "48,2 MB", done = "Die Sicherung ist fertig.")) { got = it })
+        shot("6h-sicherung-an", content = backups(io.github.veritasx1.lichat.ui.BackupState(true, "Sicherungen", "heute, 14:03", "48,2 MB", done = "Die Sicherung ist fertig.", without = 3)) { got = it })
         compose.onNodeWithText("Ausschalten").performScrollTo().performClick(); org.junit.Assert.assertEquals("", got)
         compose.onNodeWithText("Wirklich ausschalten?").performClick(); org.junit.Assert.assertEquals("off", got)
     }
@@ -500,6 +500,9 @@ httpd.serve_forever()
         compose.onNodeWithText("Beginnen").performClick(); org.junit.Assert.assertEquals(cid, got)
         erika.chat(cid).remove("wartet")
     }
+
+    @Test
+    fun missingDevicesCard() = shot("6m-geraet-abgemeldet") { io.github.veritasx1.lichat.ui.MissingDevicesCard(1, {}, {}) }
 
     @Test
     fun cameBackCard() = shot("6l-wiederhergestellt") { io.github.veritasx1.lichat.ui.CameBackCard("heute, 14:03", {}, {}) }
@@ -653,6 +656,7 @@ httpd.serve_forever()
     @Test
     fun longPressOnAnAttachment() {
         bernd.sendAttachment(cid, testJpeg(0xFF3366CC.toInt()), "einmal.jpg", "image/jpeg", "bild", once = true)
+        bernd.fileNames = true
         bernd.sendAttachment(cid, ByteArray(4_000), "Packliste.pdf", "application/pdf", "datei")
         erika.fetch()
         var opened = 0
@@ -824,6 +828,7 @@ httpd.serve_forever()
         bernd.sendAttachment(cid, photo, "b.jpg", "image/jpeg", "bild", preview = photo, secret = true)
         bernd.sendAttachment(cid, photo, "c.jpg", "image/jpeg", "bild", once = true)
         bernd.send(cid, "Hier der Plan: https://www.lisoftware.de/lichat")
+        bernd.fileNames = true
         bernd.sendAttachment(cid, byteArrayOf(1, 2, 3), "Einkaufsliste.pdf", "application/pdf", "datei")
         erika.fetch()
         var link = ""
@@ -1724,7 +1729,7 @@ httpd.serve_forever()
     fun callsEntry() {
         var opened = 0
         shot("0l-ruf-neu") { NewMessage(null, {}, onCalls = { opened++ }) { _, _ -> } }
-        compose.onNodeWithText("Rundruf an alle in der Nähe").performClick()
+        compose.onNodeWithText("Rundruf an alle, die zuhören").performClick()
         assertEquals(1, opened)
     }
 
@@ -1849,6 +1854,35 @@ httpd.serve_forever()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Einladung erkannt, Server https://exampleserver.lisoftware.de")).assertExists()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Einladung")).assertDoesNotExist()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Vorname")).assertExists()
+    }
+
+    /** 57a67a2d: the whole link typed by hand, letter by letter. */
+    @Test
+    fun invitationTypedByHand() {
+        var got = listOf<String>()
+        compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) { SetupScreen(false, null) { server, code, name, _, _ -> got = listOf(server, code, name) } } }
+        fun field(name: String) = compose.onNode(androidx.compose.ui.test.hasContentDescription(name) and androidx.compose.ui.test.hasSetTextAction())
+        val link = "https://lichat.example.org/e/K7QX-ABCD-EFGH-JKMN"
+        for (letter in link) field("Einladung").performTextInput(letter.toString())
+        field("Benutzername").performScrollTo().performTextInput("erika"); compose.onNodeWithText("Anmelden").performScrollTo().performClick()
+        assertEquals(listOf("https://lichat.example.org", "K7QX-ABCD-EFGH-JKMN", "erika"), got)
+    }
+
+    /** f52b9828: a photo of 50 megapixels sent as a file. */
+    @Test
+    fun aHugePhotoIsDrawnSmaller() {
+        fun jpeg(w: Int, h: Int) = java.io.ByteArrayOutputStream().also { out -> android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.RGB_565).apply { compress(android.graphics.Bitmap.CompressFormat.JPEG, 50, out); recycle() } }.toByteArray()
+        fun shown(w: Int, h: Int) = io.github.veritasx1.lichat.ui.FullImages.decode(jpeg(w, h), 4096)!!.let { it.width to it.height }
+        assertEquals(4080 to 3060, shown(8160, 6120)); assertEquals("zwölf Megapixel bleiben scharf", 4000 to 3000, shown(4000, 3000))
+    }
+
+    @Test
+    fun backupCodeWithLargeLetters() {
+        compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false), androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 2f)) {
+            backups(io.github.veritasx1.lichat.ui.BackupState(code = "482910573628104957361205847391"))() } }
+        if (out != null) captureScreenRoboImage("$out/6k-sicherung-code-gross.png")
+        fun box(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot
+        assertTrue(box(compose.onNode(androidx.compose.ui.test.hasContentDescription("Zurück zu Sicherung"))).right <= box(compose.onNodeWithText("Dein Code")).left)
     }
 
     /** 89aae55d: my contact code to show – QR, user name, and a PIN on request. */
@@ -2212,7 +2246,10 @@ httpd.serve_forever()
     }
 
     @Test
-    fun setup() = shot("7-anmelden") { SetupScreen(false, null) { _, _, _, _, _ -> } }
+    fun setup() {
+        shot("7-anmelden") { SetupScreen(false, null) { _, _, _, _, _ -> } }
+        for (word in listOf("Benutzername", "Vorname", "Server")) { compose.onNodeWithText(word).performTouchInput { click() }; compose.waitForIdle(); compose.onNodeWithContentDescription(word).assertIsFocused() }
+    }
 
     /** ebc3d629: a taken user name – free ones to tap; the tapped one is what „Anmelden“ sends. */
     @Test

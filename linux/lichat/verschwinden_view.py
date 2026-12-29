@@ -164,7 +164,7 @@ class VanishUI:
         if account is None:
             return
         def to_do(m):
-            return m["weg_um"] <= now if "weg_um" in m else verschwinden.begins(m, account.username, False, now) is not None
+            return m["weg_um"] <= now if "weg_um" in m else verschwinden.begins(m, account.username, False, now, account.calling(m)) is not None
         if not any(m.get("frist") and to_do(m) for chat in list(account.chats.values()) for m in list(chat["messages"])):
             return
         if self.vanish_busy:

@@ -9,7 +9,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango  # noqa: E402
 
-from . import vorschau  # noqa: E402
+from . import hinweise, textur, vorschau  # noqa: E402
 from .account import unb64  # noqa: E402
 
 WIDTH, HEIGHT = 280, 170
@@ -18,7 +18,7 @@ PASTED = 5              # more signs than this at once were not typed
 
 def texture(shown):
     try:
-        return Gdk.Texture.new_from_bytes(GLib.Bytes.new(unb64(shown["bild"]))) if shown.get("bild") else None
+        return textur.texture(unb64(shown["bild"])) if shown.get("bild") else None
     except GLib.Error:                # its head was in order, the rest is not
         return None
 
@@ -40,8 +40,7 @@ class PreviewUI:
             return
         ask = self.link_preview_dialog = Adw.AlertDialog(
             heading="Vorschau für Links erstellen?",
-            body="Schreibst du einen Link, ruft dein Rechner die Seite ab und schickt Titel und Bild verschlüsselt mit. Der Betreiber der Seite sieht dabei deine "
-                 "Internetadresse, wie bei einem Besuch im Browser.\n\nWer deine Nachricht bekommt, ruft dafür nichts ab.")
+            body=hinweise.text("linkvorschau") + " Titel und Bild gehen verschlüsselt mit.\n\nWer deine Nachricht bekommt, ruft dafür nichts ab.")
         ask.add_response("nein", "Abbrechen")
         ask.add_response("ja", "Einschalten")
         ask.set_response_appearance("ja", Adw.ResponseAppearance.SUGGESTED)

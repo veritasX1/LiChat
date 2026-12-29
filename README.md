@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.73/LiChat-1.0.73.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.73<br>
-  <sub>SHA-256 b91db6d03984f0006dff7a5d80a1a90451ba0f89db02d6684358c06ac88e5d76</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.73"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.73<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.74/LiChat-1.0.74.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.74<br>
+  <sub>SHA-256 6e3add9cbc51490013b751708c5e660b16f88eae062096b9ba9a101e37244502</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.74"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.74<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -38,7 +38,7 @@
 LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: Der Server gehört dir, und er kann nicht mitlesen.
 
 - **Schreiben wie gewohnt:** fett, kursiv, durchgestrichen, Code, Zitate und Listen. Unsichtbare Tinte für Spoiler, Effekte wie Konfetti oder Feuerwerk, lautlos oder später senden.
-- **Fotos wie in iOS Nachrichten:** Alben, Bildansicht mit Zoom und Wischen, Teilen und Sichern. Wahlweise in hoher Qualität bis 4096 Pixel. Ort und Kameradaten werden vor dem Senden entfernt.
+- **Fotos wie in iOS Nachrichten:** Alben, Bildansicht mit Zoom und Wischen, Teilen und Sichern. Wahlweise in hoher Qualität bis 4096 Pixel. Ort und Kameradaten werden vor dem Senden entfernt, sonst fragt LiChat vorher.
 - **Sprachnachrichten** mit Welle, vorher anhören, abspielen in 1×, 1,5× oder 2×. Sie laufen weiter, während du woanders liest. Auf Wunsch nur einmal anhörbar.
 - **Videonachrichten:** rund, bis zu 60 Sekunden, am Handy und mit der Webcam unter Ubuntu.
 - **Sprach- und Videoanrufe** zwischen zwei Personen, Ende-zu-Ende-verschlüsselt. Im selben WLAN direkt von Gerät zu Gerät, unterwegs über die Weiterleitung deines Servers, wenn du sie einrichtest.
@@ -66,7 +66,7 @@ Gruppennamen und Kontaktlisten kennt er nicht. Es gibt keine Telefonnummer und k
 Die App hält selbst die Verbindung zu deinem Server.
 
 Lesebestätigung und Tipp-Anzeige sind ab Werk aus und gelten nur gegenseitig. KI ist nicht eingebaut.
-Was die App tut und was nicht: [Transparenzbericht](docs/TRANSPARENZ-1.0.md).
+Was die App tut und was nicht: [Transparenzbericht](docs/TRANSPARENZ-1.0.md). Wie wir sie prüfen und was noch fehlt: [Prüfbericht](docs/PRUEFBERICHT.md).
 
 ## Grundsätze
 
@@ -87,7 +87,7 @@ Alle Li-Apps folgen demselben Kompass:
 
 | Ordner | Inhalt |
 |---|---|
-| `server/` | LiChat-Server: Einladungen, Geräte, MLS-Key-Packages, Postfach je Gerät, verschlüsselte Anhänge. Python, nur Standardbibliothek |
+| `server/` | LiChat-Server: Einladungen, Geräte, MLS-Key-Packages, Postfach je Gerät, verschlüsselte Anhänge. Python mit der Standardbibliothek, dazu im Betrieb gunicorn und cryptography |
 | `core/` | gemeinsamer Kern in Rust: OpenMLS (RFC 9420), Zustand verschlüsselt auf dem Gerät; Bindings für Kotlin (uniffi) und Python (pyo3) |
 | `android/` | Android-App (Kotlin, Jetpack Compose) |
 | `linux/` | Ubuntu-App (Python, GTK 4, libadwaita) und `lichat-cli` |
@@ -97,12 +97,23 @@ Alle Li-Apps folgen demselben Kompass:
 ## Bauen und testen
 
 Die Android-App braucht [LiMaterial](https://github.com/veritasX1/LiMaterial) als Nachbarordner (`../LiMaterial` neben diesem Repo).
+LiChat 1.0.74 ist mit dem Stand `834572c` gebaut.
 
 ```sh
 cd core && cargo test                                  # zwei Geräte, Gruppe, Schlüsselwechsel, Fälschungen
 cd server && python3 -m unittest discover -s tests -v  # Server, ohne Netz
 LICHAT_DATA=/tmp/lichat python3 wsgi.py                # Server lokal auf 127.0.0.1:8090
-cd android && ./gradlew assembleRelease                # Android-App
+cd android && ./gradlew assembleDebug                  # Android-App zum Ausprobieren, neben der richtigen
+```
+
+Vor der Android-App baut `tools/kern-android.sh` den Kern dafür, vor der Ubuntu-App `tools/kern-python.sh`. Für `assembleRelease` brauchst du
+einen eigenen Signaturschlüssel, eingetragen in `android/keystore.properties`. Ohne ihn bricht der Bau ab.
+
+```sh
+cd android && ./gradlew testDebugUnitTest              # Tests der Android-App, ohne Gerät
+cd linux/tests && PYTHONPATH=..:../../server python3 -m unittest    # Tests der Ubuntu-App ohne Fenster
+cd linux/tests && PYTHONPATH=.. python3 test_gui.py    # ein Ablauf in Fenstern, ebenso die anderen test_gui_*.py; nur in einer unsichtbaren Sitzung
+tools/alle-tests.sh                                    # alle Reihen ohne Fenster nacheinander, bei der ersten roten ist Schluss
 ```
 
 ## Lizenz

@@ -37,6 +37,7 @@ def main():
     url = f"http://127.0.0.1:{httpd.server_port}"
     max_, erika = (Account.register(Path(SCRATCH) / n, url, server.store.create_invite(), n) for n in ("max", "erika"))
     max_.set_name("Max", "Mustermann"), erika.set_name("Erika", "Mustermann")
+    max_.set_file_names(True), erika.set_file_names(True)
     cid = max_.start(["erika"])
     for _ in range(3):
         erika.fetch(), max_.fetch()

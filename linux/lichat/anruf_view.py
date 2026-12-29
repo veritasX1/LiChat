@@ -16,6 +16,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
+from . import hinweise  # noqa: E402
 from .account import missed  # noqa: E402 – first: anrufe.py is a part of it
 from .anrufe import lasted  # noqa: E402
 from .status import running  # noqa: E402
@@ -227,6 +228,8 @@ class CallWindow(Adw.Window):
             write.connect("clicked", lambda *_: self.main.phone_write(decline=True))
             self.buttons.append(write)
             no = Round("call-stop-symbolic", "Ablehnen", "red", phone.decline)
+            if self.main.settings["anrufe"] is None:          # 930e680d: said before it is taken, without another step
+                self.buttons.append(Gtk.Label(label=hinweise.rings(call.name), css_classes=["lichat-call-safe"], wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=38))
             if call.video:
                 note = Gtk.Label(label="Mit „Annehmen“ geht deine Kamera an.", css_classes=["lichat-call-safe"], wrap=True, justify=Gtk.Justification.CENTER)
                 self.buttons.append(note)
@@ -312,7 +315,7 @@ class PhoneUI:
     def phone_ready(self):
         if self.telefon is None and not self.phone_ended:
             from .telefon import Telefon
-            self.telefon = Telefon(self.phone_show, self.phone_missed)
+            self.telefon = Telefon(self.phone_show, self.phone_missed, off=lambda: self.settings["anrufe"] == "aus")
             self.telefon.lock(self.screen_locked)
         return self.telefon is not None
 
@@ -347,7 +350,7 @@ class PhoneUI:
 
     # ------------------------------------------------------------------------------------------ calling and answering
 
-    def phone_start(self, cid, video=False):
+    def phone_start(self, cid, video=False, said=False):
         if cid is None or not self.phone_account.phone_partner(cid):
             return
         if self.phone_busy:
@@ -358,6 +361,8 @@ class PhoneUI:
             return
         if self.phone_lacks():
             return
+        if not said:                               # what they learn of me (930e680d)
+            return self.before_call(lambda: self.phone_start(cid, video, True))
         self.phone_hush()
         self.phone_ready()
         self.telefon.call(self.phone_account, cid, video=video)
@@ -437,6 +442,10 @@ class PhoneUI:
             self.phone_window = CallWindow(self)
         rings, rang = call is not None and call.phase == "klingelt", before is not None and before.phase == "klingelt"
         self.phone_window.show_call(call)
+        if call is not None and call.phase == "spricht" and self.settings["anrufe"] is None:
+            self.calls_asked = True
+        if self.calls_asked and (call is None or call.phase == "vorbei"):
+            self.ask_calls()
         if call is not None and (before is None or before.phase == "vorbei" and call.phase != "vorbei") and not (rings and quiet_wanted()):
             self.phone_window.present()
         if rings and not rang:
@@ -512,7 +521,7 @@ class PhoneUI:
             self.telefon.decline()
             return
         self.phone_window.present()
-        if what == "annehmen":
+        if what == "annehmen" and self.settings["anrufe"]:          # else first there, where it says what they learn; it goes on ringing
             self.phone_accept()
 
     def phone_end(self):

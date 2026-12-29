@@ -11,6 +11,7 @@ os.environ["LICHAT_MIKROFON"] = "audiotestsrc is-live=true wave=sine freq=440 vo
 os.environ["LICHAT_LAUTSPRECHER"] = "fakesink sync=true"
 
 from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle
+import gesagt
 
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
@@ -25,6 +26,7 @@ SHOTS = Path(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv e
 
 def main():
     headless_only()
+    gesagt.said_before()
     assert anrufbild.CAMERA.startswith("videotestsrc"), "nie die echte Kamera"
     server = create_app(str(Path(SCRATCH) / "server"))
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)

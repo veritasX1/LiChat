@@ -287,7 +287,7 @@ def main():
     window.signal_get = fake_get
     window.sticker_actions(received["anhang"])[1][1]()
     settle(0.3)
-    assert window.signal_question.get_body() == "Lädt das Paket einmal von Signal (cdn.signal.org). Danach bleibt alles auf diesem Gerät."
+    assert window.signal_question.get_body() == "Signal (cdn.signal.org) sieht deine Internetadresse und welches Paket du lädst. Danach bleibt alles auf diesem Gerät."
     dialog_shot(window, f"s03-signal-rueckfrage{dark}.png")
     assert asked == []
     window.signal_question.emit("response", "abbrechen")

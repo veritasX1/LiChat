@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 29. Dezember 2026 (Android und Ubuntu 1.0.73, Server 1.0.71) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 29. Dezember 2026 (Android, Ubuntu und Server 1.0.74) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
@@ -8,7 +8,7 @@ Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbi
 
 - Deine App spricht nur mit **einem** Server: dem, den du selbst einträgst. Ab Werk ist keiner eingetragen. Zu Personen auf anderen Servern reicht er deine Nachrichten weiter, wenn sein Betreiber das eingeschaltet hat.
 - Vier weitere Verbindungen gibt es, alle in deiner Hand: Meldest du dich mit einem Mastodon-Konto an, spricht die App auch mit deinem Mastodon-Server. LiChat fragt lisoftware.de nach Updates (abschaltbar), und ein Signal-Sticker-Paket lädt LiChat nur, wenn du es verlangst. Unter Ubuntu kannst du Vorschauen für deine Links einschalten, ab Werk ist das aus.
-- Nachrichten, Fotos, Sprachnachrichten und Dateien sind **Ende-zu-Ende-verschlüsselt** (MLS nach RFC 9420). Der Server leitet nur Pakete weiter, die er nicht lesen kann. Ausgenommen sind Nachrichten ins Fediverse: Die sind unverschlüsselt, und beide Server können sie lesen. Ab Werk ist das aus.
+- Nachrichten, Fotos, Sprachnachrichten und Dateien sind **Ende-zu-Ende-verschlüsselt** (MLS nach RFC 9420). Der Server leitet nur Pakete weiter, die er nicht lesen kann. Ausgenommen sind Nachrichten ins Fediverse und über ein Mastodon-Konto: Die sind unverschlüsselt, und die beteiligten Server können sie lesen. Auch der Rundruf und das Morsen sind unverschlüsselt. Ab Werk ist nichts davon eingeschaltet.
 - Werbung und Tracker gibt es in LiChat nicht. Es schickt auch keine Nutzungsdaten und kommt ohne Google-Dienste aus.
 - Zum Anmelden reichen eine Einladung und ein Name, den du dir aussuchst. Nach Telefonnummer oder Adressbuch fragt LiChat nicht.
 - Der Server löscht Nachrichten, sobald dein Gerät sie abgeholt hat.
@@ -84,11 +84,11 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 
 **Rundruf** (erst nach deinem Tippen darauf): Ein Rundruf ist unverschlüsselt und für alle in der Nähe gedacht. Er enthält nur den Text, eine Zufallszahl gegen doppelte Anzeige und eine Prüfsumme, aber keinen Benutzernamen, kein Konto und keinen Schlüssel. Deshalb kann niemand prüfen, wer ruft, und auch dein Name im Text wäre kein Beweis. Er geht nicht über den Server und nicht an deine anderen Geräte. Mit „Zuhören“ hört LiChat auf alle erlaubten Wege zugleich: Mikrofon für Töne und Morsetöne, dazu Bluetooth und ein eingerichtetes Meshtastic-Funkgerät. Aufgenommen wird nichts. LiChat empfängt nur, solange die Leiste im Rundruf zu sehen ist, nie im Hintergrund, und hört nach zehn ruhigen Minuten auf. Über Meshtastic können fremde Funkgeräte einen Rundruf weitergeben, auch weit über die Nähe hinaus. Per Bluetooth sendet dein Handy dabei eine feste Kennung aus, an der jeder in Reichweite erkennt, dass hier jemand mit LiChat auf Empfang ist. Wer sich damit verbindet, kann den Bluetooth-Namen deines Handys auslesen. Ein Rechner kündigt sich nicht an, zeigt beim Verbinden aber seine feste Bluetooth-Adresse. Gespeichert werden Rundrufe verschlüsselt wie andere Nachrichten.
 
-**Sprachanrufe:** Der Ton geht direkt von Gerät zu Gerät und ist Ende-zu-Ende-verschlüsselt (DTLS-SRTP). Der Fingerabdruck des Schlüssels kommt in der verschlüsselten Nachricht, mit der der Anruf beginnt. Der Server kann ihn deshalb nicht austauschen. Er sieht nur verschlüsselte Pakete, kann aber an Zahl und Zeitpunkt erkennen, dass wahrscheinlich telefoniert wird. Die andere Person erfährt die Netzadressen deines Geräts, aber erst, wenn der Anruf angenommen ist. Wer im selben Netz mitliest, sieht, welche beiden Geräte verbunden sind und wie lange, aber nicht, was gesagt wird. Erreichen sich die Geräte nicht direkt, läuft der Ton über die Weiterleitung des Servers, bei dem die anrufende Person angemeldet ist, falls es dort eine gibt. Sie kann nichts mithören, sieht aber die Internetadressen beider Seiten, wann und wie lange. Beide Geräte melden sich bei jedem angenommenen Anruf dort an, auch wenn der direkte Weg am Ende genügt. LiChat fragt dafür keine fremden Server und nimmt nichts auf. Im Verlauf steht auf beiden Geräten, wann angerufen wurde und wie lange es dauerte.
+**Sprachanrufe:** Der Ton geht direkt von Gerät zu Gerät und ist Ende-zu-Ende-verschlüsselt (DTLS-SRTP). Der Fingerabdruck des Schlüssels kommt in der verschlüsselten Nachricht, mit der der Anruf beginnt. Der Server kann ihn deshalb nicht austauschen. Er sieht nur verschlüsselte Pakete, kann aber an Zahl und Zeitpunkt erkennen, dass wahrscheinlich telefoniert wird. Die andere Person erfährt die Netzadressen deines Geräts, aber erst, wenn der Anruf angenommen ist. Wer im selben Netz mitliest, sieht, welche beiden Geräte verbunden sind und wie lange, aber nicht, was gesagt wird. Erreichen sich die Geräte nicht direkt, läuft der Ton über die Weiterleitung des Servers, bei dem die anrufende Person angemeldet ist, falls es dort eine gibt. Sie kann nichts mithören, sieht aber die Internetadressen beider Seiten, wann und wie lange. Welche Anrufe innerhalb eines Tages vom selben Konto ausgehen, erkennt sie an einer Kennung, die keinen Namen enthält. Beide Geräte melden sich bei jedem angenommenen Anruf dort an, auch wenn der direkte Weg am Ende genügt. LiChat fragt dafür keine fremden Server und nimmt nichts auf. Im Verlauf steht auf beiden Geräten, wann angerufen wurde und wie lange es dauerte.
 
 **Videoanrufe:** Das Bild nimmt denselben Weg wie der Ton und ist genauso Ende-zu-Ende-verschlüsselt. LiChat nimmt nichts auf. Deine Kamera geht nur an, wenn du einen Videoanruf beginnst, ihn mit Kamera annimmst oder im Anruf auf „Kamera“ tippst. Ein Bild braucht viel mehr Daten als der Ton. Wer die Leitung sieht, kann deshalb erkennen, dass eine Kamera an ist, aber nicht, was sie zeigt.
 
-**Kontakte teilen:** Wer deinen Kontakt hat, kann ihn an andere weitergeben: Benutzername, Server und den Fingerabdruck deiner Schlüssel, nie deinen Namen oder dein Bild. Du erfährst davon nichts. Beim Empfänger gilt er immer als ungeprüft.
+**Kontakte teilen:** Wer deinen Kontakt hat, kann ihn an andere weitergeben: Benutzername, Server und den Fingerabdruck deiner Schlüssel, nie deinen Namen oder dein Bild. Schreibt dein Server mit anderen Servern, steht in deinem eigenen Kontakt auch der Schlüssel, mit dem dir Personen von dort schreiben können. Wird dein Kontakt in LiChat weitergegeben, fehlt er. Du erfährst davon nichts. Beim Empfänger gilt er immer als ungeprüft.
 
 **Er ordnet Gruppenänderungen** (seit 1.0.23): Nimmst du jemanden auf oder entfernst jemanden, fragt dein Gerät den Server, ob gerade jemand anderes schneller war. So kann sich eine Gruppe nicht mehr spalten. Der Server erfährt dabei, dass dein Gerät eine Gruppe mit dieser Kennung ändert, aber nicht, was sich ändert oder wie die Gruppe heißt. Wer die Gruppe geändert hat, speichert er nicht.
 
@@ -149,7 +149,7 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 | Status (verschlüsselt), dazu dieselben Angaben und die Ablaufzeit | 24 Stunden oder bis du ihn löschst; danach höchstens eine weitere Stunde bis zum Aufräumen, solange der Server benutzt wird |
 | Einmal-Bilder | bis alle sie geöffnet haben, sonst 14 Tage |
 | Einladungen | 7 Tage (aus der App), 14 Tage (am Server erzeugt), 1 Tag (für den Betreiber), 10 Minuten (per Ton). Nicht genutzte bleiben danach noch 30 Tage gespeichert, damit der Server „abgelaufen“ sagen kann |
-| Welche Konten Betreiber sind. Alle Konten auf diesem Server können das abfragen, damit sie wissen, wer einladen darf | bis es am Server geändert oder das Konto gelöscht wird |
+| Welche Konten Betreiber sind. Alle Konten auf diesem Server können das abfragen, damit sie wissen, wer einladen darf | bis es am Server geändert wird |
 | Wer sich mit einer Einladung per Ton angemeldet hat | 1 Stunde, nur für den Einladenden abrufbar |
 | Reihenfolge der Änderungen je Gruppe: eine Kennung ohne Namen, eine laufende Nummer, die verschlüsselte Änderung | 30 Tage, die letzte Nummer ohne Inhalt bis zu 1 Jahr |
 | Geräteliste mit allen früheren Einträgen | solange das Konto besteht |
@@ -167,12 +167,14 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 | Kontakt-PIN, Kopplungscode | 10 Minuten |
 | Anmeldeschlüssel der Geräte | nur als Prüfsumme |
 
+„Solange das Konto besteht“ heißt zurzeit: auf Dauer. Selbst löschen kannst du dein Konto noch nicht, das ist geplant.
+
 **Eigenes Mastodon-Konto** (seit 1.0.64, nur wenn du dich damit anmeldest): LiChat zeigt dann deine privaten Nachrichten von Mastodon und schickt welche in deinem Namen. **Auch sie sind nicht Ende-zu-Ende verschlüsselt, dein Mastodon-Server und der andere können sie lesen.** Dein LiChat-Server ist daran nicht beteiligt.
 
 - Anmelden kannst du dich nur im Browser bei deinem Anbieter. LiChat bekommt kein Passwort, sondern einen Zugriff, den du jederzeit zurücknehmen kannst. Er liegt verschlüsselt auf deinem Gerät.
 - Der Zugriff reicht weiter, als LiChat braucht: Mastodon kennt kein Recht nur für private Nachrichten. LiChat dürfte alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, Bilder hochladen und Konten blockieren. Es nutzt das nur für private Nachrichten. Das steht vor dem Anmelden da.
 - LiChat verschickt nur Nachrichten, die Mastodon als privat behandelt. Nimmt dein Server eine nicht als privat an, löscht LiChat sie sofort und sagt es dir.
-- Bilder lädt LiChat nur von deinem eigenen Anbieter, nie vom Server der anderen Person. Als heikel gekennzeichnete lädt es erst, wenn du sie antippst. Eigene Fotos gehen ohne Ort, Kamera und Uhrzeit hinaus.
+- Bilder lädt LiChat nur unter der Adresse, die dein eigener Anbieter dafür nennt, nie vom Server der anderen Person. Als heikel gekennzeichnete lädt es erst, wenn du sie antippst. Eigene Fotos gehen ohne Ort, Kamera und Uhrzeit hinaus.
 - Nachrichten und Bilder liegen verschlüsselt auf deinem Gerät. Beim Abmelden löscht LiChat sie dort.
 
 ## Bibliotheken

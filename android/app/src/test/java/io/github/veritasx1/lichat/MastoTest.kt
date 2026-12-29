@@ -119,7 +119,8 @@ class MastoTest {
         assertEquals("Ein Kuchen für Jürgen", all.getJSONObject(0).getString("alt")); assertTrue((0..1).all { !all.getJSONObject(it).has("lokal") && all.getJSONObject(it).has("vorschau_url") })
         assertEquals("[\"Ein Kuchen für Jürgen\",null]", p.run("out = list(p.media.values())").toString()); assertEquals("direct", p.last("visibility"))
         assertEquals(0xFF.toByte(), m.picture(cid, sent.getString("mid"), 0)[0]); assertEquals("das eigene Bild ist schon da", 0, p.run("out = len(p.loaded)"))
-        assertTrue(kept().isNotEmpty() && kept().none { f -> String(f.readBytes(), Charsets.ISO_8859_1).contains("\u00ff\u00d8\u00ff") })
+        val begins = String(m.picture(cid, sent.getString("mid"), 0).copyOf(16), Charsets.ISO_8859_1)          // three bytes alone are found by chance now and then
+        assertTrue(kept().isNotEmpty() && kept().none { f -> begins in String(f.readBytes(), Charsets.ISO_8859_1) })
         val same = m.fetch(); assertTrue(same.isEmpty()); m.load(cid); assertEquals(1, m.messages(cid).size)
         m.unsend(cid, sent.getString("mid")); assertEquals(0, kept().size)
         raises("Höchstens") { m.send(cid, "Fünf", pictures = List(5) { MastoPhoto.of(photo()) }) }
@@ -272,6 +273,9 @@ class MastoTest {
         assertTrue("gleich gelöscht", (p.size() == 0))
         fails("gesperrt") { m.send(cid, "Noch eins") }; assertTrue((p.size() == 0))
         p.run("p.public = False"); m.sendAnyway(); m.send(cid, "Jetzt"); assertEquals(1, p.size())
+        // the provider does not take it back at once: tried again, also after LiChat began anew
+        p.run("p.public = True"); p.run("p.answer = {'DELETE /api/v1/statuses': 503}"); fails("nicht_privat") { m.send(cid, "Auch geheim") }; assertEquals(2, p.size())
+        p.run("p.answer = {}"); m.fetch(); assertEquals(1, p.size()); m.fetch(); assertEquals(1, p.size())
     }
 
     @Test

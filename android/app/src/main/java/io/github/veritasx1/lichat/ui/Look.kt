@@ -62,14 +62,7 @@ fun LookScreen(appearance: String, colorsId: String, darkWanted: Boolean, onAppe
     val found = remember(query) { query.trim().let { q -> if (q.isEmpty()) schemes.more else schemes.more.filter { it.name.contains(q, ignoreCase = true) } } }
     val whole: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
-            Row(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onBack)
-                .semantics(mergeDescendants = true) { contentDescription = "Zurück zu Einstellungen" }.heightIn(min = 44.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphIcon(Glyph.Back, colors.accent, 24.dp)
-                BasicText("Einstellungen", style = style(17f, 400, colors.accent), modifier = Modifier.clearAndSetSemantics { })
-            }
-            BasicText("Darstellung", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).offset(x = 24.dp))
-        }
+        Title("Darstellung", "Einstellungen", onBack)
         LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

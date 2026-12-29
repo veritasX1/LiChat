@@ -192,8 +192,9 @@ class Backups internal constructor(private val a: Account) {
         return (names.toSortedSet() - a.username).toList()
     }
 
-    /** The backup into the new file [target] – whole and checked, or not at all. [key], [salt]: [newCode]. */
-    fun write(target: BackupFile, key: ByteArray, salt: ByteArray, attachments: Boolean = true, progress: (Float) -> Unit = {}) {
+    /** The backup into the new file [target] – whole and checked, or not at all. [key], [salt]: [newCode]. → how many pictures and files are not in it,
+     *  because this phone does not have them (never opened, or gone). */
+    fun write(target: BackupFile, key: ByteArray, salt: ByteArray, attachments: Boolean = true, progress: (Float) -> Unit = {}): Int {
         var whole = false
         try {
             val sealing = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -211,7 +212,7 @@ class Backups internal constructor(private val a: Account) {
             }
             val files = if (attachments) ids.filter { ID.matches(it) }.map { File(File(a.folder, "anhaenge"), it) }.filter { it.isFile }.sortedBy { it.name } else emptyList()
             val all = files.sumOf { it.length() }.coerceAtLeast(1)
-            var done = 0L
+            var done = 0L; var inside = 0
             BackupWriter(target.write(), key, salt).use { out ->
                 out.add("""{"art": "konto"}""", packed(konto.toString()))
                 out.add("""{"art": "verlauf"}""", packed(told))
@@ -223,13 +224,14 @@ class Backups internal constructor(private val a: Account) {
                     val size = file.length()
                     if (!file.exists()) continue               // gone meanwhile
                     out.addFile(JSONObject().put("art", "anhang").put("id", file.name).toString(), file.path)
-                    done += size
+                    done += size; inside++
                     progress(done.toFloat() / all)
                 }
                 out.finish()
             }
             OpenedBackup(target, null, key).close()             // read once more, from end to end
             whole = true
+            return if (attachments) ids.size - inside else 0
         } catch (e: java.io.IOException) { throw LiChatException(NOT_WRITTEN, detail = e.toString()) }
         catch (e: DateiException) { throw LiChatException(NOT_WRITTEN, detail = e.toString()) }
         catch (e: SecurityException) { throw LiChatException(NOT_WRITTEN, detail = e.toString()) }
@@ -277,9 +279,9 @@ class Backups internal constructor(private val a: Account) {
         val name = SimpleDateFormat("'LiChat' yyyy-MM-dd HH.mm.ss", Locale.ROOT).format(Date(nowS * 1000)) + BACKUP_ENDING
         synchronized(a.lock) { a.profiles.optJSONObject("sicherung")?.put("unfertig", name); a.save() }
         val target = try { folder.create(name) } catch (e: Exception) { throw LiChatException("Der Ordner für die Sicherung ist nicht da", detail = e.toString()) }
-        write(target, unb64(b.getString("schluessel")), salt, b.optBoolean("anhaenge", true), progress)
+        val without = write(target, unb64(b.getString("schluessel")), salt, b.optBoolean("anhaenge", true), progress)
         synchronized(a.lock) {
-            a.profiles.optJSONObject("sicherung")?.let { it.put("zuletzt", nowS).put("groesse", target.size); it.remove("unfertig"); a.save() }
+            a.profiles.optJSONObject("sicherung")?.let { it.put("zuletzt", nowS).put("groesse", target.size).put("fehlen", without); it.remove("unfertig"); a.save() }
         }
         val mine = folder.files().filter { NAME.matches(it.name) }.sortedBy { it.name }.filter { f -> runCatching { backupSaltOf(f.read()).contentEquals(salt) }.getOrDefault(false) }
         mine.dropLast(KEEP_FILES).forEach { runCatching { it.delete() } }

@@ -58,10 +58,10 @@ STAMP = "%Y-%m-%d_%H%M%S"
 # it would arrive twice. One-time keys: the ones given out since would be given out again, and nobody can open what they lock – without
 # them the reserve (last_resort, ganze_reserve) serves until the apps send new ones. Codes of ten minutes. And whose invitation makes the
 # one who runs the server: it is used once, too.
-WAITING = {"messages", "attachments", "teile", "befristet", "once", "ausgang"}
+WAITING = {"messages", "attachments", "teile", "befristet", "once", "ausgang", "eingang"}
 USED_ONCE = {"key_packages", "ganze_pakete", "pins", "links", "betreiber_einladung"}
 # Every other table the server has. A new one must be put here or above: test_lichat_server.py compares with the server's own.
-KEPT = {"invites", "invite_used", "accounts", "devices", "last_resort", "ordnung", "geraeteliste", "zustellschluessel", "ganze_reserve", "andere_server",
+KEPT = {"invites", "invite_used", "accounts", "devices", "ersatz", "last_resort", "ordnung", "geraeteliste", "zustellschluessel", "ganze_reserve", "andere_server",
         "anfrageschluessel", "anfragen_gesperrt", "anfragen", "angekommen", "fedi_personen", "fedi_geraete", "fedi_gesperrt", "fedi_kontakte",
         "fedi_gesehen", "fedi_eigene", "betreiber", "einstellungen", "beitritte", "beitritte_offen"}
 

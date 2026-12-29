@@ -65,6 +65,20 @@ class NichtsVerlorenTest : WithServer() {
         assertTrue("wichtig" in texts(max, cid)); assertFalse(lines(max, cid).any { "entschlüsselt" in it })
     }
 
+    /** Read too early once more: my server has forgotten the packet by then, so it waits here on. */
+    @Test
+    fun a_message_that_is_still_too_early() {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; person("moritz"); person("lena")
+        erika.add(cid, listOf("moritz")); serverSide("[store.db.execute('DELETE FROM messages'), store.db.commit()]"); erika.send(cid, "wichtig")
+        serverSide("broken.__setitem__(0, '/v1/ordnung/')"); max.fetch(); assertTrue(max.profiles.has("voraus"))
+        // the server answers, but does not know of the change yet
+        serverSide("[broken.__setitem__(0, None), setattr(store, 'weg', store.db.execute('SELECT * FROM ordnung').fetchall()), store.db.execute('DELETE FROM ordnung'), store.db.commit()]")
+        val early = max.profiles.getJSONArray("voraus").getJSONObject(0).getString("blob"); io.github.veritasx1.lichat.core.AHEAD_MS = 0
+        try { max.fetch(); assertEquals("still there", early, max.profiles.getJSONArray("voraus").getJSONObject(0).getString("blob")); assertFalse(lines(max, cid).any { "entschlüsselt" in it })
+            serverSide("[store.db.executemany('INSERT INTO ordnung VALUES (' + ','.join('?' * len(store.weg[0])) + ')', store.weg), store.db.commit()]"); round(max) } finally { io.github.veritasx1.lichat.core.AHEAD_MS = 60_000 }
+        assertTrue("wichtig" in texts(max, cid)); assertFalse(max.profiles.has("voraus"))
+    }
+
     /** More than fits is not kept: one line says so, and everything else goes on. */
     @Test
     fun too_much_after_a_missing_change() {
@@ -98,5 +112,60 @@ class NichtsVerlorenTest : WithServer() {
         taken(max); bernd.fetch(); assertTrue(lines(bernd, cid).toString(), lines(bernd, cid).last().endsWith(TAKEN_IN_AGAIN) && lines(bernd, cid).last().startsWith("max"))
         erika.roles.set(cid, listOf("erika"), true, false); max.fetch(); serverSide("[store.db.execute('DELETE FROM messages'), store.db.commit()]")
         taken(max); bernd.fetch(); assertEquals("max $NOT_FOLLOWED", lines(bernd, cid).last())
+    }
+
+    private fun refusing(wait: Int?) = serverSide(if (wait == null) "setattr(app, 'routes', app.wie_immer)" else
+        "[setattr(app, 'wie_immer', app.routes), setattr(app, 'routes', [(m, p, (lambda *a, **k: (_ for _ in ()).throw(__import__('lichat_server.app', fromlist=['HttpError']).HttpError(429, 'zu viele Nachrichten', {'warten': $wait}))) if (m, p) == ('POST', '/v1/messages') else h, s) for m, p, h, s in app.routes])]")
+    private fun told(a: Account, cid: String, text: String) = a.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map(l::getJSONObject) }.last { it.optString("text") == text }
+
+    /** 323e61fa: refused for a while, and LiChat was ended: the receipts still go out later. */
+    @Test
+    fun receipts_are_not_lost() {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; erika.readReceipts = true; max.readReceipts = true; round(erika, max); erika.send(cid, "Ist das da?")
+        refusing(400); max.fetch(); try { max.markRead(cid); fail("muss scheitern") } catch (_: io.github.veritasx1.lichat.core.LiChatException) { }; refusing(null)
+        val back = again(max); back.fetch(); erika.fetch(); val m = told(erika, cid, "Ist das da?"); assertTrue(m.getJSONObject("zugestellt").has("max")); assertTrue(m.getJSONObject("gelesen").has("max"))
+        for (what in listOf("zugestellt_offen", "gelesen_offen")) assertEquals(0, back.profiles.optJSONObject(what)?.length() ?: 0)
+    }
+
+    @Test
+    fun read_is_not_said_once_switched_off() {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; erika.readReceipts = true; max.readReceipts = true; round(erika, max); erika.send(cid, "Ist das da?")
+        refusing(400); max.fetch(); try { max.markRead(cid); fail("muss scheitern") } catch (_: io.github.veritasx1.lichat.core.LiChatException) { }; refusing(null)
+        max.readReceipts = false; round(max, erika); assertFalse(told(erika, cid, "Ist das da?").has("gelesen")); assertEquals(0, max.profiles.getJSONObject("gelesen_offen").length())
+    }
+
+    /** The server said when: not before that, but then at once. */
+    @Test
+    fun sent_again_when_the_server_said() {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; val now = System.currentTimeMillis() / 1000
+        refusing(2000); try { erika.send(cid, "später"); fail("muss scheitern") } catch (_: io.github.veritasx1.lichat.core.LiChatException) { }; refusing(null)
+        for (after in listOf(0, 20, 400, 1500)) assertEquals(0, erika.resendNow(now + after)); assertEquals(1, erika.resendNow(now + 2005)); max.fetch(); assertTrue("später" in texts(max, cid))
+    }
+
+    /** No room on the disk, whichever file it hits: what was there stays whole, the setting does not count, and the next time it goes. */
+    @Test
+    fun no_room_on_the_disk() {
+        val max = person("max"); val f = max.folder; val before = names.associateWith { File(f, it).readBytes() }
+        for (full in names.map { "$it.neu.tmp" } + "stand.fertig.tmp") {
+            val block = File(f, full).apply { mkdirs() }; File(block, "voll").createNewFile()
+            try { max.readReceipts = true; fail("$full: muss scheitern") } catch (_: Exception) { }
+            block.deleteRecursively(); assertFalse(full, max.readReceipts)
+            for ((name, was) in before) assertArrayEquals("$full: $name", was, File(f, name).readBytes()); assertFalse(again(max).readReceipts)
+        }
+        max.readReceipts = true; assertTrue(again(max).readReceipts)
+    }
+
+    /** My sign-in goes to my own server only. */
+    @Test
+    fun the_sign_in_goes_nowhere_else() {
+        val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
+        fun place(to: () -> String?) = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).also { door -> Thread { try { while (true) door.accept().use { c ->
+            val head = generateSequence(c.getInputStream().bufferedReader()::readLine).takeWhile { it.isNotEmpty() }.toList(); seen += head[0].split(" ")[1] + head.last { it.startsWith("Authorization", true) }.substringAfter(": ")
+            c.getOutputStream().write((to()?.let { "HTTP/1.1 302 Found\r\nLocation: $it\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" } ?: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").toByteArray()) } } catch (_: java.io.IOException) { } }.start() }
+        val other = place { null }; val mine = place { "http://127.0.0.1:${other.localPort}/anders" }
+        try { val server = io.github.veritasx1.lichat.core.Server("http://127.0.0.1:${mine.localPort}", "geheim")
+            for (ask in listOf<() -> Unit>({ server.call("GET", "/fort") }, { server.raw("GET", "/fort") }, { server.fetch("/fort", File(root, "x"), 10) })) try { ask(); fail("muss scheitern") } catch (e: io.github.veritasx1.lichat.core.LiChatException) { assertTrue(e.message!!, "leitet LiChat" in e.message!!) }
+            assertEquals(List(3) { "/fortBearer geheim" }, seen.toList())
+        } finally { mine.close(); other.close() }
     }
 }

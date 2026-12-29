@@ -8,7 +8,9 @@ case "$LICHAT_WEITERLEITUNG_GEHEIMNIS" in *[!0-9a-zA-Z]*) echo "LICHAT_WEITERLEI
 mbit=${LICHAT_WEITERLEITUNG_MBIT:-20}
 case "$mbit" in ''|*[!0-9]*|0*|?????*) echo "LICHAT_WEITERLEITUNG_MBIT: eine ganze Zahl von 4 bis 1000"; exit 1;; esac
 [ "$mbit" -ge 4 ] && [ "$mbit" -le 1000 ] || { echo "LICHAT_WEITERLEITUNG_MBIT: eine ganze Zahl von 4 bis 1000"; exit 1; }
+# Für ein Konto höchstens zwei Fünftel davon (8 Adressen, also zwei Anrufe), aber immer genug für einen Anruf. Beim Wechsel des Zugangs gelten kurz zwei.
+person=$((mbit * 2 / 5)); [ "$person" -le 8 ] || person=8; [ "$person" -ge 4 ] || person=4
 own=$(hostname -i | tr ' ' '\n' | grep -m1 -E '^[0-9]+(\.[0-9]+){3}$')
-sed "s/EIGENE/$own/; s/GEHEIM\$/$LICHAT_WEITERLEITUNG_GEHEIMNIS/; s/^bps-capacity=.*/bps-capacity=$((mbit * 125000))/" /weiter/turnserver.conf > /tmp/turnserver.conf
+sed "s/EIGENE/$own/; s/GEHEIM\$/$LICHAT_WEITERLEITUNG_GEHEIMNIS/; s/^bps-capacity=.*/bps-capacity=$((mbit * 125000))/; s/^user-quota=.*/user-quota=$person/" /weiter/turnserver.conf > /tmp/turnserver.conf
 unset LICHAT_WEITERLEITUNG_GEHEIMNIS
 exec turnserver -c /tmp/turnserver.conf --pidfile /tmp/pid --userdb /tmp/db

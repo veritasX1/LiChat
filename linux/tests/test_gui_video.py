@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from wsgiref.simple_server import make_server
 
+import gesagt
 from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle
 
 from gi.repository import Adw, Gdk, GLib, GObject, Gtk  # noqa: E402
@@ -96,6 +97,7 @@ class Phone:
 
 def main():
     headless_only()
+    gesagt.said_before()
     server = create_app(str(Path(SCRATCH) / "server"))
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()

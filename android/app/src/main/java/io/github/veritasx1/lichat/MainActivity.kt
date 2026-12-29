@@ -128,6 +128,8 @@ sealed class Page {
     data class Info(val cid: String) : Page()
     data object Settings : Page()
     data object Look : Page()
+    /** „Was andere sehen“ (930e680d). */
+    data object Seen : Page()
     data object Requests : Page()
     data object Backup : Page()
     /** The tones: of one conversation, or the general one for people or groups (c7726964). */
@@ -152,6 +154,9 @@ private fun TonePage(page: Page.Tone, account: Account?, masto: io.github.verita
     var chosen by remember(version) { mutableStateOf((if (there != null) there.tone(cid) else account?.tone(cid))?.takeIf { Toene.of(context, it, page.group) == it }) }
     io.github.veritasx1.lichat.ui.ToneScreen("Mitteilungston", "Info", chosen, Toene.general(context, page.group), onBack = onBack, onChoose = { id -> chosen = id; onOwn(cid, id) })
 }
+
+/** Asks for the phone's screen lock first (MainActivity.confirm). */
+private fun sure(context: android.content.Context, title: String, then: () -> Unit) { (context as? MainActivity)?.confirm(title, then) ?: then() }
 
 /** The app lock's state (99eea3f7): locked at a cold start and after the chosen time in the background. */
 object AppLock {
@@ -186,44 +191,50 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Unlock with the phone's own screen lock – fingerprint/face where set up, else PIN, pattern or password. No own password. */
-    @Suppress("DEPRECATION")
-    fun unlock() {
+    fun unlock() = confirm("LiChat entsperren") { AppLock.locked.value = false }
+
+    /** What happens once the person has shown that it is them. */
+    private var whenSure: (() -> Unit)? = null
+
+    /** The phone's own screen lock once more (36bfb0da). Without a screen lock there is nothing to
+     *  ask with: it goes on. Broken off: nothing happens. */
+    fun confirm(title: String, then: () -> Unit) {
         if (AppLock.prompting) return
-        AppLock.prompting = true
+        AppLock.prompting = true; whenSure = then
         // Never crash here – a crash at every start shut Olaf out (20:16, missing USE_BIOMETRIC): fall back to the system's
         // PIN screen, and without any screen lock there is nothing to protect with, so it opens.
-        try { prompt() } catch (e: Exception) {
+        try { prompt(title) } catch (e: Exception) {
             android.util.Log.w("LiChat", "Entsperren per BiometricPrompt nicht möglich: $e")
-            try { keyguard() } catch (e2: Exception) { AppLock.prompting = false; AppLock.locked.value = false }
+            try { keyguard(title) } catch (e2: Exception) { answered(true) }
         }
     }
 
+    private fun answered(sure: Boolean) { AppLock.prompting = false; val then = whenSure; whenSure = null; if (sure) then?.invoke() }
+
     @Suppress("DEPRECATION")
-    private fun keyguard() {
-        val intent = getSystemService(android.app.KeyguardManager::class.java)?.takeIf { it.isDeviceSecure }?.createConfirmDeviceCredentialIntent("LiChat entsperren", null)
-        if (intent == null) { AppLock.prompting = false; AppLock.locked.value = false } else startActivityForResult(intent, UNLOCK)
+    private fun keyguard(title: String) {
+        val intent = getSystemService(android.app.KeyguardManager::class.java)?.takeIf { it.isDeviceSecure }?.createConfirmDeviceCredentialIntent(title, null)
+        if (intent == null) answered(true) else startActivityForResult(intent, UNLOCK)
     }
 
     @Suppress("DEPRECATION")
-    private fun prompt() {
-        if (Build.VERSION.SDK_INT >= 29) {
-            val builder = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("LiChat entsperren")
+    private fun prompt(title: String) {
+        if (Build.VERSION.SDK_INT >= 29 && Settings.lockPossible(this)) {
+            val builder = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle(title)
             if (Build.VERSION.SDK_INT >= 30) builder.setAllowedAuthenticators(
                 android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
             else builder.setDeviceCredentialAllowed(true)
             builder.build().authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
-                    AppLock.prompting = false; AppLock.locked.value = false
-                }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) { AppLock.prompting = false }
+                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) = answered(true)
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = answered(false)
             })
-        } else keyguard()
+        } else keyguard(title)
     }
 
     @Deprecated("only for Android 8–9")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == UNLOCK) { AppLock.prompting = false; if (resultCode == RESULT_OK) AppLock.locked.value = false }
+        if (requestCode == UNLOCK) answered(resultCode == RESULT_OK)
     }
 
     override fun onStart() {
@@ -249,7 +260,7 @@ class MainActivity : ComponentActivity() {
         // a share is taken once: after a rotation or when Android brings the app back it is not asked again
         if (savedInstanceState != null && intent.component?.className?.endsWith(Geteilt.WAY) == true) setIntent(Intent(this, MainActivity::class.java))
         opened.value = intent.getStringExtra("gespraech")
-        if (savedInstanceState == null && intent.getBooleanExtra("sprechen", false)) speakAsked.value = opened.value
+        speakAsked.value = Hub.toSpeak(opened.value)
         incoming.value = intent
         aktualisieren(intent)
         runCatching { LiChatService.start(this) }
@@ -260,7 +271,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra("gespraech")?.let { opened.value = it }
-        if (intent.getBooleanExtra("sprechen", false)) speakAsked.value = intent.getStringExtra("gespraech")
+        Hub.toSpeak(intent.getStringExtra("gespraech"))?.let { speakAsked.value = it }
         incoming.value = intent
         aktualisieren(intent)
     }
@@ -297,7 +308,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var ownName by remember { mutableStateOf<Pair<String, String>?>(null) }     // as typed, until it is stored behind other work
     var colorsId by remember { mutableStateOf(Settings.colors(context)) }
     val darkWanted = when (appearance) { "hell" -> false; "dunkel" -> true; else -> isSystemInDarkTheme() }
-    val colors = remember(darkWanted, colorsId) { io.github.veritasx1.lichat.ui.paletteFor(context, colorsId, darkWanted) }
+    var strong by remember { mutableStateOf(io.github.veritasx1.lichat.ui.strongContrast(context)) }
+    val colors = remember(darkWanted, colorsId, strong) { io.github.veritasx1.lichat.ui.paletteFor(context, colorsId, darkWanted, strong) }
     val dark = colors.dark
     val window = (context as? ComponentActivity)?.window
     // Behind the pages (keyboard coming and going): the same ground.
@@ -343,6 +355,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     var lockAfter by remember { mutableStateOf(Settings.lockAfter(context)) }
     var hochQualitaet by remember { mutableStateOf(Settings.highQuality(context)) }
     var updatesAn by remember { mutableStateOf(Settings.updates(context)) }
+    var updatesAsked by remember { mutableStateOf(Settings.updatesAsked(context)) }
+    var toldRound by remember { mutableStateOf(0) }          // the Bluetooth name may be another one after a look at the settings
+    androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.let { life -> DisposableEffect(life) {
+        val back = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) toldRound++ }; life.addObserver(back); onDispose { life.removeObserver(back) } } }
     val locked by AppLock.locked
     var unrestricted by remember { mutableStateOf(runCatching { Settings.unrestricted(context) }.getOrDefault(true)) }
     var explaining by remember { mutableStateOf(false) }
@@ -372,7 +388,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     androidx.compose.runtime.DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                flow.lookedAgain()
+                flow.lookedAgain(); strong = io.github.veritasx1.lichat.ui.strongContrast(context)
                 notifying = runCatching { Settings.notifying(context) }.getOrDefault(true)
                 unrestricted = runCatching { Settings.unrestricted(context) }.getOrDefault(true)
             }
@@ -415,13 +431,18 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     /** Of my LiChat account only: what goes on around a conversation there must never meet one of Mastodon (it has its own page). */
     fun chatId() = (page as? Page.Chat)?.cid?.takeUnless { io.github.veritasx1.lichat.core.isMastoId(it) }
     val taking = androidx.compose.runtime.rememberCoroutineScope()
+    /** 930e680d: documents that wait for „Mit Dateinamen“ or „Ohne Dateinamen“. */
+    val unnamed = remember { androidx.compose.runtime.mutableStateListOf<() -> Unit>() }
     /** 930e680d: what could not be cleaned, each with the way to send it as it is. */
     val unclean = remember { androidx.compose.runtime.mutableStateListOf<Pair<String, () -> JSONObject>>() }
+    fun passOn(acc: Account, from: String, mid: String, to: String): () -> JSONObject? =
+        { try { media.passOn(acc, from, mid, to) } catch (e: io.github.veritasx1.lichat.core.NotClean) { unclean += e.what to { media.passOn(acc, from, mid, to, anyway = true) }; null } }
     fun sendFile(cid: String, uri: Uri?, asFile: Boolean) {
         val acc = account ?: return
         if (uri == null) return
         taking.launch {
         val type = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { media.typeOf(uri) }.orEmpty()
+        if (type.isNotEmpty() && !io.github.veritasx1.lichat.core.Anhangart.isMedia(type) && acc.fileNames == null) { unnamed += { sendFile(cid, uri, asFile) }; return@launch }
         val job = { try { media.send(acc, cid, uri, asFile) } catch (e: io.github.veritasx1.lichat.core.NotClean) { unclean += e.what to { media.send(acc, cid, uri, asFile, anyway = true) }; null } }
         val done = { _: JSONObject?, error: String? -> problem = error; Hub.changed() }
         if (type.startsWith("image/")) uploadWork(job, done) else largeWork(job, done)
@@ -923,6 +944,15 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
     val funkAllowed = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.all { it }) funk = chatId() else problem = "LiChat darf Geräte in der Nähe nicht finden – in den Android-Einstellungen erlauben."
     }
+    /** 930e680d: whichever way led here, nothing is switched on before it was said what others see of it. „Rundruf“ goes on without what was declined. */
+    fun tells(cid: String): io.github.veritasx1.lichat.core.Hinweise.Ask? {
+        toldRound; val hints = io.github.veritasx1.lichat.core.Hinweise; val blue = bluetoothThere && io.github.veritasx1.lichat.core.Bluetooth.allowed(context)
+        return when (cid) {
+            ruf -> listOfNotNull("rundruf_bluetooth".takeIf { blue }, "rundruf_meshtastic".takeIf { meshRadio.isNotEmpty() && (meshRadio != io.github.veritasx1.lichat.core.Meshtastic.BLUETOOTH || blue) }).map { hints.ask(context, it) }.firstOrNull { !hints.on(context, it) && !hints.off(context, it) }
+            funk -> hints.ask(context, "bluetooth").takeIf { !hints.on(context, it) }; mesh -> hints.ask(context, "meshtastic").takeIf { !hints.on(context, it) }; else -> null
+        }
+    }
+    fun shown(id: String) = io.github.veritasx1.lichat.core.Hinweise.let { it.on(context, it.ask(context, id)) }
     fun startRadio(cid: String) {
         koppler = null; mesh = null; licht = null; morsen = null; morseton = null
         problem = null
@@ -1111,6 +1141,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             val now = io.github.veritasx1.lichat.ui.UpdateStand.now
             if (page != Page.Settings && (now.phase != li.aktualisierung.LiUpdate.Phase.RUHE || now.fehler != null)) io.github.veritasx1.lichat.ui.UpdateKarte(now,
                 onAgain = { li.aktualisierung.LiUpdate.los() }, onClose = { li.aktualisierung.LiUpdate.fehlerGesehen() })
+            if (page == Page.List && !updatesAsked && !explaining && BuildConfig.UPDATE_QUELLE.isNotEmpty()) io.github.veritasx1.lichat.ui.UpdateFrage({ updatesAsked = true }) { on -> updatesAsked = true; updatesAn = on; Settings.setUpdates(context, on) }
             // the settings show a newer version without being asked
             LaunchedEffect(page) { if (page == Page.Settings && updatesAn && BuildConfig.UPDATE_QUELLE.isNotEmpty() && li.aktualisierung.LiUpdate.zustand.stand == null) waitWork({ li.aktualisierung.LiUpdate.suchen() }) { _, _ -> } }
         }
@@ -1136,6 +1167,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 Page.Backup -> LaunchedEffect(Unit) { page = Page.Settings }          // only of a LiChat account
                 Page.Look -> io.github.veritasx1.lichat.ui.LookScreen(appearance, colorsId, darkWanted, onAppearance = { appearance = it; Settings.setAppearance(context, it) },
                     onColors = { colorsId = it; Settings.setColors(context, it) }, onBack = { page = Page.Settings })
+                Page.Seen -> LaunchedEffect(Unit) { page = Page.Settings }          // only with a LiChat account
                 Page.Settings -> io.github.veritasx1.lichat.ui.MastoOnlySettings(masto, version, flow.busy, flow.problem, { flow.problem = null }, onBack = { page = Page.List }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onTone = { page = Page.Tone(null, it) },
                     preview = preview, onPreview = { preview = it; Settings.setPreview(context, it) }, lock = lockOn, lockPossible = Settings.lockPossible(context),
                     onLock = { on -> lockOn = on; Settings.setLock(context, on); (context as? MainActivity)?.applyOverview() }, updates = updatesAn.takeIf { BuildConfig.UPDATE_QUELLE.isNotEmpty() },
@@ -1207,7 +1239,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 nameSuggestions = emptyList()
                 work({
                     try {
-                        Account.register(Hub.folder(context), server, invite, name, first, last) { vault.create(Hub.folder(context)) }
+                        Account.register(Hub.folder(context), server, invite, name) { vault.create(Hub.folder(context)) }
                             .also { if (first.isNotEmpty() || last.isNotEmpty()) it.setName(first, last) }
                     } catch (e: LiChatException) {
                         if (e.suggestions.isNotEmpty()) { nameSuggestions = e.suggestions; throw LiChatException("„$name“ ist schon vergeben. Frei wären:") }
@@ -1283,8 +1315,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 // the bar in the conversation says it – and it is not to come back in red once that is settled
                 LaunchedEffect(problem, version) { if (problem != null && problem == acc.lists.question(p.cid)?.text) problem = null }
                 ChatScreen(acc, p.cid, version, problem,
-                    sound = if (ruf == p.cid) io.github.veritasx1.lichat.ui.rufModus(acc, mic = may(Manifest.permission.RECORD_AUDIO), funk = if (radio) io.github.veritasx1.lichat.core.Bluetooth.allowed(context) else null,
-                            mesh = meshRadio, onChanged = { Hub.changed() }, onClose = { ruf = null }, onLight = if (lamp) ({ ruf = null; afterLight = true; startLight(p.cid, morse = true) }) else null)
+                    sound = if (tells(p.cid) != null) null else if (ruf == p.cid) io.github.veritasx1.lichat.ui.rufModus(acc, mic = may(Manifest.permission.RECORD_AUDIO), funk = if (radio && shown("rundruf_bluetooth")) io.github.veritasx1.lichat.core.Bluetooth.allowed(context) else null,
+                            mesh = if (shown("rundruf_meshtastic")) meshRadio else "", onChanged = { Hub.changed() }, onClose = { ruf = null }, onLight = if (lamp) ({ ruf = null; afterLight = true; startLight(p.cid, morse = true) }) else null)
                         else if (koppler == p.cid) io.github.veritasx1.lichat.ui.tonModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { koppler = null })
                         else if (funk == p.cid) io.github.veritasx1.lichat.ui.funkModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { funk = null })
                         else if (mesh == p.cid) io.github.veritasx1.lichat.ui.funkModus(acc, p.cid, onChanged = { Hub.changed() }, onClose = { mesh = null }, radio = meshRadio)
@@ -1311,9 +1343,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                     }) { _, error -> problem = error; Hub.changed() } },
                     replyAsked = photoReply, onReplyTaken = { photoReply = null },
                     more = io.github.veritasx1.lichat.ui.MoreActions(
-                        forward = { mid, to ->
+                        forward = forward@{ mid, to ->
                             val m = acc.findMessage(p.cid, mid)
-                            val job = { acc.forward(p.cid, mid, to) }
+                            if (acc.fileNames == null && m?.optJSONObject("anhang")?.let { it.optString("art") == "datei" && !io.github.veritasx1.lichat.core.Anhangart.isMedia(it.optString("mime")) } == true) { unnamed += { largeWork({ acc.forward(p.cid, mid, to) }) { _: JSONObject?, error: String? -> problem = error; Hub.changed() } }; return@forward }
+                            val job = passOn(acc, p.cid, mid, to)
                             val done = { _: JSONObject?, error: String? -> problem = error; Hub.changed() }
                             if (isLarge(m)) largeWork(job, done) else if (m?.has("anhang") == true) uploadWork(job, done) else work(job, done)
                         },
@@ -1436,6 +1469,10 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
             Page.Look -> io.github.veritasx1.lichat.ui.LookScreen(appearance, colorsId, darkWanted,
                 onAppearance = { appearance = it; Settings.setAppearance(context, it) },
                 onColors = { colorsId = it; Settings.setColors(context, it) }, onBack = { page = Page.Settings })
+            Page.Seen -> io.github.veritasx1.lichat.ui.HinweisSeite(listOfNotNull("hinweis_vorher" to (hintsOn to { on: Boolean -> hintsOn = on; work({ acc.hints.wanted = on }) { _, _ -> Hub.changed() } }),
+                    "lesebestaetigung" to (receipts to { on: Boolean -> receipts = on; work({ acc.readReceipts = on }) { _, _ -> Hub.changed() } }), "tippen" to (typingOn to { on: Boolean -> typingOn = on; work({ acc.typingIndicator = on }) { _, _ -> Hub.changed() } }),
+                    if (BuildConfig.UPDATE_QUELLE.isNotEmpty()) "updates" to (updatesAn to { on: Boolean -> updatesAn = on; updatesAsked = true; Settings.setUpdates(context, on) }) else null).toMap(),
+                names = remember(version, toldRound) { acc.fileNames }, onNames = { on -> work({ acc.fileNames = on }) { _, error -> problem = error; toldRound++ } }, without = if (BuildConfig.UPDATE_QUELLE.isEmpty()) setOf("updates") else emptySet()) { page = Page.Settings }
             is Page.Tone -> TonePage(p, acc, masto, version, onBack = { page = parent(p)!! }, onOwn = { cid, id ->
                 if (masto != null && io.github.veritasx1.lichat.core.isMastoId(cid)) flow.work { masto.setTone(cid, id) } else work({ acc.setTone(cid, id) }) { _, error -> problem = error; Hub.changed() } })
             Page.Requests -> io.github.veritasx1.lichat.ui.RequestsScreen(remember(version) { acc.requests.list }, answering || flow.busy, problem ?: flow.problem, { problem = null; flow.problem = null }, onBack = { page = Page.List },
@@ -1477,9 +1514,9 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 io.github.veritasx1.lichat.ui.BackupScreen(io.github.veritasx1.lichat.ui.BackupState(set != null, folder, set?.optLong("zuletzt")?.takeIf { it > 0 }?.let { day(it) },
                     set?.optLong("groesse")?.takeIf { it > 0 }?.let { io.github.veritasx1.lichat.ui.sizeText(it) }, set != null && acc.backups.late() != null, set?.optBoolean("anhaenge", true) ?: true,
                     Sicherungen.doing == Sicherungen.Doing.Writing, Sicherungen.doing == Sicherungen.Doing.Adding, Sicherungen.progress, Sicherungen.problem, Sicherungen.done,
-                    Sicherungen.code?.code, Sicherungen.file?.let { file -> remember(file) { file.name.ifEmpty { "Datei" } } }),
+                    Sicherungen.code?.code, Sicherungen.file?.let { file -> remember(file) { file.name.ifEmpty { "Datei" } } }, set?.optInt("fehlen") ?: 0),
                     onBack = { page = Page.Settings }, onForget = { Sicherungen.code = null },
-                    onCode = { waitWork({ io.github.veritasx1.lichat.core.Backups.newCode() }) { code, error -> Sicherungen.problem = error; Sicherungen.done = null; if (page == Page.Backup) Sicherungen.code = code } },
+                    onCode = { sure(context, "Sicherung erstellen") { waitWork({ io.github.veritasx1.lichat.core.Backups.newCode() }) { code, error -> Sicherungen.problem = error; Sicherungen.done = null; if (page == Page.Backup) Sicherungen.code = code } } },
                     onFolder = { runCatching { backupFolder.launch(Sicherungen.START) }.onFailure { Sicherungen.problem = "Android zeigt gerade keine Ordner" } },
                     onNow = { Sicherungen.now(context, acc) },
                     onAttachments = { on -> work({ acc.backups.set?.let { b -> acc.backups.set(b.getString("ordner"), attachments = on) } }) { _, error -> Sicherungen.problem = error; Hub.changed() } },
@@ -1491,7 +1528,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 LaunchedEffect(Unit) { work({ acc.askInviting() }) { _, _ -> Hub.changed() } }
                 var requestsOn by remember(version) { mutableStateOf(acc.requests.wanted) }
                 var expires by remember { mutableStateOf(acc.voiceExpires) }
-                SettingsScreen(acc, preview, unrestricted, failed = problem ?: flow.problem, onFailedSeen = { problem = null; flow.problem = null }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onTone = { page = Page.Tone(null, it) }, onPreview = { preview = it; Settings.setPreview(context, it) },
+                SettingsScreen(acc, preview, unrestricted, onSeen = { page = Page.Seen }, failed = problem ?: flow.problem, onFailedSeen = { problem = null; flow.problem = null }, look = io.github.veritasx1.lichat.ui.lookName(context, appearance, colorsId), onLook = { page = Page.Look }, onTone = { page = Page.Tone(null, it) }, onPreview = { preview = it; Settings.setPreview(context, it) },
                     status = if (acc.profiles.optBoolean("status_server")) { { io.github.veritasx1.lichat.ui.StatusSettings(acc, version, onAudience = { statusCard = "auswahl" }, onOff = { statusCard = "aus" }) } } else null,
                     fediverse = if (acc.fedi.possible || acc.fedi.on) { {
                         fun fedi(job: () -> Unit) { answering = true; work(job) { _, error -> answering = false; problem = error; Hub.changed() } }
@@ -1551,6 +1588,8 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         voices.now?.let { n -> io.github.veritasx1.lichat.ui.VoiceBar(if (n.from == acc.username) "Du" else if (n.from.isEmpty()) "Sprachnachricht" else acc.display(n.from), voices.paused, voices.speed,
             progress = { voices.progress() }, soft = sheet, below = page !is Page.Chat, onToggle = { previewQuiet(); voices.toggle() }, onThere = { page = Page.Chat(n.cid) }, onSpeed = { voices.nextSpeed() }, onClose = { voices.close() }) }
         UpdateOver()
+        chatId()?.let { cid -> tells(cid)?.let { ask -> io.github.veritasx1.lichat.ui.HinweisKarte(ask, { if (cid == ruf) { io.github.veritasx1.lichat.core.Hinweise.set(context, ask, false); toldRound++ } else { funk = null; mesh = null } }) { io.github.veritasx1.lichat.core.Hinweise.set(context, ask, true); toldRound++ } } }
+        if (unnamed.isNotEmpty()) io.github.veritasx1.lichat.ui.NamenFrage({ unnamed.clear() }) { on -> val all = unnamed.toList(); unnamed.clear(); work({ acc.fileNames = on }) { _, error -> problem = error; if (error == null) all.forEach { it() } } }
         unclean.firstOrNull()?.let { one -> io.github.veritasx1.lichat.ui.TrotzdemSenden(one.first, { unclean.remove(one) }) { unclean.remove(one); largeWork(one.second) { _, error -> problem = error; Hub.changed() } } }
         // 1ce3a760: a call takes the microphone and the sound from everything else in LiChat
         LaunchedEffect(Telefon.busy) { if (Telefon.busy) { voices.pause(); previewQuiet(); if (recording != null) actions.micPreview(); ruf = null; koppler = null; morseton = null; hearing = null; rounding = null; statusCamera = false } }
@@ -1773,7 +1812,7 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
         photoForward?.let { (from, mid) -> account?.let { acc ->
             io.github.veritasx1.lichat.ui.ForwardSheet(acc, from, onCancel = { photoForward = null }, onPick = { cid ->
                 photoForward = null
-                uploadWork({ acc.forward(from, mid, cid) }) { _, error -> problem = error; Hub.changed() }
+                uploadWork(passOn(acc, from, mid, cid)) { _, error -> problem = error; Hub.changed() }
             })
         } }
         sendingContact?.let { link -> account?.let { acc ->
@@ -1824,12 +1863,18 @@ fun LiChatApp(opened: androidx.compose.runtime.MutableState<String?> = mutableSt
                 onRemove = { Sicherungen.answered(context); if (device.isEmpty()) page = Page.Settings          // not known which one: the list of my devices
                     work({ if (device.isNotEmpty()) acc.removeMyDevice(device); acc.backups.itWasMe() }) { _, error -> problem = error; Hub.changed() } })
         } }
+        account?.let { acc -> li.material.LiErscheinen(remember(version, account) { acc.lists.missing().ifEmpty { null } }, li.material.LiAuftrittArt.DIALOG) { keys ->
+            io.github.veritasx1.lichat.ui.MissingDevicesCard(keys.size, onRemove = { work({ acc.lists.removeMissing(keys) }) { _, error -> problem = error; Hub.changed() } },
+                onKeep = { work({ acc.lists.keepMissing(keys) }) { _, error -> problem = error; Hub.changed() } })
+        } }
         // 6c9e0340: nothing is let in before the number was compared; back and a tap beside it mean no.
         li.material.LiErscheinen(linkRequest, li.material.LiAuftrittArt.DIALOG) { request ->
             io.github.veritasx1.lichat.ui.LinkConfirm(request.number, onConnect = {
-                linkRequest = null
-                linking = "Verbinde …"
-                account?.let { acc -> waitWork({ acc.confirmLink(request); acc.myDevices() }) { list, error -> deviceProblem = error; linking = null; list?.let { devices = it }; Hub.changed() } }
+                sure(context, "Gerät verbinden") {
+                    linkRequest = null
+                    linking = "Verbinde …"
+                    account?.let { acc -> waitWork({ acc.confirmLink(request); acc.myDevices() }) { list, error -> deviceProblem = error; linking = null; list?.let { devices = it }; Hub.changed() } }
+                }
             }, onReject = {
                 linkRequest = null
                 linking = null

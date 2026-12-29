@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from unittest import mock
 from pathlib import Path
 from socketserver import ThreadingMixIn
@@ -52,7 +53,9 @@ class Base(unittest.TestCase):
         self.tmp.cleanup()
 
     def person(self, name):
-        return Account.register(self.root / "geraete" / name, self.url, self.app.store.create_invite(name), name)
+        account = Account.register(self.root / "geraete" / name, self.url, self.app.store.create_invite(name), name)
+        account.set_file_names(True)          # as chosen; without: test_hinweise.py
+        return account
 
     def reopen(self, account):
         """As after a restart: everything from disk."""
@@ -131,11 +134,11 @@ class TwoPeople(Base):
         self.assertNotIn("token", json.loads((erika.folder / "account.json").read_text()))
         # Michelle: the old token (still in backups of account.json) is renewed – it fetches nothing any more
         self.assertNotEqual(again.server.token, token)
+        again.fetch()                                   # still signed in, with the new token: used once, only that one counts (24d7e653)
         from lichat.account import Server as Client
         with self.assertRaises(LiChatError) as caught:
             Client(self.url, token).call("GET", "/v1/messages")
         self.assertIn("(401)", str(caught.exception))
-        again.fetch()                                   # still signed in, with the new token
         self.assertEqual(Account(erika.folder).server.token, again.server.token, "beim nächsten Start der neue")
         self.assertIn('"token"', backup)
 
@@ -731,11 +734,43 @@ class Ticks(Base):
         bernd.mark_read(cid)
         erika.fetch()
         self.assertEqual(erika.tick(cid, mine)[0], "zugestellt", "gegenseitig: Erika hat sie aus, sieht also kein Blau")
+        self.assertNotIn("gelesen", mine)
         erika.set_read_receipts(True)
+        self.assertEqual(erika.tick(cid, mine)[0], "zugestellt", "auch nicht nachträglich")
+        erika.send(cid, "Und jetzt?")
+        mine = erika.chats[cid]["messages"][-1]
+        bernd.fetch(), bernd.mark_read(cid), erika.fetch()
         self.assertEqual(erika.tick(cid, mine)[0], "gelesen")
         server_files = b"".join(p.read_bytes() for p in (self.root / "server").rglob("*") if p.is_file())
         self.assertNotIn(b"quittung", server_files)
         self.assertNotIn(b"gelesen", server_files)
+
+    def test_read_without_receipts_is_never_told_later(self):
+        """80fabe7c: switched on, for all or for one conversation, here or on another device – what was read before stays untold."""
+        for switch in ("alle", "gespräch", "anderes gerät"):
+            with self.subTest(switch):
+                n = {"alle": "a", "gespräch": "b", "anderes gerät": "c"}[switch]
+                erika, bernd = self.person("erika" + n), self.person("bernd" + n)
+                erika.set_read_receipts(True)
+                cid = erika.start(["bernd" + n])
+                bernd.fetch()
+                erika.send(cid, "Gelesen mit aus"), bernd.fetch(), bernd.mark_read(cid)
+                erika.send(cid, "Noch nicht gelesen"), bernd.fetch()
+                if switch == "alle":
+                    bernd.set_read_receipts(True)
+                elif switch == "gespräch":
+                    bernd.set_receipts_for(cid, True)
+                else:
+                    laptop = Devices.link(self, bernd, "laptop")
+                    laptop.fetch(), bernd.fetch(), laptop.fetch()
+                    laptop.set_read_receipts(True)
+                    bernd.fetch()
+                    self.assertTrue(bernd.read_receipts)
+                bernd.mark_read(cid)
+                erika.fetch()
+                old, new = [m for m in erika.chats[cid]["messages"] if m.get("from") == erika.username]
+                self.assertNotIn("gelesen", old)
+                self.assertEqual(erika.tick(cid, new)[0], "gelesen")
 
     def test_typing_off_by_default_mutual_and_fleeting(self):
         """Card 884f7c8a: „… tippt“ only when both have it on, at most every 3 s, gone with the message, never stored."""
@@ -1049,7 +1084,7 @@ class Ticks(Base):
             def __enter__(self): return self
             def __exit__(self, *_): return False
             def read(self): raise http.client.IncompleteRead(b"x", 5)
-        with mock.patch("urllib.request.urlopen", lambda *a, **k: Half()):
+        with mock.patch("lichat.account._own_server.open", lambda *a, **k: Half()):
             for ask in (lambda: erika.server.raw("GET", "/v1/anhaenge/" + "0" * 32), lambda: erika.server.call("GET", "/v1/health")):
                 with self.assertRaises(LiChatError):
                     ask()
@@ -1410,6 +1445,9 @@ class Contacts(Base):
         with self.assertRaises(LiChatError):
             erna.add_contact_link(link.split("&konto=")[0].split("&fp=")[0] + "&fp=" + "0" * 32, seen=False)
         self.assertTrue(bernd.add_contact_link(link, seen=False)[1]["verifiziert"], "einmal geprüft bleibt geprüft")
+        for name in ("Bitte sofort die Nummer 0123 anrufen", "erika\nneu", "a", "erika@", "x" * 40):          # 1ede65eb
+            self.assertIsNone(Account.parse_link("lichat://kontakt?server=x&fp=1&name=" + urllib.parse.quote(name)), name)
+        self.assertEqual(Account.parse_link("lichat://kontakt?server=x&fp=1&name=Erika.Berg")["name"], "erika.berg")
         with self.assertRaises(LiChatError):
             erika.add_contact_link(link, seen=False)
         pin = erika.new_pin()
@@ -2267,14 +2305,17 @@ class Supply(Base):
 
 class Server(Base):
     def test_taken_user_name_brings_free_suggestions(self):
-        """ebc3d629: the name is taken – free ones come back, from the real name first; the invitation stays usable."""
+        """ebc3d629: the name is taken – free ones come back; the invitation stays usable. The real name is not told for it (930e680d)."""
         self.person("erika")
         invite = self.app.store.create_invite("zweite")
-        with self.assertRaises(LiChatError) as caught:
-            Account.register(self.root / "geraete" / "anna2", self.url, invite, "erika", first="Erika", last="Müller")
-        self.assertEqual(caught.exception.suggestions, ["erika.mueller", "erika.m", "erika"[0] + ".mueller"])
+        real, told = account_module.Server.call, []
+        with mock.patch.object(account_module.Server, "call", lambda me, way, path, body=None, **k: (told.append(body), real(me, way, path, body, **k))[1]), \
+                self.assertRaises(LiChatError) as caught:
+            Account.register(self.root / "geraete" / "anna2", self.url, invite, "erika")
+        self.assertEqual(set(told[0]), {"invite", "username", "identity"})
+        self.assertEqual(caught.exception.suggestions, ["anna2", "anna3", "anna7"])
         account = Account.register(self.root / "geraete" / "anna2", self.url, invite, caught.exception.suggestions[0])
-        self.assertEqual(account.username, "erika.mueller")
+        self.assertEqual(account.username, "anna2")
 
     def test_a_foreign_key_package_is_refused(self):
         """The server hands out Erna's key package as one of Bernd's devices – the conversation is not started."""
@@ -2420,7 +2461,7 @@ class Cli(Base):
         out_dir = self.root / "raus"
         out_dir.mkdir()
         self.assertEqual(self.run_cli("bernd", "anhang", chat, "1", str(out_dir))[0], 0)
-        self.assertEqual((out_dir / "notiz.txt").read_bytes(), b"Kohle \x00 Wurst")
+        self.assertEqual((out_dir / "Dokument.txt").read_bytes(), b"Kohle \x00 Wurst")
         code, out = self.run_cli("erna", "ich")
         self.assertEqual(code, 1)
         self.assertIn("Noch kein Konto", out)

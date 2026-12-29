@@ -73,8 +73,12 @@ def not_reached(error):
     return isinstance(error, OSError)
 
 
-def begins(message, me, read, now):
-    """When its time starts, or None: not yet. What did not go out waits; what was deleted unread runs too."""
+def begins(message, me, read, now, calling=False):
+    """When its time starts, or None: not yet. What did not go out waits; what was deleted unread runs too. The line of a call: once it is over, a missed
+    one once it was seen; [calling]: it still goes on."""
+    if message.get("anruf"):
+        from .anrufe import missed
+        return now if not calling and (read or not missed(message, me)) else None
     if message.get("from") == me:
         return None if message.get("status") in ("wartet", "fehler", "geplant") else message.get("gesendet") or message.get("at") or now
     return now if read or message.get("geloescht") else None
@@ -228,7 +232,7 @@ class Vanishing:
             return False
         read, began = self._read_index(chat), False
         for i, m in timed:
-            start = begins(m, self.username, read is None or i <= read, now)
+            start = begins(m, self.username, read is None or i <= read, now, self.calling(m))
             if start is not None:
                 m["weg_um"], began = int(start) + m["frist"], True
         return began

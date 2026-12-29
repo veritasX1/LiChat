@@ -1,6 +1,7 @@
 """The first start (3f187e40): how do you want to begin – an invitation, one's own Mastodon account, one's own server. One question per page,
 nothing goes out before a click. The words are agreed with Michelle (28.12.2026)."""
 
+import sys
 import urllib.parse
 
 import gi
@@ -9,9 +10,10 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk  # noqa: E402
 
-from .account import UNREACHABLE, Account, LiChatError, Server, complete_server  # noqa: E402
+from . import oeffnen  # noqa: E402
+from .account import UNREACHABLE, Account, LiChatError, Server, complete_server, lay_aside  # noqa: E402
 from .gruppenlink_view import AFTERWARDS, NEEDS_ACCOUNT, NO_INVITATION  # noqa: E402
-from .masto import SAID, Masto  # noqa: E402
+from .masto import FOLDER, SAID, Masto  # noqa: E402
 
 GUIDE = "https://lisoftware.de/lichat/server.html"
 INVALID = "Einladung ungültig"                    # what the server says for: unknown, used, mistyped
@@ -165,7 +167,7 @@ class MastoSignIn(Gtk.Box):
         return Masto.finish(self.folder, address) if address else None
 
     def open_browser(self):
-        Gtk.UriLauncher.new(self.login.url).launch(self.get_root(), None, None)
+        oeffnen.link(self.login.url, self.get_root(), lambda words: say(self.note, words))
 
     def finished(self, masto):
         self.over = True
@@ -279,7 +281,35 @@ class StartUI:
         again.connect("clicked", lambda *_: self.begin())
         box.append(again)
         self.open_again = again
+        if self.with_masto(None) is not None:            # that one is not concerned
+            box.append(link("Nur Mastodon öffnen", lambda: self.again_main(None)))
+        box.append(link("Neu einrichten …", self.ask_new_setup))
         self.show_page(box, focus=again)
+
+    def ask_new_setup(self):
+        ask = self.new_setup_dialog = Adw.AlertDialog(heading="LiChat neu einrichten?", body=(
+            "Du brauchst dafür eine neue Einladung oder deine Sicherung. Dein bisheriges Konto wird nicht gelöscht, nur beiseitegelegt. "
+            "LiChat öffnet es dann nicht mehr."))
+        ask.add_response("nein", "Abbrechen")
+        ask.add_response("ja", "Neu einrichten")
+        ask.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE)
+        ask.set_close_response("nein")
+        ask.set_default_response("nein")
+
+        def answered(_d, answer):
+            if answer != "ja":
+                return
+            try:
+                lay_aside(self.folder, self.key_store, ("einstellungen.json", FOLDER, "wartender-link.txt"))
+            except Exception as error:               # nothing is lost: account.json is still in its place
+                print(f"Fehler: Beiseitelegen – {type(error).__name__}", file=sys.stderr, flush=True)
+                failed = problem()
+                say(failed, "Das ging gerade nicht. Dein Konto ist noch da.")
+                self.open_again.get_parent().append(failed)
+                return
+            self.begin()
+        ask.connect("response", answered)
+        ask.present(self)
 
     def show_setup(self, said_now=""):
         if self.unopened:
@@ -320,6 +350,13 @@ class StartUI:
     def before_setup(self):
         """Where the arrow of a first page leads: to the start, or back into the window when there is an account already."""
         self.show_setup() if self.account is None else self.again_main(self.only_lichat())
+
+    def open_guide(self):
+        def failed(words):
+            dialog = Adw.AlertDialog(heading="Anleitung", body=f"{words}\n\n{GUIDE}")
+            dialog.add_response("ok", "Schließen")
+            dialog.present(self)
+        oeffnen.link(GUIDE, self, failed)
 
     def show_invitation(self, said="", ask=None):
         """The link or the code; for a code alone also the server. [ask]: show the server field."""
@@ -377,10 +414,11 @@ class StartUI:
         Worker.wait(lambda: place.call("GET", "/v1/health"), looked)
 
     def show_name(self):
-        box = column("Wie heißt du?", "Deinen Namen sehen nur deine Gesprächspartner.")
+        box = column("Wie heißt du?", "So sehen dich die anderen.")
         for child in (self.f_first, self.f_last, self.f_name):
             box.append(self.take(child))
-        box.append(words("Der Benutzername ist deine Kennung zum Finden: klein geschrieben und ohne Leerzeichen."))
+        box.append(words("Den Benutzernamen sehen dein Server und alle, mit denen du schreibst. Du kannst ihn frei wählen: klein, ohne Leerzeichen. "
+                         "Vor- und Nachname gehen nur an deine Gesprächspartner und dürfen leer bleiben."))
         for child in (self.setup_note, self.setup_suggestions, self.setup_button):
             box.append(self.take(child))
         say(self.setup_note, "")
@@ -404,7 +442,7 @@ class StartUI:
 
         def job():
             try:
-                account = Account.register(folder, server, invite, name, (lambda: store.create(folder)) if store else None, first, last)
+                account = Account.register(folder, server, invite, name, (lambda: store.create(folder)) if store else None)
             except LiChatError as error:
                 if error.suggestions:
                     return error.suggestions
@@ -466,6 +504,6 @@ class StartUI:
                             ("Eine Adresse im Internet", "Zum Beispiel chat.example. Die Anleitung zeigt, wie du eine bekommst")):
             needs.append(Adw.ActionRow(title=title, subtitle=text))
         box.append(needs)
-        box.append(main_button("Anleitung im Browser öffnen", lambda: Gtk.UriLauncher.new(GUIDE).launch(self, None, None)))
+        box.append(main_button("Anleitung im Browser öffnen", self.open_guide))
         box.append(link("Mein Server läuft schon", lambda: self.show_invitation()))
         self.show_page(box, self.show_setup)

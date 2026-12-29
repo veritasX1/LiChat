@@ -188,6 +188,7 @@ httpd.serve_forever()
         val file = asked()
         show(other)
         shadow.receiveResult(file, android.app.Activity.RESULT_OK, Intent().setData(Uri.parse("content://org.example.galerie/brief")))
+        until("die Frage nach dem Namen") { texts("Ohne Dateinamen") == 1 }; assertEquals(0, files(cid)); compose.onAllNodesWithText("Ohne Dateinamen")[0].performClick()
         until("die Datei bei Erika") { files(cid) == 1 }
         assertEquals(0, files(other))
 

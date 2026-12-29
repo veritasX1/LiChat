@@ -16,8 +16,13 @@ if not app.public:
 
 def purge_hourly():
     while True:
-        app.store.purge()
-        time.sleep(3600)
+        try:
+            app.store.purge()
+            pause = 3600
+        except Exception as error:          # the thread goes on: without it nothing old would ever go on a quiet server
+            print(f"Fehler: Aufräumen – {type(error).__name__}", file=sys.stderr, flush=True)
+            pause = 300
+        time.sleep(pause)
 
 
 threading.Thread(target=purge_hourly, daemon=True).start()

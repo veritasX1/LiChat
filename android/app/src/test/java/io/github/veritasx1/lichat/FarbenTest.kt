@@ -46,6 +46,19 @@ class FarbenTest {
         assertTrue("${bad.size} zu schwach:\n" + bad.joinToString("\n"), bad.isEmpty())
     }
 
+    /** cc5b47c2: with the phone's high contrast in every combination, Blau and the Fediverse too. */
+    @Test
+    fun highContrastReachesEverythingWritten() {
+        assertTrue("so ist Blau ohne", contrast(Color.White, Palette(false).mine) < 4.5f)
+        val bad = mutableListOf<String>(); val blue = listOf(false, true).map { "blau" to Palette(it, strong = true) }
+        for ((name, one) in blue + (schemes.own.drop(1) + schemes.more).flatMap { s -> listOfNotNull(s.light, s.dark).map { s.name to Palette(it.dark, it, s.foreign, strong = true) } }) for (p in listOf(one, one.fediverse())) {
+            fun check(what: String, text: Color, ground: Color) { if (text.alpha < 1f || contrast(text, ground) < 4.48f) bad += "$name $what ${contrast(text, ground)}" }
+            for (g in p.surfaces) for ((what, c) in listOf("Text" to p.label, "Nebentext" to p.secondary, "leer" to p.placeholder, "leiser" to p.tertiary, "Akzent" to p.accent, "gelesen" to p.read, "Rot" to p.red, "Fediverse" to p.fedi)) check(what, c, g)
+            check("eigene Blase", p.quiet(true, 0.5f), p.mine); check("Code", p.onMine, over(p.patch(true, 0.18f), p.mine)); check("Markieren", p.accentOnBlack, Color.Black)
+        }
+        assertTrue("${bad.size} zu schwach:\n" + bad.take(20).joinToString("\n"), bad.isEmpty())
+    }
+
     @Test
     fun blueStaysAsItWas() {
         for (dark in listOf(false, true)) Palette(dark).run {

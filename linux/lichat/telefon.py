@@ -86,8 +86,8 @@ class Anruf:
 class Telefon:
     PATIENCE, LOST_S = 20, 20
 
-    def __init__(self, show, missed=lambda _chat, _name, _video: None, line=leitung.Line):
-        self.show, self.missed, self.make = show, missed, line
+    def __init__(self, show, missed=lambda _chat, _name, _video: None, line=leitung.Line, off=lambda: False):
+        self.show, self.missed, self.make, self.off = show, missed, line, off          # [off]: calls are switched off (930e680d)
         self.now = self._call = None
         self.thread = OneByOne("lichat-anruf")
         self.farewell = OneByOne("lichat-anruf-ende")        # telling the other side that it is over: without a network that takes a while
@@ -242,10 +242,12 @@ class Telefon:
         if what in ("klingelt", "kreuz"):
             call = account.phone_now()
             if not call or call["id"] != which:          # begun and over came together
-                kind = account.phone_lost(news["chat"], which)
-                if kind:
-                    who = account.display(account.phone_partner(news["chat"]) or "")
-                    GLib.idle_add(lambda: self.missed(news["chat"], who, kind == "bild") and False)
+                self._lost(account, news["chat"], which)
+                return
+            if what == "klingelt" and self.off():        # nothing rings and nothing goes back: they see „Keine Antwort“, here it is a missed call
+                timer = threading.Timer(call["rest"] + 0.2, lambda: self._run(lambda: (account.phone_now(), self._lost(account, news["chat"], which))))
+                timer.daemon = True
+                timer.start()
                 return
             if what == "kreuz":                          # both at once: mine is over, theirs goes on, and I wanted it anyway
                 self._close()
@@ -437,6 +439,12 @@ class Telefon:
         line, self.line = self.line, None
         if line:
             line.close()
+
+    def _lost(self, account, chat, which):
+        kind = account.phone_lost(chat, which)
+        if kind:
+            who = account.display(account.phone_partner(chat) or "")
+            GLib.idle_add(lambda: self.missed(chat, who, kind == "bild") and False)
 
     def _missed(self):
         call = self._call

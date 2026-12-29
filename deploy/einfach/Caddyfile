@@ -19,6 +19,7 @@
 {$LICHAT_DOMAIN} {
 	header Referrer-Policy "no-referrer"
 	header X-Content-Type-Options "nosniff"
+	header Strict-Transport-Security "max-age=31536000"
 
 	# Attachments are encrypted and come in pieces of 8 MB or, up to 100 MB, in one; everything else is small.
 	handle /v1/anhaenge* {

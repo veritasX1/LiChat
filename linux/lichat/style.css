@@ -66,6 +66,7 @@ button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 22px; padd
 .lichat-placeholder { color: @lc_placeholder; }
 .lichat-input:focus-within { border-color: @lc_unread; box-shadow: 0 0 0 1px @lc_unread; }
 .lichat-dark .lichat-input { border-color: rgba(235, 235, 245, 0.25); color: @lc_text; }
+.lichat-strong .lichat-input { border-color: @lc_quiet; }
 .lichat-dark .lichat-input-view text { color: @lc_text; }
 .lichat-to { font-size: 9.75pt; color: @lc_quiet_always; }
 .lichat-to-entry { background: none; box-shadow: none; border: none; }

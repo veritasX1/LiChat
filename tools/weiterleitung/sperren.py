@@ -40,6 +40,10 @@ def free(port=3478):
             try: probe.bind(("127.0.0.1", port))
             except OSError: sys.exit(f"Port {port} ist schon belegt, da läuft noch eine Weiterleitung")
 
+def share(mbit):
+    """What deploy/weiterleitung/start.sh leaves to one account."""
+    return max(4, min(8, mbit * 2 // 5))
+
 def check_all(own, mbit=20):
     good = True
     def check(what, got, want): nonlocal good; fine = got == want; good &= fine; print("ok    " if fine else f"FALSCH (erwartet {want})", what, "→", got)
@@ -50,10 +54,10 @@ def check_all(own, mbit=20):
         if ip != own: check(ip, one.permit(ip), 403)
     for ip in ("::1", "fd00::1", "fe80::1", "2606:4700::1111", "::ffff:192.0.2.1"): check(ip, one.permit(ip), 443)
     check("TCP nach draußen", Client().ask(3, attr(0x19, b"\x06\0\0\0"))[0], 442)
-    many = Client(); check("höchstens 12 Adressen je Zugang", [Client(many.name, many.word).allocate()[0] for _ in range(14)], ["ja"] * min(12, mbit - 1) + [486] * (14 - min(12, mbit - 1)))
-    # one address is there already, 12 more now: each takes 1 MBit/s of what all have together, and there are 20 at most
-    all_ = min(20, mbit); own_ = min(12, all_ - 1)
-    if own_ == 12: rest = [Client() for _ in range(12)]; got = [c.allocate()[0] for c in rest]; check(f"höchstens {all_} zusammen", got, ["ja"] * (all_ - 13) + [486] * (25 - all_))
+    # one address is there already, each takes 1 MBit/s of what all have together, and there are 20 at most
+    all_ = min(20, mbit); own_ = share(mbit); left = min(own_, all_ - 1); asked = own_ + 2
+    many = Client(); check(f"höchstens {own_} Adressen je Zugang", [Client(many.name, many.word).allocate()[0] for _ in range(asked)], ["ja"] * left + [486] * (asked - left))
+    free_ = all_ - 1 - left; rest = [Client() for _ in range(free_ + 2)]; check(f"höchstens {all_} zusammen", [c.allocate()[0] for c in rest], ["ja"] * free_ + [486] * 2)
     print("alles gesperrt wie gewollt" if good else "NICHT in Ordnung"); return 0 if good else 1
 
 def main():
@@ -68,7 +72,7 @@ def main():
     free()
     with tempfile.TemporaryDirectory() as folder:
         conf = Path(folder) / "turnserver.conf"
-        conf.write_text((HERE.parent.parent / "deploy/weiterleitung/turnserver.conf").read_text().replace("EIGENE", "127.0.0.1").replace("GEHEIM", GEHEIM).replace("bps-capacity=2500000", f"bps-capacity={said.mbit * 125000}") + "allow-loopback-peers\n"); conf.chmod(0o600)
+        conf.write_text((HERE.parent.parent / "deploy/weiterleitung/turnserver.conf").read_text().replace("EIGENE", "127.0.0.1").replace("GEHEIM", GEHEIM).replace("bps-capacity=2500000", f"bps-capacity={said.mbit * 125000}").replace("user-quota=8", f"user-quota={share(said.mbit)}") + "allow-loopback-peers\n"); conf.chmod(0o600)
         turn = subprocess.Popen([said.turnserver, "-c", str(conf), "--pidfile", f"{folder}/pid", "--userdb", f"{folder}/db"]); time.sleep(1)
         try: return check_all("127.0.0.1", said.mbit)
         finally: turn.terminate(); turn.wait(5)

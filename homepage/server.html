@@ -35,6 +35,7 @@
     <a href="#5-einladen">5 · Einladen</a>
     <a href="#sicherung">Sicherung</a>
     <a href="#aktualisieren">Aktualisieren</a>
+    <a href="#wie-viele-gerate-ein-server-schafft">Wie viele Geräte ein Server schafft</a>
     <a href="#mit-anderen-servern-verbinden-in-erprobung">Mit anderen Servern verbinden (in Erprobung)</a>
     <a href="#brucke-ins-fediverse-in-erprobung">Brücke ins Fediverse (in Erprobung)</a>
     <a href="#anrufe-zwischen-verschiedenen-netzen">Anrufe zwischen verschiedenen Netzen</a>
@@ -228,6 +229,10 @@ du sie einschaltest. Das Abbild enthält dafür zusätzlich das Python-Paket cry
 <p>Mit 1.0.55 kommt eine Tabelle für den Status dazu (Dateien, die nach 24 Stunden gelöscht werden), auch sie entsteht beim Start von selbst.
 Die Apps zeigen den Status erst, wenn der Server aktualisiert ist.</p>
 <p>Die Apps verbinden sich danach von selbst neu. Was in der kurzen Pause gesendet wurde, geht automatisch nach.</p>
+</section><section><h2 id="wie-viele-gerate-ein-server-schafft">Wie viele Geräte ein Server schafft</h2>
+<p>Jede offene App hält eine wartende Verbindung zum Server, damit Nachrichten sofort ankommen. Der Container hat dafür 128 Plätze. Einen Teil hält der
+Server für alles andere frei. Sind keine mehr frei, kommen Nachrichten trotzdem an, aber etwas später, weil die App dann in Abständen nachfragt. Die Zahl
+steht in <code>deploy/Dockerfile</code> hinter <code>--threads</code>. Es darf nur einen Worker geben, denn die wartenden Verbindungen liegen im Speicher dieses einen Prozesses.</p>
 </section><section><h2 id="mit-anderen-servern-verbinden-in-erprobung">Mit anderen Servern verbinden (in Erprobung)</h2>
 <p>Ab Werk aus, ab 1.0.53 möglich. Bisher ist das nur mit Testservern geprüft, noch nicht zwischen zwei Servern im Internet. Eingeschaltet können eure Leute mit Personen auf anderen LiChat-Servern schreiben, auch in Gruppen und mit Fotos, Sprachnachrichten und Dateien.
 Voraussetzung ist eine <code>LICHAT_ADRESSE</code>. In <code>deploy/.env</code>:</p>

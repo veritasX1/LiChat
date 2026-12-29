@@ -10,7 +10,7 @@ Hier steht, woran wir arbeiten und was wir vorhaben. Termine nennen wir nicht, u
 
 Ihr sitzt zusammen und wollt etwas austauschen, das den Raum nicht verlassen soll. Dafür sollen sich eure Geräte direkt per Funk verbinden, ohne Internet und ohne Server, zu zweit oder als Konferenz. Texte, Bilder und Dateien sollen in diesem vorübergehenden Raum bleiben, bis ihr ihn schließt.
 
-*Stand: Der Ablauf ist entworfen. Als Nächstes probieren wir die Funkverbindung mit echten Geräten aus.*
+*Stand: Ein erster Teil ist gebaut, auf Android und Ubuntu. Als Nächstes probieren wir die Funkverbindung mit echten Geräten aus.*
 
 ### Nachrichten, die mit Menschen reisen
 
@@ -27,6 +27,14 @@ Das kann Tage oder Wochen dauern. Ob eine Nachricht ankommt, lässt sich nicht v
 ### Funkgeräte
 
 Kurze Texte über Meshtastic-Funkgeräte gibt es schon als Versuch. Mit echten Geräten müssen wir das noch erproben.
+
+## Was noch „in Erprobung“ heißt
+
+Diese Funktionen gibt es schon, sie sind ab Werk aus. „In Erprobung“ fällt weg, wenn alle Punkte erfüllt sind:
+
+- **Verbindung zwischen Servern:** Zwei Server von verschiedenen Leuten laufen vier Wochen lang miteinander, ohne dass eine Nachricht verloren geht. Fällt einer davon aus, kommt danach alles von selbst an.
+- **Fediverse:** Dasselbe gilt für einen Monat im echten Betrieb, mit Mastodon und mindestens einer anderen Software. Löschen, Blockieren und Abschalten wirken auch auf der anderen Seite.
+- **Meshtastic:** Zwei echte Funkgeräte tauschen Nachrichten aus, auch über ein drittes dazwischen, und halten dabei die erlaubte Sendezeit ein.
 
 ## Später
 

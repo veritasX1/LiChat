@@ -1,0 +1,233 @@
+{
+ "hinweis": "930e680d, Olaf 29.12.2026, Wortlaut mit Michelle abgestimmt (~/Team/Jean-Marie/was-andere-sehen.md). Je Funktion eine Zeile mit genau einem Text: Er steht auf der Seite und vor dem ersten Benutzen. Bis dahin geht nichts hinaus. text gilt für beide Systeme, android und ubuntu nur dort; fehlt beides, gibt es die Zeile auf dem System nicht. android_ohne und ubuntu_ohne: wenn LiChat den Namen gerade nicht lesen kann. {name}: der echte Name des Geräts, {adresse}: seine Bluetooth-Adresse, {nummer}: leer oder „, !a1b2c3d4,“, {person}: der angezeigte Name. wahl: schalter (zu Beginn aus; ändert sich ein gezeigter Wert, geht er auf aus), vorhanden (der Schalter, den es schon gibt), anrufe, dateinamen, keine.",
+ "seite": "Was andere sehen",
+ "vorher": "Was andere dabei sehen",
+ "kopf": "Manches lässt sich nicht verbergen. Hier steht, was andere sehen, und du entscheidest für jede Funktion einzeln.",
+ "abschnitte": [
+  {
+   "titel": "Ohne Internet",
+   "zeilen": [
+    {
+     "id": "bluetooth",
+     "titel": "Bluetooth im Gespräch",
+     "wahl": "schalter",
+     "android": "Wer sich mit deinem Handy verbindet, kann seinen Bluetooth-Namen lesen: „{name}“.",
+     "android_ohne": "Wer sich mit deinem Handy verbindet, kann seinen Bluetooth-Namen lesen.",
+     "ubuntu": "Das verbundene Gerät sieht den Namen dieses Computers, „{name}“, und seine Bluetooth-Adresse {adresse}. Die Adresse bleibt immer gleich, daran lässt sich dieser Computer wiedererkennen. Auch ein fremdes Gerät kann sich als das gesuchte ausgeben. Was ihr schreibt, kann es nicht lesen.",
+     "ubuntu_ohne": "Das verbundene Gerät sieht den Namen dieses Computers und seine Bluetooth-Adresse. Die Adresse bleibt immer gleich, daran lässt sich dieser Computer wiedererkennen. Auch ein fremdes Gerät kann sich als das gesuchte ausgeben. Was ihr schreibt, kann es nicht lesen."
+    },
+    {
+     "id": "rundruf_bluetooth",
+     "titel": "Rundruf per Bluetooth",
+     "wahl": "schalter",
+     "android": "Wer sich mit deinem Handy verbindet, kann seinen Bluetooth-Namen lesen: „{name}“. Solange du zuhörst, sendet dein Handy eine feste Kennung aus. Alle in der Nähe können daran erkennen, dass hier jemand LiChat benutzt. Einen Rundruf können alle lesen.",
+     "android_ohne": "Wer sich mit deinem Handy verbindet, kann seinen Bluetooth-Namen lesen. Solange du zuhörst, sendet dein Handy eine feste Kennung aus. Alle in der Nähe können daran erkennen, dass hier jemand LiChat benutzt. Einen Rundruf können alle lesen.",
+     "ubuntu": "Jedes Gerät in der Nähe, das einen Rundruf anbietet, sieht den Namen dieses Computers, „{name}“, und seine Bluetooth-Adresse {adresse}. Die Adresse bleibt immer gleich, daran lässt sich dieser Computer wiedererkennen. Einen Rundruf können alle lesen.",
+     "ubuntu_ohne": "Jedes Gerät in der Nähe, das einen Rundruf anbietet, sieht den Namen dieses Computers und seine Bluetooth-Adresse. Die Adresse bleibt immer gleich, daran lässt sich dieser Computer wiedererkennen. Einen Rundruf können alle lesen.",
+     "ohne": "Ohne Bluetooth"
+    },
+    {
+     "id": "meshtastic",
+     "titel": "Meshtastic im Gespräch",
+     "wahl": "schalter",
+     "text": "Alle Funkgeräte in Reichweite sehen die Nummer deines Funkgeräts{nummer}, wann du sendest und wie lang es ist. Andere leiten es weiter, auch über Kilometer."
+    },
+    {
+     "id": "rundruf_meshtastic",
+     "titel": "Rundruf über Meshtastic",
+     "wahl": "schalter",
+     "text": "Alle Funkgeräte in Reichweite sehen die Nummer deines Funkgeräts{nummer}, wann du sendest und wie lang es ist. Andere leiten es weiter, auch über Kilometer. Einen Rundruf können alle lesen.",
+     "ohne": "Ohne Meshtastic"
+    },
+    {
+     "id": "toene",
+     "titel": "Töne",
+     "wahl": "keine",
+     "text": "Alle in Hörweite hören, dass du etwas sendest. Lesen kann es nur dieses Gespräch."
+    },
+    {
+     "id": "licht",
+     "titel": "Licht",
+     "wahl": "keine",
+     "text": "Alle, die den Bildschirm sehen, merken, dass du etwas sendest. Lesen kann es nur dieses Gespräch."
+    },
+    {
+     "id": "morsen",
+     "titel": "Morsen mit Ton oder Licht",
+     "wahl": "keine",
+     "text": "Unverschlüsselt: Alle in Hörweite oder Sichtweite können mitlesen."
+    },
+    {
+     "id": "hinweis_vorher",
+     "titel": "Hinweis vor dem Senden",
+     "wahl": "vorhanden",
+     "text": "Vor Tönen, Licht und Morsen erfährt die andere Person über das Netz, dass du gleich sendest und auf welchem Weg."
+    }
+   ]
+  },
+  {
+   "titel": "Mit Internet",
+   "zeilen": [
+    {
+     "id": "anrufe",
+     "titel": "Anrufe",
+     "wahl": "anrufe",
+     "text": "Die andere Person erfährt deine Internetadresse und die Adresse deines Geräts in deinem WLAN, sobald ein Anruf angenommen ist. An der Internetadresse lassen sich dein Anbieter und ungefähr dein Ort erkennen. Hat der Server der Person, die anruft, eine Weiterleitung, meldet sich dein Gerät bei jedem angenommenen Anruf auch dort. Sie sieht eure Internetadressen, wann und wie lange ihr sprecht, mithören kann sie nicht.",
+     "kurz": "Die andere Person erfährt deine Internetadresse. Daran lassen sich dein Anbieter und ungefähr dein Ort erkennen. Auch der Server der Person, die anruft, kann sie sehen. Mithören kann er nicht.",
+     "klingelt": "Mit „Annehmen“ erfahren {person} und der Server, über den {person} anruft, die Internetadresse deines Geräts.",
+     "klingelt_unbenannt": "Mit „Annehmen“ erfahren das andere Gerät und der Server, über den es anruft, die Internetadresse deines Geräts.",
+     "nur_dieser": "Das gilt nur für diesen Anruf.",
+     "danach": "Wie möchtest du künftig telefonieren?",
+     "aus": "Es klingelt nicht, und du kannst nicht anrufen. Im Gespräch steht, dass jemand angerufen hat. Die anderen sehen „Keine Antwort“."
+    },
+    {
+     "id": "linkvorschau",
+     "titel": "Vorschau für Links",
+     "wahl": "vorhanden",
+     "ubuntu": "Schreibst du einen Link, ruft dein Rechner die Seite ab. Der Betreiber sieht dabei deine Internetadresse."
+    },
+    {
+     "id": "signal",
+     "titel": "Sticker-Paket von Signal",
+     "wahl": "keine",
+     "text": "Signal (cdn.signal.org) sieht deine Internetadresse und welches Paket du lädst."
+    },
+    {
+     "id": "fediverse",
+     "titel": "Fediverse",
+     "wahl": "keine",
+     "text": "Dein öffentlicher Name und deine Adresse sind für jeden abrufbar, solange es eingeschaltet ist. Nachrichten sind dort nicht verschlüsselt: Dein Server und der andere können sie lesen."
+    },
+    {
+     "id": "mastodon",
+     "titel": "Mastodon-Konto",
+     "wahl": "keine",
+     "text": "Nachrichten sind dort nicht verschlüsselt: Dein Anbieter und der Anbieter der anderen Person können sie lesen. Dein Profil dort ist öffentlich."
+    },
+    {
+     "id": "updates",
+     "titel": "Suche nach Updates",
+     "wahl": "vorhanden",
+     "text": "lisoftware.de sieht dabei deine Internetadresse. Ohne die Suche erfährst du nichts von neuen Versionen.",
+     "frage": "Nach Updates suchen?"
+    },
+    {
+     "id": "sicherung",
+     "titel": "Sicherung",
+     "wahl": "keine",
+     "text": "Liegt der Ordner in einer Cloud, sieht deren Anbieter Name, Größe und Uhrzeit der Datei. Ohne den Code kann er sie nicht lesen."
+    }
+   ]
+  },
+  {
+   "titel": "In euren Gesprächen",
+   "zeilen": [
+    {
+     "id": "dateien",
+     "titel": "Dateien und Dokumente",
+     "wahl": "dateinamen",
+     "text": "Der Dateiname geht mit. In Dokumenten steht oft auch, wer sie verfasst hat. LiChat ändert Dokumente nicht.",
+     "mit": "Mit Dateinamen",
+     "ohne": "Ohne Dateinamen",
+     "ohne_text": "Ohne Namen heißt sie „Dokument.pdf“."
+    },
+    {
+     "id": "medien",
+     "titel": "Fotos und Videos",
+     "wahl": "keine",
+     "text": "Ort, Kamera, Uhrzeit und Dateiname gehen nicht mit. Geht das einmal nicht, fragt LiChat dich vorher."
+    },
+    {
+     "id": "status",
+     "titel": "Status",
+     "wahl": "keine",
+     "text": "Wer deinen Status sieht, wählst du selbst: alle, mit denen du ein Einzelgespräch hast, alle außer einigen, oder nur bestimmte. Wer ihn angesehen hat, steht nur da, wenn beide Lesebestätigungen eingeschaltet haben. Das gilt auch umgekehrt."
+    },
+    {
+     "id": "gruppen",
+     "titel": "Gruppen",
+     "wahl": "keine",
+     "text": "Alle in einer Gruppe sehen deinen Namen, deine Adresse und dein Bild, auch Personen, die du nicht kennst."
+    },
+    {
+     "id": "lesebestaetigung",
+     "titel": "Lesebestätigungen",
+     "wahl": "vorhanden",
+     "text": "Die anderen sehen, wann du ihre Nachricht gelesen hast. Du siehst es dann auch bei ihnen. „Zugestellt“ gibt es immer."
+    },
+    {
+     "id": "tippen",
+     "titel": "Tipp-Anzeige",
+     "wahl": "vorhanden",
+     "text": "Die anderen sehen, dass du gerade schreibst. Du siehst es dann auch bei ihnen."
+    },
+    {
+     "id": "umfragen",
+     "titel": "Umfragen",
+     "wahl": "keine",
+     "text": "Alle im Gespräch sehen, wer was gewählt hat."
+    },
+    {
+     "id": "gruppenlink",
+     "titel": "Link in eine Gruppe",
+     "wahl": "keine",
+     "text": "Im Link stehen der Name der Gruppe, dein Name und dein Server. Wer ihn hat, kann ihn weitergeben."
+    },
+    {
+     "id": "sperrbildschirm",
+     "titel": "Mitteilungen auf dem Sperrbildschirm",
+     "wahl": "keine",
+     "android": "Wer deinen Bildschirm sieht, kann Name und Text lesen, solange die Vorschau eingeschaltet und die App-Sperre aus ist. Sonst steht dort nur, dass es etwas Neues gibt.",
+     "ubuntu": "Wer deinen Bildschirm sieht, kann Name und Text lesen, solange die Vorschau eingeschaltet ist. Sonst steht dort nur, dass es etwas Neues gibt."
+    }
+   ]
+  },
+  {
+   "titel": "Lässt sich nicht abschalten",
+   "zeilen": [
+    {
+     "id": "server",
+     "titel": "Dein Server",
+     "wahl": "keine",
+     "text": "Er sieht deinen Benutzernamen, deine Geräte, deine Internetadresse und wann du an welche Geräte etwas schickst, dazu die Größe. Er kann also erkennen, mit wem du schreibst. LiChat speichert das dort nicht. Wer den Server betreibt, könnte es trotzdem aufzeichnen. Was du schreibst, kann er nicht lesen."
+    },
+    {
+     "id": "geraete",
+     "titel": "Deine Geräte",
+     "wahl": "keine",
+     "text": "Wie viele Geräte du hast und hattest, sehen alle, mit denen du schreibst, und jedes Konto auf deinem Server kann es abrufen. Die Namen deiner Geräte sehen sie nicht."
+    },
+    {
+     "id": "andere_server",
+     "titel": "Personen auf anderen Servern",
+     "wahl": "keine",
+     "text": "Der andere Server sieht, von welchem Server etwas kommt, für welche Geräte, wann und wie groß. Deinen Namen und deine Internetadresse nennt ihm dein Server nicht. Auf einem Server mit wenigen Leuten lässt sich trotzdem erraten, wer schreibt."
+    },
+    {
+     "id": "mitteilungen",
+     "titel": "Mitteilungen",
+     "wahl": "keine",
+     "text": "LiChat holt sie direkt von deinem Server. Google oder andere Dienste sind nicht beteiligt."
+    },
+    {
+     "id": "name",
+     "titel": "Dein Name und dein Bild",
+     "wahl": "keine",
+     "text": "Alle, mit denen du schreibst, sehen beides."
+    },
+    {
+     "id": "kontakt",
+     "titel": "Dein Kontakt",
+     "wahl": "keine",
+     "text": "Wer ihn hat, kann ihn weitergeben: Benutzername, Server und Prüfcode. Du erfährst davon nichts."
+    },
+    {
+     "id": "links",
+     "titel": "Links",
+     "wahl": "keine",
+     "text": "Öffnest du einen, sieht die Seite deine Internetadresse."
+    }
+   ]
+  }
+ ]
+}

@@ -66,6 +66,7 @@ import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -149,6 +150,16 @@ fun AppIcon(size: Dp) {
 /** A bar at the top grows with the letters, or its text buttons are cut off (Michelle 27.12.). */
 @Composable
 fun barHeight(least: androidx.compose.ui.unit.Dp) = maxOf(least, 22.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 17.sp.toDp() } * 1.3f)
+
+/** The bar on top of a page. Like on iOS its words grow only a little with the phone's letters: with 200 % title and buttons lay on top of each
+ *  other (ee7f99c1), and what the page says below grows all the way. */
+@Composable
+fun BarBox(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, minOf(density.fontScale, 1.2f))) {
+        Box(modifier.fillMaxWidth().height(barHeight(52.dp)), content = content)
+    }
+}
 
 @Composable
 fun TextButton(text: String, color: Color, weight: Int = 400, enabled: Boolean = true, onClick: () -> Unit) {
@@ -1458,7 +1469,7 @@ fun ForwardSheet(account: Account, from: String, onPick: (String) -> Unit, onCan
     androidx.activity.compose.BackHandler(onBack = onCancel)
     val chats = remember { account.visibleChats().filter { it != from && !account.fedi.isFedi(it) && (without == null || account.personOf(it) != without) && !account.chat(it).has("geloescht") && account.chat(it).optString("removed").isEmpty() && !account.chat(it).has("wartet") } }
     Column(Modifier.fillMaxSize().nothingBehind().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText(title, style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
         }
@@ -1486,7 +1497,7 @@ fun MessageInfoSheet(account: Account, cid: String, message: JSONObject, onClose
     val format = java.text.SimpleDateFormat("dd.MM. HH:mm", Locale.GERMANY)
     fun time(at: Long?) = at?.let { format.format(Date(it * 1000)) } ?: "–"
     Column(Modifier.fillMaxSize().nothingBehind().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Info", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
         }
@@ -1516,7 +1527,7 @@ fun SelectTextSheet(text: String, onClose: () -> Unit) {
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Text auswählen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
         }
@@ -1533,7 +1544,7 @@ fun InviteSheet(invite: Pair<String, String>?, onShare: (String) -> Unit, onClos
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().nothingBehind().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Jemanden einladen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
         }
@@ -1572,7 +1583,7 @@ fun ContactCodeSheet(sharing: Sharing, username: String, ways: SharingWays) {
     androidx.activity.compose.BackHandler(onBack = ways.close)
     Column(Modifier.fillMaxSize().background(colors.grouped).pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.systemBars),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText(if (mine) "Mein Kontakt" else "Kontakt teilen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = ways.close) }
         }
@@ -1584,7 +1595,7 @@ fun ContactCodeSheet(sharing: Sharing, username: String, ways: SharingWays) {
             }
             BasicText(sharing.name, style = style(20f, 600, colors.label), modifier = Modifier.padding(top = 14.dp))
             if (sharing.name != username) BasicText(username, style = style(15f, 400, colors.secondary))
-            BasicText(if (mine) "Wer diesen Code mit LiChat scannt, landet direkt im Gespräch mit dir. Er enthält nur deinen Benutzernamen, den Server und den Fingerabdruck deiner Schlüssel."
+            BasicText(if (mine) "Wer diesen Code mit LiChat scannt, landet direkt im Gespräch mit dir. Er enthält deinen Benutzernamen, den Server und Prüfcodes deiner Schlüssel. Schreibt dein Server mit anderen Servern, steht auch der Schlüssel darin, mit dem dir Personen von dort schreiben können."
                 else "Geteilt werden nur Benutzername, Server und Fingerabdruck der Schlüssel. Beim Empfänger gilt der Kontakt als ungeprüft.",
                 style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
             if (sharing.error != null) BasicText(sharing.error, style = style(15f, 400, colors.red).copy(textAlign = TextAlign.Center),
@@ -1810,7 +1821,7 @@ fun PhotoSendSheet(bytes: ByteArray?, onCancel: () -> Unit, onMarkup: (() -> Uni
     // 5c3cd71a: for a staged photo, back (gesture or key) is „Fertig“ – what was switched stays
     androidx.activity.compose.BackHandler { if (backKeeps) onSend(once, secret) else onCancel() }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp)).zIndex(1f)) {
+        BarBox(Modifier.zIndex(1f)) {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
             BasicText("Foto", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton(confirm, colors.accent, 600) { onSend(once, secret) } }
@@ -1847,13 +1858,18 @@ internal fun lastLine(last: JSONObject, me: String): String = when {
 object FullImages {
     val cache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24)
     const val PIXELS = 900
+    /** The largest picture shown at full size (f52b9828). */
+    const val MOST = 24_000_000L
 
     fun decode(bytes: ByteArray, target: Int = PIXELS): androidx.compose.ui.graphics.ImageBitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        while ((bounds.outWidth / sample).toLong() * (bounds.outHeight / sample) > MOST) sample *= 2
+        // a small phone with little left: rather half as sharp than nothing at all
+        repeat(3) { try { return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap() } catch (_: OutOfMemoryError) { sample *= 2 } }
+        return null
     }
 }
 
@@ -2387,7 +2403,7 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
     val pasted = if (fedi) null else io.github.veritasx1.lichat.core.contactName(to)
     val invited = if (fedi) null else io.github.veritasx1.lichat.core.groupInvited(to)
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Neue Nachricht", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
         }
@@ -2421,7 +2437,7 @@ fun NewMessage(problem: String?, onCancel: () -> Unit, people: List<Pair<String,
                 Action("QR-Code scannen", Glyph.Camera, onScan)
                 Action("Kontakt akustisch empfangen", Glyph.Mic, onHear)
                 Action("Meinen Kontakt teilen", Glyph.QrCode, onMyCode)
-                onCalls?.let { Action("Rundruf an alle in der Nähe", Glyph.Megaphone, it) }
+                onCalls?.let { Action("Rundruf an alle, die zuhören", Glyph.Megaphone, it) }
                 onMasto?.let { Action("Jemandem auf Mastodon schreiben", Glyph.Person, it) }
                 Action("PIN eingeben", Glyph.Keypad) { pinOpen = !pinOpen }
                 if (whoInvites == null) Action("Jemanden einladen", Glyph.Envelope, onInvite)
@@ -2517,7 +2533,7 @@ fun Details(account: Account, cid: String, version: Int, onBack: () -> Unit, onR
         return
     }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
         }
         FailedNote(failed, onFailedSeen)
@@ -2711,7 +2727,7 @@ fun AddPeopleSheet(people: List<Pair<String, String>>, members: Set<String>, onC
     val chosen = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     androidx.activity.compose.BackHandler(onBack = onCancel)
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
             BasicText("Personen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) {
@@ -2783,7 +2799,7 @@ fun NewGroup(people: List<Pair<String, String>>, problem: String?, picture: Bool
         { it.toList() }, { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(it) } })) { androidx.compose.runtime.mutableStateListOf<String>() }
     androidx.activity.compose.BackHandler(onBack = onCancel)
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Neue Gruppe", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
         }
@@ -2998,7 +3014,7 @@ fun UpdateZeile(now: li.aktualisierung.LiUpdate.Zustand, onUpdate: () -> Unit) {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, onPreview: (Boolean) -> Unit, onPicture: () -> Unit,
-                   onUnrestrict: () -> Unit, onBack: () -> Unit, look: String = "Automatisch · Blau", onLook: () -> Unit = {}, onTone: (group: Boolean) -> Unit = {}, notifying: Boolean = true, onNotifications: () -> Unit = {},
+                   onUnrestrict: () -> Unit, onBack: () -> Unit, onSeen: () -> Unit = {}, look: String = "Automatisch · Blau", onLook: () -> Unit = {}, onTone: (group: Boolean) -> Unit = {}, notifying: Boolean = true, onNotifications: () -> Unit = {},
                    receipts: Boolean = false, onReceipts: (Boolean) -> Unit = {}, ownName: Pair<String, String>? = null, onName: (String, String) -> Unit = { _, _ -> },
                    voiceExpires: Boolean = false, onVoiceExpires: (Boolean) -> Unit = {},
                    typing: Boolean = false, onTyping: (Boolean) -> Unit = {}, hints: Boolean = true, onHints: (Boolean) -> Unit = {}, sound: Boolean = false, onSound: (Boolean) -> Unit = {},
@@ -3018,7 +3034,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
     val keepNames = listOf("tag" to "1 Tag", "woche" to "1 Woche", "monat" to "1 Monat", "immer" to "Immer")
     var stickerKeep by remember { mutableStateOf(runCatching { account.stickers.index().optString("behalten", "woche") }.getOrDefault("woche")) }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Einstellungen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
         }
@@ -3057,6 +3073,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                 GlyphIcon(Glyph.Chevron, colors.tertiary, 14.dp, Modifier.padding(start = 6.dp))
             }
         }
+        HinweisZeile(onSeen)
         Section("MITTEILUNGEN", footer = if (notifying) "Aus: Die Mitteilung sagt nur „Neue Nachricht“. An: Absender und Text stehen auch auf dem Sperrbildschirm, und du kannst direkt in der Mitteilung antworten."
             else "Android zeigt für LiChat keine Mitteilungen – neue Nachrichten siehst du nur, wenn du LiChat öffnest.") {
             Row(Modifier.fillMaxWidth().clickable(enabled = !notifying, onClick = onNotifications).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -3191,8 +3208,8 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                 BasicText(keepNames.toMap()[stickerKeep] ?: "1 Woche", style = style(17f, 400, colors.secondary))
             }
         }
-        Section("GERÄTE", footer = "Auf dem neuen Gerät „Mit vorhandenem Gerät verbinden“ wählen – es zeigt einen Code. Es bekommt deinen Verlauf und " +
-            "liest mit, was danach kommt. Gerätenamen bleiben auf dem Gerät, der Server kennt sie nicht.") {
+        Section("GERÄTE", footer = "Auf dem neuen Gerät „Ich nutze LiChat schon auf einem anderen Gerät“ wählen. Es zeigt einen Code. Es bekommt deinen Verlauf und " +
+            "liest mit, was danach kommt. Gerätenamen bleiben auf dem Gerät, der Server kennt sie nicht. Wie viele Geräte du hast und hattest, kann jedes Konto auf deinem Server abrufen.") {
             devices.orEmpty().forEachIndexed { i, d ->
                 if (i > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3373,10 +3390,11 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
             BasicText("Mit vorhandenem Gerät verbinden", style = style(24f, 700, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(16.dp))
             if (linkCode == null) {
                 Section(null) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val focus = remember { FocusRequester() }
+                    Row(Modifier.fillMaxWidth().opens(focus).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText("Server", style = style(17f, 400, colors.label), modifier = Modifier.width(120.dp))
                         BasicTextField(server, { server = it }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri), textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
-                            modifier = Modifier.weight(1f).semantics { contentDescription = "Server" },
+                            modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Server" },
                             decorationBox = { field -> Box { if (server.isEmpty()) BasicText(SERVER_PLACEHOLDER, style = style(17f, 400, colors.placeholder)); field() } })
                     }
                 }
@@ -3426,7 +3444,7 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
         .verticalScroll(rememberScrollState()).padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         AppIcon(88.dp)
         BasicText("Bei LiChat anmelden", style = style(28f, 700, colors.label), modifier = Modifier.padding(top = 16.dp))
-        BasicText("Mit der Einladung deines Servers. Alles, was du schreibst, ist Ende-zu-Ende verschlüsselt.", style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp, vertical = 10.dp))
+        BasicText("Mit der Einladung deines Servers. Deine Gespräche in LiChat sind Ende-zu-Ende verschlüsselt.", style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp, vertical = 10.dp))
         if (fromCode) Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             GlyphIcon(Glyph.Check, colors.green, 18.dp)
             Column(Modifier.weight(1f).padding(start = 8.dp).semantics(mergeDescendants = true) { contentDescription = "Einladung erkannt, Server ${server}" }) {
@@ -3444,7 +3462,8 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
         if (!fromCode) TextButton("Akustisch empfangen", colors.accent, onClick = onHearInvite)
         Section(null) {
             val rows = listOf(Triple("Server", server) { v: String -> server = v }, Triple("Einladung", invite) { v: String ->
-                val whole = io.github.veritasx1.lichat.core.Account.parseInviteUri(v)
+                // Typed by hand it is whole only at the end (57a67a2d). Then „Anmelden“ takes it apart.
+                val whole = io.github.veritasx1.lichat.core.Account.parseInviteUri(v)?.takeIf { v.length > invite.length + 1 }
                 if (whole != null) { if (whole.first.isNotBlank()) server = whole.first; invite = whole.second; fromCode = true }          // the whole link pasted
                 else if (io.github.veritasx1.lichat.core.WaitingLink.named(v) != null) { invite = ""; onNoInvitation(v) }                    // looks like an invitation, but is none (3f42b407)
                 else invite = v
@@ -3452,10 +3471,11 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
                 Triple("Vorname", first) { v: String -> first = v }, Triple("Nachname", last) { v: String -> last = v },
                 Triple("Benutzername", name) { v: String -> name = io.github.veritasx1.lichat.core.suggestUsername(v); nameTouched = true })
             (if (fromCode) rows.drop(2) else rows).let { shown -> shown.forEachIndexed { i, (label, value, set) ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val focus = remember(label) { FocusRequester() }
+                Row(Modifier.fillMaxWidth().opens(focus).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     BasicText(label, style = style(17f, 400, colors.label), modifier = Modifier.width(120.dp))
                     LineField(value, set, singleLine = true, keyboardOptions = when (label) { "Vorname", "Nachname" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words, autoCorrectEnabled = true); "Server" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri); "Einladung" -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii); else -> androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false) }, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
-                        modifier = Modifier.weight(1f).semantics { contentDescription = label },
+                        modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = label },
                         decorationBox = { field -> Box { if (label == "Server" && value.isEmpty()) BasicText(SERVER_PLACEHOLDER, style = style(17f, 400, colors.placeholder)); field() } })
                 }
                 if (i < shown.lastIndex) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
@@ -3464,7 +3484,7 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
         if (note != null) BasicText(note, style = style(15f, 400, colors.label), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 4.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
         if (!fromCode) BasicText("Die Server-Adresse steht in deiner Einladung. Am einfachsten: „Einladung scannen“.",
             style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 6.dp))
-        BasicText("Der Benutzername ist deine Kennung zum Finden (klein, ohne Leerzeichen). Deinen Namen sehen nur deine Gesprächspartner.",
+        BasicText("Den Benutzernamen sehen dein Server und alle, mit denen du schreibst. Du kannst ihn frei wählen: klein, ohne Leerzeichen. Vor- und Nachname gehen nur an deine Gesprächspartner und dürfen leer bleiben.",
             style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 6.dp))
         if (problem != null) BasicText(problem, style = style(13f, 400, colors.red).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(16.dp))
         // ebc3d629: the name is taken – free ones to tap, then „Anmelden“ again
@@ -3475,9 +3495,10 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
                     .clickable(role = Role.Button) { name = free; nameTouched = true; picked = free }.padding(horizontal = 12.dp, vertical = 7.dp))
             }
         }
-        val ready = !busy && io.github.veritasx1.lichat.core.completeServer(server).length > 8 && invite.isNotBlank() && name.isNotBlank()
+        val typed = io.github.veritasx1.lichat.core.Account.parseInviteUri(invite)          // the whole link, typed by hand
+        val ready = !busy && (typed?.first?.isNotBlank() == true || io.github.veritasx1.lichat.core.completeServer(server).length > 8) && invite.isNotBlank() && name.isNotBlank()
         Box(Modifier.padding(16.dp).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(if (ready) colors.mine else colors.fill)
-            .clickable(enabled = ready, role = Role.Button) { server = io.github.veritasx1.lichat.core.completeServer(server); onSignIn(server, invite.trim(), name.trim(), first.trim(), last.trim()) }, contentAlignment = Alignment.Center) {
+            .clickable(enabled = ready, role = Role.Button) { typed?.let { (address, code) -> if (address.isNotBlank()) server = address; invite = code }; server = io.github.veritasx1.lichat.core.completeServer(server); onSignIn(server, invite.trim(), name.trim(), first.trim(), last.trim()) }, contentAlignment = Alignment.Center) {
             BasicText(if (busy) "Anmelden …" else "Anmelden", style = style(17f, 600, if (ready) colors.onMine else colors.tertiary))
         }
         TextButton("Mit vorhandenem Gerät verbinden", colors.accent) { linkMode = true }
@@ -3495,7 +3516,7 @@ fun Explain(onContinue: () -> Unit, onLater: () -> Unit) {
     Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)), contentAlignment = Alignment.Center) {
         Column(Modifier.liDialogFlaeche().padding(36.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText("Nachrichten sofort bekommen", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp))
-            BasicText("LiChat hält selbst eine Verbindung zu deinem Server, auch wenn die App geschlossen ist. Kein anderer Dienst erfährt davon. " +
+            BasicText("LiChat hält selbst eine Verbindung zu deinem Server, auch wenn die App geschlossen ist. Für Mitteilungen ist kein anderer Dienst nötig. " +
                 "Dafür fragt Android gleich zweimal: ob LiChat Mitteilungen zeigen darf und ob es vom Akkusparen ausgenommen wird. " +
                 "Ohne das kommen Nachrichten erst, wenn du LiChat öffnest.", style = style(13f, 400, colors.label).copy(textAlign = TextAlign.Center),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -3609,6 +3630,13 @@ fun GifView(bytes: ByteArray, modifier: Modifier = Modifier) {
             view.setImageDrawable(drawable)
             (drawable as? android.graphics.drawable.AnimatedImageDrawable)?.let { if (still) it.stop() else it.start() }
         })
+}
+
+/** A tap on the word in front of a field counts for the field, too. */
+@Composable
+private fun Modifier.opens(field: FocusRequester): Modifier {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    return pointerInput(field) { detectTapGestures { field.requestFocus(); keyboard?.show() } }
 }
 
 /** One line of a form. Reached from the field before („Weiter“), the cursor stands behind what is there already; a tap puts it where it was tapped. */

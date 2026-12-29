@@ -1,6 +1,7 @@
 """Tests of the step-1 server API, without network: requests go straight into the WSGI app.
 Run:  cd server && python3 -m unittest discover -s tests -v"""
 
+import concurrent.futures
 import base64
 import contextlib
 import hashlib
@@ -16,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -94,10 +96,13 @@ class ApiTest(unittest.TestCase):
         status, answer = self.call("POST", "/v1/anrufe/weiterleitung", {}, token=token)
         self.assertEqual((status, set(answer), answer["server"]), (200, {"server", "name", "wort"}, "chat.example.org:3478"))
         until, rest = answer["name"].split(":")
-        self.assertEqual(int(until), int(self.clock.now) + 12 * 3600)
+        self.assertTrue(12 * 3600 <= int(until) - self.clock.now <= 24 * 3600)
+        again = lambda token: self.call("POST", "/v1/anrufe/weiterleitung", {}, token=token)[1]["name"]
+        self.assertEqual(again(token), answer["name"], "the relay counts its places by name")
+        self.assertNotEqual(again(self.account("max")[1]), answer["name"])
         self.assertRegex(rest, "^[0-9a-f]{16}$")
         self.assertEqual(answer["wort"], b64(hmac.new(b"g" * 32, answer["name"].encode(), hashlib.sha1).digest()))
-        for _ in range(29):
+        for _ in range(28):
             self.call("POST", "/v1/anrufe/weiterleitung", {}, token=token)
         self.assertEqual(self.call("POST", "/v1/anrufe/weiterleitung", {}, token=token)[0], 429)
         for bad in (("chat.example.org", "g" * 32), ("chat.example.org:3478", "kurz")):
@@ -160,6 +165,83 @@ class ApiTest(unittest.TestCase):
         status, opened = self.call("POST", "/v1/kopplung", {"nachweis": hashlib.sha256(secret.encode()).hexdigest()}, ip="198.51.100.9")
         self.assertEqual((status, opened.get("fassung")), (200, 2))
         return opened["code"]
+
+    def linked(self, token, n):
+        """→ the status at each of the steps that may refuse, and what is said."""
+        secret, identity = "5e" * 32, b64(b"id%06d" % n * 5)
+        code = self.call("POST", "/v1/kopplung", {"nachweis": hashlib.sha256(secret.encode()).hexdigest()}, ip=f"198.51.{n // 200}.{n % 200}")[1]["code"]
+        status, said = self.call("POST", "/v1/kopplung/annehmen", {"code": code, "fassung": 2}, token=token)
+        if status != 200:
+            return status, said
+        step = lambda name, body, token=None: self.call("POST", f"/v1/kopplung/{code}/{name}", body, token=token)
+        step("festlegung", {"geheimnis": secret, "festlegung": "aa" * 32})
+        step("zufall", {"zufall": "bb" * 32}, token)
+        step("schluessel", {"geheimnis": secret, "identity": identity, "salz": "cc" * 32})
+        status, said = step("bestaetigen", {"identity": identity}, token)
+        return step("geraet", {"geheimnis": secret}) if status == 200 else (status, said)
+
+    def test_so_many_devices(self):
+        """323e61fa: 20 for a person, 10 new ones in a day. Back from a backup stands in for the old one and never fails for want of room."""
+        first, erika = self.account("erika")
+        for n in range(10):
+            self.assertEqual(self.linked(erika, n)[0], 200)
+        status, said = self.linked(erika, 10)
+        self.assertEqual((status, said["error"]), (429, "Heute sind schon 10 Geräte dazugekommen. Versuche es morgen wieder."))
+        self.clock.now += 86401
+        for n in range(11, 20):
+            self.assertEqual(self.linked(erika, n)[0], 200)
+        status, said = self.linked(erika, 20)
+        self.assertEqual((status, said["error"]), (409, "Mehr als 20 Geräte gehen nicht. Melde zuerst eines ab."))
+        self.clock.now += 86401
+        count = lambda: len(self.app.store.devices("erika"))
+        back = lambda token, n: self.call("POST", "/v1/devices", {"identity": b64(b"zurueck%d" % n * 5)}, token=token)
+        status, new = back(erika, 1)
+        self.assertEqual((status, count()), (200, 21))
+        self.assertEqual(back(new["token"], 2)[0], 409, "not one after the other")
+        status, again = back(erika, 3)
+        self.assertEqual((status, count()), (200, 21), "broken off and begun anew")
+        self.assertEqual(self.call("DELETE", "/v1/devices/me", token=erika)[0], 200)
+        self.assertEqual(count(), 20)
+        self.assertEqual(back(again["token"], 4)[0], 200, "later that one comes back as well")
+
+    def test_whoever_has_more_keeps_them(self):
+        _, erika = self.account("erika")
+        for n in range(25):
+            self.app.store.add_device("erika", b"alt%d" % n)
+        status, new = self.call("POST", "/v1/devices", {"identity": b64(b"zurueck" * 5)}, token=erika)
+        self.assertEqual((status, len(self.app.store.devices("erika"))), (200, 27))
+        self.assertEqual(self.linked(erika, 1)[0], 409)
+
+    def test_so_much_sent(self):
+        """Counted by the devices it goes to and their bytes, for all devices of a person together; it says how long to wait."""
+        from lichat_server.app import Budget
+        budget = self.app.send_budget = Budget((10, 1000), 600, self.clock)
+        first, erika = self.account("erika")
+        second, other = self.app.store.add_device("erika", b"zweites")
+        _, bernd = self.account("bernd")
+        many = [self.app.store.add_device("bernd", b"b%d" % n)[0] for n in range(12)]
+        send = lambda token, to, size=10: self.call("POST", "/v1/messages", {"to": to, "blob": b64(b"x" * size)}, token=token)
+        self.assertEqual(send(erika, many[:4] * 3)[0], 200)            # four, each once
+        self.clock.now += 100
+        status, said = send(erika, many)
+        self.assertEqual((status, len(said["delivered"])), (200, 12), "something was left: whole")
+        for token in (erika, other):
+            status, said = send(token, many[:1])
+            self.assertEqual((status, said["warten"]), (429, 600))
+        self.assertEqual(send(bernd, [first])[0], 200, "nobody else's matter")
+        self.assertEqual([len(self.app.store.fetch(d)) for d in many[3:5]], [2, 1], "nothing of what was refused")
+        self.clock.now += 600
+        self.assertEqual(send(other, many[:1], 2000)[0], 200)
+        self.clock.now += 5
+        self.assertEqual(send(erika, many[:1])[1]["warten"], 595, "the bytes")
+        self.clock.now += 700
+        budget.take("bernd", 1, 1)
+        self.assertEqual(set(budget.events), {"bernd"}, "nothing is remembered longer")
+
+    def test_a_device_elsewhere_gets_it_once(self):
+        part = {"adresse": "b.example", "schluessel": "aa" * 32, "to": ["0" * 16, "1" * 16, "0" * 16]}
+        self.assertEqual(self.app.check_away([part, {**part, "schluessel": "bb" * 32}, {**part, "adresse": "c.example", "to": ["0" * 16]}]),
+                         [{**part, "to": ["0" * 16, "1" * 16]}, {**part, "adresse": "c.example", "to": ["0" * 16]}])
 
     def test_link_rejected_and_old_apps(self):
         """6c9e0340: „Nicht verbinden“ takes the code away; an app from before never links without the confirmation; a
@@ -300,11 +382,26 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(status, 200, "die Einladung gilt nach einem vergebenen Namen noch")
 
     def test_renewed_token_voids_the_old_one(self):
+        """The old one counts until the new one was used: whoever never got the answer is not locked out."""
         _, old = self.account("erika")
+        lost = self.call("POST", "/v1/devices/me/token", {}, token=old)[1]["token"]
+        self.assertEqual(self.call("GET", "/v1/messages", token=old)[0], 200, "die Antwort kam nie an")
         status, data = self.call("POST", "/v1/devices/me/token", {}, token=old)
         self.assertEqual(status, 200)
+        self.assertEqual(self.call("GET", "/v1/messages", token=lost)[0], 401, "nur der letzte zählt")
+        self.assertEqual(self.call("GET", "/v1/messages", token=data["token"])[0], 200)
         self.assertEqual(self.call("GET", "/v1/messages", token=old)[0], 401, "die alte Kopie gilt nicht mehr")
         self.assertEqual(self.call("GET", "/v1/messages", token=data["token"])[0], 200)
+        _, other = self.account("bernd")
+        self.assertEqual(self.call("GET", "/v1/messages", token=other)[0], 200)
+
+    def test_renewed_token_used_by_many_at_once(self):
+        """Michelle: a few of a hundred were turned away while the first of them made the new one the only one."""
+        device, _ = self.account("erika")
+        with concurrent.futures.ThreadPoolExecutor(8) as many:
+            for _ in range(150):
+                fresh, start = self.app.store.renew_token(device), threading.Barrier(8)
+                self.assertNotIn(None, list(many.map(lambda _: (start.wait(), self.app.store.device_for_token(fresh))[1], range(8))))
 
     def test_taken_name_comes_with_free_suggestions(self):
         """ebc3d629: free alternatives – from the real name first; never without a valid invitation."""
@@ -660,7 +757,7 @@ class ApiTest(unittest.TestCase):
         db.commit()
         db.close()
         store = create_app(old).store
-        self.assertEqual([r[1] for r in store.db.execute("PRAGMA table_info(devices)")], ["id", "username", "token", "identity", "created"])
+        self.assertEqual([r[1] for r in store.db.execute("PRAGMA table_info(devices)")], ["id", "username", "token", "identity", "created", "token_neu"])
         self.assertEqual(store.devices("erika"), [{"device": "0123456789abcdef", "identity": "i"}])
         store.db.close()
 
@@ -758,6 +855,44 @@ class ApiTest(unittest.TestCase):
         columns = [r[1] for r in self.app.store.db.execute("PRAGMA table_info(messages)")]
         self.assertEqual(columns, ["id", "device", "blob", "received", "art"])
 
+    def test_tidying_up_goes_on_after_an_error(self):
+        """In the server: again in five minutes, not in an hour. In wsgi.py: the thread lives on (323e61fa)."""
+        broken = sqlite3.OperationalError("database is locked")
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            with mock.patch.object(self.app.store, "purge", side_effect=broken) as tried:
+                self.clock.now += 3601
+                self.call("GET", "/v1/health")
+                self.assertTrue(self.app.purging.acquire(timeout=5))
+                self.app.purging.release()
+                self.clock.now += 301
+                self.call("GET", "/v1/health")
+                self.assertTrue(self.app.purging.acquire(timeout=5))
+                self.app.purging.release()
+                self.assertEqual(tried.call_count, 2)
+            self.assertIn("OperationalError", said.getvalue())
+
+            pauses, calls = [], []
+
+            class Enough(BaseException):
+                pass
+
+            def purge():
+                calls.append(1)
+                if len(calls) == 1:
+                    raise broken
+
+            def sleep(seconds):
+                pauses.append(seconds)
+                if len(pauses) == 2:
+                    raise Enough()
+            path = pathlib.Path(__file__).resolve().parents[1] / "wsgi.py"
+            fake = mock.Mock(**{"store.purge": purge, "public": "https://chat.example.org"})
+            with mock.patch("lichat_server.app.create_app", return_value=fake), mock.patch("threading.Thread"):
+                module = runpy.run_path(str(path), run_name="wsgi_im_test")
+            with mock.patch("time.sleep", sleep), self.assertRaises(Enough):
+                module["purge_hourly"]()
+            self.assertEqual(pauses, [300, 3600])
+
     def test_waiting_fetch_wakes_up_when_a_message_arrives(self):
         """The apps' standing connection: GET ?warten=… answers as soon as something lands, not only after the time."""
         _, erika = self.account("erika")
@@ -805,6 +940,84 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/v1/messages", token=bernd, query="warten=1")[1]["messages"], [])
         self.assertGreaterEqual(time.monotonic() - started, 0.9)
         self.assertEqual(self.call("GET", "/v1/messages", token=bernd, query="warten=x")[0], 400)
+
+    def waiting(self, token, seconds=20, more="", got=None):
+        """A waiting fetch on its own thread, standing at the door when this returns."""
+        got = {} if got is None else got
+
+        def wait():
+            started = time.monotonic()
+            got["said"] = self.call("GET", "/v1/messages", token=token, query=f"warten={seconds}{more}")
+            got["seconds"] = time.monotonic() - started
+        got["thread"] = threading.Thread(target=wait, daemon=True)
+        before = self.standing()
+        got["thread"].start()
+        for _ in range(100):
+            if self.standing() != before or "said" in got:
+                break
+            time.sleep(0.01)
+        return got
+
+    def standing(self):
+        with self.app.doorbell.condition:
+            return [id(w) for there in self.app.doorbell.waiting.values() for w in there]
+
+    def test_one_device_cannot_hold_every_thread(self):
+        """323e61fa: two waiting fetches a device; a third takes the place of the oldest."""
+        with mock.patch("lichat_server.app.WAITING_YOUNG_S", 0):
+            bernd_dev, bernd = self.account("bernd")
+            _, erika = self.account("erika")
+            waits = [self.waiting(bernd) for _ in range(5)]
+            for w in waits[:3]:
+                w["thread"].join(3)
+                self.assertEqual((w["said"][0], w["said"][1]["messages"]), (200, []))
+            self.assertEqual(len(self.standing()), 2)
+            self.call("POST", "/v1/messages", {"to": [bernd_dev], "blob": b64(b"x")}, token=erika)
+            for w in waits[3:]:
+                w["thread"].join(3)
+                self.assertEqual(len(w["said"][1]["messages"]), 1, "the newest are the ones that ring")
+            self.assertEqual((self.standing(), self.app.doorbell.waiting), ([], {}))
+
+    def test_no_running_in_circles(self):
+        """Three at the same moment: the third is told to pause – an app that does not know the word gets an error, after which it waits by itself."""
+        _, bernd = self.account("bernd")
+        waits = [self.waiting(bernd, 1) for _ in range(2)]
+        self.assertEqual(self.call("GET", "/v1/messages", token=bernd, query="warten=20")[0], 503)
+        status, said = self.call("GET", "/v1/messages", token=bernd, query="warten=20&pause=1")
+        self.assertEqual((status, said["messages"], said["pause"]), (200, [], 10))
+        for w in waits:
+            w["thread"].join(3)
+            self.assertNotIn("pause", w["said"][1])
+
+    def test_threads_stay_free_for_the_rest(self):
+        """All together and per person. Nobody is shut out: without waiting the mailbox answers as ever."""
+        accounts = [self.account(name) for name in ("erika", "bernd", "erna", "otto")]
+        with mock.patch.multiple("lichat_server.app", WAITING_ALL=3):
+            waits = [self.waiting(token) for _, token in accounts[:3]]
+            last_dev, last = accounts[3]
+            self.assertEqual(self.call("GET", "/v1/messages", token=last, query="warten=20&pause=1")[1]["pause"], 10)
+            self.call("POST", "/v1/messages", {"to": [last_dev], "blob": b64(b"x")}, token=accounts[0][1])
+            self.assertEqual(len(self.call("GET", "/v1/messages", token=last, query="warten=20")[1]["messages"]), 1, "what is there comes at once")
+            self.call("POST", "/v1/messages", {"to": [accounts[0][0]], "blob": b64(b"x")}, token=last)
+            waits[0]["thread"].join(3)
+            box = self.call("GET", "/v1/messages", token=last)[1]["messages"]
+            self.call("POST", "/v1/messages/ack", {"ids": [m["id"] for m in box]}, token=last)
+            self.assertNotIn("said", self.waiting(last), "a place is free again")
+        self.app.doorbell.ring([d for d, _ in accounts])
+        with mock.patch.multiple("lichat_server.app", WAITING_PERSON=1):
+            second = self.app.store.add_device("bernd", b"z" * 32)
+            time.sleep(0.2)
+            self.waiting(accounts[1][1])
+            self.assertEqual(self.call("GET", "/v1/messages", token=second[1], query="warten=20&pause=1")[1].get("pause"), 10)
+            self.assertNotIn("said", self.waiting(accounts[2][1]))
+        self.app.doorbell.ring([d for d, _ in accounts])
+
+    def test_the_server_has_more_threads_than_may_wait(self):
+        import re
+        from pathlib import Path
+        from lichat_server.app import WAITING_ALL
+        threads = int(re.search(r'"--threads", "(\d+)"', (Path(__file__).resolve().parents[2] / "deploy/Dockerfile").read_text())[1])
+        self.assertGreaterEqual(threads - WAITING_ALL, 32)
 
     def test_waiting_fetch_answers_at_once_when_something_is_there(self):
         _, erika = self.account("erika")

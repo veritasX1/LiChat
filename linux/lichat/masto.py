@@ -35,6 +35,8 @@ from .fedi import ALT_MAX, HINT_MAX, LINKS_MAX, TEXT_IN_MAX, URL_MAX, _web
 from .fremdtext import line, plain, shown_name
 from .masto_bilder import NotReady, Pictures, loadable, size_of
 
+LOCKED = "Dein Schlüsselbund gibt den Schlüssel zu deinem bisherigen Verlauf gerade nicht her, vielleicht ist er gesperrt. Entsperre ihn und melde dich noch einmal an."
+
 NET = "mastodon"
 FOLDER = "mastodon"
 KEY_MAGIC, CHATS_MAGIC = b"LICHATM1", b"LICHATM2"
@@ -554,6 +556,8 @@ class Masto(Pictures):
     def keep(self):
         """The sign-in counts. The same account again goes on with the same history; another one takes the place of the one before."""
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.keys and (self.folder / "konto.json").exists() and not self.keys.load(self.folder):
+            self._lay_aside()
         self.key = self._key(make=True)
         try:
             self.data = self._open("gespraeche.bin", CHATS_MAGIC, self._empty())
@@ -572,6 +576,19 @@ class Masto(Pictures):
                 self._give_back(other.server, other.secret)
             other._forget()
         self.asks, self._others = "", []
+
+    def _lay_aside(self):
+        """There is a history here, and no key for it. Is the keyring only locked, nothing is touched: a new key would take the old one's place.
+        Is the key gone, the history makes room, but it is not deleted."""
+        target = self.folder / time.strftime("beiseite %Y-%m-%d %H.%M.%S")
+        try:
+            self.keys.hand_on(self.folder, target)
+        except Exception as error:
+            raise LiChatError(LOCKED) from error
+        target.mkdir(mode=0o700, exist_ok=True)
+        for name in ("gespraeche.bin", "schluessel.bin", "konto.json"):          # the last one is what makes the folder an account
+            if (self.folder / name).exists():
+                os.replace(self.folder / name, target / name)
 
     def refuse(self):
         """„Nein, das bin ich nicht“: the key goes back at once, nothing is kept. → did the provider take it?"""

@@ -85,7 +85,7 @@ private fun outletName(where: String) = when (where) { "laut" -> "Lautsprecher";
 /** The call (iOS 27 Phone): who, how it stands, and the few round buttons. */
 @Composable
 fun AnrufBild(call: Anruf?, named: Boolean, picture: ByteArray?, problem: String?, chat: Boolean, onAccept: (Boolean) -> Unit, onDecline: () -> Unit, onHangUp: () -> Unit,
-              onMute: (Boolean) -> Unit, onOutlet: (String) -> Unit, onWrite: () -> Unit, onSpeak: () -> Unit, onCamera: (Boolean) -> Unit = {}, onTurn: () -> Unit = {},
+              onMute: (Boolean) -> Unit, onOutlet: (String) -> Unit, onWrite: () -> Unit, onSpeak: () -> Unit, onCamera: (Boolean) -> Unit = {}, onTurn: () -> Unit = {}, chosen: Boolean = true,
               image: @Composable (Boolean, Modifier) -> Unit = { own, where -> Kamerabild(own, where) }) {
     val name = if (call == null || !named) "Anruf in LiChat" else call.name
     var choosing by remember { mutableStateOf(false) }
@@ -125,6 +125,8 @@ fun AnrufBild(call: Anruf?, named: Boolean, picture: ByteArray?, problem: String
             "klingelt" -> {
                 if (chat) Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).background(Soft).clickable(role = Role.Button, onClick = onWrite).padding(horizontal = 20.dp, vertical = 13.dp)) { BasicText("Nachricht schicken", style = style(16f, 400, Color.White)) }
                 if (call.video) BasicText("Mit „Annehmen“ geht deine Kamera an.", style = style(14f, 400, Dim).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 14.dp))
+                // 930e680d: said before it is taken, without another step
+                if (!chosen) BasicText(androidx.compose.ui.platform.LocalContext.current.let { c -> remember(call.name, named) { io.github.veritasx1.lichat.core.Hinweise.rings(c, call.name.takeIf { named }) } }, style = style(14f, 400, Dim).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = if (call.video) 6.dp else 14.dp))
                 Spacer(Modifier.height(if (call.video) 18.dp else 28.dp))
                 Row(row, horizontalArrangement = Arrangement.SpaceBetween) {
                     Round(Glyph.HangUp, "Ablehnen", CallRed, onDecline)

@@ -98,6 +98,7 @@ class BackupUI:
         self.blocked_in_menu = False
         self.show_blocked_item()
         GLib.idle_add(self.ask_return)
+        GLib.idle_add(self.ask_missing)
 
     def backup_net(self):
         """Not where every byte is paid for: the folder may be one that goes on to somewhere else."""
@@ -132,7 +133,8 @@ class BackupUI:
         """From the thread that does it."""
         self.backup_part = part
 
-    def backup_now(self):
+    def backup_now(self, moved=False):
+        """[moved]: another folder or another code – what was made before stays where it is."""
         account = self.only_lichat()
 
         def job():
@@ -141,7 +143,7 @@ class BackupUI:
         def done(_):
             if self.get_application():
                 self.get_application().withdraw_notification(LATE)
-            return "Die Sicherung ist fertig."
+            return "Die Sicherung ist fertig." + (" Deine früheren Sicherungen löscht LiChat nicht mehr. Sie bleiben im Ordner, bis du sie selbst löschst." if moved else "")
         self.backup_run("sichert", job, done)
 
     def backup_look(self):
@@ -245,7 +247,8 @@ class BackupUI:
         if not there:
             self.backup_way(self.backup_group(page, ABOUT), "Sicherung einrichten …", self.backup_begin)
         else:
-            rows = self.backup_group(page, "Einmal am Tag, solange LiChat läuft, nicht über mobile Daten. Die letzten zwei Sicherungen bleiben, ältere löscht LiChat.")
+            rows = self.backup_group(page, "Einmal am Tag, solange LiChat läuft, nicht über mobile Daten. Die letzten zwei Sicherungen bleiben, ältere löscht LiChat. "
+                                           "Nach einem neuen Code oder in einem anderen Ordner bleiben die früheren liegen. In einem Cloud-Ordner sieht der Anbieter Name, Größe und Uhrzeit der Datei.")
             self.backup_value(rows, "Letzte Sicherung", day(there["zuletzt"]) if there.get("zuletzt") else "Noch keine", bool(account.backup_late()))
             if there.get("groesse"):
                 self.backup_value(rows, "Größe", size_text(there["groesse"]))
@@ -258,7 +261,10 @@ class BackupUI:
             if folder.is_dir() and folder.stat().st_dev == account.folder.stat().st_dev:
                 page.append(words("Der Ordner liegt auf diesem Rechner. Geht der Rechner kaputt oder verloren, ist die Sicherung mit weg. Kopier sie ab und zu woandershin."))
 
-            rows = self.backup_group(page, "Ohne Bilder und Dateien wird die Sicherung viel kleiner. Die kleinen Vorschaubilder sind immer dabei.")
+            count = there.get("ohne") if there.get("anhaenge", True) else 0
+            rows = self.backup_group(page, "Ohne Bilder und Dateien wird die Sicherung viel kleiner. Die kleinen Vorschaubilder sind immer dabei." + (
+                "" if not count else "\n\nIn der letzten Sicherung fehlt ein Bild oder eine Datei, weil sie nicht auf diesem Computer liegt." if count == 1
+                else f"\n\nIn der letzten Sicherung fehlen {count} Bilder oder Dateien, weil sie nicht auf diesem Computer liegen."))
             switch = self.backup_switch = Adw.SwitchRow(title="Bilder und Dateien mitsichern", active=there.get("anhaenge", True))
             switch.connect("notify::active", lambda s, _p: account.set_backup(there["ordner"], attachments=s.get_active()))
             rows.append(switch)
@@ -332,10 +338,11 @@ class BackupUI:
         account, new = self.only_lichat(), self.backup_new
         if new is None and not account.backup:
             return
+        before = account.backup
         account.set_backup(folder, *(new[1:] if new else ()), attachments=(account.backup or {}).get("anhaenge", True))
         self.backup_new, self.backup_typed = None, ""
         self.draw_backup()
-        self.backup_now()
+        self.backup_now(moved=bool(before and before.get("zuletzt") and (new or str(folder) != before["ordner"])))
 
     def ask_backup_off(self):
         ask = self.backup_ask = Adw.AlertDialog(heading="Sicherung ausschalten?", body="LiChat legt dann keine neuen Dateien mehr an. Die vorhandenen bleiben im Ordner.")
@@ -480,6 +487,38 @@ class BackupUI:
         if any("wiederhergestellt" in item for item in news):
             self.backup_tell(OTHER, "Dein Konto wurde wiederhergestellt", "Aus einer Sicherung, auf einem anderen Gerät. Öffne LiChat, falls du das nicht warst.")
             self.ask_return()
+        if any("geraet_fehlt" in item for item in news):
+            self.ask_missing()
+
+    # ------------------------------------------------------------------------------------------ the server does not name a device of mine any more
+
+    def ask_missing(self):
+        """Only one of my devices takes another out (715c1e55). Closing it means keeping it; asked once."""
+        account = self.only_lichat() if self.account is not None else None
+        keys = account.missing_devices() if account else []
+        if not keys or getattr(self, "missing_dialog", None) is not None:
+            return False
+        # the names of my devices stay on each of them, so none is said
+        heading, body = ("Hast du eines deiner Geräte abgemeldet?", "Dein Server führt es nicht mehr auf.") if len(keys) == 1 else (
+            "Hast du mehrere deiner Geräte abgemeldet?", "Dein Server führt sie nicht mehr auf.")
+        ask = self.missing_dialog = Adw.AlertDialog(heading=heading, body=body)
+        ask.add_response("behalten", "Behalten")
+        ask.add_response("entfernen", "Entfernen")
+        ask.set_response_appearance("entfernen", Adw.ResponseAppearance.DESTRUCTIVE)
+        ask.set_close_response("behalten")
+        ask.set_default_response("behalten")
+
+        def answered(_d, answer):
+            self.missing_dialog = None
+
+            def done(_r, error):
+                self.show_notice(error)
+                if not error:
+                    self.ask_missing()             # another one since
+            self.worker.do(lambda: (account.remove_missing if answer == "entfernen" else account.keep_missing)(keys), done)
+        ask.connect("response", answered)
+        ask.present(self)
+        return False
 
     # ------------------------------------------------------------------------------------------ another device of mine came back
 

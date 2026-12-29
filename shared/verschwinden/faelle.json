@@ -1,5 +1,5 @@
 {
- "hinweis": "Verschwindende Nachrichten (f145), ich bin „erika“. worte: Sekunden und wie sie heißen. frist: was in einer Nachricht stehen darf (null: das Feld zählt nicht, die Nachricht kommt an). noch_nicht: Namen, ob ein eigenes Gerät dabei ist, der Satz unter der Einstellung. aelter: Namen und der Satz im Gespräch, unter der Zeile vom Einschalten. faelle: gespraech, wie es im Konto liegt, einmal nachgesehen um „jetzt“: weg_um (alle, die danach eins haben), bleibt, ungelesen, zitate (Text danach). zitat: ein Zitat, das ankommt, und was davon bleibt; da: ob die zitierte Nachricht hier liegt. rest: Frist, was davon übrig ist (null: läuft noch nicht) und was neben der Uhr steht. Aufgerundet; ergibt das eine volle größere Einheit, steht diese da. nachsenden: gilt = die Zeit hier, vorher = der Stand der Gruppe, solange meine Wahl geschuldet ist (verschwinden_schuldig.vorher), null: nichts geschuldet. was: wahl (ich wähle s), abholen (nach dem Abholen), kommt (s von jemand anderem oder einem anderen Gerät von mir), mitgebracht (s mit „bisher“). weg: gut, netz (kein Weg zum Server oder er ist überlastet), nein (jede andere Antwort). darf: ob ich es ändern darf; drin: ob ich noch im Gespräch bin. danach: gilt, vorher, gesendet (die Werte, die hinausgingen), zeilen (neue graue Zeilen im Verlauf). saetze: unter der Einstellung, solange etwas geschuldet ist; und die Zeile, wenn sie nicht übernommen wurde.",
+ "hinweis": "Verschwindende Nachrichten (f145), ich bin „erika“. worte: Sekunden und wie sie heißen. frist: was in einer Nachricht stehen darf (null: das Feld zählt nicht, die Nachricht kommt an). noch_nicht: Namen, ob ein eigenes Gerät dabei ist, der Satz unter der Einstellung. aelter: Namen und der Satz im Gespräch, unter der Zeile vom Einschalten. faelle: gespraech, wie es im Konto liegt, einmal nachgesehen um „jetzt“: weg_um (alle, die danach eins haben), bleibt, ungelesen, zitate (Text danach). zitat: ein Zitat, das ankommt, und was davon bleibt; da: ob die zitierte Nachricht hier liegt. rest: Frist, was davon übrig ist (null: läuft noch nicht) und was neben der Uhr steht. Aufgerundet; ergibt das eine volle größere Einheit, steht diese da. nachsenden: gilt = die Zeit hier, vorher = der Stand der Gruppe, solange meine Wahl geschuldet ist (verschwinden_schuldig.vorher), null: nichts geschuldet. was: wahl (ich wähle s), abholen (nach dem Abholen), kommt (s von jemand anderem oder einem anderen Gerät von mir), mitgebracht (s mit „bisher“). weg: gut, netz (kein Weg zum Server oder er ist überlastet), nein (jede andere Antwort). darf: ob ich es ändern darf; drin: ob ich noch im Gespräch bin. danach: gilt, vorher, gesendet (die Werte, die hinausgingen), zeilen (neue graue Zeilen im Verlauf). saetze: unter der Einstellung, solange etwas geschuldet ist; und die Zeile, wenn sie nicht übernommen wurde. Anrufzeilen (anruf): Ihre Frist ist die, die beim Anlegen der Zeile im Gespräch gilt, jedes Gerät rechnet für sich. Sie läuft, sobald der Anruf vorbei ist, bei verpassten ab dem Lesen. laeuft: die Nummer des Anrufs, der gerade läuft.",
  "worte": [
   [
    0,
@@ -89,8 +89,20 @@
   ]
  ],
  "aelter": [
-  [["Lena"], "Lena hat vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."],
-  [["Lena", "Max", "Bernd"], "3 Personen haben vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."]
+  [
+   [
+    "Lena"
+   ],
+   "Lena hat vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."
+  ],
+  [
+   [
+    "Lena",
+    "Max",
+    "Bernd"
+   ],
+   "3 Personen haben vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."
+  ]
  ],
  "noch_nicht": [
   [
@@ -410,6 +422,195 @@
    "weg_um": {},
    "bleibt": [
     "aaaaaaaaaaaaaaaa"
+   ],
+   "ungelesen": 0
+  },
+  {
+   "name": "Anrufe laufen, sobald sie vorbei sind, verpasste ab dem Lesen",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "erika",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "frist": 60,
+      "anruf": {
+       "id": "aaaaaaaaaaaaaaaa",
+       "art": "ton",
+       "stand": "an",
+       "dauer": 30
+      }
+     },
+     {
+      "mid": "bbbbbbbbbbbbbbbb",
+      "from": "max",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "frist": 60,
+      "anruf": {
+       "id": "bbbbbbbbbbbbbbbb",
+       "art": "ton",
+       "stand": "an",
+       "dauer": 30
+      }
+     },
+     {
+      "mid": "cccccccccccccccc",
+      "from": "max",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "frist": 60,
+      "anruf": {
+       "id": "cccccccccccccccc",
+       "art": "ton",
+       "stand": "ab"
+      }
+     },
+     {
+      "mid": "dddddddddddddddd",
+      "from": "erika",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "frist": 60,
+      "anruf": {
+       "id": "dddddddddddddddd",
+       "art": "ton",
+       "stand": "offen"
+      }
+     },
+     {
+      "mid": "eeeeeeeeeeeeeeee",
+      "from": "max",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "frist": 60,
+      "anruf": {
+       "id": "eeeeeeeeeeeeeeee",
+       "art": "ton",
+       "stand": "offen"
+      }
+     },
+     {
+      "mid": "ffffffffffffffff",
+      "from": "max",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "frist": 60,
+      "anruf": {
+       "id": "ffffffffffffffff",
+       "art": "ton",
+       "stand": "offen"
+      }
+     }
+    ],
+    "gelesen_mid": "eeeeeeeeeeeeeeee"
+   },
+   "jetzt": 2000,
+   "weg_um": {
+    "aaaaaaaaaaaaaaaa": 2060,
+    "bbbbbbbbbbbbbbbb": 2060,
+    "cccccccccccccccc": 2060,
+    "dddddddddddddddd": 2060,
+    "eeeeeeeeeeeeeeee": 2060
+   },
+   "bleibt": [
+    "aaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbb",
+    "cccccccccccccccc",
+    "dddddddddddddddd",
+    "eeeeeeeeeeeeeeee",
+    "ffffffffffffffff"
+   ],
+   "ungelesen": 1
+  },
+  {
+   "name": "Ein laufender Anruf wartet, auch ein klingelnder",
+   "laeuft": "bbbbbbbbbbbbbbbb",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "erika",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "frist": 60,
+      "anruf": {
+       "id": "aaaaaaaaaaaaaaaa",
+       "art": "ton",
+       "stand": "an"
+      }
+     },
+     {
+      "mid": "bbbbbbbbbbbbbbbb",
+      "from": "max",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "frist": 60,
+      "anruf": {
+       "id": "bbbbbbbbbbbbbbbb",
+       "art": "ton",
+       "stand": "an"
+      }
+     }
+    ],
+    "gelesen_mid": "bbbbbbbbbbbbbbbb"
+   },
+   "jetzt": 2000,
+   "weg_um": {
+    "aaaaaaaaaaaaaaaa": 2060
+   },
+   "bleibt": [
+    "aaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbb"
+   ],
+   "ungelesen": 0
+  },
+  {
+   "name": "Vorbei: Die Zeile geht, eine alte ohne Frist bleibt",
+   "gespraech": {
+    "messages": [
+     {
+      "mid": "aaaaaaaaaaaaaaaa",
+      "from": "max",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "frist": 60,
+      "anruf": {
+       "id": "aaaaaaaaaaaaaaaa",
+       "art": "ton",
+       "stand": "an"
+      },
+      "weg_um": 1500
+     },
+     {
+      "mid": "bbbbbbbbbbbbbbbb",
+      "from": "max",
+      "system": true,
+      "text": "",
+      "at": 1000,
+      "anruf": {
+       "id": "bbbbbbbbbbbbbbbb",
+       "art": "ton",
+       "stand": "an"
+      }
+     }
+    ],
+    "gelesen_mid": "bbbbbbbbbbbbbbbb"
+   },
+   "jetzt": 2000,
+   "weg_um": {},
+   "bleibt": [
+    "bbbbbbbbbbbbbbbb"
    ],
    "ungelesen": 0
   }

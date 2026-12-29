@@ -3,6 +3,13 @@
 Behobene Sicherheitslücken stehen hier offen, sobald es eine Fassung mit der Behebung gibt. Brauchen alle etwas Zeit zum
 Aktualisieren, steht hier zuerst nur ein kurzer Hinweis, die Einzelheiten folgen danach.
 
+## 1.0.74: Server und Apps
+
+1.0.74 behebt Sicherheitslücken im Server und in den Apps. Uns ist kein Fall bekannt, in dem sie ausgenutzt wurden. Wir haben sie selbst
+gefunden. Einzelheiten stehen hier, sobald alle Zeit zum Aktualisieren hatten.
+
+**Was zu tun ist:** LiChat auf allen Geräten aktualisieren. Wer einen Server betreibt, aktualisiert auch ihn, die Reihenfolge ist egal.
+
 ## 1.0.47: Gespräche
 
 1.0.47 behebt Sicherheitslücken, durch die jemand Gespräche stören konnte. Uns ist kein Fall bekannt, in dem sie ausgenutzt wurden. Wir

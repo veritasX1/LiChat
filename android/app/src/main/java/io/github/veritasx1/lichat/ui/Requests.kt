@@ -53,7 +53,7 @@ fun RequestsScreen(requests: List<Request>, busy: Boolean, failed: String?, onFa
                    joins: List<Join> = emptyList(), groupOf: (String) -> String = { it }, fullOf: (String) -> String = { it }, onJoin: (Join, answer: String) -> Unit = { _, _ -> }) {
     val colors = palette()
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Anfragen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
         }

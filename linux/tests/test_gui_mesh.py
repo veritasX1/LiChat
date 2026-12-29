@@ -7,6 +7,7 @@ from pathlib import Path
 from wsgiref.simple_server import make_server
 
 from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle, until, walk
+import gesagt
 from test_gui_farben import picture
 
 from gi.repository import Adw, Gtk  # noqa: E402
@@ -19,6 +20,7 @@ from funkgeraet import Radio  # noqa: E402
 
 def main():
     headless_only()
+    gesagt.said_before()
     server = create_app(str(Path(SCRATCH) / "server"))
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()

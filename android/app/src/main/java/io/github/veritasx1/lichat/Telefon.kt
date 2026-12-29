@@ -145,6 +145,10 @@ object Telefon {
             "klingelt" -> {
                 val call = account.phone.now()?.takeIf { it.id == which && it.state == "klingelt" } ?: return@run news.chat!!.let { cid ->          // begun and over came together
                     account.phone.lost(cid, which)?.let { video -> main.post { AnrufDienst.missed(context, cid, account.display(news.from), video) } }; Unit }
+                if (io.github.veritasx1.lichat.core.Hinweise.calls(context) == "aus") {          // 930e680d: nothing rings and nothing goes back; the caller sees „Keine Antwort“, here it is a missed call
+                    thread.schedule({ account.phone.now(); account.phone.lost(call.chat, which)?.let { video -> main.post { AnrufDienst.missed(context.applicationContext, call.chat, account.display(call.with), video) } }; Hub.changed() }, (call.rest * 1000).toLong() + 200, TimeUnit.MILLISECONDS)
+                    return@run
+                }
                 begin(context, account); id = which; val theirs = account.phone.offerPicture(which)
                 show(Anruf(which, call.chat, account.display(call.with), false, "klingelt", if (theirs == true) "Videoanruf" else "Sprachanruf", video = theirs == true, can = theirs != null, theirs = theirs == true))
                 val t = turn; thread.schedule({ inThis(t) { if (running?.phase == "klingelt") { missed(); account.phone.now(); Hub.changed() } } }, (call.rest * 1000).toLong() + 200, TimeUnit.MILLISECONDS)

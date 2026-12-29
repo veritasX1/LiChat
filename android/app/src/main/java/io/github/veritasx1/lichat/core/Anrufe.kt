@@ -132,13 +132,15 @@ internal fun callLine(call: JSONObject, mine: Boolean): String {
 fun missedCall(message: JSONObject, me: String): Boolean = message.optJSONObject("anruf")?.let { message.optString("from") != me && it.optString("stand") in setOf("offen", "besetzt", "fremd") } == true
 
 class Phone(private val a: Account) {
-    private class Call(val id: String, val chat: String, val with: String, val out: Boolean, var state: String, val until: Double, var sdp: String? = null, val relay: CallRelay? = null, val picture: Boolean? = null) {
+    internal class Call(val id: String, val chat: String, val with: String, val out: Boolean, var state: String, val until: Double, var sdp: String? = null, val relay: CallRelay? = null, val picture: Boolean? = null) {
         var who: String? = null
         /** My line for pictures, as offered. */
         var line: String? = null
         var since: Double? = null
     }
-    private var call: Call? = null
+    internal var call: Call? = null; private set
+    /** For the shared cases (shared/verschwinden): this call goes on, without a call. */
+    internal fun pretend(id: String?) { call = id?.let { Call(it, "", "", false, "an", 0.0) } }
     /** Another device of mine calls there. */
     private var elsewhere: Pair<String, Double>? = null
     private val vain = mutableMapOf<String, List<Double>>()
@@ -274,14 +276,19 @@ class Phone(private val a: Account) {
     private fun line(cid: String, id: String, who: String, kind: String, how: String = "offen") {
         val what = JSONObject().put("id", id).put("art", kind).put("stand", how)
         // the number only for „gelesen bis hierher“: findMessage leaves it out, so nobody edits, answers or takes back this line
-        messages(cid).put(JSONObject().put("from", who).put("system", true).put("at", System.currentTimeMillis() / 1000).put("mid", id).put("anruf", what).put("text", callLine(what, who == a.username)))
+        messages(cid).put(JSONObject().put("from", who).put("system", true).put("at", System.currentTimeMillis() / 1000).put("mid", id).put("anruf", what).put("text", callLine(what, who == a.username))
+            .apply { a.vanishing.after(cid).takeIf { it > 0 }?.let { put("frist", it) } })
     }
 
     private fun mark(cid: String, id: String, how: String, seconds: Long = 0) {
         val l = find(cid, id) ?: return; val what = l.getJSONObject("anruf").put("stand", how)
         if (seconds > 0) what.put("dauer", seconds)
+        if (l.has("frist")) l.remove("weg_um")          // its time counts from the end
         l.put("text", callLine(what, l.optString("from") == a.username))
     }
+
+    /** The line of the call that rings or goes on just now. */
+    internal fun goesOn(m: JSONObject) = m.optJSONObject("anruf")?.let { it.optString("id") == call?.id } == true
 
     private fun unline(cid: String, id: String) { val m = messages(cid); (m.length() - 1 downTo 0).firstOrNull { m.getJSONObject(it).optJSONObject("anruf")?.optString("id") == id }?.let { m.remove(it) } }
 

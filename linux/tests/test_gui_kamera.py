@@ -33,6 +33,7 @@ def main():
     url = f"http://127.0.0.1:{httpd.server_port}"
     erika = Account.register(Path(SCRATCH) / "a" / "erika", url, server.store.create_invite(), "erika")
     max_ = Account.register(Path(SCRATCH) / "max", url, server.store.create_invite(), "max")
+    max_.set_file_names(True)
     cid = erika.start(["max"])
     erika.send(cid, "Hallo Max")
     max_.fetch()

@@ -166,6 +166,51 @@ class Pieces(unittest.TestCase):
         self.assertEqual(self.piece(there, said["da"] + 1000, data[said["da"] + 1000:])[0], 200)
         self.assertEqual(self.get(there)[2], data)
 
+    def test_an_older_try_cuts_nothing_off(self):
+        """The same piece twice; the older connection gets to the file only when the newer one is through (323e61fa)."""
+        data, half = os.urandom(5000), 2500
+        for whole in (False, True):               # the newer one brings half of it, or all
+            with self.subTest(whole=whole):
+                there = self.begin(len(data))[1]["id"]
+                pieces, inside, go_on, outcome, real = self.app.store.pieces, threading.Event(), threading.Event(), [], open
+
+                def late(path, mode="r", *more, **named):
+                    file = real(path, mode, *more, **named)
+                    if threading.current_thread() is old:
+                        inside.set()
+                        go_on.wait(10)
+                    return file
+
+                def first():
+                    try:
+                        outcome.append(pieces.add(self.device, there, 0, io.BytesIO(data[:half]), half))
+                    except stuecke.Elsewhere as error:
+                        outcome.append(("Elsewhere", error.there))
+                    self.app.store.db.close()
+                old = threading.Thread(target=first)
+                with mock.patch.object(stuecke, "open", late, create=True):
+                    old.start()
+                    self.assertTrue(inside.wait(10))
+                    self.assertEqual(self.piece(there, 0, data if whole else data[:half])[0], 200)
+                    go_on.set()
+                    old.join(10)
+                self.assertEqual(outcome, [("Elsewhere", len(data) if whole else half)])
+                if not whole:
+                    self.assertEqual(self.piece(there, half, data[half:])[0], 200)
+                self.assertEqual(self.get(there)[2], data)
+
+    def test_a_file_shorter_than_it_should_be_is_no_attachment(self):
+        """Cut off by whatever: it goes on where the file really ends."""
+        data = os.urandom(5000)
+        there = self.begin(len(data))[1]["id"]
+        self.assertEqual(self.piece(there, 0, data[:3000])[0], 200)
+        os.truncate(self.app.store.pieces.path(there), 1000)
+        status, said = self.piece(there, 3000, data[3000:])
+        self.assertEqual((status, said["da"]), (409, 1000))
+        self.assertEqual(self.how_far(there)[1]["da"], 1000)
+        self.assertEqual(self.piece(there, 1000, data[1000:])[0], 200)
+        self.assertEqual(self.get(there)[2], data)
+
     def test_room_is_set_aside(self):
         limits = self.app.store.pieces.limits
         limits.one, limits.device = 1000, 1500

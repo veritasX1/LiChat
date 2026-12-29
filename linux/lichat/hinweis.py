@@ -41,10 +41,9 @@ class Hints:
 
     def set_coupling_hints(self, on):
         with self.lock:
-            self.profiles["kopplungshinweis"] = bool(on)
+            self._keep_setting("kopplungshinweis", on)
             if not on:
                 self._hints.clear()
-            self.save()
         self._tell_own_devices({"t": "einstellungen", "kopplungshinweis": bool(on)})
 
     def _hint_partner(self, cid):

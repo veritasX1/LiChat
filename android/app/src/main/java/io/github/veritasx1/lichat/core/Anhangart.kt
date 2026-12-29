@@ -11,14 +11,17 @@ object Anhangart {
     const val VOICE = "Sprachnachricht.m4a"
     const val ROUND = "Videonachricht.mp4"
 
-    fun isMedia(mime: String) = (mime.startsWith("image/") && mime != "image/svg+xml") || mime.startsWith("video/") || mime.startsWith("audio/")
+    /** Text, not a photo: goes as a document. Whatever only claims to be one is what its bytes say. */
+    private const val DRAWING = "image/svg+xml"
+
+    fun isMedia(mime: String) = (mime.startsWith("image/") && mime != DRAWING) || mime.startsWith("video/") || mime.startsWith("audio/")
 
     /** The type by the first bytes, where it is a picture, a film or a sound; else what was [said]. */
     fun really(said: String?, head: ByteArray): String {
         val claimed = said?.takeIf { '/' in it } ?: "application/octet-stream"
         val seen = seen(head) ?: return claimed
         // the family counts: „image/x-adobe-dng“ is said more exactly than its bytes show
-        return if (claimed.substringBefore('/') == seen.substringBefore('/') || isMedia(claimed) && seen in EITHER) claimed else seen
+        return if (claimed != DRAWING && claimed.substringBefore('/') == seen.substringBefore('/') || isMedia(claimed) && seen in EITHER) claimed else seen
     }
 
     /** Film or sound, the first bytes do not tell. */

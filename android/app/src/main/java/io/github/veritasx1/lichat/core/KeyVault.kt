@@ -29,6 +29,7 @@ interface KeyVault {
         val fresh = File(file.path + ".neu")
         java.io.FileOutputStream(fresh).use { it.write(data); it.fd.sync() }
         if (!fresh.renameTo(file)) throw LiChatException("Schlüssel nicht gespeichert")
+        settle(file.absoluteFile.parentFile!!)
     }
 
     object Keystore : KeyVault {

@@ -20,12 +20,23 @@ def load(folder):
 
 def create(folder):
     """A new key takes the place of the one before: never where there is an account it could open."""
-    if (Path(folder) / "account.json").exists():
+    if any((Path(folder) / name).exists() for name in ("account.json", "konto.json")):          # LiChat's, or one at Mastodon
         raise FileExistsError(f"In {folder} gibt es schon ein Konto")
     key = os.urandom(32)
     Secret.password_store_sync(SCHEMA, {"folder": str(folder)}, Secret.COLLECTION_DEFAULT, "LiChat – Schlüssel des Geräts",
                                base64.b64encode(key).decode(), None)
     return key
+
+
+def hand_on(folder, target):
+    """The key of [folder] also for [target], where its account is about to lie. Raises when there is one that cannot be read right now: it would be
+    lost with the next create()."""
+    key = load(folder)
+    if key:
+        Secret.password_store_sync(SCHEMA, {"folder": str(target)}, Secret.COLLECTION_DEFAULT, "LiChat – Schlüssel des Geräts, beiseitegelegt",
+                                   base64.b64encode(key).decode(), None)
+    elif Secret.password_search_sync(SCHEMA, {"folder": str(folder)}, Secret.SearchFlags.NONE, None):
+        raise PermissionError("Der Schlüsselbund ist gesperrt.")
 
 
 def delete(folder):

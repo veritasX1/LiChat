@@ -198,6 +198,7 @@ def main():
     until(lambda: any(m.get("anhang") for m in erika.chats[cid]["messages"]))
     settle(0.3)
     assert any(w.has_css_class("lichat-photo") for w in walk(window.bubbles)), "Foto nicht als Bild"
+    erika.set_file_names(True)          # what is asked before the first document: test_gui_sehen.py
     (Path(SCRATCH) / "Einkauf.txt").write_text("Kohle, Würstchen")
     window.send_attachment(Path(SCRATCH) / "Einkauf.txt")
     until(lambda: sum(1 for m in erika.chats[cid]["messages"] if m.get("anhang")) == 2)

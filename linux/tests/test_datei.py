@@ -62,6 +62,7 @@ class Large(Base):
         erika, bernd = self.person("erika"), self.person("bernd")
         cid = erika.start(["bernd"])
         bernd.fetch()
+        erika.set_file_names(True)
         return cid, erika, bernd
 
     def big(self, size):

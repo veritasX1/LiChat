@@ -43,6 +43,8 @@ PLACE_S = 24 * 3600               # how long a place is remembered
 SIGNED_S = 300                    # how old a signed request may be
 BATCH, BATCH_BYTES = 50, 2 * 1024 * 1024
 FIRST_WAIT_S, LONGEST_WAIT_S = 15, 3600
+FULL_WAIT_S = 900                 # until the next look whether a full mailbox has room again
+DOUBTFUL = 3                      # packets one try may see refused on their own before it is taken for the server's trouble, not theirs
 SIGNED = '("@method" "@path" "content-digest" "lichat-an")'
 HEX64 = re.compile(r"[0-9a-f]{64}")
 DEVICE = re.compile(r"[0-9a-f]{16}")
@@ -536,6 +538,9 @@ class Outbox:
         self.ready = {}              # the same, for those without a free place yet, in order
         self.once_more = {}          # the same: somebody wrote while it was busy
         self.due, self.pause = {}, {}
+        self.behind = {}             # mark of a packet → devices whose mailbox is full, for them it waits
+        self.taken = {}              # address → how often it took something
+        self.refused = {}            # address → {id of a packet: (how often refused, [taken] when it was last)}
         self.answers = {}            # mark of a packet → what became of it, for whoever still waits
         self.waiting = set()
         self.timer = None
@@ -543,13 +548,20 @@ class Outbox:
             self._keep_time()
 
     def put(self, address, key, devices, blob):
-        """→ the packet's mark, or None: too much is waiting for that server already."""
+        """→ (the packet's mark, those of [devices] it is not kept for: too much is waiting already). No mark: for none of them."""
         mark = secrets.token_hex(16)
-        if not self.store.outbox_put(address, key, devices, blob, mark):
-            return None
         with self.condition:
             self.waiting.add(mark)
-        return mark
+        behind, over = self.store.outbox_put(address, key, devices, blob, mark)
+        with self.condition:
+            if len(over) == len(devices):
+                self.waiting.discard(mark)
+                return None, over
+            if len(behind) + len(over) == len(devices):
+                self.answers[mark] = None          # nothing of it goes now
+            elif behind:
+                self.behind[mark] = behind
+        return mark, over
 
     def troubled(self, address):
         """Whether that server did not answer last time."""
@@ -557,13 +569,14 @@ class Outbox:
             return address in self.pause
 
     def results(self, marks, seconds, unlikely=()):
-        """{mark: answer} for those that got one within [seconds]; the others are still waiting. Once only [unlikely] ones are left,
+        """{mark: answer} for those that got one within [seconds]; the others are still waiting, and so it does for the devices in "full". Once only [unlikely] ones are left,
         nobody waits for them any longer."""
         with self.condition:
             self.condition.wait_for(lambda: all(m in self.answers or m in unlikely for m in marks), timeout=seconds)
             found = {m: self.answers.pop(m) for m in marks if m in self.answers}
             self.waiting -= set(marks)
-        return {m: a for m, a in found.items() if a is not None}
+            behind = {m: self.behind.pop(m, []) for m in marks}
+        return {m: {**a, "full": sorted({*(a.get("full") or []), *behind[m]})} for m, a in found.items() if a is not None}
 
     def go(self, address, person=None):
         """Starts sending to that server, unless it is being done, has to wait or no place is free. [person] just wrote: one try is
@@ -613,7 +626,7 @@ class Outbox:
 
     def pump(self):
         """Everything whose time has come."""
-        return [t for t in (self.go(address) for address in self.store.outbox_addresses()) if t]
+        return [t for t in (self.go(address) for address in self.store.outbox_addresses(due=True)) if t]
 
     def _keep_time(self):
         with self.condition:
@@ -631,10 +644,28 @@ class Outbox:
                     return
                 print(f"Fehler: Ausgang – {type(error).__name__}", file=sys.stderr, flush=True)
 
+    def _pause(self, address):
+        """It did not answer, or takes nothing: left alone, longer and longer."""
+        with self.condition:
+            pause = self.pause[address] = min(2 * self.pause.get(address, FIRST_WAIT_S / 2), LONGEST_WAIT_S)
+            self.due[address] = self.federation.clock() + pause
+            for mark in self.store.outbox_marks(address) & self.waiting:
+                self.answers[mark] = None
+            self.condition.notify_all()
+
+    def _doubtful(self, address):
+        """The packets to leave out: refused, and nothing was taken since. Are there no others, the least often refused ones have their turn."""
+        refused, taken = self.refused.get(address, {}), self.taken.get(address, 0)
+        out = {i for i, (_, when) in refused.items() if when == taken}
+        if out and not self.store.outbox_next(address, 1, 1, out):
+            least = min(refused[i][0] for i in out)
+            out = {i for i in out if refused[i][0] > least}
+        return out
+
     def _send(self, address):
         try:
-            count = BATCH
-            while rows := self.store.outbox_next(address, count, BATCH_BYTES):
+            count, doubts, skip = BATCH, 0, self._doubtful(address)
+            while rows := self.store.outbox_next(address, count, BATCH_BYTES, skip):
                 answers = None
                 try:
                     answers = self.federation.call(address, "zustellen", {"pakete": [
@@ -644,29 +675,33 @@ class Outbox:
                         raise Odd("Antwort passt nicht")
                 except (Unreachable, Refused, Stranger) as error:
                     if isinstance(error, Refused) and error.status in (400, 413):
-                        # One of them does not suit it and never will: one by one, that one goes, the others do not wait for it.
+                        # One of them does not suit it, or it takes nothing at all right now (its proxy, its clock): one by one tells. Only what is
+                        # refused again after others got through is really refused; everything else waits (323e61fa).
                         if count > 1:
                             count = 1
                             continue
-                        answers = [{"abgelehnt": True}]
+                        row, taken = rows[0], self.taken.get(address, 0)
+                        refused = self.refused.setdefault(address, {})
+                        often, when = refused.get(row["id"], (0, taken))
+                        if often and when < taken:
+                            answers = [{"abgelehnt": True}]
+                        else:
+                            refused[row["id"]] = often + 1, taken
+                            skip.add(row["id"])
+                            doubts += 1
+                            if doubts < DOUBTFUL:
+                                continue
                 except Exception as error:       # not foreseen: waits like any other, instead of being tried without end
                     print(f"Fehler: Ausgang – {type(error).__name__}", file=sys.stderr, flush=True)
                 if answers is None:
-                    with self.condition:
-                        pause = self.pause[address] = min(2 * self.pause.get(address, FIRST_WAIT_S / 2), LONGEST_WAIT_S)
-                        self.due[address] = self.federation.clock() + pause
-                        for mark in self.store.outbox_marks(address) & self.waiting:
-                            self.answers[mark] = None
-                        self.condition.notify_all()
+                    self._pause(address)
                     return
-                self.store.outbox_done([r["id"] for r in rows])
-                with self.condition:
-                    self.pause.pop(address, None)
-                    self.due.pop(address, None)
-                    for row, answer in zip(rows, answers):
-                        if row["kennung"] in self.waiting:
-                            self.answers[row["kennung"]] = answer
-                    self.condition.notify_all()
+                if not answers[0].get("abgelehnt") or len(rows) > 1:
+                    self.taken[address] = self.taken.get(address, 0) + 1
+                    skip, doubts = set(), 0
+                self._answered(address, rows, answers)
+            if skip:                             # only what it refused is left
+                self._pause(address)
         finally:
             with self.condition:
                 self.busy.pop(address, None)
@@ -675,3 +710,26 @@ class Outbox:
             # something may have come in between the last look and now
             if self.store.outbox_next(address, 1, 1) and address not in self.due:
                 self.go(address, person)
+
+    def _answered(self, address, rows, answers):
+        done = []
+        for row, answer in zip(rows, answers):
+            full = [d for d in row["geraete"] if d in (answer.get("full") or [])]
+            if row["voll"] and full:
+                self.store.outbox_still_full(address, row, FULL_WAIT_S)
+                continue
+            if full:
+                answer["voll"] = self.store.outbox_full(address, row, full, FULL_WAIT_S)
+            else:
+                done.append(row["id"])
+            if row["voll"]:
+                self.store.outbox_room(address, row["voll"])
+        self.store.outbox_done(done)
+        with self.condition:
+            self.pause.pop(address, None)
+            self.due.pop(address, None)
+            for row, answer in zip(rows, answers):
+                self.refused.get(address, {}).pop(row["id"], None)
+                if row["kennung"] in self.waiting:
+                    self.answers[row["kennung"]] = answer
+            self.condition.notify_all()

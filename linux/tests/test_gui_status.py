@@ -207,6 +207,12 @@ def main():
     picture(win, "einstellungen.png")
     switch.set_active(False)
     settle(1)
+    assert win.status_ask.get_default_response() == "behalten"
+    win.status_ask.close()                  # Esc (e1a70e45): nothing goes, and the switch is back on
+    settle(1)
+    assert me.status_wanted and me.my_statuses() and switch.get_active() and switch.get_state()
+    switch.set_active(False)
+    settle(1)
     win.status_ask.emit("response", "loeschen")
     win.status_ask.force_close()
     assert until(lambda: not me.status_wanted and not me.my_statuses() and not win.status_row.get_visible())

@@ -93,7 +93,7 @@ internal fun BeginPage(title: String, onBack: (() -> Unit)?, content: @Composabl
     val colors = palette()
     if (onBack != null) BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             if (onBack != null) Row(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onBack)
                 .semantics { contentDescription = "Zurück" }.padding(horizontal = 6.dp, vertical = 10.dp)) { GlyphIcon(Glyph.Back, colors.accent, 24.dp) }
         }
@@ -220,7 +220,7 @@ fun MastoNew(known: List<MastoPerson>, busy: Boolean, problem: String?, onCancel
     var to by remember { mutableStateOf("") }
     val typed = to.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }
     Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Neue Nachricht", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
         }
@@ -512,7 +512,7 @@ private fun MastoInfo(m: JSONObject, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val format = SimpleDateFormat("dd.MM.yyyy, HH:mm", Locale.GERMANY)
     Column(Modifier.fillMaxSize().nothingBehind().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Info", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onClose) }
         }
@@ -534,7 +534,7 @@ fun MastoDetails(masto: Masto, cid: String, version: Int, failed: String?, onFai
     val people = remember(version, cid) { masto.people(cid) }
     val blocked = remember(version) { masto.blocked.keys }
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) { Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) } }
+        BarBox { Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) } }
         FailedNote(failed, onFailedSeen)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -605,7 +605,7 @@ fun MastoOnlySettings(masto: Masto, version: Int, busy: Boolean, failed: String?
                       onSignIn: () -> Unit, onLeave: () -> Unit, onUnblock: (String) -> Unit, onJoin: () -> Unit, onTone: (group: Boolean) -> Unit = {}) {
     val colors = palette()
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars)) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             BasicText("Einstellungen", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Fertig", colors.accent, 600, onClick = onBack) }
         }

@@ -460,6 +460,7 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
         for ((cid, id) in gaps) news += context(cid, id, before)             // more than the last one may have come in between
         synchronized(lock) { kept.put("stand", newest); save() }
         news += askRequests(first)
+        takeBack()          // what must not be public goes first
         resend()
         if (news.isNotEmpty() || first) onChange()
         return news
@@ -655,6 +656,14 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
 
     private fun body(cid: String, text: String) = JSONObject().put("status", people(cid).joinToString(" ") { "@" + it.address } + " " + text)
 
+    /** What must not stay at the provider; without a connection the next fetch tries again. */
+    private fun takeBack() {
+        for (number in synchronized(lock) { kept.optJSONArray("zu_loeschen")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty() }) {
+            try { call("DELETE", "/api/v1/statuses/$number") } catch (e: LiChatException) { if (e.reason != "unbekannt") continue }
+            synchronized(lock) { kept.put("zu_loeschen", JSONArray((0 until kept.getJSONArray("zu_loeschen").length()).map { kept.getJSONArray("zu_loeschen").getString(it) }.filter { it != number })); save() }
+        }
+    }
+
     /** [patient]: waits here until the provider is done with the pictures. */
     private fun post(cid: String, mid: String, patient: Boolean = true): JSONObject? {
         val message = synchronized(lock) {
@@ -676,9 +685,9 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
         val public = told != null && told.words("visibility") != "direct"
         // My provider does not know any of them any more: it kept the message to myself (the circle of a direct status is who is mentioned).
         val alone = told != null && !public && told.optJSONArray("mentions").things().none { it.words("id") != me.number }
-        if (public || alone) runCatching { call("DELETE", "/api/v1/statuses/" + told!!.words("id")) }
         synchronized(lock) {
             sending--; message.remove("unterwegs")
+            if (public || alone) (kept.optJSONArray("zu_loeschen") ?: JSONArray().also { kept.put("zu_loeschen", it) }).put(told!!.words("id"))          // written down first: it must not stay there
             when {
                 public -> { message.put("status", "fehler").put("gescheitert", "nicht_privat"); kept.put("nicht_privat", true) }
                 alone -> message.put("status", "fehler").put("gescheitert", "niemand")
@@ -698,6 +707,7 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
             if (sending == 0) { val waited = early.toList(); early.clear(); waited.forEach { take(it) } }
             quotes(messages(cid)); save()
         }
+        takeBack()
         onChange()
         if (public) throw mastoWrong("nicht_privat", NOT_PRIVATE)
         if (alone) throw mastoWrong("niemand", NOBODY)

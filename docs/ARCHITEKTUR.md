@@ -1,11 +1,13 @@
-# LiChat – Architektur (1.0)
+# LiChat – Architektur
+
+Stand: Fassung 1.0.74, 29. Dezember 2026
 
 ```
  Android-App (Kotlin)      Ubuntu-App (GTK4/Python)      lichat-cli (Team)
         │ uniffi                    │ pyo3                       │ pyo3
         └────────────── core/ (Rust): OpenMLS · Speicher verschlüsselt ─────┘
                                    │  nur MLS-Pakete (base64 in JSON, HTTPS)
-                       server/ (Pi, hinter Reverse-Proxy und Wächtern)
+                       server/ (hinter einem Reverse-Proxy)          
              Einladungen · Geräte · Key-Packages · Postfach je Gerät · verschlüsselte Anhänge
 ```
 

@@ -14,7 +14,7 @@ fun parent(page: Page): Page? = when (page) {
     is Page.Chat, Page.New, Page.NewMasto, Page.Settings, Page.Requests -> Page.List
     is Page.Info -> Page.Chat(page.cid)
     is Page.Link -> Page.Info(page.cid)
-    Page.Look, Page.Backup -> Page.Settings
+    Page.Look, Page.Seen, Page.Backup -> Page.Settings
     is Page.Tone -> page.cid?.let { Page.Info(it) } ?: Page.Settings
 }
 

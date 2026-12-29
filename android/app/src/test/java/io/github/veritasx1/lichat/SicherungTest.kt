@@ -325,6 +325,16 @@ class SicherungTest : WithServer() {
         assertNull(erika.backups.set)
     }
 
+    /** Pictures this phone does not have cannot be in it: how many is said, not kept quiet. */
+    @Test
+    fun what_is_not_in_it_is_said() {
+        val erika = person("erika"); person("max"); val cid = erika.start(listOf("max"))
+        val sent = (1..3).map { erika.sendAttachment(cid, ByteArray(50) { _ -> it.toByte() }, "a$it.txt", "text/plain", "datei"); erika.chat(cid).getJSONArray("messages").let { a -> a.getJSONObject(a.length() - 1) }.getJSONObject("anhang").getString("id") }
+        assertEquals(0, erika.backups.write(PlainBackup(File(root, "ganz")), code.key, code.salt)); assertTrue(File(erika.folder, "anhaenge/${sent[1]}").delete())
+        assertEquals(1, erika.backups.write(PlainBackup(File(root, "eins")), code.key, code.salt)); assertEquals(0, erika.backups.write(PlainBackup(File(root, "ohne")), code.key, code.salt, attachments = false))
+        val folder = File(root, "S").apply { mkdirs() }; erika.backups.set(folder.path, code.key, code.salt); erika.backups.backUp(PlainFolder(folder)); assertEquals(1, erika.backups.set!!.getInt("fehlen"))
+    }
+
     @Test
     fun history_into_an_account() {
         val (cid, people) = group("erika", "max")

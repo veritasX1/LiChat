@@ -12,7 +12,7 @@ from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 from .account import Account, write_private  # noqa: E402
 from .formatting import contact_name, group_invited, invited_words  # noqa: E402
 
-ABOUT = "Wer den Link öffnet, kann um Aufnahme bitten. Schick ihn nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben."
+ABOUT = "Wer den Link öffnet, kann um Aufnahme bitten. Schick ihn nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben. Im Link stehen der Name der Gruppe, dein Name und dein Server."
 CONFIRM = "Du entscheidest bei jeder Person. Wer schon einmal entfernt wurde, muss immer warten."
 TAKE_BACK = "Wer den Link hat, kommt damit nicht mehr in die Gruppe. Offene Bitten verfallen. Wer schon dabei ist, bleibt."
 WHO_WAITS = "Den Namen wählt jeder selbst, verlass dich auf die Adresse darunter. Wer abgelehnt wird, erfährt davon nichts."

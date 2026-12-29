@@ -11,7 +11,7 @@ them once fetched. Endpoints (all JSON, blobs base64):
                                     entry stands there already. The server only keeps the order – the apps check who signed.
     POST   /v1/devices              {identity} another own device             -> {device, token}
     DELETE /v1/devices/me           sign this device out, mailbox goes too
-    POST   /v1/devices/me/token     a new token for this device, the old one is void at once -> {token}
+    POST   /v1/devices/me/token     a new token for this device -> {token}; the old one is void once the new one was used
     POST   /v1/key-packages         {key_packages: [b64, …], ersetzen?: true – instead of those still there} -> {count}
     POST   /v1/key-packages/<name>  claim one package per device of <name> ({device}: only that one) -> {key_packages: [...]}  (10/h per claimer)
     PUT    /v1/key-packages/last-resort {key_package}  kept, handed out when the supply is empty
@@ -87,6 +87,7 @@ import functools
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -98,7 +99,7 @@ import urllib.parse
 from collections import defaultdict, deque
 
 from . import VERSION, fediverse, stuecke, verbund
-from .store import ATTACHMENT_BYTES, STATUS_BYTES, Store, invite_key
+from .store import ATTACHMENT_BYTES, DEVICES, STATUS_BYTES, Store, invite_key
 
 USERNAME = re.compile(r"^[a-z0-9._-]{2,32}$")
 DEVICE = re.compile(r"^[0-9a-f]{16}$")
@@ -107,13 +108,21 @@ MAX_BLOB = 256 * 1024          # one MLS message; attachments come later as sepa
 MAX_IDENTITY = 1024
 MAX_LIST_ENTRY = 2500         # the core's entries stay below (geraete.rs)
 LINK_OLD = "Bitte LiChat auf beiden Geräten aktualisieren, dann neu koppeln"      # 6c9e0340
+# What one person's devices send in ten minutes, together (323e61fa): packets times devices they go to, and the bytes of all these. Measured: a
+# receipt goes to the whole group (232 bytes); somebody new in a group of 1000 devices is 82 KB for each of them.
+SEND_S, SEND_COPIES, SEND_BYTES = 600, 300_000, 2 << 30
 MAX_BODY = 4 * 1024 * 1024
 STATUS_VERSION = 1            # GET /v1/server: attachments can end after a day (7fb41993)
 AWAY_S = 3                     # how long a sender waits for another server before it says „wartet“
+WAITING_ALL, WAITING_PERSON, WAITING_DEVICE = 96, 16, 2      # waiting fetches at once; above, an app looks every few seconds instead
+WAITING_YOUNG_S, WAITING_PAUSE_S = 3, 10
 MAX_WAIT = 60                  # seconds one waiting fetch may stay open (nginx: proxy_read_timeout above it)
 
 
 RELAY_S = 12 * 3600          # a long call that changes to another network has to ask the relay again
+
+
+TOO_MANY_DEVICES = f"Mehr als {DEVICES} Geräte gehen nicht. Melde zuerst eines ab."
 
 
 class Limiter:
@@ -123,6 +132,17 @@ class Limiter:
         self.limit, self.window, self.clock = limit, window, clock
         self.events, self.cleaned = defaultdict(deque), 0
         self.lock = threading.Lock()
+
+    def full(self, key):
+        """Whether the next one would be too many; counts nothing."""
+        with self.lock:
+            return len([t for t in self.events.get(key, ()) if t >= self.clock() - self.window]) >= self.limit
+
+    def wait(self, key):
+        """Seconds until one more goes."""
+        with self.lock:
+            seen = self.events.get(key)
+            return max(1, math.ceil(seen[0] + self.window - self.clock())) if seen else 1
 
     def hit(self, key):
         with self.lock:
@@ -138,6 +158,46 @@ class Limiter:
                 return False
             events.append(now)
             return True
+
+
+class Budget:
+    """Several amounts per key in a sliding window. As long as something is left of each, the next one goes whole: how large a single one is
+    never makes it fail."""
+
+    def __init__(self, limits, window, clock=time.time):
+        self.limits, self.window, self.clock = limits, window, clock
+        self.events, self.cleaned = {}, 0              # key → [deque of (when, amounts), what they add up to]
+        self.lock = threading.Lock()
+
+    def _forget(self, key):
+        seen, sums = self.events[key]
+        while seen and seen[0][0] <= self.clock() - self.window:
+            for n, amount in enumerate(seen.popleft()[1]):
+                sums[n] -= amount
+        if not seen:
+            del self.events[key]
+
+    def take(self, key, *amounts):
+        """0: taken. Else nothing is, and it is the seconds until something is left again."""
+        with self.lock:
+            now = self.clock()
+            if now - self.cleaned > 60:
+                self.cleaned = now
+                for old in list(self.events):
+                    self._forget(old)
+            elif key in self.events:
+                self._forget(key)
+            seen, sums = self.events.setdefault(key, (deque(), [0] * len(self.limits)))
+            if any(total >= limit for total, limit in zip(sums, self.limits)):
+                left = list(sums)
+                for when, before in seen:
+                    left = [a - b for a, b in zip(left, before)]
+                    if all(total < limit for total, limit in zip(left, self.limits)):
+                        return max(1, math.ceil(when + self.window - now))
+            seen.append((now, amounts))
+            for n, amount in enumerate(amounts):
+                sums[n] += amount
+            return 0
 
 
 def name_candidates(username, first="", last=""):
@@ -171,11 +231,13 @@ class HttpError(Exception):
 
 
 class Doorbell:
-    """Rings for a device when something lands in its mailbox – the waiting fetch of that device wakes up."""
+    """Rings for a device when something lands in its mailbox – the waiting fetch of that device wakes up. Each of them holds a thread of the
+    server (deploy/Dockerfile: 128), so there is an end to them: the rest stays free for everything else (323e61fa)."""
 
     def __init__(self):
         self.condition = threading.Condition()
         self.rings = defaultdict(int)
+        self.waiting = {}            # device → [{"seit", "wer", "weg"}], the oldest first
 
     def count(self, device):
         with self.condition:
@@ -187,9 +249,29 @@ class Doorbell:
                 self.rings[device] += 1
             self.condition.notify_all()
 
-    def wait(self, device, seen, seconds):
+    def wait(self, device, seen, seconds, person=""):
+        """True: it rang; False: it did not, or a newer fetch of the same device took the place; None: no room to wait."""
         with self.condition:
-            return self.condition.wait_for(lambda: self.rings[device] != seen, timeout=seconds)
+            mine, now = self.waiting.get(device, []), time.monotonic()
+            if len(mine) >= WAITING_DEVICE:
+                # An app has one; a second is left over from a connection that broke. Three at the same moment are no app.
+                if now - mine[0]["seit"] < WAITING_YOUNG_S:
+                    return None
+                mine.pop(0)["weg"] = True
+                self.condition.notify_all()
+            everybody = [w for there in self.waiting.values() for w in there]
+            if len(everybody) >= WAITING_ALL or sum(w["wer"] == person for w in everybody) >= WAITING_PERSON:
+                return None
+            place = {"seit": now, "wer": person, "weg": False}
+            self.waiting.setdefault(device, []).append(place)
+            try:
+                return self.condition.wait_for(lambda: self.rings[device] != seen or place["weg"], timeout=seconds) and not place["weg"]
+            finally:
+                left = [w for w in self.waiting.get(device, []) if w is not place]
+                if left:
+                    self.waiting[device] = left
+                else:
+                    self.waiting.pop(device, None)
 
 
 def b64(data):
@@ -227,9 +309,11 @@ class App:
         self.own_claims = Limiter(2000, 3600, clock)        # my own devices: a new one needs a package for every conversation I have
         self.list_limit = Limiter(60, 3600, clock)
         self.send_limit = Limiter(300, 600, clock)
+        self.send_budget = Budget((SEND_COPIES, SEND_BYTES), SEND_S, clock)
         self.turn_limit = Limiter(600, 600, clock)          # order of group changes, per device
         self.auth_failures = Limiter(20, 900, clock)
         self.pin_failures = Limiter(10, 900, clock)
+        self.new_devices = Limiter(10, 86400, clock)        # per person, back from a backup included
         self.link_limit = Limiter(20, 3600, clock)          # new link codes per address
         self.link_failures = Limiter(10, 900, clock)        # wrong codes typed on an existing device
         # From other servers: per server, and for what a stranger could use up per person.
@@ -254,6 +338,8 @@ class App:
         # 30 days for unfetched messages and attachments: the server tidies up by itself, at most once an hour, beside
         # the requests (it said so in the README, but „purge“ only ran by hand – found for 1.0).
         self.clock, self.last_purge, self.purging = clock, clock(), threading.Lock()
+        self.sorting, self.is_sorting = threading.Lock(), False
+        self.sort_in()                      # what an ended server had not looked at yet
         self.routes = [
             ("POST", r"/v1/register", self.register, False),
             ("GET", r"/v1/users/(?P<name>[^/]+)", self.user, True),
@@ -344,8 +430,12 @@ class App:
         def run():
             try:
                 self.store.purge()
+                self.sort_in()
                 if self.bridge:
                     self.bridge.tidy()
+            except Exception as error:         # a full disk, a database that is busy: again in five minutes, not in an hour
+                self.last_purge = self.clock() - 3600 + 300
+                print(f"Fehler: Aufräumen – {type(error).__name__}", file=sys.stderr, flush=True)
             finally:
                 self.purging.release()
         threading.Thread(target=run, daemon=True).start()
@@ -431,7 +521,7 @@ class App:
         raw = environ["lichat.body"] = environ["wsgi.input"].read(length) if length else b""
         try:
             data = json.loads(raw or b"{}")
-        except ValueError:
+        except (ValueError, RecursionError):          # the latter up to Python 3.12: thousands of brackets
             raise HttpError(400, "kein JSON")
         if not isinstance(data, dict):
             raise HttpError(400, "kein JSON-Objekt")
@@ -496,8 +586,24 @@ class App:
             raise HttpError(400, "kein Eintrag einer Geräteliste")
 
     def new_device(self, environ, body, me):
-        device, token = self.store.add_device(me[1], self.check_identity(body.get("identity")))
+        """Back from a backup: the asking device is the old one."""
+        identity = self.check_identity(body.get("identity"))
+        self.room_today(me[1])
+        done = self.store.replace_device(me[1], me[0], identity)
+        if done is None:
+            raise HttpError(409, TOO_MANY_DEVICES)
+        self.new_devices.hit(me[1])
+        device, token = done
         return {"device": device, "token": token}
+
+    def room_today(self, name):
+        if self.new_devices.full(name):
+            raise HttpError(429, "Heute sind schon 10 Geräte dazugekommen. Versuche es morgen wieder.")
+
+    def room_to_link(self, name):
+        if not self.store.device_room(name):
+            raise HttpError(409, TOO_MANY_DEVICES)
+        self.room_today(name)
 
     def remove_own_device(self, environ, body, me, device):
         if device == me[0]:
@@ -533,6 +639,7 @@ class App:
     def link_accept(self, environ, body, me):
         if body.get("fassung") != 2:
             raise HttpError(426, LINK_OLD)
+        self.room_to_link(me[1])               # said here, where a device can be signed out
         if not self.store.link_accept(str(body.get("code", "")), me[1], me[0]):
             if not self.link_failures.hit(me[0]):
                 raise HttpError(429, "zu viele falsche Codes – bitte später")
@@ -550,7 +657,10 @@ class App:
                                                  self.hex64(body, "salz")))
 
     def link_confirm(self, environ, body, me, code):
-        return self.link_due(self.store.link_confirm(code, me[0], self.check_identity(body.get("identity"))))
+        self.room_to_link(me[1])
+        done = self.link_due(self.store.link_confirm(code, me[0], self.check_identity(body.get("identity"))))
+        self.new_devices.hit(me[1])
+        return done
 
     def link_reject(self, environ, body, me, code):
         return {"ok": self.store.link_reject(code, me[0])}
@@ -624,14 +734,18 @@ class App:
 
     def send(self, environ, body, me):
         if not self.send_limit.hit(me[0]):
-            raise HttpError(429, "zu viele Nachrichten")
+            raise HttpError(429, "zu viele Nachrichten", {"warten": self.send_limit.wait(me[0])})
         to, away = body.get("to"), body.get("fern") or []
         if not isinstance(to, list) or not (to or away) or len(to) > 1000 or not all(
                 isinstance(d, str) and DEVICE.fullmatch(d) for d in to):
             raise HttpError(400, "Empfänger fehlen")
         blob = unb64(body.get("blob"), MAX_BLOB)
-        away = self.check_away(away) if away else []
-        known, unknown, full = self.store.deliver(sorted(set(to)), blob)
+        away, to = self.check_away(away) if away else [], sorted(set(to))
+        copies = len(to) + sum(len(part["to"]) for part in away)
+        wait = self.send_budget.take(me[1], copies, copies * len(blob))
+        if wait:
+            raise HttpError(429, "zu viele Nachrichten", {"warten": wait})
+        known, unknown, full = self.store.deliver(to, blob)
         self.doorbell.ring(known)
         answer = {"delivered": known, "unknown": unknown, "full": full}
         return {**answer, **self.send_away(me[1], away, blob, answer)} if away else answer
@@ -653,7 +767,9 @@ class App:
             raise HttpError(404, "keine Weiterleitung eingerichtet")
         if not self.relay_limit.hit(me[1]):
             raise HttpError(429, "zu viele Anrufe")
-        name = f"{int(self.clock()) + RELAY_S}:{secrets.token_hex(8)}"
+        # The same name for a person for some hours: the relay counts its places by name.
+        until = (int(self.clock()) // RELAY_S + 2) * RELAY_S
+        name = f"{until}:{hmac.new(self.relay_secret.encode(), f'{me[1]}:{until}'.encode(), hashlib.sha256).hexdigest()[:16]}"
         return {"server": self.relay, "name": name, "wort": base64.b64encode(hmac.new(self.relay_secret.encode(), name.encode(), hashlib.sha1).digest()).decode()}
 
     def my_bridge(self, what, limit=None):
@@ -779,8 +895,45 @@ class App:
         packet, who = unb64(self.request_packet(body), REQUEST_BYTES), self.hex64(body, "wer")
         if not self.their_requests.hit(address):
             raise HttpError(429, "zu viele Anfragen")
-        threading.Thread(target=self.store.keep_request, args=(name, address, who, packet), daemon=True).start()
+        self.come_in("anfrage", name, address, who, packet)
         return {"ok": True}
+
+    def come_in(self, kind, name, address, who, packet):
+        """On the disk before „ok“, whatever happens next (323e61fa) – and looked at after it, else the time told who is here."""
+        if not self.store.come_in(kind, name, address, who, packet):
+            raise HttpError(503, "gerade ist zu viel los")
+        self.sort_in()
+
+    def sort_in(self):
+        """What came in goes where it belongs, one after the other, beside the answers."""
+        with self.sorting:
+            if self.is_sorting or not self.store.come_in_next():
+                return
+            self.is_sorting = True
+
+        def run():
+            failed = set()
+            while True:
+                with self.sorting:
+                    row = None
+                    try:
+                        row = self.store.come_in_next(failed)
+                    finally:
+                        if not row:
+                            self.is_sorting = False
+                if not row:
+                    return
+                number, kind, name, address, who, packet = row
+                try:
+                    if kind == "anfrage":
+                        self.store.keep_request(name, address, who, packet)
+                    else:
+                        self.ring_for_join(name, self.store.keep_join(name, address, who, packet))
+                    self.store.come_in_done(number)
+                except Exception as error:          # it stays, and is tried again with the next one or within the hour
+                    failed.add(number)
+                    print(f"Fehler: Eingang – {type(error).__name__}", file=sys.stderr, flush=True)
+        threading.Thread(target=run, daemon=True).start()
 
     def set_requests(self, environ, body, me):
         key = unb64(body.get("schluessel"), 32)
@@ -867,7 +1020,7 @@ class App:
         packet, who = unb64(self.request_packet(body), REQUEST_BYTES), self.hex64(body, "wer")
         if not self.joins_to.hit((address, name)):
             raise HttpError(429, "zu viele Bitten")
-        threading.Thread(target=lambda: self.ring_for_join(name, self.store.keep_join(name, address, who, packet)), daemon=True).start()
+        self.come_in("beitritt", name, address, who, packet)
         return {"ok": True}
 
     def ring_for_join(self, name, kept):
@@ -916,12 +1069,18 @@ class App:
     def check_away(self, away):
         if not isinstance(away, list) or len(away) > 100 or not all(isinstance(a, dict) for a in away):
             raise HttpError(400, "Empfänger fehlen")
+        once, seen = [], set()                     # each device there gets it once
         for part in away:
             self.hex64(part, "schluessel")
             to = part.get("to")
             if not isinstance(to, list) or not 0 < len(to) <= 100 or not all(isinstance(d, str) and DEVICE.fullmatch(d) for d in to):
                 raise HttpError(400, "Empfänger fehlen")
-        return away
+            where = str(part.get("adresse", ""))
+            new = sorted({d for d in to if (where, d) not in seen})
+            seen |= {(where, d) for d in new}
+            if new:
+                once.append({**part, "to": new})
+        return once
 
     def send_away(self, person, away, blob, answer):
         """[away]: [{adresse, schluessel, to}]. What does not get there within a moment waits here: „wartet“ names those servers."""
@@ -934,11 +1093,10 @@ class App:
             if part["adresse"] not in new and not self.store.other_server(part["adresse"]):
                 # Never heard of: whoever writes with somebody has asked there before. A few all the same – not any number of them.
                 new[part["adresse"]] = self.new_addresses.hit(person)
-            mark = new.get(part["adresse"], True) and self.others.outbox.put(part["adresse"], part["schluessel"], devices, blob)
+            mark, over = self.others.outbox.put(part["adresse"], part["schluessel"], devices, blob) if new.get(part["adresse"], True) else (None, devices)
             if mark:
                 marks[mark] = (part["adresse"], devices)
-            else:
-                answer["full"] = answer["full"] + [f"{d}@{part['adresse']}" for d in devices]
+            answer["full"] = answer["full"] + [f"{d}@{part['adresse']}" for d in over]
         if not marks:
             return {"full": answer["full"], "wartet": [], "abgelehnt": closed}
         # A server that is off does not make every message to a group slow for whoever writes it. Is there nobody else, one try is worth it.
@@ -953,8 +1111,11 @@ class App:
             address, devices = marks[mark]
             if said.get("abgelehnt"):
                 more["abgelehnt"] += [f"{d}@{address}" for d in devices]
-            for kind in ("unknown", "full"):
-                answer[kind] = answer[kind] + [f"{d}@{address}" for d in devices if d in (said.get(kind) or [])]
+            answer["unknown"] = answer["unknown"] + [f"{d}@{address}" for d in devices if d in (said.get("unknown") or [])]
+            over = said.get("voll") or []             # not even kept here
+            answer["full"] = answer["full"] + [f"{d}@{address}" for d in over]
+            if set(said.get("full") or []) - set(over):                      # for them it waits here until there is room
+                more["wartet"] = sorted({*more["wartet"], address})
         return {"unknown": answer["unknown"], "full": answer["full"], **more}
 
     # … and the other servers' side: signed by one of them. A person is only there for who has their delivery key.
@@ -1036,10 +1197,18 @@ class App:
         found = self.store.fetch(me[0])
         if wait and any(k in query and query[k][0] != (mark() or "") for k, mark in marks.items()):
             wait = 0                           # came between two waits: its ring is counted in [seen] already
-        if not found and wait and self.doorbell.wait(me[0], seen, wait):
-            found = self.store.fetch(me[0])
+        crowded = False
+        if not found and wait:
+            rang = self.doorbell.wait(me[0], seen, wait, me[1])
+            crowded = rang is None
+            if crowded and "pause" not in query:
+                # An app that does not know "pause" asks again at once after an answer; after an error it leaves 2 s at least (up to 1.0.72 not more:
+                # it looks without waiting first, that works, and it begins at 2 s again).
+                raise HttpError(503, "gerade warten zu viele Geräte")
+            if rang:
+                found = self.store.fetch(me[0])
         asked, joining = (mark() for mark in marks.values())
-        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"], **({"art": m["art"]} if m["art"] else {})} for m in found], "zeit": int(self.store.clock()), **({"anfragen": asked} if asked else {}), **({"beitritte": joining} if joining else {})}
+        return {"messages": [{"id": m["id"], "blob": b64(m["blob"]), "received": m["received"], **({"art": m["art"]} if m["art"] else {})} for m in found], "zeit": int(self.store.clock()), **({"pause": WAITING_PAUSE_S} if crowded else {}), **({"anfragen": asked} if asked else {}), **({"beitritte": joining} if joining else {})}
 
     def put_attachment(self, environ, body, me):
         try:

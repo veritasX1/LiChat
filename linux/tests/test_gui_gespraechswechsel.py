@@ -54,6 +54,7 @@ def main():
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_port}"
     erika, paul, me = (Account.register(Path(SCRATCH) / name, url, server.store.create_invite(), name) for name in ("erika", "paul", "max"))
+    me.set_file_names(True)
     hers, his = erika.start(["max"]), paul.start(["max"])
     erika.send(hers, "Hallo Max")
     paul.send(his, "Hallo von Paul")
@@ -142,6 +143,14 @@ def main():
         win.take_files([moving])
         dialog = win.as_sticker_dialog
         to_paul()
+        dialog.emit("response", "datei")
+        until(lambda: names(hers) == ["hallo.tgs"])
+        dialog.force_close()
+
+    def sticker_away_before_it_was_read():
+        to_paul()
+        win.take_files([moving], cid=hers)            # pasted in hers, read only now (e1a70e45)
+        dialog = win.as_sticker_dialog
         dialog.emit("response", "datei")
         until(lambda: names(hers) == ["hallo.tgs"])
         dialog.force_close()
@@ -264,7 +273,7 @@ def main():
         dialog.force_close()
 
     failed, only = [], sys.argv[1:]            # names of ways: only those
-    for way in (file_chooser, photo_chooser, chooser_from_a_new_message, as_sticker, sticker_as_file, pasted_picture, pasted_files, dropped_then_away,
+    for way in (file_chooser, photo_chooser, chooser_from_a_new_message, as_sticker, sticker_as_file, sticker_away_before_it_was_read, pasted_picture, pasted_files, dropped_then_away,
                 later, recording, marked_up, one_time, been_away_and_back, menus_close, poll, forwarded):
         if only and way.__name__ not in only:
             continue

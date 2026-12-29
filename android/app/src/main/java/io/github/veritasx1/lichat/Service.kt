@@ -44,6 +44,11 @@ object Hub {
     /** The chat on screen right now – no notification for it (Messages does the same). */
     @Volatile var openChat: String? = null
     @Volatile var visible = false
+    /** „Sprachnachricht“ after a call nobody took: only LiChat itself may begin a recording, so it is never said in an intent – those come from any app. */
+    @Volatile private var speak: Pair<String, Long>? = null
+    fun speakTo(chat: String) { speak = chat to android.os.SystemClock.elapsedRealtime() }
+    /** Once, and only right after; null: nobody asked for it. */
+    fun toSpeak(chat: String?): String? { val asked = speak ?: return null; speak = null; return chat?.takeIf { it == asked.first && android.os.SystemClock.elapsedRealtime() - asked.second < 10_000 } }
     /** Something is recorded, sounds or listens right now: no update in the middle of it. */
     @Volatile var busy = false
     /** The voice message playing (its mid): it does not lapse meanwhile (f096). */
@@ -87,7 +92,7 @@ object Settings {
     private fun prefs(context: Context) = context.getSharedPreferences("einstellungen", Context.MODE_PRIVATE)
     /** Sender and text in notifications – off by default, then only „Neue Nachricht“ (Michelle S4). */
     fun preview(context: Context) = prefs(context).getBoolean("vorschau", false)
-    fun setPreview(context: Context, on: Boolean) = prefs(context).edit().putBoolean("vorschau", on).apply()
+    fun setPreview(context: Context, on: Boolean) { prefs(context).edit().putBoolean("vorschau", on).apply(); if (!on) Notifications.discreet(context) }
     fun explained(context: Context) = prefs(context).getBoolean("erklaert", false)
     fun setExplained(context: Context) = prefs(context).edit().putBoolean("erklaert", true).apply()
 
@@ -120,13 +125,15 @@ object Settings {
 
     /** App lock (99eea3f7, Olaf: can be switched on, off by default): unlocked with the phone's own screen lock. */
     fun lock(context: Context) = prefs(context).getBoolean("sperre", false)
-    fun setLock(context: Context, on: Boolean) = prefs(context).edit().putBoolean("sperre", on).apply()
+    fun setLock(context: Context, on: Boolean) { prefs(context).edit().putBoolean("sperre", on).apply(); if (on) Notifications.discreet(context) }
     /** Seconds in the background before it locks again: 0, 60, 900 or 3600. */
     /** 8abf9eea: photos in high quality (4096 px) instead of 2048 px – on by default, like iOS Messages. */
     fun highQuality(context: Context) = prefs(context).getBoolean("fotos_hoch", true)
     fun setHighQuality(context: Context, on: Boolean) = prefs(context).edit().putBoolean("fotos_hoch", on).apply()
-    /** 9f07ed48: look for updates on lisoftware.de by itself (release build only) – on by default, like Signal's APK. */
-    fun updates(context: Context) = prefs(context).getBoolean("updates", true)
+    /** 9f07ed48: look for updates on lisoftware.de by itself (release build only) – only after a yes. */
+    fun updates(context: Context) = prefs(context).getBoolean("updates", false)
+    /** 930e680d: nothing is looked for until the person has decided. */
+    fun updatesAsked(context: Context) = prefs(context).contains("updates")
     fun setUpdates(context: Context, on: Boolean) = prefs(context).edit().putBoolean("updates", on).apply()
     /** Darstellung (e18e7a37), only on this phone: „auto“, „hell“ or „dunkel“, and the colour combination's id. */
     fun appearance(context: Context) = prefs(context).getString("erscheinungsbild", "auto") ?: "auto"
@@ -214,6 +221,25 @@ object Notifications {
         }
         val built = builder.build(); synchronized(lines) { shownLast[chat] = built }
         context.getSystemService(NotificationManager::class.java).notify(chat.hashCode(), built)
+    }
+
+    /** From now on without names and words: what is shown already says no more than a new one would. Also what was there before LiChat began anew. */
+    fun discreet(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        for (there in runCatching { manager.activeNotifications }.getOrNull().orEmpty()) {
+            val old = there.notification; val missed = there.tag == AnrufDienst.MISSED
+            if (there.tag == "hinweis") { manager.cancel(there.tag, there.id); continue }
+            if (!missed && (there.tag != null || old.category != Notification.CATEGORY_MESSAGE)) continue
+            val chat = synchronized(lines) { lines.keys.find { it.hashCode() == there.id } }; val count = synchronized(lines) { lines[chat]?.size ?: 1 }
+            val plain = Notification.Builder(context, old.channelId).setSmallIcon(R.drawable.ic_stat_lichat).setAutoCancel(true).setCategory(old.category).setContentIntent(old.contentIntent).setOnlyAlertOnce(true)
+                .setWhen(old.`when`).setSubText(old.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)).setContentTitle(appName(context))
+                .setContentText(if (missed) old.extras.getCharSequence(Notification.EXTRA_TEXT) else if (count > 1) "$count neue Nachrichten" else "Neue Nachricht")
+            if (missed) plain.setGroup(AnrufDienst.MISSED_ONES) else if (chat != null && Hub.account?.chats?.has(chat) == true) MitteilungEmpfaenger.actions(context, chat, named = false).forEach { plain.addAction(it) }
+            if (Build.VERSION.SDK_INT >= 29) plain.setAllowSystemGeneratedContextualActions(false)
+            val built = plain.build(); if (!missed && chat != null) synchronized(lines) { lines[chat]?.replaceAll { (_, _, at) -> Triple("", "Neue Nachricht", at) }; shownLast[chat] = built }
+            manager.notify(there.tag, there.id, built)
+        }
+        AnrufDienst.discreet(context)
     }
 
     private val shownLast = mutableMapOf<String, Notification>()

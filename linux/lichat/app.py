@@ -35,7 +35,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk, Pango, PangoCairo  # noqa: E402
 
-from . import VERSION, farben, klartext, update, verschwinden  # noqa: E402
+from . import VERSION, farben, klartext, textur, update, verschwinden  # noqa: E402
 from .belegt_view import SpaceUI  # noqa: E402
 from .bilder import PictureError, is_heif, jpeg, read_heif  # noqa: E402
 from .calc import suggestion  # noqa: E402
@@ -44,7 +44,7 @@ from .ink import InkBubble, seconds_shown  # noqa: E402
 from .photo_view import PhotoUI, in_size, is_media, or_not_clean  # noqa: E402
 from .einladen_view import InviteUI  # noqa: E402
 from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
-from . import rundruf_view  # noqa: E402
+from . import oeffnen, rundruf_view  # noqa: E402
 from .hinweis_view import WAYS as HINT_WAYS, HintUI  # noqa: E402
 from .konten import is_masto  # noqa: E402
 from .masto_view import MastoUI  # noqa: E402
@@ -67,6 +67,7 @@ from .vorschau_view import PreviewUI  # noqa: E402
 from .gruppenlink_view import GroupLinkUI  # noqa: E402
 from .rollen_view import RolesUI  # noqa: E402
 from .verschwinden_view import VanishUI  # noqa: E402
+from .hinweise_view import SeenUI  # noqa: E402
 from .sicherung_view import BackupUI  # noqa: E402
 from .sticker_view import StickerUI, hang, menu_key, reachable  # noqa: E402
 
@@ -84,7 +85,7 @@ AUTOSTART = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") /
 ONCE_ON_DESKTOP = False
 
 DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False, "erscheinungsbild": "auto", "farben": "blau", "funkgeraet": "", "rundrufweg": "ton",
-            "fotos_hoch": True, "updates": True, "schrift": 100, "nachrichtenton": "zweiklang", "gruppenton": "zweiklang",
+            "fotos_hoch": True, "updates": None, "updates_gefragt": False, "anrufe": None, "schrift": 100, "nachrichtenton": "zweiklang", "gruppenton": "zweiklang",
             "linkvorschau": False}
 GAP = 15 * 60          # a time stamp over the bubbles after this much quiet (like Messages)
 BUBBLE_PIXELS = 720    # the longer side of a photo kept for its bubble
@@ -111,11 +112,16 @@ def load_css():
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
+def strong():
+    """High contrast is on for the whole computer."""
+    return Adw.StyleManager.get_default().get_high_contrast()
+
+
 def show_colors(key, dark):
     """The chosen combination, at once and for LiChat only."""
     global quote_alpha
-    quote_alpha = 70 if farben.tones(key, dark) is None else 100
-    css = farben.css(key, dark, variables=(Adw.get_major_version(), Adw.get_minor_version()) >= (1, 6))
+    quote_alpha = 70 if farben.tones(key, dark) is None and not strong() else 100
+    css = farben.css(key, dark, variables=(Adw.get_major_version(), Adw.get_minor_version()) >= (1, 6), strong=strong())
     colors_css.load_from_data(css, -1) if Gtk.get_minor_version() < 12 else colors_css.load_from_string(css)
 
 
@@ -134,30 +140,14 @@ def initials(name):
 @lru_cache(maxsize=64)
 def picture_texture(picture):
     """A profile picture decoded once, not for every row and bubble again."""
-    return Gdk.Texture.new_from_bytes(GLib.Bytes.new(picture))
+    return textur.texture(picture)
 
 
 def for_bubble(data):
     """A photo no larger than its bubble needs (240 px, up to threefold on a sharp screen): a 12 megapixel photo takes 48 MB
-    once decoded. Anything Pillow cannot read stays as it is; None: too large to unpack, the small preview stays."""
-    from PIL import Image
-    try:
-        with Image.open(io.BytesIO(data)) as image:
-            if max(image.size) <= BUBBLE_PIXELS or getattr(image, "is_animated", False):
-                return data
-            kind, profile = image.format, image.info.get("icc_profile")
-            image.thumbnail((BUBBLE_PIXELS, BUBBLE_PIXELS))
-            out = io.BytesIO()
-            if kind == "JPEG":
-                image.save(out, "JPEG", quality=92, icc_profile=profile, comment=b"")
-            else:
-                image.save(out, "PNG", icc_profile=profile)
-            return out.getvalue()
-    except Image.DecompressionBombError:
-        return None
-    except (OSError, ValueError):
-        if not is_heif(data):
-            return data
+    once decoded. None: too large to unpack or unreadable, the small preview stays (b71bb9c5)."""
+    if not is_heif(data):
+        return textur.smaller(data, BUBBLE_PIXELS)
     try:
         picture = read_heif(data)               # e3d7d0fd: a HEIC that came as it was
     except PictureError:
@@ -767,7 +757,7 @@ class Lamp:
             self.window.remove_css_class("lit")
 
 
-class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, HintUI, rundruf_view.CallUI, UpdateUI, PhoneUI, CutUI, KeysUI, TonesUI, DateUI, PreviewUI, BackupUI, RolesUI, VanishUI, SpaceUI, GroupLinkUI, Adw.ApplicationWindow):
+class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI, RoundUI, CameraUI, StartUI, MastoUI, InviteUI, HintUI, rundruf_view.CallUI, UpdateUI, PhoneUI, CutUI, KeysUI, TonesUI, DateUI, PreviewUI, BackupUI, RolesUI, VanishUI, SpaceUI, GroupLinkUI, SeenUI, Adw.ApplicationWindow):
     def __init__(self, app, account=None, folder=None, key_store=None, separate=False):
         super().__init__(application=app, title="LiChat", default_width=980, default_height=640)
         self.add_css_class("lichat")
@@ -798,6 +788,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.connect("notify::is-active", lambda *_: self.is_active() and (self.look_again(), self.seen_now()))
         manager = Adw.StyleManager.get_default()
         manager.connect("notify::dark", lambda *_: self.follow_appearance())
+        manager.connect("notify::high-contrast", lambda *_: self.look_changed())
         self.follow_appearance()
         self.unopened = None          # why the account that is there cannot be opened
         if self.account is None:
@@ -884,6 +875,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             manager.set_color_scheme(Adw.ColorScheme.FORCE_DARK if dark else Adw.ColorScheme.FORCE_LIGHT)
         self.following = False
         (self.add_css_class if dark else self.remove_css_class)("lichat-dark")
+        (self.add_css_class if strong() else self.remove_css_class)("lichat-strong")
         self.tones = farben.tones(key, wanted)
         show_colors(key, wanted)
         if getattr(self, "list", None) is not None and self.account is not None:
@@ -892,8 +884,11 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         redraw(self)
 
     def choose_look(self, name, value):
-        before = quote_alpha
         self.set_setting(name, value)
+        self.look_changed()
+
+    def look_changed(self):
+        before = quote_alpha
         self.follow_appearance()
         if quote_alpha != before and self.account is not None and self.current:
             self.show_conversation()         # the quotes' paleness is part of the text
@@ -1150,7 +1145,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         the new device shows."""
         dialog = Adw.AlertDialog(heading="Meine Geräte",
                                  body="Ein neues Gerät bekommt deinen Verlauf und liest mit, was danach kommt. "
-                                      "Gerätenamen bleiben auf dem Gerät – der Server kennt sie nicht.")
+                                      "Gerätenamen bleiben auf dem Gerät, der Server kennt sie nicht. "
+                                      "Wie viele Geräte du hast und hattest, kann jedes Konto auf deinem Server abrufen.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.append(rows)
@@ -1429,13 +1425,16 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.main_menu = menu
         menu.append("Wege ohne Netz unter „+“ anbieten", "win.koppler")
         menu.append("Hinweis vor dem Senden", "win.kopplungshinweise")
-        menu.append("Rundruf an alle in der Nähe …", "win.rundruf")
+        call = Gio.MenuItem.new("Rundruf an alle, die zuhören …", "win.rundruf")
+        call.set_attribute_value("hidden-when", GLib.Variant.new_string("action-disabled"))          # „Wege ohne Netz“ switched off: this one, too
+        menu.append_item(call)
         menu.append("Meshtastic-Funkgerät (Versuch) …", "win.funkgeraet")
         menu.append("Name ändern …", "win.name")
         menu.append("Meine Geräte …", "win.geraete")
         menu.append("Sicherung …", "win.sicherung")
         menu.append("Speicher …", "win.speicher")
         menu.append("Profilbild wählen …", "win.bild")
+        menu.append("Was andere sehen …", "win.sehen")
         menu.append("Tastaturkurzbefehle", "win.kurzbefehle")
         menu.append("Über LiChat", "win.ueber")
         menu.append("LiChat beenden", "win.beenden")
@@ -1479,6 +1478,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         radio.connect("activate", lambda *_: self.show_radio())
         self.add_action(radio)
         calls = Gio.SimpleAction.new("rundruf", None)
+        calls.set_enabled(self.account.sound_on)
+        sound.connect("notify::state", lambda *_: calls.set_enabled(sound.get_state().get_boolean()))
         calls.connect("activate", lambda *_: self.open_calls())
         self.add_action(calls)
         look = Gio.SimpleAction.new("darstellung", None)
@@ -1496,6 +1497,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         tones_action = Gio.SimpleAction.new("toene", None)
         tones_action.connect("activate", lambda *_: self.show_general_tones())
         self.add_action(tones_action)
+        seen_action = Gio.SimpleAction.new("sehen", None)
+        seen_action.connect("activate", lambda *_: self.show_seen())
+        self.add_action(seen_action)
         keys_action = Gio.SimpleAction.new("kurzbefehle", None)
         keys_action.connect("activate", lambda *_: self.show_shortcuts())
         self.add_action(keys_action)
@@ -1748,6 +1752,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         GLib.idle_add(self.look_for_expired)
         if not self.settings["erklaert"]:
             GLib.idle_add(self.explain_background)
+        else:
+            GLib.idle_add(self.ask_updates)
         self.link_later()
 
     # ------------------------------------------------------------------------------------------ list
@@ -1949,7 +1955,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             title = ", ".join((p["name"] or p["adresse"]).split()[0] for p in chat["teilnehmer"])
         return (title, account.picture(others[0]) if len(others) == 1 else account.group_picture(cid),
                 bool(account.unread(cid)) and cid != self.current, when, preview, draft, writing,
-                farben.named(self.settings["farben"], self.wants_dark())["lc_red"], self.has_css_class("lichat-dark"), account.is_fedi(cid))
+                farben.named(self.settings["farben"], self.wants_dark(), strong())["lc_red"], self.has_css_class("lichat-dark"), account.is_fedi(cid))
 
     def list_row(self, cid, title, picture, unread, when, preview, draft, writing, red, _dark, fedi):
         row = Gtk.ListBoxRow()
@@ -2585,7 +2591,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             # Read receipts for this conversation (3c0400ad) – otherwise the general setting applies.
             receipts = Gtk.CheckButton(label="Lesebestätigungen senden", active=self.account.receipts_for(cid))
             receipts.connect("toggled", lambda c: self.worker.do(lambda: self.account.set_receipts_for(cid, c.get_active()),
-                                                                 lambda *_: self.show_conversation()))
+                                                                 lambda _r, error: (self.show_notice(error), self.show_conversation())))
             box.append(receipts)
             box.append(self.vanish_entry(cid, button.popdown))
             if not group:
@@ -2966,7 +2972,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         name = account.display(user) if user else ""
         dialog = Adw.AlertDialog(heading=f"Kontakt von {name}" if user else "Mein Kontakt", body=(
             f"Geteilt werden nur Benutzername ({account.full_name(user)}), Server und Fingerabdruck. Beim Empfänger gilt der Kontakt als ungeprüft."
-            if user else f"{account.full_name(account.username)} – wer den Code mit LiChat scannt, landet direkt im Gespräch mit dir."))
+            if user else f"{account.full_name(account.username)} – wer den Code mit LiChat scannt, landet direkt im Gespräch mit dir. Er enthält deinen Benutzernamen, den Server und Prüfcodes "
+                 "deiner Schlüssel. Schreibt dein Server mit anderen Servern, steht auch der Schlüssel darin, mit dem dir Personen von dort schreiben können."))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         area = Gtk.DrawingArea(content_width=220, content_height=220, halign=Gtk.Align.CENTER, css_classes=["lichat-qr"])
         pin_label = Gtk.Label(label="", css_classes=["title-1"], selectable=True)
@@ -3346,15 +3353,19 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.set_setting(action.get_name(), value.get_boolean())
         if action.get_name() == "hintergrund" and not self.separate:   # a LICHAT_ORDNER LiChat never touches autostart
             autostart(value.get_boolean())
+        if action.get_name() == "vorschau" and not value.get_boolean() and self.account is not None:          # those already up would go on showing it
+            for cid in self.account.chats:
+                for name in ("lichat", "lichat-anruf", "lichat-ton"):
+                    self.get_application().withdraw_notification(f"{name}-{cid}")
 
     def explain_background(self):
         """Once, at the first start (Michelle Z6/Z7): what „im Hintergrund“ means, and that it can be switched off."""
         self.explained = Adw.AlertDialog(
             heading="Nachrichten auch bei geschlossenem Fenster",
             body="LiChat bleibt nach dem Schließen des Fensters verbunden und startet nach der Anmeldung am Rechner mit, "
-                 "damit neue Nachrichten sofort ankommen. Es spricht dabei nur mit "
+                 "damit neue Nachrichten sofort ankommen. Sie kommen direkt von "
                  + ("deinem Mastodon-Anbieter" if self.alone else "deinem LiChat-Server und deinem Mastodon-Anbieter" if self.masto else "deinem LiChat-Server")
-                 + " – kein anderer Dienst erfährt davon. Ohne Hintergrund kommen Nachrichten erst, wenn du LiChat öffnest.\n\n"
+                 + ". Ohne Hintergrund kommen Nachrichten erst, wenn du LiChat öffnest.\n\n"
                  "Du kannst das jederzeit im Menü ⋮ ändern.")
         self.explained.add_response("aus", "Ausschalten")
         self.explained.add_response("an", "Eingeschaltet lassen")
@@ -3365,6 +3376,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
     def on_explained(self, _dialog, response):
         self.set_setting("erklaert", True)
+        self.ask_updates()
         if response == "aus":
             self.activate_action("win.hintergrund", None)
 
@@ -3689,7 +3701,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.pin_bar.set_visible(pinned is not None)
         if pinned is not None:
             label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["lichat-pin-text"])
-            label.set_markup(f'<span foreground="{farben.named(self.settings["farben"], self.wants_dark())["lc_pinned"]}" weight="bold">Angeheftet</span>  {GLib.markup_escape_text(Account.describe(pinned))}')
+            label.set_markup(f'<span foreground="{farben.named(self.settings["farben"], self.wants_dark(), strong())["lc_pinned"]}" weight="bold">Angeheftet</span>  {GLib.markup_escape_text(Account.describe(pinned))}')
             self.pin_label.set_child(label)
             self.pin_label.update_property([Gtk.AccessibleProperty.LABEL], [f"Angeheftet: {Account.describe(pinned)}"])
 
@@ -3722,7 +3734,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         dialog.present(self)
 
     def forward(self, cid, message, target):
-        account = self.account
+        account, info = self.account, message.get("anhang") or {}
+        if info.get("art") == "datei" and not str(info.get("mime")).startswith(("image/", "video/", "audio/")) and account.file_names is None:
+            return self.before_document(lambda: self.forward(cid, message, target))
         busy = self.uploader if message.get("anhang") else self.worker
 
         def go(anyway=False):
@@ -3849,7 +3863,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         dialog.add_response("abbrechen", "Abbrechen")
         dialog.add_response("oeffnen", "Öffnen")
         dialog.set_response_appearance("oeffnen", Adw.ResponseAppearance.SUGGESTED)
-        dialog.connect("response", lambda _d, answer: answer == "oeffnen" and Gtk.UriLauncher.new(uri).launch(self, None, None))
+        dialog.connect("response", lambda _d, answer: answer == "oeffnen" and oeffnen.link(uri, self, self.show_notice))
         self.link_dialog = dialog          # for the GUI test
         dialog.present(self)
 
@@ -3956,7 +3970,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         dark = self.has_css_class("lichat-dark")
         if state == "gelesen":
             cr.set_source_rgb(*lc(area, "lc_read"))
-        elif self.tones:
+        elif self.tones or strong():
             cr.set_source_rgb(*lc(area, "lc_quiet"))
         else:
             cr.set_source_rgba(*((0.92, 0.92, 0.96, 0.6) if dark else (0.24, 0.24, 0.26, 0.6)))
@@ -4064,6 +4078,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         grey (Michelle c5efaa9: with 14 blocks stripes and colours still showed)."""
         import io
         from PIL import Image
+        if not textur.fits(data, textur.SMALL):
+            raise OSError("zu groß")
         with Image.open(io.BytesIO(data)) as image:
             image = image.convert("RGB")
             block = max(1, min(image.size) // 6)
@@ -4101,7 +4117,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 pass
         if kind in ("bild", "video") and info.get("vorschau"):
             try:
-                texture = self.full_images.get(info.get("id")) or Gdk.Texture.new_from_bytes(GLib.Bytes.new(unb64(info["vorschau"])))
+                texture = self.full_images.get(info.get("id")) or textur.texture(unb64(info["vorschau"]))
                 picture = Gtk.Picture(paintable=texture, can_shrink=True, content_fit=Gtk.ContentFit.COVER)
                 if info.get("id") in self.gif_data and Gtk.Settings.get_default().get_property("gtk-enable-animations"):
                     self.animate_gif(picture, self.gif_data[info["id"]], info["id"])      # rebuilt bubble: run on
@@ -4127,7 +4143,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                             self.show_conversation()     # every bubble of it sharp (the widget may have been rebuilt)
                     def fetch(i=info):
                         data = account.open_attachment(i)
-                        return data if i.get("mime") == "image/gif" else for_bubble(data)
+                        return (data if textur.fits(data, textur.MOVING) else None) if i.get("mime") == "image/gif" else for_bubble(data)
                     Worker.wait(fetch, loaded)
                 width, height = texture.get_width(), texture.get_height()
                 scale = min(240 / max(width, 1), 240 / max(height, 1))
@@ -4160,7 +4176,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         def tile(m, width, height):
             info = m["anhang"]
             try:
-                texture = self.full_images.get(info.get("id")) or Gdk.Texture.new_from_bytes(GLib.Bytes.new(unb64(info.get("vorschau", ""))))
+                texture = self.full_images.get(info.get("id")) or textur.texture(unb64(info.get("vorschau", "")))
                 picture = Gtk.Picture(paintable=texture, can_shrink=True, content_fit=Gtk.ContentFit.COVER)
             except (GLib.Error, ValueError):
                 picture = Gtk.Label(label="Foto")
@@ -4257,7 +4273,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                     self.show_notice("Diese Nachricht ist nicht mehr da")
                     return
                 self.last_opened = path
-                Gtk.FileLauncher.new(Gio.File.new_for_path(str(path))).launch(self, None, None)
+                oeffnen.file(path, self, self.show_notice)
 
         Worker.wait(job, done)        # a download on its own – it holds up neither texts nor uploads
 
@@ -4330,13 +4346,15 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         popover.popup()
         return popover
 
-    def talk_by_sound(self, radio=False, way=None):
+    def talk_by_sound(self, radio=False, way=None, said=False):
         """„Akustikkoppler“ (f0e9923d): this conversation sounds instead of using the network (Olaf 26.12.: transcript and input
         stay as they are, sending plays it). A bar says so all the time. Microphone and tones run only until leave_sound().
         [radio]: by Bluetooth instead (9dc45951); [way] „licht“: this screen and the camera; „morse“: the same, but real Morse that everybody can read;
-        „morseton“: that as a tone; „mesh“: by a Meshtastic radio. A call to everybody: rundruf_view.py."""
+        „morseton“: that as a tone; „mesh“: by a Meshtastic radio. A call to everybody: rundruf_view.py. [said]: what others see of it (930e680d)."""
         from . import bluetooth, funk, licht, mesh
         far = way == "mesh"
+        if (radio or far) and not said:
+            return (self.before_radio if far else self.before_bluetooth)(lambda: self.talk_by_sound(radio, way, True))
         light, tone, morse = way == "licht", way == "morseton", way in ("morse", "morseton")
         camera = light or way == "morse"
         sign, name = (MESH_SIGN, "Meshtastic (Versuch)") if far else (LIGHT_SIGN, "Lichtkopplung") if light else (MORSE_SIGN, "Morsen mit Ton" if tone else "Morsen mit Licht") if morse else ("bluetooth-active-symbolic", "Bluetooth") if radio else ("lichat-akustik-symbolic", "Akustikkopplung")
@@ -4609,6 +4627,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if kind in ("bild", "video") and once is None:
             self.stage_paths([path], cid=cid)
             return
+        if kind == "datei" and not is_masto(cid) and account.file_names is None:
+            return self.before_document(lambda: self.send_attachment(path, once, secret, caption, cid))
         answer = self.take_reply(cid)
 
         def job():
@@ -4636,7 +4656,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             info = message["anhang"]
             try:
                 data = unb64(info.get("vorschau", ""))
-                texture = self.pixelated(data) if info.get("geheim") else Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+                texture = self.pixelated(data) if info.get("geheim") else textur.texture(data)
             except (GLib.Error, OSError, ValueError):
                 continue
             picture = Gtk.Picture(paintable=texture, content_fit=Gtk.ContentFit.COVER, can_shrink=True)
@@ -4662,7 +4682,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         who = lambda m: "Du" if m.get("from") == self.account.username else self.account.display(m.get("from", ""))
         page(photos, "fotos", "Fotos", "image-x-generic-symbolic", "Keine Fotos")
         page(rows(media["links"], lambda l: (l["url"], f"{who(l['message'])} · {when(l['message'])}"),
-                  lambda l: Gtk.UriLauncher.new(l["url"]).launch(self, None, None)), "links", "Links", "web-browser-symbolic", "Keine Links")
+                  lambda l: oeffnen.link(l["url"], self, self.show_notice)), "links", "Links", "web-browser-symbolic", "Keine Links")
         page(rows(media["dokumente"], lambda m: (m["anhang"].get("name", "Datei"), f"{self.size_text(m['anhang'].get('groesse', 0))} · {who(m)} · {when(m)}"),
                   lambda m: self.open_attachment(m["anhang"])), "dokumente", "Dokumente", "x-office-document-symbolic", "Keine Dokumente")
         page(rows(media["sprache"], lambda m: (f"Sprachnachricht · {int(round(m['anhang'].get('dauer') or 0)) // 60}:{int(round(m['anhang'].get('dauer') or 0)) % 60:02d}", f"{who(m)} · {when(m)}"),
@@ -4722,31 +4742,37 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
         self.worker.do(lambda: account.remove(cid, [name]), done)
 
-    def on_receipts(self, action, value):
+    def turn_setting(self, action, value, turn, now, then=lambda: None):
+        """[turn](on) beside the window. The switch moves at once; does it not work, that is said and it shows [now](), what really counts (e1a70e45)."""
         action.set_state(value)
+
+        def done(_r, error):
+            if error:
+                self.show_notice(error)
+                action.set_state(GLib.Variant.new_boolean(now()))
+            then()
+        self.worker.do(lambda: turn(value.get_boolean()), done)
+
+    def on_receipts(self, action, value):
         account = self.account
-        self.worker.do(lambda: account.set_read_receipts(value.get_boolean()), lambda *_: self.show_conversation())
+        self.turn_setting(action, value, account.set_read_receipts, lambda: account.read_receipts, self.show_conversation)
 
     def on_typing_setting(self, action, value):
-        action.set_state(value)
         account = self.account
-        self.worker.do(lambda: account.set_typing_indicator(value.get_boolean()), lambda *_: self.show_conversation())
+        self.turn_setting(action, value, account.set_typing_indicator, lambda: account.typing_indicator, self.show_conversation)
 
     def on_hint_setting(self, action, value):
         """d013c546: on by default, mutual – off means none goes out and none is shown."""
-        action.set_state(value)
         account = self.account
-        self.worker.do(lambda: account.set_coupling_hints(value.get_boolean()), lambda *_: self.show_hint())
+        self.turn_setting(action, value, account.set_coupling_hints, lambda: account.coupling_hints, self.show_hint)
 
     def on_requests_setting(self, action, value):
-        action.set_state(value)
         account = self.account
-        self.worker.do(lambda: account.set_requests_wanted(value.get_boolean()), lambda _r, error: self.show_notice(error))
+        self.turn_setting(action, value, account.set_requests_wanted, lambda: account.requests_wanted)
 
     def on_sound_setting(self, action, value):
-        action.set_state(value)
         account = self.account
-        self.worker.do(lambda: account.set_sound_on(value.get_boolean()), lambda *_: self.offer_sound())
+        self.turn_setting(action, value, account.set_sound_on, lambda: account.sound_on, self.offer_sound)
 
     def edit_name(self):
         """Vorname and Nachname as they should be shown – sent end-to-end into every conversation."""
@@ -4805,7 +4831,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def show_picture(self, data, title):
         """A picture big and whole in its own window (Esc or a click closes it)."""
         window = Gtk.Window(title=title, transient_for=self, modal=True, default_width=560, default_height=560)
-        picture = Gtk.Picture.new_for_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(data)))
+        picture = Gtk.Picture.new_for_paintable(textur.texture(data, textur.WHOLE))
         picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         window.set_child(picture)
         click = Gtk.GestureClick()

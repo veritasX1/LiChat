@@ -26,9 +26,9 @@ def main():
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
-    def person(name, first):
-        return Account.register(Path(SCRATCH) / name, f"http://127.0.0.1:{httpd.server_port}", server.store.create_invite(), name, first=first, last="Mustermann")
-    erika, max_, moritz = person("erika.mustermann", "Erika"), person("max.mustermann", "Max"), person("moritz.mustermann", "Moritz")
+    def person(name):
+        return Account.register(Path(SCRATCH) / name, f"http://127.0.0.1:{httpd.server_port}", server.store.create_invite(), name)
+    erika, max_, moritz = (person(f"{n}.mustermann") for n in ("erika", "max", "moritz"))
     for account, first in ((erika, "Erika"), (max_, "Max"), (moritz, "Moritz")):
         account.set_name(first, "Mustermann")
     pair, group = erika.start(["max.mustermann"]), erika.start(["max.mustermann", "moritz.mustermann"], "Kegeln")

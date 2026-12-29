@@ -97,7 +97,7 @@ fun PollBubble(m: JSONObject, poll: JSONObject, mine: Boolean, actions: PollActi
 private fun PollPage(title: String, left: Pair<String, () -> Unit>?, right: Triple<String, Boolean, () -> Unit>, content: @Composable ColumnScope.() -> Unit) {
     val colors = palette()
     Column(Modifier.liBlattFlaeche().fillMaxSize().background(colors.grouped).clickable(enabled = false) {}.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
-        Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
+        BarBox {
             left?.let { Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton(it.first, colors.accent, onClick = it.second) } }
             BasicText(title, style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).semantics { heading() })
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton(right.first, if (right.second) colors.accent else colors.tertiary, 600, enabled = right.second, onClick = right.third) }

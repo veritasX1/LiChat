@@ -37,7 +37,7 @@ import li.material.liDialogFlaeche
 /** What there is to show; the page itself asks nobody. [last], [size]: 0 without one. [late]: since when none worked. */
 class BackupState(val on: Boolean = false, val folder: String? = null, val last: String? = null, val size: String? = null, val late: Boolean = false, val attachments: Boolean = true,
                   val writing: Boolean = false, val adding: Boolean = false, val progress: Float = 0f, val problem: String? = null, val done: String? = null,
-                  val code: String? = null, val file: String? = null)
+                  val code: String? = null, val file: String? = null, val without: Int = 0)          // [without]: pictures and files this phone did not have
 
 @Composable
 private fun Divider() = Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(palette().separator))
@@ -83,15 +83,20 @@ fun CodeField(code: String, onCode: (String) -> Unit, label: String = "Code aus 
 }
 
 @Composable
-private fun Title(title: String, back: String, onBack: () -> Unit) {
+internal fun Title(title: String, back: String, onBack: () -> Unit) {
     val colors = palette()
-    Box(Modifier.fillMaxWidth().height(barHeight(52.dp))) {
-        Row(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onBack)
-            .semantics(mergeDescendants = true) { contentDescription = "Zurück zu $back" }.heightIn(min = 44.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlyphIcon(Glyph.Back, colors.accent, 24.dp)
-            BasicText(back, style = style(17f, 400, colors.accent), modifier = Modifier.clearAndSetSemantics { })
+    BarBox {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                Row(Modifier.padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onBack)
+                    .semantics(mergeDescendants = true) { contentDescription = "Zurück zu $back" }.heightIn(min = 44.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlyphIcon(Glyph.Back, colors.accent, 24.dp)
+                    BasicText(back, style = style(17f, 400, colors.accent), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics { })
+                }
+            }
+            BasicText(title, style = style(17f, 600, colors.label), maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp).semantics { heading() })
+            Spacer(Modifier.weight(1f))
         }
-        BasicText(title, style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center).offset(x = 24.dp).semantics { heading() })
     }
 }
 
@@ -123,7 +128,7 @@ fun BackupScreen(state: BackupState, onBack: () -> Unit, onCode: () -> Unit, onF
                 "mit Verlauf, Bildern und Dateien. Über den Server geht davon nichts.") {
                 Act("Sicherung einrichten …", enabled = !busy, onClick = onCode)
             } else {
-                Section(null, footer = "Einmal am Tag im WLAN. Die letzten zwei Sicherungen bleiben, ältere löscht LiChat.") {
+                Section(null, footer = "Einmal am Tag im WLAN. Die letzten zwei Sicherungen bleiben, ältere löscht LiChat. Nach einem neuen Code oder in einem anderen Ordner bleiben die früheren liegen. In einem Cloud-Ordner sieht der Anbieter Name, Größe und Uhrzeit der Datei.") {
                     Value("Letzte Sicherung", state.last ?: "Noch keine", state.late)
                     if (state.size != null) { Divider(); Value("Größe", state.size) }
                     Divider()
@@ -132,11 +137,12 @@ fun BackupScreen(state: BackupState, onBack: () -> Unit, onCode: () -> Unit, onF
                     if (state.writing) Going("Wird gesichert …", state.progress) else Act("Jetzt sichern", enabled = !busy, onClick = onNow)
                 }
                 Spacer(Modifier.height(20.dp))
-                Section(null, footer = "Ohne Bilder und Dateien wird die Sicherung viel kleiner. Die kleinen Vorschaubilder sind immer dabei.") {
+                Section(null, footer = "Ohne Bilder und Dateien wird die Sicherung viel kleiner. Die kleinen Vorschaubilder sind immer dabei." +
+                    if (!state.attachments || state.without == 0) "" else "\n\nNicht enthalten: " + (if (state.without == 1) "ein Foto oder eine Datei" else "${state.without} Fotos und Dateien") + ", weil dieses Handy sie nicht hat.") {
                     SwitchRow("Bilder und Dateien mitsichern", state.attachments, onAttachments)
                 }
                 Spacer(Modifier.height(20.dp))
-                Section(null, footer = "Frühere Sicherungen brauchen weiter den Code, mit dem sie gemacht wurden.") {
+                Section(null, footer = if (ending) "LiChat legt dann keine neuen Dateien mehr an. Die vorhandenen bleiben im Ordner." else "Frühere Sicherungen brauchen weiter den Code, mit dem sie gemacht wurden.") {
                     Act("Anderen Ordner wählen …", enabled = !busy, onClick = onFolder)
                     Divider()
                     Act("Neuen Code erzeugen …", enabled = !busy, onClick = onCode)
@@ -215,6 +221,24 @@ fun Waits(account: Account, cid: String, text: String, onAnew: () -> Unit) {
         if (anew) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (sure) TextButton("Abbrechen", colors.accent) { sure = false }
             TextButton(if (sure) "Beginnen" else "Neues Gespräch beginnen …", colors.accent, if (sure) 600 else 400) { if (sure) { sure = false; onAnew() } else sure = true }
+        }
+    }
+}
+
+/** Only one of my devices takes another out (715c1e55). They have no names here, so none is said. */
+@Composable
+fun MissingDevicesCard(count: Int, onRemove: () -> Unit, onKeep: () -> Unit) {
+    val colors = palette()
+    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)), contentAlignment = Alignment.Center) {
+        Column(Modifier.liDialogFlaeche().padding(36.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(if (count == 1) "Hast du eines deiner Geräte abgemeldet?" else "Hast du mehrere deiner Geräte abgemeldet?", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center),
+                modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp).semantics { heading() })
+            BasicText(if (count == 1) "Dein Server führt es nicht mehr auf." else "Dein Server führt sie nicht mehr auf.", style = style(13f, 400, colors.label).copy(textAlign = TextAlign.Center),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            for ((label, color, act) in listOf(Triple("Behalten", colors.accent, onKeep), Triple("Entfernen", colors.red, onRemove))) {
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
+                BasicText(label, style = style(17f, if (act === onKeep) 600 else 400, color).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = act).padding(12.dp))
+            }
         }
     }
 }

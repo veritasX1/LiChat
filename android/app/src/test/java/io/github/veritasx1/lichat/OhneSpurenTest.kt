@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.test.core.app.ApplicationProvider
+import io.github.veritasx1.lichat.core.Account
 import io.github.veritasx1.lichat.core.NotClean
 import androidx.compose.ui.test.performClick
 import org.json.JSONObject
@@ -102,10 +103,31 @@ class OhneSpurenTest : WithServer() {
         val there = lena.visibleChats().map { lena.chat(it).getJSONArray("messages").toString() }.joinToString(""); assertTrue("Foto.png" in there); assertFalse("PXL_" in there)
     }
 
-    /** A document is no photo: its name goes along. */
+    /** Somebody else's app may not have cleaned it: a film or photo that came as it is does not go on like that. */
     @Test
-    fun a_document_keeps_its_name() {
-        max; Media(context).send(erika, cid, given("%PDF-1.4 Inhalt".toByteArray(), "Kündigung Max.PDF", "application/pdf"), true); assertEquals("Kündigung Max.PDF", got().first.getString("name"))
+    fun passed_on_is_cleaned_as_well() {
+        val lena = person("lena"); max; erika.send(cid, "Hallo"); max.fetch(); val media = Media(context); val to = erika.chatWith("lena")
+        fun came(bytes: ByteArray, name: String, mime: String): String { val file = File(root, "roh").apply { writeBytes(bytes) }; max.sendFile(cid, file, name, mime, "datei"); erika.fetch()
+            return erika.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getString("mid") }
+        fun arrived(): Pair<org.json.JSONObject, ByteArray> { lena.fetch(); val info = lena.visibleChats().flatMap { c -> lena.chat(c).getJSONArray("messages").let { a -> (0 until a.length()).map(a::getJSONObject) } }.last { it.has("anhang") }.getJSONObject("anhang"); return info to lena.openAttachment(info) }
+        val from = cid; val photo = picture(Bitmap.CompressFormat.JPEG).let { it.copyOf(2) + byteArrayOf(-1, 0xE1.toByte(), 0, 12) + "Exif\u0000\u0000GEO!".toByteArray() + it.copyOfRange(2, it.size) }
+        assertTrue(io.github.veritasx1.lichat.core.Pictures.noted(photo)); assertFalse(io.github.veritasx1.lichat.core.Pictures.noted(picture(Bitmap.CompressFormat.JPEG)))
+        for (said in listOf("image/jpeg", "image/svg+xml", "application/pdf")) { media.passOn(erika, from, came(photo, "x.jpg", said), to); val (info, bytes) = arrived()
+            assertEquals(listOf("bild", "image/jpeg", "Foto.jpg"), listOf("art", "mime", "name").map(info::getString)); assertFalse(said, "GEO!" in String(bytes, Charsets.ISO_8859_1)) }
+        // LiChat cannot look into it: the person is asked, and nothing has gone out before
+        val film = came("\u0000\u0000\u0000\u0018ftypisomGEO!".toByteArray(Charsets.ISO_8859_1), "film.bin", "application/octet-stream")
+        for (way in listOf<() -> Unit>({ media.passOn(erika, from, film, to) }, { erika.forward(from, film, to) })) assertThrows(io.github.veritasx1.lichat.core.NotClean::class.java) { way() }
+        assertTrue(lena.fetch().none { it.attachment != null }); media.passOn(erika, from, film, to, anyway = true); assertTrue("GEO!" in String(arrived().second, Charsets.ISO_8859_1))
+        assertEquals("nothing left behind", 0, File(erika.folder, "klartext").listFiles().orEmpty().size)
+    }
+
+    /** A document keeps its name only if the person wants that; nothing is said about it before the choice. */
+    @Test
+    fun documents_as_chosen() {
+        max; val pdf = "%PDF-1.4 Inhalt".toByteArray(); val media = Media(context); assertNull(erika.fileNames)
+        fun sent(): String { media.send(erika, cid, given(pdf, "Kündigung Max.PDF", "application/pdf"), true); val (info, bytes) = got(); assertArrayEquals(pdf, bytes); return info.getString("name") }
+        assertEquals("Dokument.pdf", sent()); erika.fileNames = true; assertEquals("Kündigung Max.PDF", sent()); erika.fileNames = false; assertEquals("Dokument.pdf", sent())
+        assertEquals(false, Account(erika.folder, io.github.veritasx1.lichat.core.KeyVault.Plain.load(erika.folder)!!).fileNames)
     }
 
     /** The status goes its own way to the others. */

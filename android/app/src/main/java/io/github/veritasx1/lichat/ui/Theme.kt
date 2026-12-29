@@ -45,12 +45,17 @@ class Schemes(json: String) {
 }
 
 /** The palette for a chosen combination; with Blau the file is not even read. */
-fun paletteFor(context: android.content.Context, id: String, darkWanted: Boolean): Palette {
-    if (id == "blau") return Palette(darkWanted)
+fun paletteFor(context: android.content.Context, id: String, darkWanted: Boolean, strong: Boolean = strongContrast(context)): Palette {
+    if (id == "blau") return Palette(darkWanted, strong = strong)
     val scheme = Schemes.of(context).find(id)
-    val shades = scheme.shades(darkWanted) ?: return Palette(darkWanted)
-    return Palette(shades.dark, shades, scheme.foreign)
+    val shades = scheme.shades(darkWanted) ?: return Palette(darkWanted, strong = strong)
+    return Palette(shades.dark, shades, scheme.foreign, strong = strong)
 }
+
+/** More contrast, switched on for the whole phone (cc5b47c2): Android 14's step for colours, or „Text mit hohem Kontrast“ of older ones. */
+fun strongContrast(context: android.content.Context): Boolean = runCatching {
+    android.os.Build.VERSION.SDK_INT >= 34 && (context.getSystemService(android.app.UiModeManager::class.java)?.contrast ?: 0f) >= 0.5f }.getOrDefault(false) ||
+    runCatching { android.provider.Settings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled", 0) == 1 }.getOrDefault(false)
 
 /** Automatisch, Hell, Dunkel – as stored and as shown. */
 val APPEARANCES = listOf("auto" to "Automatisch", "hell" to "Hell", "dunkel" to "Dunkel")
@@ -59,11 +64,14 @@ val APPEARANCES = listOf("auto" to "Automatisch", "hell" to "Hell", "dunkel" to 
  *  the others, Inter (close to SF Pro) – the values of ~/Team/LI-GESTALTUNG.md. With another combination ground, bars and
  *  cells are mixed from its ground and the others' bubble, as in linux/lichat/farben.py; warning red, switch green and the
  *  ⊕ menu stay (on a foreign palette the red only moves as far as it must to be readable). */
-class Palette(val dark: Boolean, private val shades: Shades? = null, private val foreign: Boolean = false, private val otherNet: Boolean = false) {
+class Palette(val dark: Boolean, private val shades: Shades? = null, private val foreign: Boolean = false, private val otherNet: Boolean = false,
+    /** Everything written reaches 4.5:1, each colour only as much darker or lighter as that takes. The same on Ubuntu (farben.py, stronger). */
+    val strong: Boolean = false) {
     /** The same for a conversation in the Fediverse (a18c028c): my bubbles in its colour, in every combination. */
-    fun fediverse() = if (otherNet) this else Palette(dark, shades, foreign, true)
+    fun fediverse() = if (otherNet) this else Palette(dark, shades, foreign, true, strong)
     /** Another combination than Blau: all text reaches 4.5:1 there. */
     val tinted = shades != null
+    private fun clear(color: Color) = if (strong) readable(over(color, background), surfaces) else color
     private fun pick(own: Color, tint: (Shades) -> Color) = if (shades == null) own else tint(shades)
     private fun between(s: Shades, part: Float) = mixed(s.ground, s.theirs, part)
 
@@ -78,27 +86,27 @@ class Palette(val dark: Boolean, private val shades: Shades? = null, private val
     /** Everything text stands on, the grey of search fields included. */
     val surfaces = listOf(background, grouped, cell, theirs, bar).let { all -> all + listOf(background, grouped, cell).map { over(fill, it) } }
 
-    val label = pick(if (dark) Color.White else Color.Black) { readable(it.text, surfaces) }
-    val secondary = pick(if (dark) Color(0x99EBEBF5) else Color(0x993C3C43)) { quieter(label, it.ground, surfaces) }
-    val tertiary = pick(if (dark) Color(0x4DEBEBF5) else Color(0x4D3C3C43)) { label.copy(alpha = 0.3f) }
+    val label = pick(if (dark) Color.White else Color.Black) { readable(it.text, surfaces) }.let(::clear)
+    val secondary = pick(if (dark) Color(0x99EBEBF5) else Color(0x993C3C43)) { quieter(label, it.ground, surfaces) }.let(::clear)
+    val tertiary = pick(if (dark) Color(0x4DEBEBF5) else Color(0x4D3C3C43)) { label.copy(alpha = 0.3f) }.let(::clear)
     /** The words in an empty field. */
     val placeholder = if (tinted) secondary else tertiary
     val separator = pick(if (dark) Color(0xFF38383A) else Color(0xFFC6C6C8)) { mixed(it.theirs, label, 0.12f) }
     /** Links, text buttons, signs, the unread dot, the cursor. */
-    val accent = pick(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) { it.accent }
+    val accent = pick(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) { it.accent }.let(::clear)
     /** The Fediverse: my bubbles there, its sign and button. */
     val fediFill = if (shades == null) FEDI_COLOR else fediColor(shades.mine, shades.theirs)
     /** My bubbles and filled buttons; [onMine] stands on it – white, on many palettes black. */
-    val mine = if (otherNet) fediFill else pick(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) { it.mine }
     val onMine = if (otherNet) Color.White else pick(Color.White) { it.onMine }
+    val mine = (if (otherNet) fediFill else pick(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) { it.mine }).let { if (strong) readable(it, listOf(onMine)) else it }
     /** „unverschlüsselt“ as text, readable on every surface. */
     val fedi = readable(fediFill, surfaces)
     /** The accent where the ground is black in both appearances (Markieren). */
-    val accentOnBlack = if (tinted) readable(accent, listOf(Color.Black)) else accent
+    val accentOnBlack = if (tinted || strong) readable(accent, listOf(Color.Black)) else accent
     /** ✓✓ „gelesen“: a grey accent (Graphit) would look like „zugestellt“, so there it stays blue. */
     val read = if (tinted && maxOf(accent.red, accent.green, accent.blue) - minOf(accent.red, accent.green, accent.blue) < 0.16f)
-        (if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) else accent
-    val red = (if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)).let { if (foreign) readable(it, surfaces) else it }
+        clear(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) else accent
+    val red = (if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)).let { if (foreign) readable(it, surfaces) else clear(it) }
     val green = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
     val orange = if (dark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
     /** A pressed row. */
@@ -107,11 +115,11 @@ class Palette(val dark: Boolean, private val shades: Shades? = null, private val
     val avatarBottom = Color(0xFF858994)
 
     /** Quieter text in a bubble: outside of Blau it keeps its full colour, or it falls below 4.5:1. */
-    fun quiet(mine: Boolean, alpha: Float) = (if (mine) onMine else label).let { if (tinted) it else it.copy(alpha = alpha) }
+    fun quiet(mine: Boolean, alpha: Float) = (if (mine) onMine else label).let { if (tinted || strong) it else it.copy(alpha = alpha) }
     /** A patch under text in a bubble (code, 1,5×) – away from the text's colour, so it stays readable. */
     fun patch(mine: Boolean, alpha: Float): Color {
         val text = if (mine) onMine else label
-        return if (!tinted) text.copy(alpha = alpha) else (if (luminance(text) > 0.18f) Color.Black else Color.White).copy(alpha = alpha)
+        return if (!tinted && !strong) text.copy(alpha = alpha) else (if (luminance(text) > 0.18f) Color.Black else Color.White).copy(alpha = alpha)
     }
 }
 

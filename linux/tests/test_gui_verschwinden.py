@@ -31,6 +31,7 @@ def main():
         account.set_name(first, "Mustermann")
         return account
     me, max_, lena = everybody = [person(n) for n in ("Erika", "Max", "Lena")]
+    max_.set_file_names(True)
 
     def round_trip():
         for _ in range(3):

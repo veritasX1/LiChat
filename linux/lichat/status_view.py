@@ -11,7 +11,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
-from . import bilder, klartext
+from . import bilder, klartext, textur
 from .account import LiChatError
 from .player import Player
 from .photo_view import MarkupWindow
@@ -225,13 +225,21 @@ class StatusUI:
             ask.add_response("behalten", "Behalten")
             ask.add_response("loeschen", "Löschen")
             ask.set_response_appearance("loeschen", Adw.ResponseAppearance.DESTRUCTIVE)
-            ask.set_default_response("loeschen")
-            ask.set_close_response("loeschen")
-            ask.connect("response", lambda _d, answer: turn(answer == "behalten"))
+            ask.set_default_response("behalten")
+            ask.set_close_response("nichts")
+
+            def answered(_d, answer):
+                if answer in ("behalten", "loeschen"):
+                    turn(answer == "behalten")
+                    return
+                switch.handler_block(turning)            # Esc: nothing was decided, Status stays on
+                switch.set_active(True)
+                switch.handler_unblock(turning)
+            ask.connect("response", answered)
             ask.present(dialog)
             self.status_ask = ask
             return False
-        switch.connect("state-set", turned)
+        turning = switch.connect("state-set", turned)
         fill()
         dialog.present(self)
         self.status_dialog = (dialog, switch, rest)
@@ -392,7 +400,7 @@ class StatusViewer:
             self.put(ground)
             return
         if content["art"] == "bild":
-            paint = Gdk.Texture.new_from_bytes(GLib.Bytes.new(content["daten"]))
+            paint = textur.texture(content["daten"], textur.WHOLE)
         else:
             self.file = self.win.private_folder() / f"status-{secrets.token_hex(8)}.mp4"          # in memory only; gone with the next one
             fd = os.open(self.file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

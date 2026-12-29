@@ -7,6 +7,7 @@ import http.client
 import io
 import json
 import secrets
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -368,6 +369,123 @@ class Delivering(Two):
         self.empty()
         self.assertEqual(self.mail(self.max), [b"eins", b"zwei"])
 
+    def pumped(self, later=3600):
+        self.clock.now += later
+        for thread in self.a.app.others.outbox.pump():
+            thread.join()
+
+    def test_their_proxy_refuses_everything_for_a_while(self):
+        """400 or 413 to whatever comes: that says nothing about a packet. All of it waits (323e61fa)."""
+        for status in (400, 413):
+            with self.subTest(status=status):
+                self.b.stop()
+                for n in range(8):
+                    self.write(self.erika, self.max, b"%d" % n)
+                self.b.start()
+
+                def no(*_):
+                    raise app_module.HttpError(status, "nein")
+                with mock.patch.object(self.b.app, "delivered_from", no):
+                    for _ in range(4):
+                        self.pumped()
+                        self.assertEqual(self.a.app.store.db.execute("SELECT COUNT(*) FROM ausgang").fetchone()[0], 8)
+                    self.assertEqual(self.write(self.erika, self.max, b"8")[1]["wartet"], ["b.example"])
+                self.pumped()
+                self.empty()
+                self.assertEqual(sorted(self.mail(self.max)), [b"%d" % n for n in range(9)])
+                messages = self.max["host"].call("GET", "/v1/messages", token=self.max["token"])[1]["messages"]
+                self.b.call("POST", "/v1/messages/ack", {"ids": [m["id"] for m in messages]}, self.max["token"])
+                self.b.app.store.db.execute("DELETE FROM messages")
+
+    def test_several_that_do_not_suit_them_hold_nobody_up(self):
+        self.b.stop()
+        for n in range(6):
+            self.write(self.erika, self.max, b"x" * 5000)
+        for n in range(3):
+            self.write(self.erika, self.max, b"%d" % n)
+        self.b.start()
+        real = self.b.app.delivered_from
+
+        def small(address, body):
+            if any(len(p["blob"]) > 4000 for p in body["pakete"]):
+                raise app_module.HttpError(400, "zu groß")
+            return real(address, body)
+        with mock.patch.object(self.b.app, "delivered_from", small):
+            for _ in range(6):
+                self.pumped()
+        self.assertEqual(self.mail(self.max), [b"0", b"1", b"2"])
+        self.assertEqual(self.a.app.store.outbox_addresses(), [], "refused although others get through: gone")
+
+    def test_a_full_mailbox(self):
+        """Is no end: it waits until there is room, in order, and holds up nobody else (323e61fa)."""
+        moritz = self.b.person("moritz")
+        with mock.patch("lichat_server.store.MAILBOX_MESSAGES", 1):
+            self.assertEqual(self.write(self.erika, self.max, b"0")[1]["wartet"], [])
+            for n in (1, 2, 3):
+                said = self.write(self.erika, self.max, b"%d" % n)[1]
+                self.assertEqual((said["wartet"], said["full"], said["abgelehnt"]), (["b.example"], [], []))
+            self.assertEqual(self.write(self.erika, moritz, b"fuer moritz")[1]["wartet"], [])
+            self.assertEqual(self.mail(moritz), [b"fuer moritz"])
+            asked = len([1 for path, *_ in self.b.seen if path.endswith("zustellen")])
+            self.pumped()
+            self.assertEqual(len([1 for path, *_ in self.b.seen if path.endswith("zustellen")]) - asked, 1, "one look whether there is room, not all of it")
+        self.assertEqual(self.mail(self.max), [b"0"])
+        self.a.open(self.places)                 # restarted meanwhile
+        self.pumped()
+        self.empty()
+        self.assertEqual(self.mail(self.max), [b"0", b"1", b"2", b"3"])
+
+    def test_one_full_mailbox_does_not_close_the_way(self):
+        """What waits for a forgotten phone counts on its own: everybody else on that server is still reached (323e61fa)."""
+        store, moritz = self.b.app.store, self.b.person("moritz")
+        second = store.add_device("max", b"x" * 32)[0]
+        limits = {"OUTBOX_PACKETS": 6, "FULL_PACKETS": 4, "FULL_PACKETS_ALL": 5}
+        with mock.patch.multiple("lichat_server.store", MAILBOX_MESSAGES=1, **limits):
+            store.deliver([self.max["device"], second], b"schon da")
+            for n in range(4):
+                said = self.write(self.erika, self.max, b"%d" % n)[1]
+                self.assertEqual((said["wartet"], said["full"]), (["b.example"], []))
+            for n in range(3):
+                said = self.write(self.erika, self.max, b"zu viel")[1]
+                self.assertEqual((said["wartet"], said["full"]), ([], [f"{self.max['device']}@b.example"]), "said, not swallowed")
+            other = {**self.max, "device": second}
+            self.assertEqual([self.write(self.erika, other, b"%d" % n)[1]["full"] for n in range(3)], [[]] + [[f"{second}@b.example"]] * 2, "all of them together")
+            said = self.write(self.erika, moritz, b"kommt an")[1]
+            self.assertEqual((said["wartet"], said["full"], self.mail(moritz)), ([], [], [b"kommt an"]))
+        self.pumped()
+        self.empty()
+        self.assertEqual(self.mail(self.max)[-4:], [b"0", b"1", b"2", b"3"])
+
+    def test_large_ones_count_by_size(self):
+        with mock.patch.multiple("lichat_server.store", MAILBOX_MESSAGES=0, FULL_BYTES=2500):
+            self.assertEqual([self.write(self.erika, self.max, bytes(1000))[1]["full"] for _ in range(3)], [[], [], [f"{self.max['device']}@b.example"]])
+
+    def test_full_and_then_sent_again(self):
+        """An answer „full“ is not kept as the last word, and whoever had room does not get it twice."""
+        store, moritz = self.b.app.store, self.b.person("moritz")
+        second = store.add_device("max", b"x" * 32)[0]
+        store.deliver([second], b"schon da")
+        with mock.patch("lichat_server.store.MAILBOX_MESSAGES", 1):
+            both = sorted([self.max["device"], second])
+            self.assertEqual(store.deliver_from("a.example", "k", "max", both, b"zu")[0], {"unknown": [], "full": [second]})
+        self.assertEqual(store.deliver_from("a.example", "k", "max", both, b"zu"), ({"unknown": [], "full": []}, [second]))
+        self.assertEqual(store.deliver_from("a.example", "k", "max", both, b"zu"), ({"unknown": [], "full": []}, []))
+        self.assertEqual([len(store.fetch(d)) for d in (self.max["device"], second, moritz["device"])], [1, 2, 0])
+
+    def test_the_same_at_the_same_moment(self):
+        store = self.b.app.store
+        begun, real = threading.Barrier(2), store.devices
+
+        def slow(name):
+            found = real(name)
+            with contextlib.suppress(threading.BrokenBarrierError):
+                begun.wait(0.5)
+            return found
+        with mock.patch.object(store, "devices", slow):
+            both = [threading.Thread(target=store.deliver_from, args=("a.example", "k", "max", [self.max["device"]], b"zu")) for _ in range(2)]
+            [t.start() for t in both], [t.join() for t in both]
+        self.assertEqual(self.mail(self.max), [b"zu"])
+
     def test_too_much_waiting(self):
         self.b.stop()
         with mock.patch("lichat_server.store.OUTBOX_PACKETS", 2):
@@ -376,6 +494,38 @@ class Delivering(Two):
 
 
 class Asking(Two):
+    def test_what_was_answered_is_kept(self):
+        """„ok“ means it is on the disk: the server ends right after it, or cannot write just then (323e61fa)."""
+        packet, key = b64(b"p" * app_module.REQUEST_BYTES), b64(b"k" * 32)
+        self.assertEqual(self.b.call("PUT", "/v1/anfragen", {"schluessel": key, "offen": True}, self.max["token"])[0], 200)
+        self.b.app.store.set_joins("max", True)
+        ask = lambda what, name, **more: self.a.call("POST", f"/v1/fern/{what}", {"name": f"{name}@b.example", "paket": packet, **more}, self.erika["token"])  # noqa: E731
+        waits = lambda: (len(self.b.app.store.requests("max")), len(self.b.app.store.joins("max")))      # noqa: E731
+        broken = sqlite3.OperationalError("database or disk is full")
+        with mock.patch.object(self.b.app.store, "keep_request", side_effect=broken), mock.patch.object(self.b.app.store, "keep_join", side_effect=broken), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            for name in ("max", "niemand"):
+                self.assertEqual(ask("anfrage", name), (200, {"ok": True}))
+                self.assertEqual(ask("beitritt", name, zu="0" * 16), (200, {"ok": True}))
+            for _ in range(100):
+                if not self.b.app.is_sorting:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(self.b.app.store.db.execute("SELECT COUNT(*) FROM eingang").fetchone()[0], 4, "for a name that is not here, too: the same work")
+        self.assertEqual(waits(), (0, 0))
+        self.assertNotIn("max", said.getvalue())
+        self.b.open(self.places)                 # started again
+        for _ in range(100):
+            if waits() == (1, 1) and not self.b.app.is_sorting:
+                break
+            time.sleep(0.02)
+        self.assertEqual(waits(), (1, 1))
+        self.assertIsNone(self.b.app.store.come_in_next())
+
+    def test_too_much_at_once_is_said(self):
+        with mock.patch("lichat_server.store.COME_IN", 0):
+            self.assertNotEqual(self.a.call("POST", "/v1/fern/anfrage", {"name": "max@b.example", "paket": b64(b"p" * app_module.REQUEST_BYTES)}, self.erika["token"])[0], 200)
+
     def test_about_a_person(self):
         self.assertEqual(self.ask("geraete", self.erika, self.max)[1], {"devices": [{"device": self.max["device"], "identity": b64(b"max" * 8)}]})
         self.assertEqual(self.ask("geraeteliste", self.erika, self.max)[1], {"eintraege": [], "letzter": 0})

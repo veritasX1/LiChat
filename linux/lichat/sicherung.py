@@ -192,7 +192,8 @@ class Backup:
         return sorted(set(names) - {self.username})
 
     def write_backup(self, target, key, salt, attachments=True, progress=None):
-        """The backup into the file [target] – whole and checked, or not at all. [key], [salt]: new_backup_code()."""
+        """The backup into the file [target] – whole and checked, or not at all. [key], [salt]: new_backup_code(). → how many pictures and files are
+        not in it, because they do not lie on this device (never loaded, or too large for a while)."""
         target = Path(target)
         half = target.with_name(target.name + ".tmp")
         with self.lock:
@@ -202,12 +203,14 @@ class Backup:
             history = self._backup_history()
             store = self.stickers
             index = json.loads(json.dumps(store.index()))
-        files = []
+        files, missing = [], 0
         if attachments:
             for name in sorted(attachment_ids(history["chats"])):
                 path = self.folder / "anhaenge" / name
                 if re.fullmatch(r"[0-9a-f]{16,64}", name) and path.is_file():
                     files.append((name, path, path.stat().st_size))
+                else:
+                    missing += 1
         whole, done = sum(size for *_, size in files) or 1, 0
         room_for(target.parent, whole)
         pack = lambda data: zlib.compress(json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"), 6)
@@ -224,7 +227,8 @@ class Backup:
                     pass
             for name, path, size in files:
                 if not path.exists():
-                    continue                     # gone meanwhile
+                    missing += 1                 # gone meanwhile
+                    continue
                 out.datei(json.dumps({"art": "anhang", "id": name}), str(path))
                 done += size
                 if progress:
@@ -236,6 +240,7 @@ class Backup:
             raise LiChatError("Die Sicherung ließ sich nicht schreiben", detail=repr(error)) from None
         finally:
             half.unlink(missing_ok=True)
+        return missing
 
     @staticmethod
     def new_backup_code():
@@ -289,16 +294,22 @@ class Backup:
                 except (ValueError, OSError):
                     pass
         target = folder / time.strftime(f"LiChat %Y-%m-%d %H.%M.%S{ENDING}", time.localtime(now))
-        self.write_backup(target, unb64(b["schluessel"]), salt, b.get("anhaenge", True), progress)
+        missing = self.write_backup(target, unb64(b["schluessel"]), salt, b.get("anhaenge", True), progress)
         with self.lock:
             if self.profiles.get("sicherung"):
-                self.profiles["sicherung"].update(zuletzt=int(now), groesse=target.stat().st_size)
+                self.profiles["sicherung"].update(zuletzt=int(now), groesse=target.stat().st_size, ohne=missing)
                 self.save()
-        for old in sorted(p for p in folder.iterdir() if NAME.fullmatch(p.name) and p.is_file())[:-KEEP_FILES]:
+        mine = []                                    # the phone's may lie in the same folder: they neither go nor count
+        for path in folder.iterdir():
             try:
-                if bytes(lichat_core.sicherung_salz(str(old))) == salt:
-                    old.unlink()
+                if NAME.fullmatch(path.name) and path.is_file() and bytes(lichat_core.sicherung_salz(str(path))) == salt:
+                    mine.append(path)
             except (ValueError, OSError):
+                pass
+        for old in sorted(mine)[:-KEEP_FILES]:
+            try:
+                old.unlink()
+            except OSError:
                 pass
         return target
 
