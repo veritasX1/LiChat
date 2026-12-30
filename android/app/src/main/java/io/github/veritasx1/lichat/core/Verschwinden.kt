@@ -61,7 +61,7 @@ class Vanishing internal constructor(private val a: Account) {
     private fun send(cid: String, chat: JSONObject, chosen: Long? = null) {
         a.catchUpFirst()                     // may bring such a word
         val (seconds, owed) = synchronized(a.lock) {
-            if (chosen == null && !chat.has(OWED)) return
+            if (!chat.has(OWED) && (chosen == null || chosen == after(cid))) return          // or gone out just now, with that look
             (chosen ?: after(cid)) to chat.optJSONObject(OWED)
         }
         out(cid, seconds)

@@ -227,7 +227,7 @@ httpd.serve_forever()
     fun waitingFetchIsImmediate() {
         val erika = person("erika"); val bernd = person("bernd")
         val cid = erika.start(listOf("bernd"))
-        bernd.fetch()
+        bernd.fetch(); erika.fetch(); bernd.fetch()
         var got: List<News> = emptyList()
         var seconds = 0.0
         val listener = Thread {
@@ -421,7 +421,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
     fun typing() {
         val erika = person("erika"); val bernd = person("bernd")
         val cid = erika.start(listOf("bernd"))
-        bernd.fetch()
+        bernd.fetch(); erika.fetch()
         assertFalse("ab Werk aus", erika.typing(cid))
         erika.typingIndicator = true
         assertTrue(erika.typing(cid))

@@ -132,7 +132,7 @@ def main():
     settle(1)
     assert not maker.share.get_sensitive() and maker.note.get_visible()
     maker.text.get_buffer().set_text("Heute Abend Spiele bei uns, wer kommt?")
-    maker.colour("gruen")
+    next(d for d in walk(maker.colours) if isinstance(d, Gtk.ToggleButton) and d.get_tooltip_text() == "Grün").set_active(True)
     settle(0.5)
     picture(win, "neu.png")
     maker.publish()
@@ -150,6 +150,84 @@ def main():
     assert max_.open_status(me.username, me.my_statuses()[0]["id"])["stil"] == "gruen" and not lena.status_people_with()
     max_.seen_status(me.username, me.my_statuses()[0]["id"])
     me.fetch()
+
+    # words with more to them (048a8652): the same editor as on a photo, sent as a picture that says what is written on it
+    from PIL import Image
+    from lichat import bilder
+    win.make_status()
+    maker = win.status_maker
+    settle(0.5)
+    assert maker.why.get_visible() and maker.why.get_label().startswith("Schreib zuerst") and maker.note.get_visible()
+    maker.text.get_buffer().set_text("Spieleabend bei uns\nab sieben")
+    assert not maker.why.get_visible() and maker.share.get_sensitive()
+
+    def design():
+        maker.mark.emit("clicked")
+        assert until(lambda: getattr(maker, "markup", None) is not None and maker.markup.get_mapped(), 20)
+        settle(0.4)
+        return maker.markup
+
+    def ready(editor):
+        editor.finish()
+        assert until(lambda: not editor.get_mapped() and not maker.working, 30)
+        settle(0.3)
+        maker.markup = None
+    ready(design())
+    assert maker.board is None and maker.data is None and maker.written() == "Spieleabend bei uns\nab sieben", "unverändert bleibt es Text"
+    editor = design()
+    assert editor.chosen_mark() is not None and editor.aligns.get_visible() and "zuschneiden" not in editor.tool_buttons and editor.get_title() == "Text gestalten"
+    editor.other_font(bilder.FONTS[1][1])
+    editor.other_align("links")
+    editor.other_ground("voll")
+    editor.take_colour(bilder.COLOURS[3])
+    editor.grow(1.2)
+    settle(0.4)
+    picture(editor, "gestalten.png")
+    editor.ask_text(None, editor.chosen_mark())
+    question, entry = editor.text_dialog
+    assert entry.get_text() == "Spieleabend bei uns\nab sieben"
+    entry.set_text("Spieleabend bei uns\nab acht")
+    question.emit("response", "ok")
+    question.force_close()
+    settle(0.3)
+    mark = editor.drawing.marks[0]
+    assert (mark.text, mark.align, mark.ground, mark.font) == ("Spieleabend bei uns\nab acht", "links", "voll", bilder.FONTS[1][1])
+    ready(editor)
+    assert maker.board is not None and maker.kind == "bild" and not maker.field.get_visible() and maker.colours.get_visible()
+    was = maker.data
+    next(d for d in walk(maker.colours) if isinstance(d, Gtk.ToggleButton) and d.get_tooltip_text() == "Rosa").set_active(True)
+    assert until(lambda: not maker.working and maker.data != was, 20)
+    settle(0.4)
+    picture(win, "gestaltet.png")
+    # it can be changed again, and nothing is thrown away without a question
+    editor = design()
+    assert editor.drawing.marks[0] == mark
+    ready(editor)
+    maker.dialog.close()
+    settle(0.4)
+    assert maker.leaving is not None and win.status_maker is maker
+    picture(win, "verwerfen.png")
+    leaving = maker.leaving
+    leaving.emit("response", "weiter")
+    leaving.force_close()
+    settle(0.3)
+    maker.publish()
+    assert until(lambda: win.status_maker is None, 30), maker.note.get_label()
+    made = me.my_statuses()[-1]["id"]
+    max_.fetch()
+    seen = max_.open_status(me.username, made)
+    assert (seen["art"], seen["text"], seen["beschreibung"]) == ("bild", "", "Spieleabend bei uns ab acht"), seen["beschreibung"]
+    assert Image.open(io.BytesIO(seen["daten"])).size == bilder.BOARD
+    me.delete_status([made])
+    # given up after a yes
+    win.make_status()
+    maker = win.status_maker
+    maker.text.get_buffer().set_text("Doch nicht")
+    maker.dialog.close()
+    settle(0.3)
+    maker.leaving.emit("response", "weg")
+    assert until(lambda: win.status_maker is None, 10)
+    settle(0.3)
 
     # a clip: made small, cut, nothing about it told
     win.make_status()

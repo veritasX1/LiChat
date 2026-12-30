@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 KINDS = ("Fotos", "Videos", "Sprachnachrichten", "Dateien", "Nachrichten", "Sticker", "Status", "Mastodon", "Sonstiges")
-PLACES = {"sticker": "Sticker", "status": "Status", "mastodon": "Mastodon", "chats.bin": "Nachrichten", "entwuerfe": "Nachrichten"}
+PLACES = {"sticker": "Sticker", "status": "Status", "mastodon": "Mastodon", "chats.bin": "Nachrichten", "entwuerfe": "Nachrichten", "ausgang": "Nachrichten"}
 
 
 def kind_of(info):

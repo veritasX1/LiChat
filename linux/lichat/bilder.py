@@ -23,6 +23,9 @@ COLOURS = ((0, 0, 0), (255, 255, 255), (255, 59, 48), (255, 204, 0), (52, 199, 8
 WIDTHS = (("Dünn", 0.5), ("Mittel", 1.0), ("Dick", 2.2))
 FONTS = tuple((name, font) for _key, name, _file, font in schriften.ALL)
 GROUNDS = (("Ohne Fläche", "ohne"), ("Fläche", "voll"), ("Durchsichtige Fläche", "halb"))          # behind a text
+ALIGNS = (("Linksbündig", "links"), ("Zentriert", "mitte"), ("Rechtsbündig", "rechts"))
+BOARD = (1080, 1920)          # an area to write on, without a photo (048a8652); all of this is in shared/texte/faelle.json
+BOARD_WIDE, BOARD_WORDS, BOARD_HIGH, SMALLER = 0.86, 10, 0.94, 0.95
 COLOUR_NAMES = ("Schwarz", "Weiß", "Rot", "Gelb", "Grün", "Blau")
 
 
@@ -222,6 +225,8 @@ class Text:
     angle: float = 0.0
     font: str = FONTS[0][1]
     ground: str = "ohne"    # the area behind it, in its colour; the letters are black or white then
+    wide: float = 0.0       # where its lines break by themselves (on a board); 0: only where that was typed
+    align: str = "mitte"
 
 
 @dataclass
@@ -319,6 +324,8 @@ def reshaped(mark, factor, turn, small, large):
     longer = 2 * max(half(mark))
     factor = max(small / longer, min(large / longer, factor)) if longer else 1
     if isinstance(mark, PLACED):
+        if isinstance(mark, Text):                                   # the lines stay the same
+            mark = replace(mark, wide=mark.wide * factor)
         return replace(mark, size=mark.size * factor, angle=mark.angle + turn)
     centre = middle(mark)
     if isinstance(mark, Stroke):             # a line drawn by hand gets thicker as it grows, a shape keeps its line
@@ -395,7 +402,7 @@ def half(mark):
     if isinstance(mark, Lens):
         return mark.size / 2, mark.size / 2
     import cairo
-    layout, _pango = _words(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 1, 1)), mark)
+    layout, _pango = _words(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 1, 1)), mark)          # as wide as its longest line
     width, height = layout.get_pixel_size()
     if isinstance(mark, Text) and mark.ground != "ohne":
         width, height = width + mark.size * 0.7, height + mark.size * 0.2
@@ -465,7 +472,39 @@ def _layout(cr, text, size, font):
 
 
 def _words(cr, mark):
-    return _layout(cr, mark.text if isinstance(mark, Text) else mark.emoji, mark.size, mark.font if isinstance(mark, Text) else "Sans")
+    if not isinstance(mark, Text):
+        return _layout(cr, mark.emoji, mark.size, "Sans")
+    layout, pango = _layout(cr, mark.text, mark.size, mark.font)
+    if mark.wide or mark.align != "mitte":
+        from gi.repository import Pango
+        layout.set_alignment({"links": Pango.Alignment.LEFT, "rechts": Pango.Alignment.RIGHT}.get(mark.align, Pango.Alignment.CENTER))
+        layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+        if mark.wide:
+            layout.set_width(round(mark.wide * Pango.SCALE))
+    return layout, pango
+
+
+def fitted(mark, height):
+    """Several lines on a board, as small as it takes for all of them to be seen."""
+    least = min(BOARD) / 160
+    while mark.wide and 2 * half(mark)[1] > height * BOARD_HIGH and mark.size > least:
+        mark = replace(mark, size=mark.size * SMALLER)
+    return mark
+
+
+def board(upper, lower):
+    """An area to write on: a gradient from corner to corner."""
+    from PIL import Image
+    width, height = BOARD
+    import cairo
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+    cr, colours = cairo.Context(surface), cairo.LinearGradient(0, 0, width, height)
+    for at, colour in ((0, upper), (1, lower)):
+        colours.add_color_stop_rgb(at, *(c / 255 for c in colour))
+    cr.set_source(colours)
+    cr.paint()
+    surface.flush()
+    return Image.frombuffer("RGB", BOARD, bytes(surface.get_data()), "raw", "BGRX", surface.get_stride(), 1)
 
 
 def _bubble(cr, left, top, width, height):
@@ -594,8 +633,8 @@ def paint_marks(cr, marks, picture=None):
                 cr.set_source_rgba(*(c / 255 for c in colour), 1 if mark.ground == "voll" else 0.5)
                 cr.fill()
                 colour = schriften.written_on(colour)
-            cr.translate(-width / 2, -height / 2)
-            if isinstance(mark, Text) and mark.ground == "ohne":
+            cr.translate(-width / 2 - layout.get_pixel_extents()[1].x, -height / 2)          # lines that break by themselves may begin further right
+            if isinstance(mark, Text) and mark.ground == "ohne" and not mark.wide:
                 # a thin edge, so it reads on any picture
                 pango.layout_path(cr, layout)
                 cr.set_source_rgba(*((0, 0, 0, 0.55) if mark.colour == (255, 255, 255) else (1, 1, 1, 0.45)))
@@ -623,6 +662,7 @@ class Drawing:
     before: list = field(default_factory=list)
     after: list = field(default_factory=list)       # what „Rückgängig“ took back
     shape: float = None         # width : height while cropping, None: free
+    board: bool = False         # no photo, an area to write on
     KEPT = 8                    # pictures kept for „Rückgängig“ (turned, cropped)
 
     @classmethod
@@ -649,12 +689,45 @@ class Drawing:
 
     def add(self, mark):
         """Something new; what was set with a click lies on the photo as a whole – a click beside it would cut it in half."""
-        if isinstance(mark, Text):
+        if isinstance(mark, Text) and self.board:
+            mark = self.on_board(mark)
+        elif isinstance(mark, Text):
             mark = replace(mark, size=mark.size * text_factor(2 * half(mark)[0], self.picture.width))
         if isinstance(mark, PLACED):
             mark = replace(mark, at=onto_photo(mark.at, half(mark), self.picture.size))
         self._remember()
         self.marks = self.marks + [mark]
+
+    def on_board(self, mark):
+        return fitted(replace(mark, wide=mark.wide or self.picture.width * BOARD_WIDE), self.picture.height)
+
+    def paper(self, picture):
+        """Another area under the same."""
+        self._remember()
+        self.picture = picture
+
+    @classmethod
+    def written(cls, picture, text):
+        """An area with these words on it, as they look where nobody changed them."""
+        new = cls(picture, board=True)
+        if text:
+            new.marks = [new.usual(text)]
+        return new
+
+    def usual(self, text):
+        return self.on_board(Text(text, (self.picture.width / 2, self.picture.height / 2), COLOURS[1], self.unit * BOARD_WORDS))
+
+    @property
+    def plain(self):
+        """The words, if nothing was done to them: they are sent as words then. Else None."""
+        if len(self.marks) != 1 or not isinstance(self.marks[0], Text):
+            return "" if not self.marks else None
+        return self.marks[0].text if self.marks[0] == self.usual(self.marks[0].text) else None
+
+    @property
+    def said(self):
+        """All that is written, for who cannot see it."""
+        return "\n".join(m.text if isinstance(m, Text) else m.emoji for m in self.marks if isinstance(m, (Text, Emoji)))
 
     def undo(self):
         if not self.before:

@@ -110,6 +110,7 @@ httpd.serve_forever()
         }
 
     private fun open(intent: Intent) { activity = Robolectric.buildActivity(MainActivity::class.java, intent).setup() }
+    private fun named(what: String) = compose.onAllNodesWithContentDescription(what).fetchSemanticsNodes().size
     private fun texts(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().size
     private fun photos() = compose.onAllNodesWithContentDescription("entfernen", substring = true).fetchSemanticsNodes().size
     private fun until(what: String, done: () -> Boolean) {
@@ -216,9 +217,9 @@ httpd.serve_forever()
         compose.onAllNodesWithContentDescription("Foto 1 – Optionen")[0].performClick()
         until("die Optionen") { texts("Markieren") == 1 }
         compose.onAllNodesWithText("Markieren")[0].performClick()
-        until("der Editor") { texts("Markieren") == 0 && texts("Fertig") == 1 }
+        until("der Editor") { texts("Markieren") == 0 && named("Fertig") == 1 }
         activity!!.newIntent(Intent(app, MainActivity::class.java).putExtra("gespraech", other)); until("Paul") { Hub.openChat == other }
-        compose.onAllNodesWithText("Fertig")[0].performClick()
+        compose.onAllNodesWithContentDescription("Fertig")[0].performClick()
         until("markiert bei Erika") { max.draftPhotos(cid).singleOrNull()?.markedUp == true }
         assertEquals(0, photos()); assertEquals(0, max.draftPhotos(other).size)
     }
@@ -232,10 +233,10 @@ httpd.serve_forever()
         until("die Optionen") { texts("Markieren") == 1 }
         compose.onAllNodesWithText("Einmal-Ansicht")[0].performClick(); compose.waitForIdle()
         compose.onAllNodesWithText("Markieren")[0].performClick()
-        until("der Editor") { texts("Markieren") == 0 && texts("Fertig") == 1 }
-        compose.onAllNodesWithText("Fertig")[0].performClick()
+        until("der Editor") { texts("Markieren") == 0 && named("Fertig") == 1 }
+        compose.onAllNodesWithContentDescription("Fertig")[0].performClick()
         until("markiert") { max.draftPhotos(cid).singleOrNull()?.markedUp == true }
-        until("im Gespräch") { texts("Fertig") == 0 }
+        until("im Gespräch") { named("Fertig") == 0 }
         assertEquals(0, texts("Einmal-Ansicht")); assertTrue("still to be seen once", max.draftPhotos(cid).single().once)
     }
 

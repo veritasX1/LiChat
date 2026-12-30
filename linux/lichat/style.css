@@ -13,6 +13,14 @@ window.lichat, .lichat-transcript, .lichat-setup, .lichat-pane { background-colo
 .lichat-tool { background: none; box-shadow: none; border-radius: 6px; min-height: 28px; min-width: 32px; color: @lc_tool; }
 .lichat-tool:hover { background-color: rgba(120, 120, 128, 0.14); }
 .lichat-search { border-radius: 7px; min-height: 28px; background-color: rgba(120, 120, 128, 0.12); box-shadow: none; margin: 0 10px 8px 10px; }
+/* 2152b684: 44 px to hit, looking as before – the border cannot be seen, and the margin gives its place back. In the bars less to the sides, where
+   the next button is. */
+button.lichat-tool, menubutton.lichat-tool > button, button.lichat-failed, button.lichat-send, button.lichat-staged-away {
+  border: 8px solid transparent; margin: -8px; background-clip: padding-box; outline-offset: -8px; }
+headerbar button.lichat-tool, headerbar menubutton.lichat-tool > button { border-width: 8px 3px; margin: -8px -3px; }
+button.lichat-tool, menubutton.lichat-tool > button { border-radius: 14px; }
+button.lichat-send { border-width: 9px; margin: -7px -9px; outline-offset: -9px; }
+button.lichat-staged-away { border-width: 11px; margin: -8px; outline-offset: -11px; }
 window.lichat { -gtk-icon-size: 12pt; }      /* 16 px, and with „Großer Text“ more */
 .lichat-title { font-weight: 600; font-size: 9.75pt; }
 .lichat-subtitle { font-size: 8.25pt; color: @lc_quiet; }
@@ -49,7 +57,7 @@ window.lichat { -gtk-icon-size: 12pt; }      /* 16 px, and with „Großer Text�
 .lichat-empty { font-size: 11.25pt; color: @lc_empty; }
 .lichat-notice { font-size: 8.25pt; color: @lc_red; }
 .lichat-meta { font-size: 8.25pt; color: @lc_quiet; margin: 1px 4px 0 0; font-feature-settings: "tnum"; }
-.lichat-failed { color: @lc_red; font-size: 8.25pt; padding: 0 4px; min-height: 0; }
+.lichat-failed { color: @lc_red; font-size: 8.25pt; padding: 0 4px; min-height: 28px; }
 .lichat-planned { color: @lc_quiet; font-size: 8.25pt; font-weight: normal; padding: 0 4px; min-height: 0; }
 .lichat-quote { font-size: 9pt; color: @lc_quiet; border: 1px solid rgba(120, 120, 128, 0.2); border-radius: 12px; padding: 3px 9px; margin-top: 4px; }
 .lichat-reactions { font-size: 9.75pt; background-color: @lc_raised; border-radius: 12px; padding: 1px 7px; margin: -8px -4px 0 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
@@ -58,8 +66,8 @@ window.lichat { -gtk-icon-size: 12pt; }      /* 16 px, and with „Großer Text�
 .lichat-attachment { padding: 0; background: none; box-shadow: none; }
 .lichat-photo { border-radius: 18px; }
 .lichat-play { color: #ffffff; font-size: 21pt; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
-.lichat-remove { color: @lc_red; font-size: 9pt; min-height: 22px; padding: 0 6px; }
-button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 22px; padding: 0 6px; }
+.lichat-remove { color: @lc_red; font-size: 9pt; min-height: 28px; padding: 0 6px; }
+button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 28px; padding: 0 6px; }
 
 /* ---------- input ---------- */
 .lichat-input { border-radius: 16px; min-height: 30px; border: 1px solid rgba(60, 60, 67, 0.25); background-color: @lc_field; box-shadow: none; padding: 0 10px; }

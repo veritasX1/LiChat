@@ -10,7 +10,7 @@ from test_gui_fotos import shot
 
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
-from lichat import app as app_module  # noqa: E402
+from lichat import app as app_module, fehlertext  # noqa: E402
 from lichat.account import Account  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
@@ -56,6 +56,8 @@ def main():
     settle(0.4)
     shown = lambda: SAID in texts(window)
     assert shown() and "Es ist noch da." in texts(window) and window.account is None
+    # why, and what helps (5c5a0aab), as something a screen reader says
+    assert window.open_why.get_label() == fehlertext.RING and window.open_why.get_visible() and window.open_why.get_accessible_role() == Gtk.AccessibleRole.STATUS
     shot(window, "nicht-offen.png")
     # nothing leads from here to a new account
     window.link_from_outside("lichat://einladung?server=http://127.0.0.1:1&code=ABCD")
@@ -65,12 +67,13 @@ def main():
         ring.wrong = wrong
         window.open_again.emit("clicked")
         settle(0.1)
-        assert shown(), wrong
+        assert shown() and window.open_why.get_label() == (fehlertext.MEMORY if isinstance(wrong, MemoryError) else fehlertext.RING), wrong
     ring.wrong, state = None, (folder / "state.bin").read_bytes()
     (folder / "state.bin").write_bytes(b"kaputt")
     window.open_again.emit("clicked")
     settle(0.1)
-    assert shown()
+    assert shown() and window.open_why.get_label() == fehlertext.DAMAGED
+    shot(window, "nicht-offen-datei.png")
     (folder / "state.bin").write_bytes(state)
     with mock.patch.object(ring, "create", side_effect=AssertionError("ein neuer Schlüssel")):
         window.open_again.emit("clicked")

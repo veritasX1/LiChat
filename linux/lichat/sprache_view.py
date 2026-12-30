@@ -224,17 +224,16 @@ class VoiceUI:
         account, once = self.account, self.record_once.get_active()
         answer = self.take_reply(cid)
 
-        def job():
-            account.send_attachment(cid, data, "Sprachnachricht.m4a", "audio/mp4", "sprache", duration=seconds, wave=bars, once=once,
-                                    changed=self.upload_moved, **answer)
-            return cid
+        def keep():
+            return account.send_attachment(cid, data, "Sprachnachricht.m4a", "audio/mp4", "sprache", duration=seconds, wave=bars, once=once,
+                                           changed=self.upload_moved, defer=True, **answer)
 
         def done(_cid, error):
             self.show_notice(error)
             self.fill_list()
             self.show_conversation()
 
-        self.uploader.do(job, done)
+        self.keep_and_send(cid, keep, done, attachment=True)
 
     def voice_bubble(self, info, mine, box, message=None):
         bubble = Gtk.Box(spacing=8, css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs", "lichat-voice"])

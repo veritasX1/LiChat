@@ -11,6 +11,10 @@
   des Fotos übrig bleibt, gelesen von den Tests für Android und Ubuntu.
 - `verschwinden/faelle.json` – Testfälle für verschwindende Nachrichten (f145): ab wann die Zeit läuft, was danach bleibt und was mit Zitaten
   geschieht, gelesen von den Tests für Android und Ubuntu.
+- `nachreichen/faelle.json` – Testfälle für die Warteschlange bei vollem Postfach (Karte 5c213791): was neben einem Paket steht, damit es nach
+  Schlüsselwechseln neu geschrieben werden kann, gelesen von den Tests für Android und Ubuntu.
+- `updates/faelle.json` – Testfälle für Updates (Karte 486923f5): welche Art ein Update ist und welche Version angeboten wird, mit und ohne
+  Vorschau, gelesen von den Tests für Android und Ubuntu.
 - `schriften/` – die sechs Schriften für Texte auf Fotos und Videos (Karte 4785b820), alle unter der SIL Open Font License, die Lizenz liegt
   jeweils daneben. Bis auf Lora sind sie auf lateinische Zeichen gekürzt (`tools/schriften.py`). Lora bleibt unverändert, weil der Name
   sonst nicht erlaubt wäre.

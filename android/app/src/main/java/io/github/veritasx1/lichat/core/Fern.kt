@@ -39,6 +39,7 @@ internal fun most(text: String): Pair<Int, Int> = text.split(',').map { it.toInt
 /** The core reads at most 1000 packets of one sender that lie behind a gap. Before that new keys are made, they count from the start. */
 @Volatile internal var mostMissed = 800
 internal fun fullBox(name: String) = "Das Postfach von $name ist voll. Die Nachricht geht hinaus, sobald dort wieder Platz ist."
+internal fun isFullBox(text: String) = fullBox("\n").split("\n").let { (before, after) -> text.startsWith(before) && text.endsWith(after) }
 internal fun goneFrom(name: String) = "$name ist nicht mehr in diesem Gespräch. Die Nachricht ist dort nicht angekommen."
 internal fun fullNote(name: String) = "Das Postfach von $name ist voll. Was du hier änderst, kommt dort gerade nicht an."
 
@@ -101,6 +102,51 @@ class Elsewhere internal constructor(private val a: Account) {
 
     /** Whether one of my messages still waits for another server, or for room in a mailbox. */
     internal fun waits(message: JSONObject) = message.has("fern_wartet")
+
+    // What a message still waits for (5eb4116a): message["fern_server"] – servers that have not taken it from mine yet, only a receipt says when –
+    // and what lies here in the queue. Both together are message["fern_wartet"]; [""]: only here, for somebody on my own server.
+
+    /** The conversation and message a packet in the queue carries itself; null: something else, or from LiChat 1.0.75. */
+    private fun carries(entry: JSONObject): Pair<String, String>? =
+        if (entry.optString("was") in setOf("text", "anhang")) entry.optString("chat") to entry.optString("mid")
+        else entry.optJSONArray("zu")?.let { it.optString(0) to it.optString(1) }
+
+    /** Under the lock. */
+    internal fun waitsNow(cid: String, message: JSONObject) {
+        val there = kept().filter { carries(it) == cid to message.optString("mid") }.flatMap { a.strings(it.optJSONArray("to")) }.toSet()
+        val roster = a.chat(cid).getJSONObject("roster")
+        val on = (a.strings(message.optJSONArray("fern_server")) + there.filter(::far).map { it.substringAfter('@') }).distinct().sorted()
+        val here = names(roster).any { name -> name != a.username && a.strings(roster.optJSONArray(name)).let { it.isNotEmpty() && there.containsAll(it) } }
+        if (on.isNotEmpty() || here) message.put("fern_wartet", JSONArray(on.ifEmpty { listOf("") })) else message.remove("fern_wartet")
+    }
+
+    /** Something of this packet went out, or it is gone. [server]: who has not taken it from my server yet. Under the lock. */
+    internal fun lessWaits(entry: JSONObject, server: List<String> = emptyList()) {
+        val (cid, mid) = carries(entry) ?: return
+        val message = if (a.chats.has(cid)) a.findMessage(cid, mid) ?: return else return
+        if (server.isNotEmpty()) message.put("fern_server", JSONArray((a.strings(message.optJSONArray("fern_server")) + server).distinct().sorted()))
+        if (!waits(message) || !message.has("fern_server") && a.strings(message.optJSONArray("fern_wartet")) != listOf("")) return          // from before 1.1: which servers is not known
+        waitsNow(cid, message)
+    }
+
+    /** Thirty days here and still no room: „Nicht gesendet“, unless somebody has it. Under the lock. */
+    private fun lost(entry: JSONObject) {
+        val (cid, mid) = carries(entry) ?: return
+        val message = if (a.chats.has(cid)) a.findMessage(cid, mid) ?: return else return
+        message.remove("fern_wartet"); message.remove("fern_server")
+        if (!message.has("zugestellt") && !message.has("gelesen") && !message.optBoolean("zurueckgerufen")) message.put("status", "fehler")
+    }
+
+    /** Once after the update: marks LiChat 1.0.75 left standing although nothing waits here any more. */
+    private fun oldWaits(): Unit = synchronized(a.lock) {
+        if (a.profiles.optBoolean("wartet_geprueft")) return
+        if (kept().any { carries(it) == null && !it.has("was") && !it.has("status") }) return          // whose that is nobody knows: once it is out
+        for (cid in names(a.chats)) {
+            val list = a.chat(cid).optJSONArray("messages") ?: continue
+            for (i in 0 until list.length()) list.optJSONObject(i)?.let { if (waits(it) && a.strings(it.optJSONArray("fern_wartet")) == listOf("")) waitsNow(cid, it) }
+        }
+        a.profiles.put("wartet_geprueft", true); a.save()
+    }
 
     // ------------------------------------------------------------------------------------------ asking and sending
 
@@ -190,24 +236,41 @@ class Elsewhere internal constructor(private val a: Account) {
         try {
             for (entry in entries) {
                 if (synchronized(a.lock) { a.profiles.optJSONArray("ohne_schluessel")?.let { l -> (0 until l.length()).none { l.opt(it) === entry } } != false }) continue       // taken back meanwhile
-                val (here, there) = splitFar(a.strings(entry.getJSONArray("to")))
-                val (behind, first) = here.partition { it in blocked }
-                val (parts, noKey, _) = parts(there, blocked)
-                var still = noKey + behind
+                fun split(): Triple<List<String>, JSONArray, List<String>> {
+                    val (here, there) = splitFar(a.strings(entry.getJSONArray("to")))
+                    val (behind, first) = here.partition { it in blocked }
+                    val (parts, noKey, _) = parts(there, blocked)
+                    return Triple(first, parts, noKey + behind)
+                }
+                var (first, parts, still) = split(); var server = emptyList<String>()
                 val old = entry.getLong("seit") <= limit
                 if (first.isEmpty() && parts.length() == 0 && !old) { blocked += still; continue }
                 if (first.isNotEmpty() || parts.length() > 0) {
+                    // After a break of mine the packet may be from before changes I have not seen (16be33a8).
+                    val chat = entry.optString("chat")
+                    if (chat.isNotEmpty()) try {
+                        if (entries.any { it.optString("chat") == chat && it.optString("was") !in Behind.BY_ITSELF }) a.behind.ready(chat)
+                        else if (!a.behind.mayTell(chat)) continue
+                    } catch (_: LiChatException) { return }
                     if (!keptTurn(now)) return
+                    val ready = synchronized(a.lock) { a.renewal.renew(entry) }          // nobody could read it any more: written once more (5c213791)
+                    if (!ready) { blocked += a.strings(entry.getJSONArray("to")); continue }
+                    if (entry.getJSONArray("to").length() == 0) continue                     // nothing left to say
+                    split().let { first = it.first; parts = it.second; still = it.third }          // who is not in it any more is gone from there
+                    if (first.isEmpty() && parts.length() == 0) { blocked += still; continue }
                     if (entry.has("status")) synchronized(a.lock) { entry.put("teil", true); a.save() }       // some of their devices may have it from here on
                     try {
                         val body = JSONObject().put("to", JSONArray(first)).put("blob", entry.getString("blob"))
-                        still = still + noRoom(a.server.call("POST", "/v1/messages", if (parts.length() > 0) body.put("fern", parts) else body), first, parts)
+                        val answer = a.server.call("POST", "/v1/messages", if (parts.length() > 0) body.put("fern", parts) else body)
+                        server = a.strings(answer.optJSONArray("wartet"))
+                        still = still + noRoom(answer, first, parts)
                     } catch (e: LiChatException) { if (!refused(e)) return }          // with the next one, in the same order
                 }
                 blocked += still; touched = true
                 synchronized(a.lock) {
                     entry.put("to", JSONArray(still))
                     if (still.isEmpty() || old) a.profiles.getJSONArray("ohne_schluessel").let { l -> (0 until l.length()).firstOrNull { l.opt(it) === entry }?.let { l.remove(it) } }
+                    if (old && still.isNotEmpty()) lost(entry) else lessWaits(entry, server)
                 }
                 if (old && still.isNotEmpty()) givenUp = true
             }
@@ -237,10 +300,13 @@ class Elsewhere internal constructor(private val a: Account) {
     /** A packet to these devices, wherever they are → the server's answer; "wartet" [address]: not there yet, my server keeps trying;
      *  "abgelehnt" [device]: their server does not take it from me; "aufgehoben" [device]: no room there right now, it waits here;
      *  "kein_platz" [device]: not here either, they do not get it. */
-    internal fun post(to: List<String>, blob: String, status: String? = null, kind: Kind = Kind.Other): JSONObject {
+    internal fun post(to: List<String>, packet: String, status: String? = null, kind: Kind = Kind.Other): JSONObject {
+        val made = a.renewal.take(packet)
         sendKept()              // what waited goes first
+        val (blob, content) = a.renewal.inOrder(packet, made, to)
         val (here, there) = splitFar(to)
-        val waiting = kept().flatMap { a.strings(it.optJSONArray("to")) }.toSet()
+        // What waits for the changes of another conversation (16be33a8) holds up nothing in this one.
+        val waiting = kept().filter { e -> !(e.optString("was") in Behind.BY_ITSELF && e.optString("chat") != made?.cid && a.behind.lacking(e.optString("chat"))) }.flatMap { a.strings(it.optJSONArray("to")) }.toSet()
         val (behind, first) = here.partition { it in waiting }
         var (parts, noKey, nobody) = if (there.isEmpty()) Triple(JSONArray(), emptyList<String>(), emptyList<String>()) else parts(there, waiting)
         val body = JSONObject().put("to", JSONArray(first)).put("blob", blob)
@@ -259,10 +325,13 @@ class Elsewhere internal constructor(private val a: Account) {
         if (noKey.isNotEmpty() || held.isNotEmpty()) synchronized(a.lock) {
             val kept = a.profiles.optJSONArray("ohne_schluessel") ?: JSONArray().also { a.profiles.put("ohne_schluessel", it) }
             val partly = parts.length() > 0 || first.any { it !in held }
-            kept.put(JSONObject().put("to", JSONArray(noKey + held)).put("blob", blob).put("seit", System.currentTimeMillis() / 1000).apply { status?.let { put("status", it).put("teil", partly) } })
+            kept.put(JSONObject().put("to", JSONArray(noKey + held)).put("blob", blob).put("seit", System.currentTimeMillis() / 1000).apply {
+                status?.let { put("status", it).put("teil", partly) }
+                a.renewal.howAgain(blob, content).let { how -> for (k in how.keys()) put(k, how.get(k)) }
+            })
             a.save()
         }
-        return answer.put("abgelehnt", JSONArray(a.strings(answer.optJSONArray("abgelehnt")) + nobody)).put("aufgehoben", JSONArray(held)).put("kein_platz", JSONArray(leftOut))
+        return answer.put("server_wartet", JSONArray(a.strings(answer.optJSONArray("wartet")))).put("abgelehnt", JSONArray(a.strings(answer.optJSONArray("abgelehnt")) + nobody)).put("aufgehoben", JSONArray(held)).put("kein_platz", JSONArray(leftOut))
             .put("wartet", JSONArray((a.strings(answer.optJSONArray("wartet")) + (noKey + held).filter(::far).map { it.substringAfter('@') }).distinct().sorted()))
     }
 
@@ -362,6 +431,12 @@ class Elsewhere internal constructor(private val a: Account) {
 
     internal fun fullText(names: List<String>) = fullBox(names.joinToString(", ") { a.display(it) })
 
+    /** That line under the messages is out of date: nothing in this chat is „nicht gesendet“ for want of room any more (88052cf8). */
+    internal fun roomAgain(cid: String, said: String?): Boolean = said != null && isFullBox(said) && synchronized(a.lock) {
+        val messages = a.chats.optJSONObject(cid)?.optJSONArray("messages") ?: return@synchronized true
+        (0 until messages.length()).map { messages.getJSONObject(it) }.none { !it.optBoolean("zurueckgerufen") && (it.optJSONObject("kein_platz")?.optJSONArray("ganz")?.length() ?: 0) > 0 }
+    }
+
     private val refusedTurn = AtomicBoolean()
 
     /** What did not fit, the oldest first: a device that still has no room for it gets none of the later ones in that chat either.
@@ -440,7 +515,7 @@ class Elsewhere internal constructor(private val a: Account) {
             for (i in 0 until list.length()) {
                 val m = list.getJSONObject(i)
                 if (!waits(m) || m.optLong("gesendet", m.optLong("at")) >= limit) continue
-                m.remove("fern_wartet")
+                m.remove("fern_wartet"); m.remove("fern_server")
                 if (!m.has("zugestellt") && !m.has("gelesen") && !m.optBoolean("zurueckgerufen")) m.put("status", "fehler")
                 changed = true
             }
@@ -514,6 +589,9 @@ class Elsewhere internal constructor(private val a: Account) {
         for (name in names(told)) (told.opt(name) as? String)?.let { if (name in members && far(name) && KEY.matches(it) && !keys.has(name)) keys.put(name, it) }
     }
 
+    /** Chat → what I told of the delivery keys although changes were missing here. */
+    private val early = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** I brought somebody in and learned another one's key only afterwards (two people were taken in at the same moment, by two others):
      *  those two cannot reach each other, so I tell. */
     private fun passOnKeys() {
@@ -521,7 +599,10 @@ class Elsewhere internal constructor(private val a: Account) {
             val told = synchronized(a.lock) { a.chat(cid).optJSONArray("schluessel_weiter")?.let { a.strings(it).toSet() } }
             val now = synchronized(a.lock) { keysOf(a.members(cid)) }
             if (told != null && told.containsAll(names(now))) continue
+            val sure = told == null || a.behind.mayTell(cid); val mark = names(now).sorted().joinToString(" ")
+            if (!sure && early["$cid+"] == mark) continue
             if (told != null) a.groupMessage(cid, JSONObject().put("t", "schluessel").put("schluessel", now), null)
+            if (!sure) { early["$cid+"] = mark; continue }
             synchronized(a.lock) { a.chat(cid).put("schluessel_weiter", JSONArray(names(now).sorted())); a.save() }
         }
     }
@@ -579,6 +660,7 @@ class Elsewhere internal constructor(private val a: Account) {
 
     /** After each fetch; most of it once my server is connected with others. */
     internal fun keep() {
+        oldWaits()
         if (!connected || a.addresses.older) { sendKept(); sendRefused(); closeGaps(); return }          // a mailbox may have been full
         keepMyKey()
         tellMyKey()
@@ -636,16 +718,19 @@ class Elsewhere internal constructor(private val a: Account) {
     private fun tellMyKey() {
         val (key, own, chats) = synchronized(a.lock) { Triple(mine ?: return, a.ownGroupId(), a.visibleChats().filter { a.addresses.open(it) && isFar(it) }) }
         for (cid in chats + listOfNotNull(own)) {
-            val mark = synchronized(a.lock) {
+            fun mark() = synchronized(a.lock) {
                 if (a.turnOf(cid) == null || a.targets(cid).isEmpty()) return@synchronized null
                 val me = b64(a.device.identityKey())
                 val people = a.device.identities(cid.unhex())
                 val others = people.map { it.key }.filter { b64(it) != me }.map { it.hex() }.sorted()
                 if (others.isEmpty() || cid != own && people.map { it.user }.toSet().size == 2 && people.any { a.blocked.has(it.user) }) null
                 else a.sha256((key.getString("schluessel") + others.joinToString("")).toByteArray()).take(16).takeIf { it != a.chat(cid).optString("zustellung_gesagt") }
-            } ?: continue
+            }
+            if (mark() == null) continue
+            val sure = a.behind.mayTell(cid); val mark = mark() ?: continue
+            if (!sure && early[cid] == mark) continue
             a.groupMessage(cid, copy(key).put("t", "zustellung"), null)
-            synchronized(a.lock) { a.chat(cid).put("zustellung_gesagt", mark); a.save() }
+            if (sure) synchronized(a.lock) { a.chat(cid).put("zustellung_gesagt", mark); a.save() } else early[cid] = mark          // once more when nothing is missing
         }
     }
 

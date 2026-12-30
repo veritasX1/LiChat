@@ -23,7 +23,8 @@ import secrets
 import time
 import urllib.parse
 
-from .account import WELCOME, LiChatError, b64, lichat_core, refused, unb64
+from .account import MLS, WELCOME, LiChatError, b64, lichat_core, refused, unb64
+from .aufholen import BY_ITSELF
 
 ONE_DAY = 24 * 3600
 GIVE_UP_S = 30 * ONE_DAY        # the server keeps it no longer
@@ -47,12 +48,23 @@ def most(text):
 MOST_KEPT, MOST_BYTES = most(os.environ.get("LICHAT_WARTESCHLANGE"))
 # The core reads at most 1000 packets of one sender that lie behind a gap. Before that new keys are made, they count from the start.
 MOST_MISSED = 800
+# It keeps the keys of the last three rounds. A packet that waited longer is written once more, at its place (5c213791) – one round earlier, for a
+# change that comes before it is fetched. So many at a time: each is a gap for everybody else in the conversation.
+MOST_BEHIND, RENEW_AT_ONCE = 2, 20
 FULL_BOX = "Das Postfach von {name} ist voll. Die Nachricht geht hinaus, sobald dort wieder Platz ist."
 GONE = "{name} ist nicht mehr in diesem Gespräch. Die Nachricht ist dort nicht angekommen."
 FULL_NOTE = "Das Postfach von {name} ist voll. Was du hier änderst, kommt dort gerade nicht an."
 NEED_CODE = "Um „{name}“ zu schreiben, brauchst du den Kontakt-Code dieser Person. Lass ihn dir zeigen oder schicken."
 OLD_CODE = "Der Kontakt-Code von „{name}“ gilt nicht mehr. Lass dir einen neuen geben."
 REFUSED = "„{name}“ nimmt gerade keine Nachrichten von dir an. Lass dir den Kontakt-Code noch einmal geben."
+
+
+STATE = ("roster", "profile", "name", "verlassen")         # written again from how it is now, there is nothing to note
+PASSING = ("tippt", "anruf", "kopplung")                   # worth nothing later
+
+
+def digest(text):
+    return hashlib.sha256((text or "").encode()).hexdigest()[:32]
 
 
 def far(name):
@@ -133,6 +145,61 @@ class Elsewhere:
         """Whether one of my messages still waits for another server, or for room in a mailbox."""
         return bool(message.get("fern_wartet"))
 
+    # What a message still waits for (5eb4116a): message["fern_server"] – servers that have not taken it from mine yet, only a receipt says when – and
+    # what lies here in the queue. Both together are message["fern_wartet"]; [""]: only here, for somebody on my own server.
+
+    @staticmethod
+    def _carries(entry):
+        """The conversation and message a packet in the queue carries itself; None: something else, or from LiChat 1.0.75."""
+        if entry.get("was") in ("text", "anhang"):
+            return entry.get("chat"), entry.get("mid")
+        return tuple(entry["zu"]) if entry.get("zu") else None
+
+    def _waits_now(self, cid, message):
+        """Under the lock."""
+        there = {d for e in self.profiles.get("ohne_schluessel") or [] if self._carries(e) == (cid, message.get("mid")) for d in e["to"]}
+        on = sorted({*(message.get("fern_server") or []), *(d.partition("@")[2] for d in there if far(d))})
+        if on or any(d and set(d) <= there for u, d in self.chats[cid]["roster"].items() if u != self.username):
+            message["fern_wartet"] = on or [""]
+        else:
+            message.pop("fern_wartet", None)
+
+    def _less_waits(self, entry, server=()):
+        """Something of this packet went out, or it is gone. [server]: who has not taken it from my server yet. Under the lock."""
+        cid, mid = self._carries(entry) or (None, None)
+        message = self.find_message(cid, mid) if cid in self.chats else None
+        if message is None:
+            return
+        if server:
+            message["fern_server"] = sorted({*(message.get("fern_server") or []), *server})
+        if self.waits(message) and ("fern_server" in message or message["fern_wartet"] == [""]):         # else from before 1.1: which servers is not known
+            self._waits_now(cid, message)
+
+    def _lost(self, entry):
+        """Thirty days here and still no room: „Nicht gesendet“, unless somebody has it. Under the lock."""
+        cid, mid = self._carries(entry) or (None, None)
+        message = self.find_message(cid, mid) if cid in self.chats else None
+        if message is None:
+            return
+        message.pop("fern_wartet", None)
+        message.pop("fern_server", None)
+        if not message.get("zugestellt") and not message.get("gelesen") and not message.get("zurueckgerufen"):
+            message["status"] = "fehler"
+
+    def _old_waits(self):
+        """Once after the update: marks LiChat 1.0.75 left standing although nothing waits here any more."""
+        if self.profiles.get("wartet_geprueft"):
+            return
+        with self.lock:
+            if any(not e.get("was") and not e.get("zu") and not e.get("status") for e in self.profiles.get("ohne_schluessel") or []):
+                return                         # whose that is nobody knows: once it is out
+            for cid, chat in self.chats.items():
+                for message in chat["messages"]:
+                    if message.get("fern_wartet") == [""]:
+                        self._waits_now(cid, message)
+            self.profiles["wartet_geprueft"] = True
+            self.save()
+
     # ------------------------------------------------------------------------------------------ asking and sending
 
     def _ask_far(self, what, name, **more):
@@ -195,9 +262,13 @@ class Elsewhere:
         trying; {"abgelehnt": [device]}: their server does not take it from me; {"aufgehoben": [device]}: no room there right now, it
         waits here; {"kein_platz": [device]}: not here either, they do not get it. [status]: whose key it is – taken back if that goes.
         [kind]: "nachricht" – the caller marks it; "leise" – worth no word (a receipt, „tippt“); "muss" – always kept, as a change of keys is."""
-        self._send_kept()           # what waited goes first
+        made = self._made.pop(blob, None)
+        waits = self._send_kept()   # what waited goes first
+        if made and self._renewals.get(made[0], 0) != made[2]:         # and was written after it: the core reads only five packets back
+            blob, made = self._in_its_place(blob, made, to)
         here, there = split_far(to)
-        behind = {d for e in self.profiles.get("ohne_schluessel") or [] for d in e["to"]}
+        here_in = (made[0] if made else self._about_packet(blob)[0]) if waits else None
+        behind = {d for e in self.profiles.get("ohne_schluessel") or [] if e.get("chat") not in waits or e["chat"] == here_in for d in e["to"]}
         first, held = [d for d in here if d not in behind], [d for d in here if d in behind]
         parts, no_key, nobody = self._parts(there, behind) if there else ([], [], [])
         answer = {"unknown": [], "full": []}
@@ -218,11 +289,12 @@ class Elsewhere:
             with self.lock:
                 kept = self.profiles.setdefault("ohne_schluessel", [])
                 partly = bool(parts or set(first) - set(held))
-                kept.append({"to": no_key + held, "blob": blob, "seit": int(time.time()), **({"status": status, "teil": partly} if status else {})})
+                kept.append({"to": no_key + held, "blob": blob, "seit": int(time.time()), **({"status": status, "teil": partly} if status else {}),
+                             **self._how_again(blob, made)})
                 if kind is None and cid in self.chats:
                     self.chats[cid].pop("voll_gesagt", None)
                 self.save()
-        return {**answer, "abgelehnt": (answer.get("abgelehnt") or []) + nobody, "aufgehoben": held, "kein_platz": left_out,
+        return {**answer, "server_wartet": answer.get("wartet") or [], "abgelehnt": (answer.get("abgelehnt") or []) + nobody, "aufgehoben": held, "kein_platz": left_out,
                 "wartet": sorted(set(answer.get("wartet") or []) | {d.partition("@")[2] for d in no_key + held if far(d)})}
 
     def _shut(self, cid):
@@ -382,42 +454,230 @@ class Elsewhere:
 
     def _send_kept(self):
         """Packets that waited for a delivery key or for room, in order for each device. A device that still cannot get the oldest
-        gets none of the later ones either: without a change of keys in between it could not read them."""
+        gets none of the later ones either: without a change of keys in between it could not read them.
+        → the chats whose packets wait for changes I have not seen (16be33a8); they hold up no other chat."""
         if not self.profiles.get("ohne_schluessel"):
-            return
+            return set()
+        try:
+            waits = self._kept_not_yet()
+        except LiChatError:
+            return set()                        # my server is out of reach: with the next one, in the same order
         with self.lock:
             now = time.time()
             limit, blocked, given_up = now - GIVE_UP_S, {d for d, (due, _) in self._full.items() if due > now}, False
             try:
                 for entry in list(self.profiles["ohne_schluessel"]):
+                    if entry.get("chat") in waits:
+                        continue
                     here, there = split_far(entry["to"])
                     first = [d for d in here if d not in blocked]
                     parts, still, _ = self._parts(there, blocked)
+                    if first or parts:
+                        if not self._renew(entry):
+                            blocked |= set(entry["to"])
+                            continue
+                        here, there = split_far(entry["to"])            # who is not in it any more is gone from there
+                        first = [d for d in here if d not in blocked]
+                        parts, still, _ = self._parts(there, blocked)
+                    if not entry["to"]:
+                        continue                        # nothing left to say
                     still += [d for d in here if d in blocked]
-                    old = entry["seit"] <= limit
+                    old, server = entry["seit"] <= limit, []
                     if not first and not parts and not old:
                         blocked |= set(still)
                         continue
                     if first or parts:
                         if not self._kept_turn(now):
-                            return
+                            return waits
                         if entry.get("status"):
                             entry["teil"] = True            # some of their devices may have it from here on
                         try:
                             answer = self.server.call("POST", "/v1/messages", {"to": first, "blob": entry["blob"], **({"fern": parts} if parts else {})})
+                            server = answer.get("wartet") or []
                             still += self._no_room(answer, first, parts)
                         except LiChatError as error:
                             if not refused(error):
-                                return                  # with the next one, in the same order
+                                return waits            # with the next one, in the same order
                     blocked |= set(still)
                     entry["to"] = still
                     if not still or old:
                         self.profiles["ohne_schluessel"].remove(entry)
                         given_up |= bool(still)
+                    if old and still:
+                        self._lost(entry)
+                    else:
+                        self._less_waits(entry, server)
             finally:
                 self.save()
         if given_up:
             self._give_up()
+        return waits
+
+    def _kept_not_yet(self):
+        """After a break of mine these packets may be from before changes I have not seen. Is there something a person did, they are taken over;
+        what goes out by itself waits for them. → those chats"""
+        with self.lock:
+            kinds = {}
+            for entry in self.profiles.get("ohne_schluessel") or []:
+                if entry.get("chat"):               # not one of LiChat 1.0.75: goes out as it is
+                    kinds.setdefault(entry["chat"], set()).add(entry.get("was"))
+        waits = set()
+        for cid, all_of_it in kinds.items():
+            if all_of_it - BY_ITSELF:
+                self._pause.ready(cid)
+            elif not self._pause.may_tell(cid):
+                waits.add(cid)
+        return waits
+
+    # What waits is written again from how things are now, never from a copy of a message (5c213791). Beside the packet stand "chat", "epoche", "was"
+    # (its "t") and what it takes to find the rest. A packet without them (LiChat 1.0.75) goes out as it is; an older LiChat does not look at them.
+
+    def _how_again(self, blob, made):
+        """The fields for a packet that has to wait. Under the lock."""
+        note = self._how_noted(*made[:2]) if made else (self.profiles.get("ausstehend_was") or {}).get(digest(blob))
+        return {**note, "epoche": lichat_core.Device.about(unb64(blob)[1:])[1]} if note else {}
+
+    def _in_its_place(self, blob, made, to):
+        """Made before what waited was written again: once more, behind it. → the packet to send, and what is in it."""
+        cid, payload, _ = made
+        with self.lock:
+            if self._changing(cid):
+                return blob, made
+            try:
+                new = b64(MLS + bytes(self._encrypted(cid, payload)))
+            except Exception:                    # taken out of it at this very moment
+                return blob, made
+            self._count_missed(cid, set(self.targets(cid)) - set(to))
+            self.save()
+            return new, self._made.pop(new)
+
+    def _changing(self, cid):
+        """A change of mine is under way, or what belongs to one has not gone out yet: nothing is written before it."""
+        return cid in (self.profiles.get("aenderungen") or {}) or bool(self.profiles.get("ausstehend"))
+
+    def _how_noted(self, cid, payload):
+        kind = payload.get("t")
+        note = {"chat": cid, "was": kind}
+        if kind in ("text", "anhang"):
+            words = payload.get("beschreibung") if payload.get("einmal") else None         # forgotten in the message once it is sent
+            return {**note, "mid": payload["mid"], **({"worte": words} if words else {})}
+        if kind in ("bearbeiten", "stimme", "reaktion", "umfrage_ende", "anheften"):
+            return {**note, "mid": payload["mid"], **({"at": payload["at"]} if "at" in payload else {})}
+        if kind in ("titel", "gruppenbild"):
+            return {**note, "wert": digest(payload.get("titel") if kind == "titel" else payload.get("bild")), **({"bisher": True} if payload.get("bisher") else {})}
+        if kind == "verschwinden":
+            return {**note, "wert": payload["s"], **({"bisher": True} if payload.get("bisher") else {})}
+        if kind == "status":
+            return {**note, "id": payload["id"]}
+        if kind in STATE or kind in PASSING:
+            return note
+        return {**note, "inhalt": payload}               # receipts, a message called back, what my devices tell each other: never the words of a message
+
+    def _once_more(self, entry, later):
+        """What the packet has to say today; None: nothing any more. [later]: what waits behind it in that conversation. Under the lock."""
+        cid, kind, mid = entry["chat"], entry["was"], entry.get("mid")
+        chat, message = self.chats[cid], self.find_message(entry["chat"], mid) if mid else None
+        if "inhalt" in entry:
+            payload = entry["inhalt"]
+            return None if kind == "quittung" and payload.get("art") == "gelesen" and not self.receipts_for(cid) else payload
+        if kind in PASSING or kind in ("reaktion", "profile", "name") and any(e.get("was") == kind and e.get("mid") == mid and set(entry["to"]) <= set(e["to"]) for e in later):
+            return None
+        if kind in ("text", "anhang"):
+            if message is None or not self._may_leave(cid, message):
+                return None
+            payload = self._again_payload(message)
+            edits = sum(e.get("was") == "bearbeiten" and e.get("mid") == mid for e in later)
+            if edits and message.get("bearbeitet"):
+                payload["text"] = message["bearbeitet"][-min(edits, len(message["bearbeitet"]))]["text"]         # they come behind it
+            if message.get("frist"):
+                payload["frist"] = message["frist"]
+            if entry.get("worte"):
+                payload["beschreibung"] = entry["worte"]
+            return payload
+        if kind == "bearbeiten":
+            if message is None or not self._may_leave(cid, message):
+                return None
+            versions = [*message.get("bearbeitet", []), {"text": message.get("text", ""), "at": message.get("bearbeitet_am")}]
+            text = next((v["text"] for v in reversed(versions) if v["at"] == entry["at"]), None)
+            return {"t": kind, "mid": mid, "text": text, "at": entry["at"]} if text else None
+        if kind in ("reaktion", "stimme", "umfrage_ende"):
+            if message is None or message.get("zurueckgerufen"):
+                return None
+            if kind == "reaktion":
+                return {"t": kind, "mid": mid, "emoji": message.get("reaktionen", {}).get(self.username, "")}
+            if kind == "umfrage_ende":
+                return {"t": kind, "mid": mid, **message["umfrage_ende"]} if message.get("umfrage_ende") else None
+            vote = next((v for v in message.get("stimmen", {}).get(self.username, []) if v["at"] == entry["at"]), None)
+            return {"t": kind, "mid": mid, **vote} if vote else None
+        # The rest is how the conversation is: changed since, by me or somebody else, that word counts and not this one.
+        if kind == "anheften":
+            return {"t": kind, "mid": mid} if (chat.get("nachricht_angeheftet") or "") == mid else None
+        if kind == "titel":
+            return {"t": kind, "titel": chat.get("title") or ""} if digest(chat.get("title")) == entry["wert"] else None
+        if kind == "gruppenbild":
+            if digest(chat.get("bild")) != entry["wert"] and not (entry.get("bisher") and chat.get("bild")):
+                return None
+            return {"t": kind, "bild": chat.get("bild") or "", **({"bisher": True} if entry.get("bisher") else {})}
+        if kind == "verschwinden":
+            if entry.get("bisher"):
+                return next(iter(self._vanish_note(chat)), None)
+            return {"t": kind, "s": entry["wert"]} if self.vanish_after(cid) == entry["wert"] else None
+        if kind == "roster":
+            return {"t": kind, "devices": chat["roster"], "title": chat.get("title", ""), **({"intern": True} if chat.get("intern") else {})}
+        if kind == "profile":
+            return {"t": kind, "bild": self.profiles.get("me") or ""}
+        if kind == "name":
+            return {"t": kind, "vorname": "", "nachname": "", **(self.profiles.get("name") or {})}
+        if kind == "status":
+            mine = self._my_status(entry["id"])
+            return {"t": kind, **{k: mine[k] for k in ("id", "schluessel", "sha256", "groesse", "at")}} if mine else None
+        return self._farewell(cid) if kind == "verlassen" else None
+
+    def _renew(self, entry):
+        """Before it goes out: too many changes ago nobody could read it. Then it is written once more, and what waits behind it in that
+        conversation as well – the core reads only five packets back. False: not now. entry["to"] is empty when nothing is left to say. Under the lock."""
+        cid = entry.get("chat")
+        if cid is None or cid not in self.chats or cid not in self._groups():
+            return True                          # as it is
+        epoch = self.device.turn(bytes.fromhex(cid))[1]
+        if not entry.get("neu") and epoch - entry["epoche"] <= MOST_BEHIND:
+            return True
+        if self._changing(cid):
+            return False                         # a change of mine comes first
+        kept = self.profiles["ohne_schluessel"]
+        first = next(i for i, e in enumerate(kept) if e is entry)
+        mine, now = [e for e in kept[first:] if e.get("chat") == cid], set(self.targets(cid))
+        self._renewals[cid] = self._renewals.get(cid, 0) + 1
+        for each in mine:
+            each["neu"] = True                   # all of them before the first: if one fails, those behind it still must not go out as they are
+        done = True
+        for at, each in enumerate(mine[:RENEW_AT_ONCE]):
+            try:
+                payload = self._once_more(each, mine[at + 1:])
+            except Exception:                    # what it is about is broken: as it is, like one of LiChat 1.0.75 – not dropped without a word
+                if each.get("was") in ("text", "anhang"):
+                    each["zu"] = [cid, each.get("mid")]          # which message still waits (_waits_now)
+                for key in set(each) - {"to", "blob", "seit", "status", "teil", "zu"}:
+                    each.pop(key)
+                continue
+            each["to"] = [d for d in each["to"] if d in now] if payload else []
+            if not each["to"]:
+                continue
+            try:
+                blob = b64(MLS + bytes(self._encrypted(cid, payload)))
+            except Exception:
+                done = False                     # with the next one; nothing else is held up
+                break
+            self._made.pop(blob, None)
+            self._count_missed(cid, now - set(each["to"]))
+            each.update(blob=blob, epoche=epoch)
+            each.pop("neu")
+        kept[:] = [e for e in kept if e["to"]]
+        for each in mine:
+            if not each["to"]:
+                self._less_waits(each)
+        self.save()                              # before anything leaves: a key must not be used for two packets
+        return done
 
     def _kept_turn(self, now):
         """My server takes 300 packets in ten minutes from me: a third stays free for what is written now."""
@@ -458,6 +718,7 @@ class Elsewhere:
                 for m in chat["messages"]:
                     if m.get("fern_wartet") and m.get("gesendet", m["at"]) < limit:
                         m.pop("fern_wartet")
+                        m.pop("fern_server", None)
                         if not m.get("zugestellt") and not m.get("gelesen") and not m.get("zurueckgerufen"):
                             m["status"] = "fehler"
                         changed = True
@@ -545,7 +806,11 @@ class Elsewhere:
                 told = chat.get("schluessel_weiter")
             if told is None or set(keys) - set(told):
                 if told is not None:
+                    if self._pause.key_told(cid, "schluessel"):
+                        continue
                     self._group_message(cid, {"t": "schluessel", "schluessel": keys})
+                    if not self._pause.tell_key(cid, "schluessel"):
+                        continue
                 with self.lock:
                     chat["schluessel_weiter"] = sorted(keys)
                     self.save()
@@ -607,6 +872,7 @@ class Elsewhere:
 
     def _keep_elsewhere(self):
         """After each fetch; most of it once my server is connected with others."""
+        self._old_waits()
         if not self.connected:
             self._send_kept()           # a mailbox may have been full
             self._send_refused()
@@ -681,8 +947,10 @@ class Elsewhere:
             if not others or not self.targets(cid) or cid != own and len({u for u, _ in people}) == 2 and any(u in self.blocked for u, _ in people):
                 continue
             mark = hashlib.sha256(mine["schluessel"].encode() + b"".join(others)).hexdigest()[:16]
-            if self.chats[cid].get("zustellung_gesagt") != mark:
+            if self.chats[cid].get("zustellung_gesagt") != mark and not self._pause.key_told(cid, "zustellung"):
                 self._group_message(cid, {"t": "zustellung", **mine})
+                if not self._pause.tell_key(cid, "zustellung"):
+                    continue
                 with self.lock:
                     self.chats[cid]["zustellung_gesagt"] = mark
                     self.save()

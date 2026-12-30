@@ -103,6 +103,7 @@ class TwoPeople(Base):
         erika, bernd = self.person("erika"), self.person("bernd")
         cid = erika.start(["bernd"])
         bernd.fetch()
+        erika.fetch(), bernd.fetch()          # both are running: what a first fetch sends by itself has arrived
         got = {}
 
         def listen():
@@ -822,6 +823,9 @@ class Ticks(Base):
         bernd.fetch()
         self.assertFalse(erika.typing(cid), "ab Werk aus: nichts geht hinaus")
         erika.set_typing_indicator(True)
+        self.assertFalse(erika.typing(cid), "noch nie abgeholt: vielleicht fehlt eine Änderung der Gruppe")
+        erika._typed.clear()
+        erika.fetch(), bernd.fetch()
         self.assertTrue(erika.typing(cid))
         self.assertFalse(erika.typing(cid), "höchstens alle 3 s")
         self.assertEqual(bernd.fetch(), [], "Bernd hat sie aus: er sieht nichts")
@@ -1109,13 +1113,35 @@ class Ticks(Base):
         real = erika.server.call
 
         def slow(method, path, *a, **k):
-            erika.server.call = real
-            erika.unsend(cid, erika.chats[cid]["messages"][-1]["mid"])
+            if (method, path) == ("POST", "/v1/messages"):
+                erika.server.call = real
+                erika.unsend(cid, erika.chats[cid]["messages"][-1]["mid"])
             return real(method, path, *a, **k)
+        erika.fetch(), bernd.fetch()
         erika.server.call = slow
         erika.send(cid, "Doch nicht")
         bernd.fetch()
         self.assertEqual([m["text"] for m in bernd.chats[cid]["messages"] if not m.get("system")], [""])
+
+    def test_called_back_before_it_goes_out(self):
+        """16be33a8: while LiChat still asks for what it missed – then the text never leaves this device."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid = erika.start(["bernd"])
+        bernd.fetch()
+        real = erika.server.call
+
+        def asks_first(method, path, *a, **k):
+            self.assertEqual(method, "GET")
+            erika.server.call = real
+            erika.unsend(cid, erika.chats[cid]["messages"][-1]["mid"])
+            return real(method, path, *a, **k)
+        erika.server.call = asks_first
+        erika.send(cid, "Doch nicht")
+        mine = erika.chats[cid]["messages"][-1]
+        self.assertTrue(mine["zurueckgerufen"])
+        self.assertNotIn("status", mine)
+        self.assertEqual([n for n in bernd.fetch() if n.get("text")], [])
+        self.assertEqual([m for m in bernd.chats[cid]["messages"] if not m.get("system")], [])
 
     def test_a_broken_off_download_is_no_connection(self):
         """http.client.IncompleteRead is neither URLError nor OSError – the history was given up."""
@@ -2333,6 +2359,102 @@ class TwoProcesses(Base):
         self.assertEqual(problems, [])
 
 
+class LockLetsGo(Base):
+    """0dfe02d9: whatever goes wrong at the lock, the next one gets it – a thread waiting for ever stood behind „Konto löschen“."""
+
+    def setUp(self):
+        super().setUp()
+        self.erika = self.person("erika")
+
+    def next_one(self):
+        """Another thread gets it, and no file stays open."""
+        got = []
+
+        def take():
+            with self.erika.lock:
+                got.append(True)
+        thread = threading.Thread(target=take, daemon=True)
+        thread.start()
+        thread.join(5)
+        self.assertEqual(got, [True], "der zweite Thread wartet noch")
+        self.assertEqual((self.erika.lock.depth, self.erika.lock.fd), (0, None))
+
+    def open_locks(self):
+        return sum(os.path.realpath(f"/proc/self/fd/{n}").endswith("/.sperre") for n in os.listdir("/proc/self/fd"))
+
+    def test_file_does_not_open(self):
+        with mock.patch.object(account_module.os, "open", side_effect=OSError(24, "zu viele Dateien")):
+            with self.assertRaises(OSError):
+                with self.erika.lock:
+                    self.fail("nicht genommen")
+        self.next_one()
+
+    def test_reading_again_fails(self):
+        """Half of what another process saved is never kept, and never written over the whole."""
+        other = self.reopen(self.erika)
+        with other.lock:
+            other.profiles["probe"] = "neu"
+            other.save()
+        before = self.erika.device, self.erika.chats, self.erika.profiles
+        real = Account._unseal
+        with mock.patch.object(Account, "_unseal", lambda me, name, *a: (_ for _ in ()).throw(OSError(5, "Platte")) if name == "profile.bin" else real(me, name, *a)):
+            with self.assertRaises(OSError):
+                with self.erika.lock:
+                    self.fail("nicht genommen")
+        self.assertTrue(all(a is b for a, b in zip(before, (self.erika.device, self.erika.chats, self.erika.profiles))))
+        self.assertEqual(self.open_locks(), 0)
+        self.next_one()
+        self.assertEqual(self.erika.profiles.get("probe"), "neu")
+
+    def test_reading_again_fails_after_the_places_were_taken(self):
+        """The marks of a set are gone then and state.bin looks as before: it is read again all the same."""
+        with mock.patch.object(Account, "_disk_mark", return_value=self.erika._seen):
+            (self.erika.folder / account_module.SET_MARK).write_text("{}")
+            with mock.patch.object(Account, "_unseal", side_effect=OSError(5, "Platte")), self.assertRaises(OSError):
+                with self.erika.lock:
+                    self.fail("nicht genommen")
+            (self.erika.folder / account_module.SET_MARK).unlink(missing_ok=True)
+            with mock.patch.object(Account, "_load") as load:
+                with self.erika.lock:
+                    pass
+            load.assert_called_once()
+
+    def test_going_back_to_the_disk_fails(self):
+        """Not saved, and what is on the disk cannot be read either: what is only in memory is not saved by the next one."""
+        with self.assertRaises(OSError):
+            with self.erika.lock:
+                self.erika.profiles["probe"] = "nie gespeichert"
+                with mock.patch.object(Account, "_unseal", side_effect=OSError(5, "Platte")):
+                    self.erika._load()
+        self.next_one()
+        self.assertNotIn("probe", self.erika.profiles)
+
+    def test_leaving_fails(self):
+        with mock.patch.object(Account, "_disk_mark", side_effect=[self.erika._seen, OSError(5, "Platte")]):
+            with self.erika.lock:
+                pass
+        self.assertEqual(self.open_locks(), 0)
+        with mock.patch.object(Account, "_load", autospec=True, side_effect=Account._load) as load:
+            self.next_one()
+        load.assert_called_once()
+
+    def test_the_error_inside_is_the_one_told(self):
+        real = account_module.fcntl.flock
+
+        def flock(fd, how):
+            if how == account_module.fcntl.LOCK_UN:
+                raise OSError(5, "Platte")
+            return real(fd, how)
+        with mock.patch.object(Account, "_disk_mark", side_effect=[self.erika._seen, OSError(5, "Platte")]), \
+                mock.patch.object(account_module.fcntl, "flock", flock):
+            with self.assertRaisesRegex(ValueError, "innen"):
+                with self.erika.lock:
+                    with self.erika.lock:
+                        raise ValueError("innen")
+        self.assertEqual(self.open_locks(), 0)
+        self.next_one()
+
+
 class Supply(Base):
     def test_last_resort_keeps_a_device_reachable(self):
         account_module.SUPPLY, before = 1, account_module.SUPPLY
@@ -2414,7 +2536,7 @@ class Cli(Base):
         real, failures = self.app, {"left": 2}
 
         def restarting(environ, start_response):
-            if environ["PATH_INFO"] == "/v1/messages" and environ["REQUEST_METHOD"] == "GET" and failures["left"] > 0:
+            if environ["PATH_INFO"] == "/v1/messages" and "warten" in environ["QUERY_STRING"] and failures["left"] > 0:       # not the look before bernd writes
                 failures["left"] -= 1
                 start_response("502 Bad Gateway", [("Content-Type", "text/plain")])
                 return [b"Bad Gateway"]

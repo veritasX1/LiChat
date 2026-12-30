@@ -164,8 +164,8 @@ class RoundMaker:
             window.show_notice(error)
             window.fill_list()
             window.show_conversation()
-        window.uploader.do(lambda: account.send_attachment(cid, data, "Videonachricht.mp4", "video/mp4", "video", duration=seconds, preview=still, round_=True,
-                                                           changed=window.upload_moved, **answer) and None, done)
+        window.keep_and_send(cid, lambda: account.send_attachment(cid, data, "Videonachricht.mp4", "video/mp4", "video", duration=seconds, preview=still, round_=True,
+                                                                  changed=window.upload_moved, defer=True, **answer), done, attachment=True)
         self.dialog.close()
 
     def forget(self):

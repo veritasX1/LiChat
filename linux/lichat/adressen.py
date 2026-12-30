@@ -15,6 +15,7 @@ import time
 import urllib.parse
 
 from .account import LiChatError, b64, lichat_core, refused      # account.py has them ready when it imports this
+from .aufholen import NotYet
 
 ASK_S = 24 * 3600      # how often my server is asked for its address
 AT_ONCE = 5            # conversations changed over after one fetch, then a pause: the server counts what a device sends
@@ -160,7 +161,10 @@ class Addresses:
                 continue
             mark = hashlib.sha256(b"".join(others)).hexdigest()[:16]
             if self.chats[cid].get("adresse_gesagt") != mark:
-                self._group_message(cid, {"t": "adressen", "adresse": self.device.home})
+                try:
+                    self._group_message(cid, {"t": "adressen", "adresse": self.device.home})
+                except NotYet:
+                    continue
                 with self.lock:
                     self.chats[cid]["adresse_gesagt"] = mark
                     self.save()

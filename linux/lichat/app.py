@@ -44,9 +44,10 @@ from .ink import InkBubble, seconds_shown  # noqa: E402
 from .photo_view import PhotoUI, in_size, is_media, or_not_clean  # noqa: E402
 from .einladen_view import InviteUI  # noqa: E402
 from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
-from . import gruppenlink, oeffnen, rundruf_view  # noqa: E402
+from . import fehlertext, gruppenlink, oeffnen, rundruf_view  # noqa: E402
 from .hinweis_view import WAYS as HINT_WAYS, HintUI  # noqa: E402
 from .konten import is_masto  # noqa: E402
+from .nachtraege import STILL_HERE  # noqa: E402
 from .masto_view import MastoUI  # noqa: E402
 from .start_view import StartUI  # noqa: E402
 from .umfrage_view import SIGN as POLL_SIGN, PollUI  # noqa: E402
@@ -89,7 +90,7 @@ AUTOSTART = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") /
 ONCE_ON_DESKTOP = False
 
 DEFAULTS = {"hintergrund": True, "vorschau": False, "erklaert": False, "erscheinungsbild": "auto", "farben": "blau", "funkgeraet": "", "rundrufweg": "ton",
-            "fotos_hoch": True, "updates": None, "updates_gefragt": False, "anrufe": None, "schrift": 100, "nachrichtenton": "zweiklang", "gruppenton": "zweiklang",
+            "fotos_hoch": True, "updates": None, "updates_vorschau": False, "updates_gefragt": False, "anrufe": None, "schrift": 100, "nachrichtenton": "zweiklang", "gruppenton": "zweiklang",
             "linkvorschau": False}
 GAP = 15 * 60          # a time stamp over the bubbles after this much quiet (like Messages)
 BUBBLE_PIXELS = 720    # the longer side of a photo kept for its bubble
@@ -211,11 +212,12 @@ def locked(method):
 def plainly(error):
     """What the window shows for an error in a background thread. One nobody expected gets a plain sentence, its place goes to
     the log – kind and lines only, never contents. The thread goes on either way (456c2825)."""
-    if isinstance(error, (LiChatError, ValueError, OSError)) and str(error):
-        return str(error)
+    words = fehlertext.known(error)
+    if words:
+        return words
     print("LiChat: unerwarteter Fehler", type(error).__name__, *(f"{Path(f.filename).name}:{f.lineno}" for f in traceback.extract_tb(error.__traceback__)),
           file=sys.stderr, flush=True)
-    return "Das hat nicht geklappt – bitte noch einmal versuchen"
+    return fehlertext.UNKNOWN
 
 
 class Listener:
@@ -770,6 +772,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.separate = separate      # LICHAT_ORDNER: a second LiChat – no autostart entry of its own
         self.worker = Worker()
         self.uploader = Worker()          # attachments: up one after the other, beside the texts
+        self.keeper, self.packer = Worker(), Worker()          # what is sent is kept there before it waits for its turn: texts, attachments (2801e61c)
         self.account = account
         self.current = None        # the chosen conversation (hex id)
         self.spoilers, self.spoilers_in, self.inks = {}, None, {}      # uncovered now: message id → its timer; in this chat
@@ -988,12 +991,20 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if not (self.folder / "account.json").exists():
             return None
         try:
-            key = self.key_store.load(self.folder) if self.key_store else None
+            try:
+                key = self.key_store.load(self.folder) if self.key_store else None
+            except MemoryError:
+                raise
+            except Exception as error:
+                self.unopened = fehlertext.RING
+                print(f"Fehler: Schlüsselbund – {type(error).__name__}", file=sys.stderr, flush=True)
+                return None
             if self.key_store and not key and not (self.folder / "key").exists():
-                raise LiChatError("Der Schlüsselbund gibt den Schlüssel gerade nicht her.")
+                self.unopened = fehlertext.RING
+                return None
             return Account(self.folder, key)
         except Exception as error:           # whatever it is (a file, the memory, the keyring): the account is still there
-            self.unopened = str(error) if isinstance(error, LiChatError) else type(error).__name__
+            self.unopened = fehlertext.not_opened(error)
             print(f"Fehler: Konto öffnen – {type(error).__name__}", file=sys.stderr, flush=True)
             return None
 
@@ -1634,7 +1645,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         overlay.add_overlay(self.voice_bar())
         self.shown_unread_for = None
         self.pane.append(overlay)
-        self.notice = Gtk.Label(css_classes=["lichat-notice"], visible=False, margin_bottom=4, margin_start=16, margin_end=16, wrap=True, justify=Gtk.Justification.CENTER)
+        self.notice = Gtk.Label(accessible_role=Gtk.AccessibleRole.STATUS, css_classes=["lichat-notice"], visible=False, margin_bottom=4, margin_start=16, margin_end=16, wrap=True, justify=Gtk.Justification.CENTER)
         self.pane.append(self.notice)
         self.offline = False
         self.sound_offer = Gtk.Box(spacing=10, margin_start=16, margin_end=16, margin_top=4, margin_bottom=2, visible=False, css_classes=["lichat-sound-bar"])
@@ -2142,7 +2153,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             if self.record_box.get_visible():
                 self.record_says()
         if getattr(self, "notice_in", None) not in (None, (self.current, self.composing)):
-            self.show_notice(None)          # belongs where it happened, never to the conversation opened next (3fb44499)
+            if self.notice_net and self.notice.get_visible():
+                self.notice_in = (self.current, self.composing)          # no connection is so everywhere, until there is one again (5c5a0aab)
+            else:
+                self.show_notice(None)          # belongs where it happened, never to the conversation opened next (3fb44499)
         self.offer_sound()
         self.show_hint()
         self.show_call_offer()
@@ -2272,7 +2286,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             key = info.get("id")
             files.append((key in self.revealed, key in self.full_images, account.uploads.get(part.get("mid")), account.downloads.get(key)) if info else None)
         contact = contact_name(text) if not m.get("anhang") else None
-        return (id(m), bool(m.get("anruf")) and self.phone_rings(m) or self.vanish_older_words(cid, m), [frozen(p) for p in photos] if photos else frozen(m), files, face(m["from"]) if not m.get("system") else None,
+        return (id(m), account.still_here(cid, m["mid"]) if mine and m.get("mid") else None, bool(m.get("anruf")) and self.phone_rings(m) or self.vanish_older_words(cid, m), [frozen(p) for p in photos] if photos else frozen(m), files, face(m["from"]) if not m.get("system") else None,
                 face(quoted["from"]) if quoted.get("from") else None, tuple(face(u)[0] for u in m.get("reaktionen") or {}),
                 (face(contact), account.full_name(contact)) if contact else None,
                 account.once_state(m) if (m.get("anhang") or {}).get("einmal") else None,
@@ -2328,7 +2342,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if m.get("zurueckgerufen"):
             # Called back (iOS „Senden widerrufen“): a grey line where the bubble was.
             who = "Du hast" if mine else f"{self.account.display(m['from'])} hat"
-            block.append(Gtk.Label(label="Nachricht gelöscht" if m.get("netz") else f"{who} eine Nachricht widerrufen.", css_classes=["lichat-unsent"],
+            said = "Nachricht gelöscht" if m.get("netz") else f"{who} eine Nachricht widerrufen."
+            if mine and "zurueckrufen" in self.account.still_here(cid, m["mid"]):
+                said = "Widerruf noch nicht bei den anderen."          # they can still read it (4332da11)
+            block.append(Gtk.Label(label=said, css_classes=["lichat-unsent"],
                                           halign=Gtk.Align.END if mine else Gtk.Align.START))
             return
         if named:
@@ -2462,7 +2479,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 block.append(again)
         if m.get("bearbeitet"):
             # „Bearbeitet“ (iOS): a click shows the earlier versions.
-            edited = Gtk.Button(label="Bearbeitet", css_classes=["flat", "lichat-edited"], halign=Gtk.Align.END if mine else Gtk.Align.START,
+            waits = mine and "bearbeiten" in self.account.still_here(cid, m["mid"])
+            edited = Gtk.Button(label="Bearbeitet, noch nicht bei den anderen" if waits else "Bearbeitet", css_classes=["flat", "lichat-edited"], halign=Gtk.Align.END if mine else Gtk.Align.START,
                                 tooltip_text="Frühere Versionen zeigen")
             edited.connect("clicked", lambda b, msg=m: self.show_versions(b, msg))
             block.append(edited)
@@ -3057,8 +3075,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         link_label = Gtk.Label(label="", selectable=True, wrap=True, wrap_mode=Pango.WrapMode.CHAR, max_width_chars=40, css_classes=["dim-label"])
         send = Gtk.Button(label="In LiChat senden …", css_classes=["flat"], halign=Gtk.Align.CENTER, sensitive=False)
         copy = Gtk.Button(label="Link kopieren", css_classes=["flat"], halign=Gtk.Align.CENTER, sensitive=False)
-        send.connect("clicked", lambda b: (dialog.close(), self.pick_chat("Kontakt senden an", lambda cid: self.worker.do(
-            lambda: account.send(cid, b.link), lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation())), without=user)))
+        send.connect("clicked", lambda b: (dialog.close(), self.pick_chat("Kontakt senden an", lambda cid: self.keep_and_send(
+            cid, lambda: account.send(cid, b.link, defer=True), lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation())), without=user)))
         copy.connect("clicked", lambda b: (self.get_clipboard().set(b.link), b.set_label("Link kopiert")))
         tone = self.tone_button(make, label="Akustisch teilen")
         box.append(area)
@@ -3176,6 +3194,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def show_notice(self, text):
         if text and self.account and self.current and not self.composing and text == (self.account.question(self.current) or {}).get("text"):
             text = None                 # the bar says it already
+        if text and not (self.notice.get_visible() and self.notice.get_label() == text):           # the same one again and again is said once
+            self.notice.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
         self.notice.remove_css_class("lichat-notice-info")       # a problem is red again (show_info makes it grey)
         self.notice.set_label(text or "")
         self.notice.set_visible(bool(text))
@@ -3224,7 +3244,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             return
         if not text:
             return
-        account = self.account
+        account, keep = self.account, None
         if self.current == CALLS and not self.composing:          # listening first, then it says how long it will take
             self.listen_to_all()
             return
@@ -3246,26 +3266,20 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             cid, mid = self.current, self.editing["mid"]
             self.end_reply()
 
-            def job():
-                account.edit(cid, mid, text)
-                return cid
+            self.input.set_text("")
+            self.input.grab_focus()
+            self.change_and_tell(cid, mid, "edit", text)
+            return
         else:
             cid = self.current
             reply = self.reply_to["mid"] if getattr(self, "reply_to", None) else None
             quote = account.draft_quote(cid) if not reply else None
             begun = account.draft(cid)              # 7bfb0191: goes together with the message
             preview = self.take_preview()
-            self._sending_quote = True              # end_reply must not drop the quote that is about to go
-            self.end_reply()
-            self._sending_quote = False
 
-            def job():
-                account.send(cid, text, reply_to=reply, changed=self.upload_moved, silent=silent, later=later, effect=effect, quote=quote,
-                             begun=begun, preview=preview)
-                if quote:
-                    account.set_draft_quote(cid, None)
-                return cid
-
+            def keep():
+                return account.send(cid, text, reply_to=reply, changed=self.upload_moved, silent=silent, later=later, effect=effect, quote=quote,
+                                    begun=begun, preview=preview, defer=True)
         if not self.composing:
             # Straight on writing (Olaf 10.10.): the field is empty at once, the bubble comes with „wartet“ – nothing
             # locks, not even a photo going up beside it.
@@ -3294,10 +3308,16 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.fill_list()
             self.show_conversation()
 
-        self.worker.do(job, done)
+        if keep is None:
+            self.worker.do(job, done)
+            return
+        self.keep_and_send(cid, keep, done)          # on its way to the disk before anything here may have to wait
+        self._sending_quote = True              # end_reply must not drop the quote that is about to go
+        self.end_reply()
+        self._sending_quote = False
 
     def resent(self):
-        if self.notice_net:                # „Keine Verbindung“ is over: something went out
+        if self.notice_net or self.notice.get_label() == STILL_HERE:                # „Keine Verbindung“ is over: something went out
             self.show_notice("")
         self.fill_list()
         self.show_conversation()
@@ -3574,8 +3594,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.loading_images.discard(key)
 
     def react(self, cid, mid, emoji):
-        account = self.account
-        self.worker.do(lambda: account.react(cid, mid, emoji), lambda _r, error: (self.show_notice(error), self.show_conversation()))
+        self.change_and_tell(cid, mid, "react", emoji)
 
     def start_edit(self, message):
         """Correcting one of my messages (card 4ceca163): its text in the input line, „Nachricht bearbeiten“ above it."""
@@ -3589,8 +3608,24 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.input.set_position(-1)
 
     def unsend(self, cid, mid):
+        self.change_and_tell(cid, mid, "unsend")
+
+    def change_and_tell(self, cid, mid, what, *words):
+        """Something about a message: kept and shown at once, whatever is under way before it (4332da11). Then it waits for its turn."""
         account = self.account
-        self.worker.do(lambda: account.unsend(cid, mid), lambda _r, error: (self.show_notice(error), self.show_conversation(), self.fill_list()))
+
+        def done(_r, error):
+            self.show_notice(error)
+            self.show_conversation()
+            self.fill_list()
+        if account.is_fedi(cid):
+            self.worker.do(lambda: getattr(account, what)(cid, mid, *words), done)
+            return
+
+        def job():
+            getattr(account, what)(cid, mid, *words, defer=True)
+            self.worker.do(lambda: account.send_addenda(cid, mid), done)
+        self.keeper.do(job, done)
 
     def send_due(self):
         """f020: every 15 s whatever was planned and is due goes out."""
@@ -3632,12 +3667,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             # Another conversation was opened meanwhile, the field holds what belongs there: this one from its draft.
             quote, begun = account.draft_quote(cid) if not reply else None, account.draft(cid)
 
-            def job():
-                account.send(cid, text, reply_to=reply, changed=self.upload_moved, later=when, quote=quote, begun=begun)
-                account.set_draft_reply(cid, None)
-                if quote:
-                    account.set_draft_quote(cid, None)
-            self.worker.do(job, lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation()))
+            self.keep_and_send(cid, lambda: account.send(cid, text, reply_to=reply, changed=self.upload_moved, later=when, quote=quote, begun=begun, defer=True), lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation()))
         dialog = Adw.AlertDialog(heading="Später senden", body="Wann soll die Nachricht rausgehen? Dein Rechner muss dann an sein.")
         typed = Gtk.Entry(placeholder_text="oder eigene Zeit, z. B. 24.12. 18:00")
         dialog.set_extra_child(typed)
@@ -3814,10 +3844,12 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         account, info = self.account, message.get("anhang") or {}
         if info.get("art") == "datei" and not str(info.get("mime")).startswith(("image/", "video/", "audio/")) and account.file_names is None:
             return self.before_document(lambda: self.forward(cid, message, target))
-        busy = self.uploader if message.get("anhang") else self.worker
-
         def go(anyway=False):
-            busy.do(lambda: or_not_clean(lambda: account.forward(cid, message["mid"], target, changed=self.upload_moved, anyway=anyway)), done)
+            if info and ((info.get("groesse") or 0) > 20 << 20 or not (account.folder / "anhaenge" / str(info.get("id"))).exists()):          # fetched first, or large: holds up nothing
+                self.uploader.do(lambda: or_not_clean(lambda: account.forward(cid, message["mid"], target, changed=self.upload_moved, anyway=anyway)), done)
+            else:
+                self.keep_and_send(target, lambda: or_not_clean(lambda: account.forward(cid, message["mid"], target, changed=self.upload_moved, anyway=anyway, defer=True)),
+                                   done, attachment=bool(info))
 
         def done(result, error):
             if isinstance(result, NotClean):
@@ -4067,6 +4099,26 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def beside(self, size):
         """Where an attachment goes up: one after the other – a large one beside them, else it would hold up every photo (a7f06566)."""
         return types.SimpleNamespace(do=Worker.wait) if size > 20 << 20 else self.uploader
+
+    def keep_and_send(self, cid, keep, done, attachment=False):
+        """[keep] lays it down, with defer=True: on the disk and a bubble at once, whatever is under way before it (2801e61c). Then it waits for its
+        turn, and [done] hears how it went – or gets what [keep] gave instead of a message (NotClean)."""
+        account = self.account
+
+        def job():
+            message = keep()
+            if isinstance(message, dict):
+                (self.uploader if attachment else self.worker).do(lambda: account.send_queued(cid, message, changed=self.upload_moved), done)
+                return True
+            GLib.idle_add(done, message, None)
+
+        def kept(there, error):
+            if error:
+                done(None, error)
+            elif there:
+                self.fill_list()
+                self.show_conversation()
+        (self.packer if attachment else self.keeper).do(job, kept)
 
     def retry(self, cid, mid):
         account = self.account
@@ -4732,9 +4784,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             return self.before_document(lambda: self.send_attachment(path, once, secret, caption, cid))
         answer = self.take_reply(cid)
 
-        def job():
+        def job(**more):
             return or_not_clean(lambda: account.send_attachment(cid, path, path.name, mime, kind, once=bool(once), secret=secret,
-                                                                changed=self.upload_moved, caption=caption, **answer))
+                                                                changed=self.upload_moved, caption=caption, **answer, **more))
 
         def done(result, error):
             if isinstance(result, NotClean):
@@ -4743,7 +4795,11 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.fill_list()
             self.show_conversation()
 
-        self.beside(path.stat().st_size if path.exists() else 0).do(job, done)
+        size = path.stat().st_size if path.exists() else 0
+        if kind == "video" or size > 20 << 20:          # made ready first, that may take long
+            self.beside(size).do(job, done)
+        else:
+            self.keep_and_send(cid, lambda: job(defer=True), done, attachment=True)
 
     def show_media(self, cid):
         """Fotos, Links, Dokumente, Sprachnachrichten of this chat, sent and received (43358d35) – one-time pictures never,
@@ -4967,7 +5023,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
     def busy_with_something(self):
         talk = getattr(self, "sound_talk", None)
-        return bool(self.account is None or self.worker.busy or self.uploader.busy or self.phone_busy or self.recorder_running() or getattr(self, "recorded", None)
+        return bool(self.account is None or self.worker.busy or self.uploader.busy or self.keeper.busy or self.packer.busy or self.phone_busy or self.recorder_running() or getattr(self, "recorded", None)
                     or (talk is not None and talk.core is not None) or self.composing
                     or getattr(self, "markup", None) is not None or getattr(self, "viewer", None) is not None)
 

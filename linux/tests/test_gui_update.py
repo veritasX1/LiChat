@@ -80,6 +80,24 @@ def steps(win):
         win.update_command.button.emit("clicked"); note(knopf=win.update_command.button.get_label())
         win.activate_action("win.updates", None); yield 0.8
         shot(win, "update-8-fehlt.png"); note(ende=True); win.quit_all()
+    elif os.environ["TEIL"] == "vorschau":
+        from gi.repository import Adw
+        words = lambda: [l.get_label() for l in inside(win.update_box) if isinstance(l, Gtk.Label)]
+        yield 1.0
+        win.activate_action("win.updates", None); yield 1.0
+        early = next(r for r in inside(win.update_dialog) if isinstance(r, Adw.SwitchRow) and r.get_title() == "Vorschau-Versionen anbieten")
+        note(an=early.get_active(), vorher=words(), erklaert=any(V.PREVIEWS in (l.get_label() or "") for l in inside(win.update_dialog) if isinstance(l, Gtk.Label)))
+        shot(win, "update-9-ohne-vorschau.png")
+        early.set_active(True)
+        while not win.updates.state.offer: yield 0.1
+        yield 0.8
+        found, place = early.compute_bounds(win)
+        note(schalter=found and place.get_y() + place.get_height() <= win.get_height() and (lambda up: up.get_upper() <= up.get_page_size())(next(w for w in inside(win.update_dialog) if isinstance(w, Gtk.ScrolledWindow)).get_vadjustment()))
+        note(mit=words(), gemerkt=win.settings["updates_vorschau"]); shot(win, "update-10-vorschau.png")
+        early.set_active(False)
+        note(gleich=win.updates.state.offer is None, danach=words()); yield 1.2
+        note(spaeter=words(), gesagt=win.settings.get("update_gesagt_vorschau")); shot(win, "update-11-aus.png")
+        note(ende=True); win.quit_all()
     elif VERSION == "1.0.67" or os.environ["TEIL"] == "kaputt":
         yield 1.0
         note(offen=win.get_visible(), gespraech=win.current == cid, text=win.input.get_text(), karte=win.update_card.get_visible(), fehler=win.updates.state.error, knoepfe=win.update_buttons.get_visible())
@@ -205,7 +223,7 @@ def main():
     for line in said:
         print(line, flush=True)
     get = lambda name, version=None: next(s[name] for s in said if name in s and (version is None or s["version"] == version))
-    assert get("knopf")[0].startswith("Laden und installieren (") and "• Große Dateien bis 2 GB" in get("sagt")
+    assert get("knopf")[0].startswith("Laden und installieren (") and "• Große Dateien bis 2 GB" in get("sagt") and "Korrekturupdate" in get("sagt")
     assert get("karte", "1.0.66") is True and get("belegt") == "Wird installiert, sobald du hier fertig bist."
     assert any(re.match(r"Update wird geladen, \d+ von \d+ MB", s) for s in get("gesehen"))
     assert [at for name, at in ASKED if name.endswith(".gz")] == [0, new.stat().st_size // 2]
@@ -234,6 +252,20 @@ def main():
     said = run(home, "fehlt", home / "konto")
     print(said, flush=True)
     assert said[0]["karte"] and said[0]["befehl"] == "sudo apt install lichat-gibt-es-nicht" and said[1]["knopf"] == "Befehl kopiert"
+
+    # previews (486923f5): only with the switch, at once, and gone at once
+    offer(new, secret, ["Schon da"])
+    told = {**told, "version": "1.1", "code": 72, "reife": "vorschau", "datei": "lichat-ubuntu-1.1-vorschau.tar.gz", "pakete": ["dpkg"], "neu": ["Neue Schriften"]}
+    FILES["ubuntu-vorschau.json"] = json.dumps(told).encode()
+    FILES["ubuntu-vorschau.json.sig"] = key.sign(FILES["ubuntu-vorschau.json"])
+    ASKED.clear()
+    said = run(home, "vorschau", home / "konto")
+    for line in said:
+        print(line, flush=True)
+    get = lambda name: next(s[name] for s in said if name in s)
+    assert get("an") is False and get("erklaert") and not any("1.1" in w for w in get("vorher"))
+    assert {"LiChat 1.1", "Funktionsupdate · Vorschau", "• Neue Schriften"} <= set(get("mit")) and get("gemerkt") is True and get("schalter"), "der Schalter bleibt zu sehen"
+    assert get("gleich") and not any("1.1" in w for w in get("danach") + get("spaeter"))
     print("ALLES OK", flush=True)
 
 

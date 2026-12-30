@@ -116,8 +116,8 @@ class GroupLinkUI:
         copy = Gtk.Button(label="Link kopieren", css_classes=["suggested-action"])
         copy.connect("clicked", lambda b: (self.get_clipboard().set(link["link"]), b.set_label("Link kopiert")))
         send = Gtk.Button(label="In LiChat senden …")
-        send.connect("clicked", lambda *_: (self.glink_dialog.close(), self.pick_chat("Einladungslink senden an", lambda to: self.worker.do(
-            lambda: account.send(to, link["link"]), lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation())))))
+        send.connect("clicked", lambda *_: (self.glink_dialog.close(), self.pick_chat("Einladungslink senden an", lambda to: self.keep_and_send(
+            to, lambda: account.send(to, link["link"], defer=True), lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation())))))
         ways.append(copy)
         ways.append(send)
         page.append(ways)

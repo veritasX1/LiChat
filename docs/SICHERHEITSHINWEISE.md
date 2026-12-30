@@ -9,7 +9,7 @@ Aktualisieren, steht hier zuerst nur ein kurzer Hinweis, die Einzelheiten folgen
 haben sie selbst gefunden. Einzelheiten stehen hier, sobald alle Zeit zum Aktualisieren hatten.
 
 **Was zu tun ist:** LiChat auf allen Geräten aktualisieren. Steht in einem Gespräch eine Frage zu einem oder mehreren Geräten, sprich vor
-„Trotzdem senden“ mit der Person, der es gehören soll, am besten am Telefon.
+„Trotzdem senden“ mit der Person, der sie gehören sollen, am besten am Telefon.
 
 ## 1.0.74: Server und Apps
 

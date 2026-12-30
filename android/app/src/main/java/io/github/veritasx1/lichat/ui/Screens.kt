@@ -582,7 +582,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     BasicText("Angeheftet", style = style(12f, 600, colors.accent))
                     BasicText(io.github.veritasx1.lichat.core.describe(pinned), style = style(14f, 400, colors.label), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box(Modifier.size(36.dp).clip(CircleShape).clickable { more.pin(null) }.semantics { contentDescription = "Lösen" },
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { more.pin(null) }.semantics { contentDescription = "Lösen" },
                     contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, colors.secondary, 14.dp) }
             }
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
@@ -662,7 +662,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                 val mine = m.optString("from") == account.username
                 if (m.optBoolean("zurueckgerufen")) {
                     // Called back (iOS): a grey line where the bubble was – for everyone.
-                    BasicText(if (fedi) "Nachricht gelöscht" else if (mine) "Du hast eine Nachricht widerrufen." else "${account.display(m.optString("from"))} hat eine Nachricht widerrufen.",
+                    BasicText(if (fedi) "Nachricht gelöscht" else if (mine && account.notWithThem(cid, m, "zurueckrufen")) "Widerruf noch nicht bei den anderen." else if (mine) "Du hast eine Nachricht widerrufen." else "${account.display(m.optString("from"))} hat eine Nachricht widerrufen.",
                         style = style(13f, 400, colors.secondary).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                             textAlign = if (mine) TextAlign.End else TextAlign.Start),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp))
@@ -761,7 +761,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { actions.keepVoice(mid) }.padding(horizontal = 12.dp, vertical = 4.dp))
                 if (m.has("frist") && !m.optBoolean("zurueckgerufen")) VanishLine(m, mine)
                 if (versions != null) {
-                    BasicText(if (versionsOf == mid) "Frühere Versionen ausblenden" else "Bearbeitet", style = style(11f, 600, colors.accent).copy(textAlign = if (mine) TextAlign.End else TextAlign.Start),
+                    BasicText(if (versionsOf == mid) "Frühere Versionen ausblenden" else if (mine && account.notWithThem(cid, m, "bearbeiten")) "Bearbeitet, noch nicht bei den anderen" else "Bearbeitet", style = style(11f, 600, colors.accent).copy(textAlign = if (mine) TextAlign.End else TextAlign.Start),
                         modifier = Modifier.fillMaxWidth().clickable { versionsOf = if (versionsOf == mid) null else mid }.padding(horizontal = 12.dp, vertical = 2.dp))
                 }
                 // a voice message carries time and ticks inside its bubble like Signal (1a682a79) – only „Nicht gesendet“ stays below
@@ -802,7 +802,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     BasicText("Privat an ${account.display(quote.optString("from"))} aus „${quote.optString("gruppe")}“", style = style(13f, 600, colors.accent))
                     BasicText(quote.optString("text"), style = style(13f, 400, colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box(Modifier.size(36.dp).clip(CircleShape).clickable { gone = true; runCatching { account.setDraftQuote(cid, null) } }
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { gone = true; runCatching { account.setDraftQuote(cid, null) } }
                     .semantics { contentDescription = "Zitat aufheben" }, contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, colors.secondary, 16.dp) }
             }
         }
@@ -814,7 +814,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     BasicText("Antwort an ${if (quoted.optString("from") == account.username) "dich" else account.display(quoted.optString("from"))}", style = style(13f, 600, colors.accent))
                     BasicText(io.github.veritasx1.lichat.core.describe(quoted), style = style(13f, 400, colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box(Modifier.size(36.dp).clip(CircleShape).clickable { replyTo = null }.semantics { contentDescription = "Antwort aufheben" },
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { replyTo = null }.semantics { contentDescription = "Antwort aufheben" },
                     contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, colors.secondary, 16.dp) }
             }
         }
@@ -825,7 +825,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
                     BasicText("Nachricht bearbeiten", style = style(13f, 600, colors.accent))
                     BasicText(message.optString("text"), style = style(13f, 400, colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box(Modifier.size(36.dp).clip(CircleShape).clickable { editing = null }.semantics { contentDescription = "Bearbeiten abbrechen" },
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { editing = null }.semantics { contentDescription = "Bearbeiten abbrechen" },
                     contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Close, colors.secondary, 16.dp) }
             }
         }
@@ -882,6 +882,7 @@ fun ChatScreen(account: Account, cid: String, version: Int, problem: String?, on
     li.material.LiErscheinen(endingPoll) { mid -> ChoiceSheet(listOf("Umfrage beenden"), -1, destructive = 0, title = "Danach kann niemand mehr abstimmen.",
         onChoose = { onEndPoll(mid); endingPoll = null }, onCancel = { endingPoll = null }) }
     fediLink?.let { link -> LinkCheck(link.url, onCancel = { fediLink = null }, title = "Im Browser öffnen?", note = "${io.github.veritasx1.lichat.core.fediServer(link.url)} erfährt dabei deine Internet-Adresse.") }
+        androidx.compose.runtime.key(cid) { TapShield(if (question != null) 0 else -1, inCorner = false) }          // the messages move into its place: a second tap calls nobody (a4a5b20b)
     }
 }
 
@@ -1368,9 +1369,8 @@ fun MessageMenu(message: JSONObject, account: Account?, mine: Boolean, at: andro
                             .clickable { onReact(if (emoji == chosen) "" else emoji) }.padding(top = 5.dp)
                             .semantics { contentDescription = if (emoji == chosen) "Reaktion ${tapbackWord(emoji)} zurücknehmen" else "Mit ${tapbackWord(emoji)} reagieren" })
                 }
-                Box(Modifier.size(36.dp).clip(CircleShape).background(colors.fill).clickable { picking = true }
-                    .semantics { contentDescription = "Anderes Emoji" }, contentAlignment = Alignment.Center) {
-                    GlyphIcon(Glyph.Plus, colors.secondary, 18.dp)
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { picking = true }.semantics { contentDescription = "Anderes Emoji" }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(colors.fill), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Plus, colors.secondary, 18.dp) }
                 }
                         }
             // its own node: read on its own, not merged into the full-screen backdrop that closes the menu
@@ -2032,11 +2032,12 @@ fun InputBar(onSend: (String) -> Unit, actions: AttachmentActions = AttachmentAc
     val suggestions = typedMention?.let { mentions(it.groupValues[1]) }.orEmpty()
     if (suggestions.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 6.dp)) {
         suggestions.forEach { (user, name) ->
-            BasicText(name, style = style(15f, 600, colors.accent), modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(16.dp))
-                .background(colors.fill).clickable {
+            Box(Modifier.padding(end = 8.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) {
                     val start = text.lastIndexOf('@')
                     setText(text.substring(0, start) + "@$user ")
-                }.padding(horizontal = 12.dp, vertical = 6.dp).semantics { contentDescription = "$name erwähnen" })
+                }.semantics { contentDescription = "$name erwähnen" }, contentAlignment = Alignment.Center) {
+                BasicText(name, style = style(15f, 600, colors.accent), modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(colors.fill).padding(horizontal = 12.dp, vertical = 6.dp))
+            }
         }
     }
     // f005–f011, like „Formatieren“ on the iPhone: with text selected a row of formats above the input – a tap puts the
@@ -2971,6 +2972,8 @@ private fun DeviceProblem(problem: String?) {
         .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Assertive })
 }
 
+/** What the switch means (486923f5), the same on Ubuntu. */
+const val PREVIEWS = "Vorschau-Versionen kommen früher und können noch Fehler haben. Schaltest du das aus, behältst du deine Version, bis eine neuere fertige erscheint."
 const val UPDATE_SUCHT = "Suche nach Update …"
 
 /** The app's own update (04a000e4), as Compose sees it: the same words in the settings, over every other screen and in the notification. */
@@ -3028,6 +3031,7 @@ fun UpdateZeile(now: li.aktualisierung.LiUpdate.Zustand, onUpdate: () -> Unit) {
     val there = now.stand ?: return
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         BasicText("LiChat ${there.version}", style = style(17f, 600, colors.label))
+        BasicText(li.aktualisierung.LiUpdate.artWorte(io.github.veritasx1.lichat.BuildConfig.VERSION_NAME, there), style = style(13f, 400, colors.secondary), modifier = Modifier.padding(bottom = 2.dp))          // 486923f5
         there.neu.forEach { BasicText("• $it", style = style(15f, 400, colors.secondary), modifier = Modifier.padding(top = 2.dp)) }
         now.fehler?.let { BasicText(it, style = style(15f, 400, colors.red), modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
         if (now.phase != li.aktualisierung.LiUpdate.Phase.RUHE) Box(Modifier.padding(top = 12.dp)) { UpdateBalken(now) }
@@ -3049,7 +3053,7 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                    devices: List<Account.OwnDevice>? = null, linking: String? = null, deviceProblem: String? = null, onAddDevice: (String) -> Unit = {},
                    onRemoveDevice: (String) -> Unit = {}, onScanDevice: () -> Unit = {}, onHearDevice: () -> Unit = {},
                    highQuality: Boolean = true, onHighQuality: (Boolean) -> Unit = {},
-                   updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, onUpdate: () -> Unit = {}, version: String = "", updateStatus: String? = null,
+                   updates: Boolean? = null, onUpdates: (Boolean) -> Unit = {}, previews: Boolean = false, onPreviews: (Boolean) -> Unit = {}, onUpdateNow: () -> Unit = {}, onUpdate: () -> Unit = {}, version: String = "", updateStatus: String? = null,
                    lock: Boolean = false, lockAfter: Int = 0, lockPossible: Boolean = true, onLock: (Boolean) -> Unit = {}, onLockAfter: (Int) -> Unit = {},
                    failed: String? = null, onFailedSeen: () -> Unit = {}, status: (@Composable () -> Unit)? = null, fediverse: (@Composable () -> Unit)? = null, mastodon: (@Composable () -> Unit)? = null,
                    own: (@Composable () -> Unit)? = null, backup: (@Composable () -> Unit)? = null, blocked: List<String> = emptyList(), onUnblock: (String) -> Unit = {}, onDelete: () -> Unit = {}) {        // [own]: only for whoever runs the server
@@ -3214,8 +3218,10 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
         }
         // 9f07ed48: like Signal's APK – a notification „Update verfügbar“, one tap installs (only the build from lisoftware.de)
         if (updates != null) Section("UPDATES", footer = "LiChat $version. Fragt nur lisoftware.de nach der neuesten Version, ohne Kennung oder " +
-            "Gerätedaten. Installiert wird erst, wenn du es antippst.") {
+            "Gerätedaten. Installiert wird erst, wenn du es antippst.\n\n$PREVIEWS") {
             SwitchRow("Automatisch nach Updates suchen", updates, onUpdates)
+            Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
+            SwitchRow("Vorschau-Versionen anbieten", previews, onPreviews)
             Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
             UpdateSuche(updateStatus, onUpdateNow, onUpdate)
         }
@@ -3244,10 +3250,11 @@ fun SettingsScreen(account: Account, preview: Boolean, unrestricted: Boolean, on
                         BasicText(if (d.isThis) "Dieses Gerät" + (if (d.name.isNotEmpty()) " (${d.name})" else "") else "Gerät", style = style(17f, 400, colors.label))
                         BasicText("seit $since", style = style(13f, 400, colors.secondary))
                     }
-                    if (!d.isThis) BasicText(if (confirm == d.id) "Wirklich abmelden?" else "Abmelden", style = style(15f, if (confirm == d.id) 600 else 400, colors.red),
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) {
+                    if (!d.isThis) Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) {
                             if (confirm == d.id) { confirm = null; onRemoveDevice(d.id) } else confirm = d.id
-                        }.padding(horizontal = 6.dp, vertical = 8.dp))
+                        }.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                        BasicText(if (confirm == d.id) "Wirklich abmelden?" else "Abmelden", style = style(15f, if (confirm == d.id) 600 else 400, colors.red))
+                    }
                 }
             }
             if (devices == null) BasicText("Wird geladen …", style = style(15f, 400, colors.secondary), modifier = Modifier.padding(16.dp))
@@ -3335,18 +3342,19 @@ fun LockScreen(onUnlock: () -> Unit) {
     }
 }
 
-/** The account is there, but could not be opened (too little memory, a key the phone does not give just now). [again]: whether it worked. */
+/** The account is there, but could not be opened (too little memory, a key the phone does not give just now). [reason]: why not and what helps, there before the first tap;
+ *  [again]: null when it is open now, else the same anew. */
 @Composable
-fun ShutScreen(again: () -> Boolean) {
-    val colors = palette(); var tried by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 32.dp),
+fun ShutScreen(reason: String, again: () -> String?) {
+    val colors = palette(); var why by remember { mutableStateOf(reason) }
+    Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.systemBars).verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         AppIcon(72.dp)
         BasicText("LiChat kann dein Konto gerade nicht öffnen", style = style(22f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 24.dp))
         BasicText("Es ist noch da.", style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 6.dp))
-        Box(Modifier.padding(top = 28.dp).clip(RoundedCornerShape(14.dp)).background(colors.mine).clickable(role = Role.Button) { if (!again()) tried = true }
+        Box(Modifier.padding(top = 28.dp).clip(RoundedCornerShape(14.dp)).background(colors.mine).clickable(role = Role.Button) { again()?.let { why = "Das hat noch nicht geklappt. $it" } }
             .padding(horizontal = 32.dp, vertical = 14.dp)) { BasicText("Noch einmal versuchen", style = style(17f, 600, colors.onMine)) }
-        if (tried) BasicText("Das hat noch nicht geklappt. Starte dein Handy neu und öffne LiChat noch einmal.", style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
+        BasicText(why, style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
             modifier = Modifier.padding(top = 20.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
     }
 }
@@ -3521,8 +3529,9 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
         var picked by remember(suggestions) { mutableStateOf<String?>(null) }
         if (suggestions.isNotEmpty() && picked == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             suggestions.forEach { free ->
-                BasicText(free, style = style(15f, 400, colors.accent), modifier = Modifier.clip(CircleShape).background(colors.cell)
-                    .clickable(role = Role.Button) { name = free; nameTouched = true; picked = free }.padding(horizontal = 12.dp, vertical = 7.dp))
+                Box(Modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button) { name = free; nameTouched = true; picked = free }, contentAlignment = Alignment.Center) {
+                    BasicText(free, style = style(15f, 400, colors.accent), modifier = Modifier.clip(CircleShape).background(colors.cell).padding(horizontal = 12.dp, vertical = 7.dp))
+                }
             }
         }
         val typed = io.github.veritasx1.lichat.core.Account.parseInviteUri(invite)          // the whole link, typed by hand
@@ -3543,7 +3552,7 @@ fun SetupScreen(busy: Boolean, problem: String?, linkCode: String? = null, linkN
 @Composable
 fun Explain(onContinue: () -> Unit, onLater: () -> Unit) {
     val colors = palette()
-    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().dimmedAndShut(), contentAlignment = Alignment.Center) {
         Column(Modifier.liDialogFlaeche().padding(36.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText("Nachrichten sofort bekommen", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp))
             BasicText("LiChat hält selbst eine Verbindung zu deinem Server, auch wenn die App geschlossen ist. Für Mitteilungen ist kein anderer Dienst nötig. " +

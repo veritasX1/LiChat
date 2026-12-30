@@ -122,8 +122,8 @@ class Vanishing:
         chat = self.chats[cid]
         self._in_order(cid)                  # may bring such a word
         with self.lock:
-            if chosen is None and not chat.get("verschwinden_schuldig"):
-                return
+            if not chat.get("verschwinden_schuldig") and (chosen is None or chosen == self.vanish_after(cid)):
+                return                       # or gone out just now, with that look
             seconds = self.vanish_after(cid) if chosen is None else chosen
             owed = chat.get("verschwinden_schuldig")
         self._group_message(cid, {"t": "verschwinden", "s": seconds})

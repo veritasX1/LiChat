@@ -177,7 +177,7 @@ class Phone(private val a: Account) {
         if (!goodSdp(whole)) throw LiChatException("Der Anruf ist nicht möglich")
         val who = partner(cid) ?: throw LiChatException("Hier kannst du nicht anrufen")
         if (now() != null) throw LiChatException("Du telefonierst gerade schon")
-        a.catchUp()
+        a.catchUp(); a.behind.ready(cid)
         val c = synchronized(a.lock) {
             if (call != null) throw LiChatException("Du telefonierst gerade schon")
             Call(newId(), cid, who, true, "ruft", clock() + CALL_RING).also { call = it; it.line = film; line(cid, it.id, a.username, if (picture == true) "bild" else "ton"); a.save() }

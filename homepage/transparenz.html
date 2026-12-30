@@ -39,7 +39,7 @@
   </nav>
   <article>
 <h1 id="transparenzbericht-lichat-10">Transparenzbericht LiChat 1.0</h1>
-<p>Stand: 30. Dezember 2026 (Android, Ubuntu und Server 1.0.75) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
+<p>Stand: 30. Dezember 2026 (Android und Ubuntu 1.1, Server 1.0.75) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
 <p>Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.</p>
 <section><h2 id="kurz-gesagt">Kurz gesagt</h2>
 <ul>
@@ -68,7 +68,7 @@
 <tr>
 <td>lisoftware.de (Android: APK von lisoftware.de oder GitHub; Ubuntu: Paket von lisoftware.de)</td>
 <td>beim Start der App und danach alle 6 Stunden, abschaltbar (Android: Einstellungen → Updates, Ubuntu: Menü → Softwareupdate), und wenn du selbst suchst</td>
-<td>fragen, ob es eine neue Version gibt, und sie laden: im WLAN und am Kabel schon vorab, sonst wenn du auf die Mitteilung tippst</td>
+<td>fragen, ob es eine neue Version gibt, und sie laden: im WLAN und am Kabel schon vorab, sonst wenn du auf die Mitteilung tippst. Hast du Vorschau-Versionen eingeschaltet, fragt LiChat dort auch danach</td>
 </tr>
 <tr>
 <td>cdn.signal.org</td>
@@ -205,6 +205,7 @@
 <p><strong>Videoanrufe:</strong> Das Bild nimmt denselben Weg wie der Ton und ist genauso Ende-zu-Ende-verschlüsselt. LiChat nimmt nichts auf. Deine Kamera geht nur an, wenn du einen Videoanruf beginnst, ihn mit Kamera annimmst oder im Anruf auf „Kamera“ tippst. Ein Bild braucht viel mehr Daten als der Ton. Wer die Leitung sieht, kann deshalb erkennen, dass eine Kamera an ist, aber nicht, was sie zeigt.</p>
 <p><strong>Kontakte teilen:</strong> Wer deinen Kontakt hat, kann ihn an andere weitergeben: Benutzername, Server und den Fingerabdruck deiner Schlüssel, nie deinen Namen oder dein Bild. Schreibt dein Server mit anderen Servern, steht in deinem eigenen Kontakt auch der Schlüssel, mit dem dir Personen von dort schreiben können. Wird dein Kontakt in LiChat weitergegeben, fehlt er. Du erfährst davon nichts. Beim Empfänger gilt er immer als ungeprüft.</p>
 <p><strong>Er ordnet Gruppenänderungen</strong> (seit 1.0.23): Nimmst du jemanden auf oder entfernst jemanden, fragt dein Gerät den Server, ob gerade jemand anderes schneller war. So kann sich eine Gruppe nicht mehr spalten. Der Server erfährt dabei, dass dein Gerät eine Gruppe mit dieser Kennung ändert, aber nicht, was sich ändert oder wie die Gruppe heißt. Wer die Gruppe geändert hat, speichert er nicht.</p>
+<p><strong>Fehlende Gruppenänderungen</strong> (seit 1.1): War dein Gerät eine Weile nicht verbunden und will in einer Gruppe wieder etwas senden, fragt es den Server, ob ihm dort Änderungen fehlen, und holt sie. Das betrifft auch, was LiChat von selbst sendet, etwa die Haken. Der Server sieht dabei, für welche Gruppe dein Gerät fragt, aber keine Inhalte. Führt ein anderer Server die Gruppe, sieht das auch er.</p>
 <p><strong>Er bewahrt deine Geräteliste auf</strong> (seit 1.0.45): Deine eigenen Geräte unterschreiben, welche Geräte zu dir gehören. Die Liste enthält deinen Benutzernamen, die öffentlichen Schlüssel deiner Geräte und welches Gerät den Eintrag unterschrieben hat, aber keine Gerätenamen und keine Uhrzeit. Fälschen kann der Server Einträge nicht, denn LiChat prüft die Unterschriften. Frühere Einträge bleiben stehen, auch die Schlüssel abgemeldeter Geräte. Abrufen kann die Liste jedes angemeldete Konto auf deinem Server. An deine Gesprächspartner schickt LiChat sie außerdem verschlüsselt im Gespräch.</p>
 <p>Dein Gerät fragt die Listen der Personen ab, mit denen du schreibst: nach dem Start der App, danach höchstens einmal am Tag, und wenn sich in einem Gespräch etwas ändert. In diesem Moment kann der Server sehen, nach wem es fragt. Er speichert das nicht.</p>
 <p><strong>Adresse des Servers</strong> (seit 1.0.47): Dein Gerät fragt deinen LiChat-Server nach dem Einrichten, nach dem Start der App und danach höchstens einmal am Tag nach seiner Adresse, zum Beispiel example.org. Es schickt dabei nichts über dich mit außer deiner normalen Anmeldung am Server. Hat der Server eine Adresse, steht sie danach in deinen Gesprächen hinter den Namen.</p>

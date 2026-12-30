@@ -7,6 +7,8 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.veritasx1.lichat.core.Account
 import io.github.veritasx1.lichat.core.KeyVault
 import io.github.veritasx1.lichat.core.StatusChoice
+import io.github.veritasx1.lichat.ui.half
+import io.github.veritasx1.lichat.ui.lines
 import io.github.veritasx1.lichat.ui.*
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -230,7 +232,8 @@ httpd.serve_forever()
         show { StatusMaker(erika, 0, null, null, null, {}, {}) { closed = true } }
 
         compose.onNodeWithContentDescription("Text für den Status").performTextInput("Heute Abend Spiele bei uns, wer kommt?")
-        compose.onNodeWithContentDescription("Grün").performClick()
+        compose.onNodeWithContentDescription("Hintergrund").performClick(); compose.onNodeWithContentDescription("Hintergrund Grün").performClick()
+        shot("status-4-schreiben"); compose.onNodeWithContentDescription("Fertig").performClick(); compose.waitForIdle()
         shot("status-4-neu")
         compose.onNodeWithText("Teilen").performClick()
         compose.waitForIdle()
@@ -243,8 +246,43 @@ httpd.serve_forever()
         until { closed }
         assertEquals(listOf(listOf("max.mustermann")), erika.status.mine().map { it.audience })
         max.fetch(); lena.fetch()
-        assertEquals("gruen", max.status.open("erika.mustermann", erika.status.mine()[0].id).style)
+        max.status.open("erika.mustermann", erika.status.mine()[0].id).let { assertEquals("words nobody changed stay words", listOf("gruen", null, "Heute Abend Spiele bei uns, wer kommt?"), listOf(it.style, it.kind, it.text)) }
         assertTrue(lena.status.peopleWith().isEmpty())
+    }
+
+    /** 048a8652: written on the area itself, in another letter and larger: it goes as a picture, the words with it for a screen reader. */
+    @Test
+    fun words_alone_can_be_shaped() {
+        erika.status.setChoice(StatusChoice("nur", setOf(max.username)))
+        var closed = false
+        show { StatusMaker(erika, 0, null, null, null, {}, {}) { closed = true } }
+        compose.onNodeWithContentDescription("Text für den Status").performTextInput("Moin\nzusammen!")
+        compose.onNodeWithContentDescription("Buch").performScrollTo().performClick(); compose.onNodeWithContentDescription("Gelb").performClick()
+        compose.onNodeWithContentDescription("Textgröße").performTouchInput { swipe(centerLeft, center, 300) }
+        compose.onNodeWithContentDescription("Ausrichtung: Zentriert").performClick(); shot("status-8-schreiben")
+        compose.onNodeWithContentDescription("Fertig").performClick(); compose.waitForIdle(); shot("status-8-gestaltet")
+        assertTrue("who sees it, by name", there("Nur Max Mustermann"))
+        compose.onNodeWithContentDescription("Abbrechen").performClick(); compose.waitForIdle()
+        assertTrue("not lost by accident", there("Status verwerfen?") && !closed)
+        compose.onNodeWithText("Weiter bearbeiten").performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Teilen").performClick(); until { closed }
+        max.fetch(); val sent = max.status.open(erika.username, erika.status.mine()[0].id)
+        assertEquals(listOf("bild", "", "Moin zusammen!"), listOf(sent.kind, sent.text, sent.description))
+        val b = android.graphics.BitmapFactory.decodeByteArray(sent.data, 0, sent.data.size)
+        val rows = (0 until b.height).filter { y -> (0 until b.width step 2).any { x -> b.getPixel(x, y).let { android.graphics.Color.red(it) > 220 && android.graphics.Color.green(it) > 170 && android.graphics.Color.blue(it) < 90 } } }
+        assertTrue("two yellow lines in the middle: ${rows.firstOrNull()} to ${rows.lastOrNull()} of ${b.height}", rows.size > 60 && rows.first() > b.height / 4 && rows.last() < b.height * 3 / 4)
+    }
+
+    @Test
+    fun long_words_break_and_fit() {
+        val board = io.github.veritasx1.lichat.ui.StatusBoard(); val d = board.drawing
+        board.write(); d.words("Heute Abend Spiele bei uns, wer kommt? ".repeat(17).trim())
+        val label = d.marks[0] as io.github.veritasx1.lichat.ui.Mark.Label
+        assertTrue(label.lines().size > 5); assertEquals(label.text, label.lines().joinToString(" "))
+        assertEquals("untouched", label.text, d.plain)
+        d.sized(5f); assertTrue("all of it to be seen", (d.marks[0] as io.github.veritasx1.lichat.ui.Mark.Label).half().height * 2 <= d.picture.height)
+        assertEquals(null, d.plain); board.take("rosa"); assertEquals("rosa", board.look); d.undo(); assertEquals("blau", board.look)
+        board.write(); d.words("Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichen"); assertTrue(d.marks.last().half().width * 2 <= d.picture.width)
     }
 
     @Test
@@ -313,12 +351,12 @@ httpd.serve_forever()
         erika.status.setChoice(StatusChoice("nur", setOf(max.username)))
         var closed = false
         show { StatusMaker(erika, 0, StatusMedia(photo, null), null, null, {}, {}) { closed = true } }
-        compose.onNodeWithText("Text und mehr …").performClick(); until { compose.onAllNodesWithContentDescription("Text").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Text").performTextInput("Endlich am Meer"); compose.onNodeWithText("Hinzufügen").performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Text und mehr …").performClick(); until { compose.onAllNodesWithContentDescription("Dein Text").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Dein Text").performTextInput("Endlich am Meer"); compose.onNodeWithText("Hinzufügen").performClick(); compose.waitForIdle()
         compose.onNodeWithContentDescription("Plakat").performScrollTo().performClick(); compose.onNodeWithContentDescription("Fläche").performScrollTo().performClick()
-        shot("status-7-texte"); compose.onNodeWithText("Fertig").performClick(); compose.waitForIdle(); shot("status-7-texte-fertig")
+        shot("status-7-texte"); compose.onNodeWithContentDescription("Fertig").performClick(); compose.waitForIdle(); shot("status-7-texte-fertig")
         compose.onNodeWithText("Text und mehr …").performClick(); compose.waitForIdle()
-        compose.onNodeWithContentDescription("Rückgängig").performClick(); compose.onAllNodesWithText("Abbrechen").onLast().performClick(); until { there("Verwerfen") }; compose.onNodeWithText("Verwerfen").performClick(); compose.waitForIdle()          // given up: it stays as it was
+        compose.onNodeWithContentDescription("Rückgängig").performClick(); compose.onNodeWithContentDescription("Abbrechen").performClick(); until { there("Verwerfen") }; compose.onNodeWithText("Verwerfen").performClick(); compose.waitForIdle()          // given up: it stays as it was
         compose.onNodeWithText("Teilen").performClick(); until { closed }
         val sent = erika.status.open(erika.username, erika.status.mine()[0].id).data
         val b = android.graphics.BitmapFactory.decodeByteArray(sent, 0, sent.size)

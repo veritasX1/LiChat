@@ -17,7 +17,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Dp
 
 /** LiChat's symbols – the same drawings as LiMail (Li-Gestaltung), drawn in the manner of SF Symbols (regular weight, round ends) – no Apple artwork. */
-enum class Glyph { Undo, Redo, Phone, Video, Turn, HangUp, Loud, Headphones, MicOff, Handset, Bluetooth, Torch, Morse, Mesh, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save, Poll, People }
+enum class Glyph { Undo, Redo, Phone, Video, Turn, HangUp, Loud, Headphones, MicOff, Handset, Bluetooth, Torch, Morse, Mesh, Back, Chevron, Search, Compose, Filter, FilterOn, Inbox, Inboxes, Sent, Drafts, Trash, Archive, Junk, Folder, Flag, Star, Reply, ReplyAll, Forward, Move, Paperclip, More, Envelope, ArrowUp, Shield, Close, Check, Photo, Calendar, Clock, Handle, Person, Cart, Megaphone, Tag, Gear, BellOff, Lock, Seal, Share, Bell, Plus, Mic, Play, Pause, Stop, Document, Camera, QrCode, Keypad, Sticker, Save, Poll, People,
+    Pen, Marker, Pencil, Rubber, Letter, Shapes, Crop, Rotate, Line, Arrow, Rect, Oval, Bubble, Smile, Signature, Front, Rear, AlignLeft, AlignCenter, AlignRight }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -315,6 +316,34 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
             val bold = Stroke(2.6f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
             drawPath(path(12f to 19f, 12f to 5.5f), color, style = bold)
             drawPath(path(6f to 11f, 12f to 5f, 18f to 11f), color, style = bold)
+        }
+        // the tools for marking a photo (464e5feb)
+        Glyph.Pen -> { line(4f to 20f, 5f to 15.5f, 16.5f to 4f, 20f to 7.5f, 8.5f to 19f, 4f to 20f); line(14f to 6.5f, 17.5f to 10f) }
+        Glyph.Marker -> { line(9f to 12.5f, 16.5f to 3.5f, 20.5f to 7f, 12.5f to 15.5f, 9f to 12.5f); line(9f to 12.5f, 7.5f to 17.5f, 12.5f to 15.5f); line(4f to 21f, 14f to 21f) }
+        Glyph.Pencil -> { line(8f to 21f, 8f to 9f, 12f to 2.5f, 16f to 9f, 16f to 21f, 8f to 21f); line(8f to 9f, 16f to 9f); line(8f to 17f, 16f to 17f) }
+        Glyph.Rubber -> { line(9f to 20f, 3.5f to 14.5f, 14f to 4f, 20.5f to 10.5f, 11f to 20f, 9f to 20f); line(8.5f to 9.5f, 15f to 16f); line(11f to 20f, 20f to 20f) }
+        Glyph.Letter -> { line(5f to 7f, 5f to 4.5f, 19f to 4.5f, 19f to 7f); line(12f to 4.5f, 12f to 19.5f); line(9f to 19.5f, 15f to 19.5f) }
+        Glyph.Shapes -> { box(3f, 3f, 11.5f, 11.5f, 2f); drawCircle(color, 6.2f * s, Offset(14.8f * s, 14.8f * s), style = stroke) }
+        Glyph.Crop -> { line(6.5f to 2f, 6.5f to 17.5f, 22f to 17.5f); line(2f to 6.5f, 17.5f to 6.5f, 17.5f to 22f) }
+        Glyph.Rotate -> { box(4f, 11f, 11f, 10f, 1.5f); line(9f to 5f, 16f to 5f, 19.5f to 8.5f, 19.5f to 14f); line(16.8f to 11.5f, 19.5f to 14.3f, 22.2f to 11.5f) }
+        Glyph.Line -> line(4.5f to 19.5f, 19.5f to 4.5f)
+        Glyph.Arrow -> { line(4.5f to 19.5f, 19f to 5f); line(10.5f to 5f, 19f to 5f, 19f to 13.5f) }
+        Glyph.Rect -> box(3.5f, 5.5f, 17f, 13f, 1.5f)
+        Glyph.Oval -> drawCircle(color, 8.5f * s, Offset(12f * s, 12f * s), style = stroke)
+        Glyph.Bubble -> line(4f to 4.5f, 20f to 4.5f, 20f to 16f, 11f to 16f, 7f to 20f, 7f to 16f, 4f to 16f, 4f to 4.5f)
+        Glyph.Smile -> {
+            drawCircle(color, 9f * s, Offset(12f * s, 12f * s), style = stroke); for (x in listOf(9f, 15f)) drawCircle(color, 1.2f * s, Offset(x * s, 9.8f * s))
+            drawArc(color, 20f, 140f, false, Offset(7.5f * s, 7.5f * s), Size(9f * s, 9f * s), style = stroke)
+        }
+        Glyph.Signature -> { line(3f to 15.5f, 6f to 6f, 8.5f to 5f, 8f to 10f, 5.5f to 15.5f, 10f to 11.5f, 11f to 15f, 14f to 12f, 15f to 15f, 20.5f to 13f); line(3f to 20f, 21f to 20f) }
+        Glyph.AlignLeft, Glyph.AlignCenter, Glyph.AlignRight -> for ((y, w) in listOf(6f to 16f, 12f to 10f, 18f to 13f)) {
+            val x = when (glyph) { Glyph.AlignLeft -> 4f; Glyph.AlignCenter -> 12f - w / 2; else -> 20f - w }
+            line(x to y, x + w to y)
+        }
+        Glyph.Front, Glyph.Rear -> {          // two sheets: the filled one is where the mark goes
+            val front = glyph == Glyph.Front
+            if (front) drawRoundRect(color, Offset(8.5f * s, 8.5f * s), Size(12f * s, 12f * s), CornerRadius(2f * s)) else { drawRoundRect(color, Offset(3.5f * s, 3.5f * s), Size(12f * s, 12f * s), CornerRadius(2f * s)) }
+            if (front) line(5.5f to 15f, 3.5f to 15f, 3.5f to 3.5f, 15f to 3.5f, 15f to 5.5f) else line(18.5f to 9f, 20.5f to 9f, 20.5f to 20.5f, 9f to 20.5f, 9f to 18.5f)
         }
         Glyph.Envelope -> {
             box(2.5f, 5f, 19f, 14f, 2.5f)

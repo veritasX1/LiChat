@@ -18,7 +18,7 @@ PARTLY = "Keine Verbindung zum Server. Dein Konto besteht noch, aber Gespräche 
 UNCLEAR = "Die Verbindung ist abgebrochen. Deine Gespräche hat LiChat schon verlassen, und dein Konto ist vielleicht schon gelöscht. Versuch es noch einmal."
 # What LiChat writes into the account's folder. Where the folder is one somebody named (LICHAT_ORDNER), nothing else in it is touched.
 OWN_FILES = {"account.json", ".sperre", "state.bin", "token.bin", "chats.bin", "profile.bin", "key", "stand.fertig", "einstellungen.json", "wartender-link.txt",
-             "anhaenge", "entwuerfe", "sticker", "status", "mastodon"}
+             "anhaenge", "ausgang", "entwuerfe", "sticker", "status", "mastodon"}
 
 
 def _asks(account):

@@ -123,6 +123,9 @@ class Side:
     def typing_now(self, _cid):
         return []
 
+    def still_here(self, _cid, _mid):
+        return ()                          # there it is changed only once the provider has it
+
     def hint_now(self, _cid):
         return None
 

@@ -297,7 +297,7 @@ class Fediverse internal constructor(private val a: Account) {
     }
 
     /** Into the Fediverse, readable by the servers. Never called for a LiChat conversation: it refuses one. */
-    fun send(cid: String, text: String, begun: String? = null, changed: () -> Unit = a.onChange): JSONObject? {
+    fun send(cid: String, text: String, begun: String? = null, defer: Boolean = false, changed: () -> Unit = a.onChange): JSONObject? {
         val clean = text.trim()
         if (!isFedi(cid)) throw LiChatException("Das ist kein Fediverse-Gespräch.")
         if (clean.isEmpty()) throw LiChatException("Leere Nachricht")
@@ -313,8 +313,9 @@ class Fediverse internal constructor(private val a: Account) {
             message.getString("mid")
         }
         changed()
-        return post(cid, mid)
+        return if (defer) a.findMessage(cid, mid) else post(cid, mid)
     }
+    internal fun sendQueued(cid: String, mid: String): JSONObject? = post(cid, mid)
 
     /** Theirs count from when they came in (da_um): their clock is not mine. */
     private fun outAt(m: JSONObject) = m.optLong("da_um").takeIf { it > 0 } ?: maxOf(m.optLong("at"), m.optLong("raus_um"))

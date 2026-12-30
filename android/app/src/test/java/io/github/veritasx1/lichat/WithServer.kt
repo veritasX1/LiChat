@@ -43,8 +43,21 @@ app = create_app("${File(root, "server").absolutePath}")
 store = app.store
 broken = [None]
 counted = []
+down = [False]          # no answer worth anything until it is over
+busy = [False]          # „wait ten minutes“
+lost = [None]          # taken, but the answer is lost, once
+hold = [None]; held, go = threading.Event(), threading.Event()          # one request stands still before the server sees it
 def serve(e, s):
     counted.append(e["PATH_INFO"])
+    if down[0]:
+        s("503 weg", [("Content-Type", "application/json")]); return [b"{}"]
+    if busy[0] and e["REQUEST_METHOD"] == "POST":
+        s("429 zu viel", [("Content-Type", "application/json")]); return [b'{"warten": 600}']
+    if hold[0] and e["PATH_INFO"] == hold[0] and e["REQUEST_METHOD"] == "POST":
+        hold[0] = None; held.set(); go.wait(20)
+    if lost[0] and e["PATH_INFO"] == lost[0] and e["REQUEST_METHOD"] == "POST":
+        lost[0] = None; list(app(e, lambda *a: None))
+        s("503 weg", [("Content-Type", "application/json")]); return [b"{}"]
     if broken[0] and e["PATH_INFO"].startswith(broken[0]) and e["REQUEST_METHOD"] in ("PUT", "POST"):
         broken[0] = None
         s("503 weg", [("Content-Type", "application/json")]); return [b"{}"]

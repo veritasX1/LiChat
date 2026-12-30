@@ -156,14 +156,14 @@ object Umfrage {
 private fun nowS() = System.currentTimeMillis() / 1000
 
 /** Asks everybody in this conversation. */
-fun Account.sendPoll(cid: String, question: String, answers: List<String>, several: Boolean): JSONObject {
+fun Account.sendPoll(cid: String, question: String, answers: List<String>, several: Boolean, defer: Boolean = false): JSONObject {
     if (cid == CALLS) throw LiChatException("Eine Umfrage geht nicht als Rundruf")
     val given = answers.map { it.trim() }.filter { it.isNotEmpty() }
     if (question.isBlank() || given.size < 2) throw LiChatException("Eine Umfrage braucht eine Frage und mindestens zwei Antworten")
     if (Umfrage.alike(given)) throw LiChatException("Zwei Antworten sind gleich")
     val poll = Umfrage.checked(JSONObject().put("frage", question.trim()).put("antworten", JSONArray(given)).put("mehrfach", several))
         ?: throw LiChatException("In der Frage oder einer Antwort steht etwas, das hier nicht geht")
-    return send(cid, Umfrage.text(poll), poll = poll)
+    return send(cid, Umfrage.text(poll), poll = poll, defer = defer)
 }
 
 /** Who chose what, without whom I blocked. */

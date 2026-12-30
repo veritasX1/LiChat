@@ -366,7 +366,7 @@ class PhotoUI:
         begun, answer = account.draft(cid), self.take_reply(cid)
         self.set_staged([])
 
-        def job():
+        def keep():
             plain = [i for i in items if not i.once and not i.secret and not i.path]
             part = account.new_album(len(plain)) if len(plain) >= 2 else None
             laid, problem, number, unclean = [], None, 0, []
@@ -390,6 +390,9 @@ class PhotoUI:
                     unclean.append((question.thing, lambda g=given, i=item, c=last, a={} if laid else answer: self.send_as_it_is(cid, g, i.name, i.mime, c, a)))
                 except (LiChatError, bilder.PictureError) as error:
                     problem = problem or error          # one not readable: the others still go
+            return laid, unclean, problem
+
+        def send(laid, unclean, problem):
             if caption and begun:
                 account.set_draft(cid, "")
             for message in laid:
@@ -405,7 +408,15 @@ class PhotoUI:
             self.ask_unclean(unclean, cid)
             self.fill_list()
             self.show_conversation()
-        self.beside(sum(Path(i.path).stat().st_size for i in items if i.path and Path(i.path).is_file())).do(job, done)
+        if any(i.path for i in items):          # a video is made ready first, that may take long
+            self.beside(sum(Path(i.path).stat().st_size for i in items if i.path and Path(i.path).is_file())).do(lambda: send(*keep()), done)
+            return
+
+        def job():
+            kept = keep()
+            self.uploader.do(lambda: send(*kept), done)
+            GLib.idle_add(self.upload_moved)          # all bubbles at once
+        self.packer.do(job, lambda _r, error: error and done(None, error))          # on the disk before it waits for what goes up already (2801e61c)
 
     def ask_unclean(self, waiting, cid):
         """[(„diesem Video“, what sends it)], one question after the other, with whom it would go to. Until the answer nothing left, and the conversation shows nothing."""
@@ -826,11 +837,33 @@ def in_font(font):
     return attributes
 
 
+class Lines(Gtk.ScrolledWindow):
+    """A field for several lines, asked like an entry."""
+
+    def __init__(self, text):
+        super().__init__(min_content_height=96, max_content_height=220, propagate_natural_height=True, hscrollbar_policy=Gtk.PolicyType.NEVER, css_classes=["card"])
+        self.view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=8, bottom_margin=8, left_margin=10, right_margin=10, accepts_tab=False,
+                                 input_hints=Gtk.InputHints.UPPERCASE_SENTENCES | Gtk.InputHints.SPELLCHECK | Gtk.InputHints.EMOJI)
+        self.view.update_property([Gtk.AccessibleProperty.LABEL], ["Text"])
+        self.view.get_buffer().set_text(text)
+        self.set_child(self.view)
+
+    def get_text(self):
+        buffer = self.view.get_buffer()
+        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
+
+    def set_text(self, text):
+        self.view.get_buffer().set_text(text)
+
+    def grab_focus(self):
+        return self.view.grab_focus()
+
+
 class MarkupWindow(Adw.Window):
     """„Markieren“ before a photo leaves, like Apple's Markup: what draws stands below, what is put on the photo under „+“. Everything on the photo
     can be taken hold of again and changed (dfac119b), also after the photo was turned or cropped."""
 
-    TOOLS = (("auswahl", "Auswählen"), ("stift", "Stift"), ("marker", "Marker"), ("bleistift", "Bleistift"), ("radierer", "Radierer"), ("linie", "Lineal"))
+    TOOLS = (("auswahl", "Auswählen"), ("stift", "Stift"), ("marker", "Marker"), ("bleistift", "Bleistift"), ("radierer", "Radierer"), ("linie", "Linie"))
     ADDED = (("text", "Text"), ("unterschrift", "Unterschrift"), ("lupe", "Lupe"), ("rechteck", "Rechteck"), ("kreis", "Kreis"), ("sprechblase", "Sprechblase"), ("pfeil", "Pfeil"),
              ("emoji", "Emoji"), ("sticker", "Sticker"))
     SIGNS = {"rechteck": "▢", "kreis": "◯", "pfeil": "↗", "emoji": "😀"}
@@ -845,13 +878,13 @@ class MarkupWindow(Adw.Window):
     def __init__(self, parent, drawing, done, make, film=False, words=9):
         """[make]: the finished JPEG → what [done] gets, worked out beside the window. [film]: [drawing] is the first picture of one, [make] gets the
         marks alone; what changes the photo itself is left out. [words]: how large a new text is, in units."""
-        self.drawing, self.make, self.parent, self.film, self.words = drawing, make, parent, film, words
-        super().__init__(title="Markieren", transient_for=parent, modal=True, default_width=max(760, parent.get_width()), default_height=max(620, parent.get_height()),
+        self.drawing, self.make, self.parent, self.film, self.words, self.board = drawing, make, parent, film, bilder.BOARD_WORDS if drawing.board else words, drawing.board
+        super().__init__(title="Text gestalten" if self.board else "Markieren", transient_for=parent, modal=True, default_width=max(760, parent.get_width()), default_height=max(620, parent.get_height()),
                          css_classes=["lichat-viewer"])
-        self.done, self.tool, self.colour = done, "stift", bilder.COLOURS[2]
+        self.done, self.tool, self.colour = (done, "text", bilder.COLOURS[1]) if self.board else (done, "stift", bilder.COLOURS[2])
         self.surface, self.surface_for = None, None         # the photo in the size it is shown – smooth under the pointer
         self.now, self.moving, self.corner = None, None, None
-        self.thick, self.font, self.ground = 1.0, bilder.FONTS[0][1], "ohne"
+        self.thick, self.font, self.ground, self.align = 1.0, bilder.FONTS[0][1], "ohne", "mitte"
         self.chosen, self.held, self.rubbed = None, None, None        # the mark with the frame around it; the handle in the hand; the rubber
         self.showing = self.quick = False        # the buttons are only brought in line; a click that may turn out to choose something
         header = Adw.HeaderBar(show_start_title_buttons=False, show_end_title_buttons=False, css_classes=["lichat-viewer-bar"])
@@ -872,7 +905,7 @@ class MarkupWindow(Adw.Window):
         self.canvas = Gtk.DrawingArea(hexpand=True, vexpand=True, margin_start=12, margin_end=12, margin_top=12, margin_bottom=6, focusable=True)
         self.canvas.set_draw_func(self.draw)
         self.canvas.set_cursor_from_name("crosshair")
-        self.canvas.update_property([Gtk.AccessibleProperty.LABEL], ["Video zum Markieren" if film else "Foto zum Markieren"])
+        self.canvas.update_property([Gtk.AccessibleProperty.LABEL], ["Fläche für den Text" if self.board else "Video zum Markieren" if film else "Foto zum Markieren"])
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", lambda _g, x, y: self.begin(x, y))
         drag.connect("drag-update", lambda g, x, y: self.go_on(g.get_start_point()[1] + x, g.get_start_point()[2] + y))
@@ -909,9 +942,16 @@ class MarkupWindow(Adw.Window):
             button.set_child(Gtk.Label(label=sign, css_classes=["lichat-markup-ground-" + button.value]))
             button.set_tooltip_text(name)
             button.update_property([Gtk.AccessibleProperty.LABEL], [name])
+        self.aligns = self.few(bilder.ALIGNS, "Zentriert", self.other_align)
+        for (name, _value), sign, button in zip(bilder.ALIGNS, ("left", "center", "right"), children(self.aligns)):
+            button.set_child(Gtk.Image(icon_name=f"format-justify-{sign}-symbolic"))
+            button.set_tooltip_text(name)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [name])
+        self.aligns.set_visible(self.board)
         words = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
         words.append(self.fonts)
         words.append(self.grounds)
+        words.append(self.aligns)
         self.wording = Gtk.Stack(vhomogeneous=True)
         self.wording.add_named(Gtk.Box(), "nichts")
         self.wording.add_named(words, "woerter")
@@ -935,7 +975,7 @@ class MarkupWindow(Adw.Window):
                                    popover=Gtk.Popover(child=added))
         self.plus.update_property([Gtk.AccessibleProperty.LABEL], ["Hinzufügen"])
         for key, label in (*self.TOOLS, *self.ADDED, ("zuschneiden", "Zuschneiden")):
-            if film and key in ("lupe", "zuschneiden"):
+            if (film or self.board) and key in ("lupe", "zuschneiden"):
                 continue
             below = (key, label) in self.ADDED
             button = Gtk.ToggleButton(label=f"{self.SIGNS[key]}  {label}" if key in self.SIGNS else label, css_classes=["flat"] if below else ["lichat-markup-tool"], active=key == self.tool)
@@ -949,11 +989,11 @@ class MarkupWindow(Adw.Window):
             self.tool_buttons[key] = button
             (added if below else tools).append(button)
             if key == "auswahl":
-                button.set_tooltip_text("Element auf dem Foto auswählen und ändern")
+                button.set_tooltip_text("Element auf der Fläche auswählen und ändern" if self.board else "Element auf dem Foto auswählen und ändern")
             if key == "linie":
                 tools.append(self.plus)
         turn = Gtk.Button(label="Drehen", css_classes=["lichat-markup-tool"])
-        turn.set_visible(not film)
+        turn.set_visible(not film and not self.board)
         turn.connect("clicked", lambda *_: self.turn())
         tools.append(turn)
         bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_bottom=12, margin_top=4)
@@ -983,6 +1023,11 @@ class MarkupWindow(Adw.Window):
         keys.connect("key-pressed", self.on_key)
         self.add_controller(keys)
         self.connect("close-request", self.on_close)
+        if self.board:
+            self.plus.set_label("+ Text")
+            self.plus.add_css_class("lichat-markup-on")
+            self.canvas.set_cursor_from_name("default")
+            self.chosen = drawing.marks[0] if len(drawing.marks) == 1 else None          # the words to begin with: ready to be changed
         self.changed()
 
     def on_close(self, *_):
@@ -1027,6 +1072,8 @@ class MarkupWindow(Adw.Window):
         mark = self.chosen_mark()
         if mark is not None and all(hasattr(mark, name) for name in what):
             changed = replace(mark, **what)
+            if self.board and isinstance(mark, bilder.Text):
+                changed = self.drawing.on_board(changed)
             if changed != mark:
                 self.drawing.begin_move()
                 self.chosen = self.drawing.put(self.index_of(mark), changed)
@@ -1041,6 +1088,11 @@ class MarkupWindow(Adw.Window):
         if not self.showing:
             self.ground = ground
             self.alter(ground=ground)
+
+    def other_align(self, align):
+        if not self.showing:
+            self.align = align
+            self.alter(align=align)
 
     def pen_of(self, mark):
         """How thick „Mittel“ is for this one."""
@@ -1146,7 +1198,7 @@ class MarkupWindow(Adw.Window):
         mark, marks = self.chosen_mark(), self.drawing.marks
         self.about.set_visible_child_name("element" if mark is not None else "hinweis")
         self.hint.set_label("" if not marks or self.tool == "zuschneiden" else ("Fahr über ein Element, um es wegzunehmen" if self.tool == "radierer" else "Klick auf ein Element, um es zu ändern" if self.tool == "auswahl" else
-                                                                                 "Mit „Auswählen“ änderst du, was schon auf dem Foto ist"))
+                                                                                 "Klick auf einen Text, um ihn zu ändern" if self.board and self.tool == "text" else f"Mit „Auswählen“ änderst du, was schon auf {'der Fläche' if self.board else 'dem Foto'} ist"))
         if mark is not None:
             self.action["aendern"].set_visible(isinstance(mark, bilder.Text))
             self.action["vorne"].set_sensitive(marks[-1] is not mark)
@@ -1160,12 +1212,12 @@ class MarkupWindow(Adw.Window):
         self.choices.set_visible_child_name("formate" if self.tool == "zuschneiden" else "farben" if coloured else "nichts")
         colour = tuple(getattr(mark, "colour", self.colour))
         thick = mark.width / self.drawing.unit / self.pen_of(mark) if mark is not None and lines else self.thick
-        font, ground = (mark.font, mark.ground) if mark is not None and words else (self.font, self.ground)
+        font, ground, align = (mark.font, mark.ground, mark.align) if mark is not None and words else (self.font, self.ground, self.align)
         self.showing = True
         try:
             for button, one in zip(self.colour_buttons, bilder.COLOURS):
                 button.set_active(one == colour)
-            for box, fits in ((self.widths, lambda v: abs(v / thick - 1) < 0.05), (self.fonts, lambda v: v == font), (self.grounds, lambda v: v == ground)):
+            for box, fits in ((self.widths, lambda v: abs(v / thick - 1) < 0.05), (self.fonts, lambda v: v == font), (self.grounds, lambda v: v == ground), (self.aligns, lambda v: v == align)):
                 button = box.get_first_child()
                 while button is not None:
                     button.set_active(fits(button.value))
@@ -1430,8 +1482,11 @@ class MarkupWindow(Adw.Window):
 
     def ask_text(self, at, mark=None):
         """New at this place – or other words for [mark], which keeps everything else. Without any it goes."""
-        entry = Gtk.Entry(placeholder_text="Text", activates_default=True, text=mark.text if mark else "")
-        dialog = Adw.AlertDialog(heading="Text ändern" if mark else "Text auf dem Foto", extra_child=entry)
+        if self.board:                       # several lines
+            entry = Lines(mark.text if mark else "")
+        else:
+            entry = Gtk.Entry(placeholder_text="Text", activates_default=True, text=mark.text if mark else "")
+        dialog = Adw.AlertDialog(heading="Text ändern" if mark else "Neuer Text" if self.board else "Text auf dem Foto", extra_child=entry)
         dialog.add_response("abbrechen", "Abbrechen")
         dialog.add_response("ok", "Übernehmen" if mark else "Hinzufügen")
         dialog.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
@@ -1444,7 +1499,7 @@ class MarkupWindow(Adw.Window):
                 if answer == "ok" and self.chosen_mark() is mark:
                     self.alter(text=words) if words else self.remove()
             elif answer == "ok" and words:
-                self.put(bilder.Text(words, at, self.colour, self.drawing.unit * self.words * max(1, self.thick), font=self.font, ground=self.ground))
+                self.put(bilder.Text(words, at, self.colour, self.drawing.unit * self.words * max(1, self.thick), font=self.font, ground=self.ground, align=self.align))
         dialog.connect("response", answered)
         self.text_dialog = (dialog, entry)          # for the GUI test
         dialog.present(self)

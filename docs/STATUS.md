@@ -11,6 +11,7 @@ bestehenden verschlüsselten Einzelgespräch mit ihr. Eine Gruppe entsteht nicht
 
 - **Inhalt:** ein Paket aus Text, Gestaltung und Foto oder Clip. Die Zeit steht beim Schlüssel, weil erst der Server sie nennt. Verschlossen mit einem neuen zufälligen Schlüssel je Status (AES-256-GCM, eigene
   Kennung, damit es nicht mit Anhängen verwechselt werden kann). Auf feste Größenstufen aufgefüllt. Auch ein reiner Text liegt in diesem Paket.
+  Ein gestalteter Text geht als Bild hinaus, sein Wortlaut steht für Vorleseprogramme als „beschreibung“ mit im Paket. Ältere Fassungen zeigen nur das Bild.
 - **Schlüssel:** `{"t": "status", "id", "schluessel", "sha256", "groesse", "at"}` an jede Person einzeln. Darin steht nichts vom Inhalt und nichts über andere Zuschauer.
 - **Wer ihn bekommt:** nur Personen, mit denen es schon ein Einzelgespräch gibt. Nicht: Blockierte, gelöschte Gespräche, Gespräche mit einem unbestätigten Gerät. Wer nicht
   erreicht wurde, steht beim Verfasser, aber nur aus Gründen, die das eigene Gerät kennt. Ob jemand ihn blockiert hat, verrät der Hinweis nicht. Für einen Status wird kein neues Gespräch angelegt.

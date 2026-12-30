@@ -12,6 +12,7 @@ from . import VERSION, hinweise, update  # noqa: E402
 
 NOTE = "lichat-update"
 MENU = "Softwareupdate …"
+PREVIEWS = "Vorschau-Versionen kommen früher und können noch Fehler haben. Schaltest du das aus, behältst du deine Version, bis eine neuere fertige erscheint."
 
 
 class Shown(Gtk.Box):
@@ -87,7 +88,8 @@ class UpdateUI:
 
     def make_updates(self):
         found = update.Update(watch=lambda _state: GLib.idle_add(self.update_moved), online=lambda: self._online, free=lambda: self._free,
-                              busy=self.update_must_wait, restart=lambda offer: GLib.idle_add(self.update_restart, offer))
+                              busy=self.update_must_wait, restart=lambda offer: GLib.idle_add(self.update_restart, offer),
+                              previews=lambda: bool(self.settings["updates_vorschau"]))
         return found if found.possible else None
 
     # ------------------------------------------------------------------------------------------ over the conversations
@@ -131,19 +133,34 @@ class UpdateUI:
         if on:
             self.updates.net.set()
 
+    def set_previews(self, on):
+        """486923f5. Off: a preview on offer goes at once, and what the notification says of it."""
+        self.set_setting("updates_vorschau", on)
+        offer = self.updates.state.offer
+        if not on and offer is not None and offer.grade == update.PREVIEW:
+            self.get_application().withdraw_notification(NOTE)
+        self.update_status = None
+        self.updates.switched()
+        self.update_moved()
+        if self.separate and self.settings["updates"]:             # nobody looks there by itself
+            self.update_search(quiet=True)
+
     def show_updates(self):
-        dialog = Adw.Dialog(title="Softwareupdate", content_width=460)
+        dialog = Adw.Dialog(title="Softwareupdate", follows_content_size=True)          # else the switch just turned rolls out of sight
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_start=18, margin_end=18, margin_top=6, margin_bottom=24)
         switch = Adw.SwitchRow(title="Automatisch nach Updates suchen", active=bool(self.settings["updates"]))
 
         switch.connect("notify::active", lambda *_: self.set_updates(switch.get_active()))
-        group = Adw.PreferencesGroup(description=f"LiChat {VERSION}. Fragt nur lisoftware.de nach der neuesten Version, ohne Kennung oder Gerätedaten. "
-                                                 "Installiert wird erst, wenn du es antippst.\n\n" + hinweise.say("updates"))
+        early = Adw.SwitchRow(title="Vorschau-Versionen anbieten", active=bool(self.settings["updates_vorschau"]))
+        early.connect("notify::active", lambda *_: self.set_previews(early.get_active()))
+        group = Adw.PreferencesGroup(description=f"LiChat {VERSION}{' Vorschau' if update.preview_runs(self.updates.folder) else ''}. Fragt nur lisoftware.de nach der neuesten Version, ohne Kennung oder Gerätedaten. "
+                                                 "Installiert wird erst, wenn du es antippst.\n\n" + PREVIEWS + "\n\n" + hinweise.say("updates"))
         group.add(switch)
+        group.add(early)
         self.update_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["card", "lichat-update-box"])
         page.append(self.update_box)
         page.append(group)
-        view = Adw.ToolbarView(content=Gtk.ScrolledWindow(child=page, propagate_natural_height=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        view = Adw.ToolbarView(content=Gtk.ScrolledWindow(child=Adw.Clamp(child=page, maximum_size=460, tightening_threshold=460), propagate_natural_height=True, propagate_natural_width=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
         view.add_top_bar(Adw.HeaderBar())
         dialog.set_child(view)
         self.update_dialog, self.update_status, self._update_drawn = dialog, None, None
@@ -182,6 +199,7 @@ class UpdateUI:
             text = lambda label, *styles: Gtk.Label(label=label, xalign=0, wrap=True, natural_wrap_mode=Gtk.NaturalWrapMode.WORD, css_classes=list(styles))
             if state.offer is not None:
                 box.append(text(f"LiChat {state.offer.version}", "heading"))
+                box.append(text(update.kind_words(self.updates.version, state.offer), "dim-label"))
                 for line in state.offer.news:
                     box.append(text(f"• {line}", "dim-label"))
             if state.error:
@@ -211,17 +229,18 @@ class UpdateUI:
 
     def update_ready(self, offer, ready):
         """Once per version when it is there, and quietly once more when it is fetched after all."""
-        told = self.settings.get("update_gesagt") or [0, 0]
-        if told[1] >= offer.code or not ready and told[0] >= offer.code or self.updates.state.phase != update.REST:
+        said = "update_gesagt_vorschau" if offer.grade == update.PREVIEW else "update_gesagt"          # per kind: a stable one may have the lower number
+        told = self.settings.get(said) or [0, 0]
+        if not self.updates.wanted(offer) or told[1] >= offer.code or not ready and told[0] >= offer.code or self.updates.state.phase != update.REST:
             return False
-        note = Gio.Notification.new(f"LiChat {offer.version} ist {'bereit' if ready else 'da'}")
+        note = Gio.Notification.new(f"LiChat {offer.name} ist {'bereit' if ready else 'da'}")
         text = "Tippen zum Installieren." if ready else f"Tippen zum Laden und Installieren ({update.mb(offer.size)})."
         note.set_body("\n".join([text, *(f"• {line}" for line in offer.news)]))
         note.set_default_action("app.update")
         if told[0] >= offer.code:
             note.set_priority(Gio.NotificationPriority.LOW)
         self.get_application().send_notification(NOTE, note)
-        self.set_setting("update_gesagt", [offer.code, offer.code if ready else told[1]])
+        self.set_setting(said, [offer.code, offer.code if ready else told[1]])
         return False
 
     def update_from_note(self):

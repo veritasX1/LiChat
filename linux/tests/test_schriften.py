@@ -89,6 +89,48 @@ class Fonts(unittest.TestCase):
         self.assertGreater(wide, bilder.half(text)[0])
         self.assertTrue(bilder.touches(replace(text, ground="voll"), *inside, 1))
 
+    def test_words_on_a_board(self):
+        """048a8652: they break by themselves, all of them can be seen, nobody's edge around them; aligned to the sides of their longest line."""
+        width, height = bilder.BOARD
+        paper = bilder.board((29, 99, 216), (18, 53, 127))
+        self.assertEqual((paper.size, paper.getpixel((0, 0)), paper.getpixel((width - 1, height - 1))), (bilder.BOARD, (29, 99, 216), (18, 53, 127)))
+        self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(paper.getpixel((width // 2, height // 2)), (24, 76, 172))), paper.getpixel((width // 2, height // 2)))
+        long = " ".join(["Heute Abend Spiele bei uns, wer kommt?"] * 18)
+        for words in ("Hallo", "Heute Abend Spiele bei uns, wer kommt?", long, "x" * 700, "eins\nzwei\n\ndrei"):
+            drawing = bilder.Drawing.written(paper, words)
+            half = bilder.half(drawing.marks[0])
+            self.assertTrue(2 * half[0] <= width * 0.86 + 1 and 2 * half[1] <= height * 0.94, (words[:20], half))
+            self.assertEqual((drawing.plain, drawing.said), (words, words))
+        self.assertEqual(bilder.Drawing.written(paper, "Hallo").marks[0].size, 1080 / 160 * 10)
+        self.assertLess(bilder.Drawing.written(paper, long).marks[0].size, 1080 / 160 * 10)
+        drawing = bilder.Drawing.written(paper, "Ein langer erster Satz\nkurz")
+        first, sides = drawing.marks[0], {}
+        for _name, align in bilder.ALIGNS:
+            drawing.marks = [replace(first, align=align)]
+            self.assertEqual(drawing.plain is None, align != "mitte")
+            self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(bilder.half(drawing.marks[0]), bilder.half(first))))
+            # white of the lower, short line
+            picture, top = drawing.flat(), height // 2 + 8
+            lit = [x for x in range(width) if any(min(picture.getpixel((x, y))) > 240 for y in range(top, top + 50))]
+            sides[align] = lit[0], lit[-1]
+        left, right = width / 2 - bilder.half(first)[0], width / 2 + bilder.half(first)[0]
+        self.assertTrue(abs(sides["links"][0] - left) < 14 and abs(sides["rechts"][1] - right) < 14 and abs(sum(sides["mitte"]) / 2 - width / 2) < 8, (sides, left, right))
+        # larger, it keeps its lines; other words fit again; an area of another colour is a step of its own
+        big = bilder.reshaped(first, 1.5, 0, 1, 5000)
+        self.assertAlmostEqual(bilder.half(big)[1] / bilder.half(first)[1], 1.5, delta=0.05)
+        drawing.marks = [first]
+        drawing.paper(bilder.board((0, 0, 0), (9, 9, 9)))
+        self.assertEqual(drawing.plain, first.text)
+        drawing.undo()
+        self.assertIs(drawing.picture, paper)
+        drawing.add(bilder.Emoji("🎲", (300, 300), 100))
+        self.assertEqual((drawing.plain, drawing.said), (None, first.text + "\n🎲"))
+
+    def test_on_a_photo_nothing_changed(self):
+        drawing = bilder.Drawing(Image.new("RGB", (600, 400), GREY))
+        drawing.add(bilder.Text("Hallo", (300, 200), RED, 60))
+        self.assertEqual((drawing.marks[0].wide, drawing.marks[0].size), (0, 60))
+
     def test_laid_over_a_film(self):
         """Every picture has it, at the right place; the sound stays, nothing else of the picture changes."""
         with tempfile.TemporaryDirectory() as folder:

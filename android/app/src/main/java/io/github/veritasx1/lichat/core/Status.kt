@@ -43,7 +43,9 @@ private val ID = Regex("[0-9a-f]{32}")
 private val SHA = Regex("[0-9a-f]{64}")
 
 /** What is inside, every field looked at. [kind]: „bild“, „clip“ or null (just text). */
-class StatusContent(val text: String, val style: String, val kind: String?, val mime: String?, val seconds: Double?, val data: ByteArray)
+class StatusContent(val text: String, val style: String, val kind: String?, val mime: String?, val seconds: Double?, val data: ByteArray,
+                    /** What is written on the picture, for who cannot see it (048a8652). Older ones do not know it. */
+                    val description: String = "")
 
 /** One status. [at], [until]: unix seconds, the server's. [seen]: shown to me (theirs); [viewers]: who has seen it, when (mine);
  *  [notReached]: who could not get it (mine) – only for reasons this device knows itself. */
@@ -88,7 +90,8 @@ internal fun readStatus(sealed: ByteArray, info: JSONObject): StatusContent {
             else -> length == 0
         })
         return StatusContent((head.opt("text") as? String).orEmpty().replace("\u0000", "").let { if (it.codePointCount(0, it.length) > STATUS_TEXT_MAX) it.substring(0, it.offsetByCodePoints(0, STATUS_TEXT_MAX)) else it }, (head.opt("stil") as? String)?.takeIf { Regex("[a-z0-9-]{1,20}").matches(it) }.orEmpty(),
-            kind, STATUS_KINDS[kind], (head.opt("dauer") as? Number)?.toDouble()?.takeIf { !it.isNaN() }?.coerceIn(0.5, STATUS_CLIP_S), media)
+            kind, STATUS_KINDS[kind], (head.opt("dauer") as? Number)?.toDouble()?.takeIf { !it.isNaN() }?.coerceIn(0.5, STATUS_CLIP_S), media,
+            pictureWords(head.opt("beschreibung"), STATUS_TEXT_MAX))
     } catch (e: Exception) { throw LiChatException(BROKEN) }
 }
 
@@ -213,7 +216,7 @@ class Status internal constructor(private val a: Account) {
     // ------------------------------------------------------------------------------------------ who
 
     /** The conversation of two with them that a status goes through. [leaving]: also with somebody blocked, to take one back. */
-    private fun chatOf(name: String, leaving: Boolean = false): String? = synchronized(a.lock) {
+    internal fun chatOf(name: String, leaving: Boolean = false): String? = synchronized(a.lock) {
         if (!leaving && a.blocked.has(name)) return null
         a.visibleChats().firstOrNull { cid ->
             a.personOf(cid) == name && a.chat(cid).optString("removed").isEmpty() && a.turnOf(cid) != null && !a.lists.guarded(cid) &&
@@ -233,12 +236,13 @@ class Status internal constructor(private val a: Account) {
 
     /** One for everybody in [choice] (else the last one chosen). [kind]: „bild“ or „clip“ with its [data] → its id. */
     fun publish(text: String = "", style: String = "", data: ByteArray? = null, kind: String? = null, seconds: Double? = null, choice: StatusChoice? = null,
-                progress: ((Long, Long) -> Unit)? = null, cancelled: () -> Boolean = { false }): String {
+                progress: ((Long, Long) -> Unit)? = null, cancelled: () -> Boolean = { false }, description: String = ""): String {
         val clean = text.trim()
         if (clean.isEmpty() && data == null) throw LiChatException("Leerer Status")
         if (clean.codePointCount(0, clean.length) > STATUS_TEXT_MAX) throw LiChatException("Der Text ist zu lang (höchstens $STATUS_TEXT_MAX Zeichen)")
         if (!shown) throw LiChatException(if (wanted) NOT_HERE else "Status ist ausgeschaltet")
         val header = JSONObject().put("text", clean).put("stil", style)
+        if (data != null) pictureWords(description, STATUS_TEXT_MAX).let { if (it.isNotEmpty()) header.put("beschreibung", it) }
         val media = if (data == null) ByteArray(0) else when (kind) {
             "bild" -> Pictures.photo(data).first
             "clip" -> {
@@ -370,6 +374,9 @@ class Status internal constructor(private val a: Account) {
 
     private fun myStatus(id: String) = rawMine().firstOrNull { it.getString("id") == id }
 
+    /** What others need to see it; null: it is gone. Under the lock. */
+    internal fun forOthers(id: String): JSONObject? = myStatus(id)?.let { mine -> JSONObject().apply { for (k in listOf("id", "schluessel", "sha256", "groesse", "at")) put(k, mine.get(k)) } }
+
     private fun missed(job: Job) {
         val mine = myStatus(job.id) ?: return
         if (job.name in strings(mine, "offen")) mine.getJSONArray("nicht").put(job.name)
@@ -384,7 +391,7 @@ class Status internal constructor(private val a: Account) {
                 val (told, people) = synchronized(a.lock) {
                     val mine = myStatus(job.id) ?: return false                  // deleted meanwhile
                     if (job.what == "schluessel" && job.name !in strings(mine, "offen")) return false
-                    JSONObject().apply { for (k in listOf("id", "schluessel", "sha256", "groesse", "at")) put(k, mine.get(k)) } to strings(mine, "an")
+                    forOthers(job.id)!! to strings(mine, "an")
                 }
                 if (job.what == "geraete") a.tellOwnDevices(told.put("t", "status_eigen").put("an", JSONArray(people)))
                 else {
@@ -549,10 +556,10 @@ class Status internal constructor(private val a: Account) {
     }
 
     /** An ordinary message with „Status“ as its quote – older apps show that too. */
-    fun answer(name: String, id: String, text: String): JSONObject {
+    fun answer(name: String, id: String, text: String, defer: Boolean = false): JSONObject {
         val cid = chatOf(name)
         if (cid == null || info(name, id) == null) throw LiChatException(GONE)
-        return a.send(cid, text, quote = JSONObject().put("from", name).put("text", "Status").put("gruppe", "Status"))
+        return a.send(cid, text, quote = JSONObject().put("from", name).put("text", "Status").put("gruppe", "Status"), defer = defer)
     }
 
     // ------------------------------------------------------------------------------------------ when it is over

@@ -156,7 +156,7 @@ class Addresses internal constructor(private val a: Account) {
                     else a.sha256(others.joinToString("").toByteArray()).take(16).takeIf { it != a.chat(cid).optString("adresse_gesagt") }
                 }
             } ?: continue
-            a.groupMessage(cid, JSONObject().put("t", "adressen").put("adresse", home), null)
+            try { a.groupMessage(cid, JSONObject().put("t", "adressen").put("adresse", home), null) } catch (_: NotYet) { continue }
             synchronized(a.lock) { a.chat(cid).put("adresse_gesagt", mark); a.save() }
         }
     }

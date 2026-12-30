@@ -1,0 +1,31 @@
+{
+  "art": [
+    {"von": "1.0.75", "auf": "1.1", "art": "funktion"},
+    {"von": "1.0.75", "auf": "1.1.1", "art": "funktion"},
+    {"von": "1.1", "auf": "1.1.0", "art": "gleich"},
+    {"von": "1.1", "auf": "1.1.1", "art": "korrektur"},
+    {"von": "1.1", "auf": "1.3", "art": "funktion"},
+    {"von": "1.1", "auf": "1.10", "art": "funktion"},
+    {"von": "1.9", "auf": "1.10", "art": "funktion"},
+    {"von": "1.1", "auf": "2.0", "art": "gross"},
+    {"von": "1.9.3", "auf": "2.0", "art": "gross"},
+    {"von": "1.1.9", "auf": "1.1.10", "art": "korrektur"}
+  ],
+  "angebot": [
+    {"fall": "nichts Neues", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": true, "stabil": {"version": "1.1", "code": 90, "reife": "stabil"}, "vorschau": null, "angeboten": null, "sagt": null},
+    {"fall": "Korrektur für alle", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": false, "stabil": {"version": "1.1.1", "code": 91, "reife": "stabil"}, "vorschau": null, "angeboten": "stabil", "sagt": "Korrekturupdate"},
+    {"fall": "ohne Schalter keine Vorschau", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": false, "stabil": {"version": "1.1", "code": 90, "reife": "stabil"}, "vorschau": {"version": "1.2", "code": 94, "reife": "vorschau"}, "angeboten": null, "sagt": null},
+    {"fall": "mit Schalter die Vorschau", "installiert": {"version": "1.1.1", "code": 91, "reife": "stabil"}, "schalter": true, "stabil": {"version": "1.1.1", "code": 91, "reife": "stabil"}, "vorschau": {"version": "1.2", "code": 94, "reife": "vorschau"}, "angeboten": "vorschau", "sagt": "Funktionsupdate · Vorschau"},
+    {"fall": "die Korrektur nach der Vorschau ist kein Rückschritt für sie", "installiert": {"version": "1.2", "code": 94, "reife": "vorschau"}, "schalter": true, "stabil": {"version": "1.1.1", "code": 95, "reife": "stabil"}, "vorschau": {"version": "1.2", "code": 94, "reife": "vorschau"}, "angeboten": null, "sagt": null},
+    {"fall": "auch nicht bei ausgeschaltetem Schalter", "installiert": {"version": "1.2", "code": 94, "reife": "vorschau"}, "schalter": false, "stabil": {"version": "1.1.1", "code": 95, "reife": "stabil"}, "vorschau": null, "angeboten": null, "sagt": null},
+    {"fall": "die neu gebaute Vorschau nach der Korrektur", "installiert": {"version": "1.2", "code": 94, "reife": "vorschau"}, "schalter": true, "stabil": {"version": "1.1.1", "code": 95, "reife": "stabil"}, "vorschau": {"version": "1.2", "code": 96, "reife": "vorschau"}, "angeboten": "vorschau", "sagt": "Neue Vorschau"},
+    {"fall": "aus der Vorschau wird die fertige Version", "installiert": {"version": "1.2", "code": 96, "reife": "vorschau"}, "schalter": false, "stabil": {"version": "1.2", "code": 97, "reife": "stabil"}, "vorschau": null, "angeboten": "stabil", "sagt": "Fertige Version"},
+    {"fall": "von zweien die höhere Version, nicht die höhere Baunummer", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": true, "stabil": {"version": "1.1.1", "code": 95, "reife": "stabil"}, "vorschau": {"version": "1.2", "code": 94, "reife": "vorschau"}, "angeboten": "vorschau", "sagt": "Funktionsupdate · Vorschau"},
+    {"fall": "gleiche Version: die höhere Baunummer", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": true, "stabil": {"version": "1.2", "code": 97, "reife": "stabil"}, "vorschau": {"version": "1.2", "code": 96, "reife": "vorschau"}, "angeboten": "stabil", "sagt": "Funktionsupdate"},
+    {"fall": "höhere Version mit kleinerer Baunummer lässt sich nicht installieren", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": false, "stabil": {"version": "1.2", "code": 89, "reife": "stabil"}, "vorschau": null, "angeboten": null, "sagt": null},
+    {"fall": "Vorschau in der Datei für alle", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": true, "stabil": {"version": "1.2", "code": 94, "reife": "vorschau"}, "vorschau": null, "angeboten": null, "sagt": null},
+    {"fall": "Testfassung in der Datei für alle", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": true, "stabil": {"version": "1.2", "code": 94, "reife": "test"}, "vorschau": null, "angeboten": null, "sagt": null},
+    {"fall": "stabile Version in der Vorschau-Datei", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": true, "stabil": {"version": "1.1", "code": 90, "reife": "stabil"}, "vorschau": {"version": "1.2", "code": 94, "reife": "stabil"}, "angeboten": null, "sagt": null},
+    {"fall": "Vorschau-Datei fehlt", "installiert": {"version": "1.1", "code": 90, "reife": "stabil"}, "schalter": true, "stabil": {"version": "1.1.1", "code": 91, "reife": "stabil"}, "vorschau": null, "angeboten": "stabil", "sagt": "Korrekturupdate"}
+  ]
+}

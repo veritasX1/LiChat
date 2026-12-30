@@ -65,6 +65,79 @@ class NichtsVerlorenTest : WithServer() {
         assertTrue("wichtig" in texts(max, cid)); assertFalse(lines(max, cid).any { "entschlüsselt" in it })
     }
 
+    /** What waits is from several rounds, more than the core reads back: each in its own. */
+    @Test
+    fun messages_after_many_missing_changes() {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; person("moritz"); for (n in 0 until 6) person("gast$n")
+        erika.add(cid, listOf("moritz")); serverSide("[store.db.execute('DELETE FROM messages'), store.db.commit()]"); erika.send(cid, "eins")
+        serverSide("broken.__setitem__(0, '/v1/ordnung/')"); max.fetch(); assertTrue(max.profiles.has("voraus")); serverSide("broken.__setitem__(0, None)")
+        for (n in 0 until 6) { erika.add(cid, listOf("gast$n")); erika.send(cid, "danach $n") }; max.fetch()
+        io.github.veritasx1.lichat.core.AHEAD_MS = 0; try { round(max) } finally { io.github.veritasx1.lichat.core.AHEAD_MS = 60_000 }
+        assertEquals(listOf("eins") + (0 until 6).map { "danach $it" }, texts(max, cid).filter { it == "eins" || it.startsWith("danach") }); assertFalse(lines(max, cid).any { "entschlüsselt" in it }); assertFalse(max.profiles.has("voraus"))
+    }
+
+    private fun mailGone() = serverSide("[store.db.execute('DELETE FROM messages'), store.db.commit()]")
+    /** „eins“ waits from the first round; then six more changes that never came by mail. [then]: what max meets after a restart. */
+    private fun waitsFromLongAgo(then: (Account, Account, String) -> Unit) {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; person("moritz"); erika.add(cid, listOf("moritz")); mailGone(); erika.send(cid, "eins")
+        serverSide("broken.__setitem__(0, '/v1/ordnung/')"); max.fetch(); assertTrue(max.profiles.has("voraus")); serverSide("broken.__setitem__(0, None)")
+        repeat(3) { erika.remove(cid, listOf("moritz")); erika.add(cid, listOf("moritz")) }; mailGone()
+        val back = again(max); then(erika, back, cid); round(back)
+        assertTrue("eins" in texts(back, cid)); assertFalse(lines(back, cid).any { "entschlüsselt" in it }); assertFalse(back.profiles.has("voraus"))
+    }
+    @Test fun an_early_one_waits_and_a_late_one_comes() = waitsFromLongAgo { erika, max, cid -> erika.send(cid, "spät"); max.fetch(); assertTrue("spät" in texts(max, cid)) }
+    @Test fun an_early_one_waits_and_i_write() = waitsFromLongAgo { erika, max, cid -> max.send(cid, "selbst"); erika.fetch(); assertTrue("selbst" in texts(erika, cid)) }
+    @Test fun an_early_one_waits_and_i_change_the_group() = waitsFromLongAgo { _, max, cid -> max.remove(cid, listOf("moritz")) }
+
+    /** They stand in the wrong order among what waits. */
+    @Test
+    fun a_late_one_waits_in_front_of_an_early_one() {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; person("moritz"); erika.add(cid, listOf("moritz")); mailGone(); erika.send(cid, "eins")
+        serverSide("broken.__setitem__(0, '/v1/ordnung/')"); max.fetch(); repeat(3) { erika.remove(cid, listOf("moritz")); erika.add(cid, listOf("moritz")) }; mailGone(); erika.send(cid, "spät"); max.fetch(); serverSide("broken.__setitem__(0, None)")
+        val kept = max.profiles.getJSONArray("voraus"); assertEquals(2, kept.length()); max.profiles.put("voraus", org.json.JSONArray(listOf(kept.get(1), kept.get(0)))); max.save()
+        val back = again(max); round(back)
+        assertTrue("${texts(back, cid)}", texts(back, cid).containsAll(listOf("eins", "spät"))); assertFalse(lines(back, cid).any { "entschlüsselt" in it }); assertFalse(back.profiles.has("voraus"))
+    }
+
+    /** The other way round: a late one waits, and somebody who has not heard of the changes writes. */
+    @Test
+    fun a_late_one_waits_and_an_early_one_comes() {
+        val (cid, p) = group("erika", "max", "otto"); val (erika, max, otto) = p; person("moritz"); otto.send(cid, "vorher"); round(max, erika)
+        repeat(3) { erika.add(cid, listOf("moritz")); erika.remove(cid, listOf("moritz")) }; mailGone(); erika.send(cid, "spät")
+        serverSide("broken.__setitem__(0, '/v1/ordnung/')"); max.fetch(); assertTrue(max.profiles.has("voraus")); serverSide("broken.__setitem__(0, None)")
+        otto.send(cid, "früh"); val back = again(max); round(back)
+        assertTrue(texts(back, cid).containsAll(listOf("vorher", "früh", "spät"))); assertFalse(lines(back, cid).any { "entschlüsselt" in it }); assertFalse(back.profiles.has("voraus"))
+    }
+
+    /** There are changes among what waits, and one leads to the next: never past a packet that comes just now. [first]: the change before it comes by mail, too. */
+    private fun changesWaitAndAnEarlyOneComes(first: Boolean) {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; person("moritz"); erika.add(cid, listOf("moritz")); if (!first) mailGone(); erika.send(cid, "eins")
+        serverSide("[setattr(store, 'early', store.db.execute('SELECT device, blob, received FROM messages ORDER BY id').fetchall()), store.db.execute('DELETE FROM messages'), store.db.commit()]")
+        repeat(3) { erika.remove(cid, listOf("moritz")); erika.add(cid, listOf("moritz")) }; erika.send(cid, "spät")
+        serverSide("broken.__setitem__(0, '/v1/ordnung/')"); max.fetch(); assertTrue(max.profiles.getJSONArray("voraus").length() > 3); serverSide("broken.__setitem__(0, None)")
+        serverSide("[store.db.executemany('INSERT INTO messages (device, blob, received) VALUES (?, ?, ?)', store.early), store.db.commit()]")
+        val back = again(max); round(back)
+        assertTrue("${texts(back, cid)}", texts(back, cid).containsAll(listOf("eins", "spät"))); assertFalse(lines(back, cid).any { "entschlüsselt" in it }); assertFalse(back.profiles.has("voraus"))
+    }
+    @Test fun changes_wait_and_an_early_one_comes() = changesWaitAndAnEarlyOneComes(false)
+    @Test fun changes_wait_and_an_early_change_comes() = changesWaitAndAnEarlyOneComes(true)
+
+    /** A new device of somebody I know, taken in by somebody else: until their list is asked it counts as a stranger, and what a stranger writes is not
+     *  shown. So the list comes first, then what waits from there. [waits]: the change that took it in waits, too. */
+    private fun fromADeviceIDoNotKnowYet(waits: Boolean) {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; person("moritz"); val otto = person("otto"); max.start(listOf("otto")); otto.start(listOf("erika")); round(max, otto, erika)
+        val tablet = link(otto, "tablet"); round(otto, tablet, erika); val mine = "device = '${max.deviceId}'"
+        fun gone() = serverSide("[store.db.execute(\"DELETE FROM messages WHERE $mine\"), store.db.commit()]")
+        if (waits) erika.add(cid, listOf("moritz")); gone(); erika.add(cid, listOf("otto")); round(otto, tablet)
+        if (!waits) serverSide("[setattr(store, 'early', store.db.execute(\"SELECT device, blob, received FROM messages WHERE $mine ORDER BY id\").fetchall()), store.db.execute(\"DELETE FROM messages WHERE $mine\"), store.db.commit()]")
+        tablet.send(cid, "vom Tablet"); serverSide("broken.__setitem__(0, '/v1/ordnung/')"); max.fetch(); assertTrue(max.profiles.has("voraus")); serverSide("broken.__setitem__(0, None)")
+        if (!waits) serverSide("[store.db.executemany('INSERT INTO messages (device, blob, received) VALUES (?, ?, ?)', store.early), store.db.commit()]")
+        val back = again(max); round(back)
+        assertTrue("${texts(back, cid)} ${lines(back, cid)}", "vom Tablet" in texts(back, cid)); assertFalse(back.profiles.has("voraus"))
+    }
+    @Test fun a_message_waits_from_a_device_i_do_not_know_yet() = fromADeviceIDoNotKnowYet(false)
+    @Test fun a_message_and_its_change_wait_from_a_device_i_do_not_know_yet() = fromADeviceIDoNotKnowYet(true)
+
     /** Read too early once more: my server has forgotten the packet by then, so it waits here on. */
     @Test
     fun a_message_that_is_still_too_early() {

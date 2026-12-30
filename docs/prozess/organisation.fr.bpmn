@@ -3,7 +3,7 @@
 <bpmn:collaboration id="K_organisation"><bpmn:documentation>Les services sous forme de couloirs, avec responsables et tâches. BPMN ne prévoit pas d’organigramme, les couloirs montrent donc les responsabilités.</bpmn:documentation><bpmn:participant id="T_li" name="LiSoftware" processRef="P_li"/></bpmn:collaboration>
 <bpmn:process id="P_li" name="LiSoftware" isExecutable="false">
 <bpmn:laneSet id="L_li"><bpmn:lane id="B_pl" name="Direction de projet
-Olaf Winkler"><bpmn:flowNodeRef>pl1</bpmn:flowNodeRef><bpmn:flowNodeRef>pl2</bpmn:flowNodeRef><bpmn:flowNodeRef>pl3</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_anf" name="Exigences
+LiSoftware"><bpmn:flowNodeRef>pl1</bpmn:flowNodeRef><bpmn:flowNodeRef>pl2</bpmn:flowNodeRef><bpmn:flowNodeRef>pl3</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_anf" name="Exigences
 Michelle"><bpmn:flowNodeRef>anf1</bpmn:flowNodeRef><bpmn:flowNodeRef>anf2</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_arc" name="Architecture
 Claude"><bpmn:flowNodeRef>arc1</bpmn:flowNodeRef><bpmn:flowNodeRef>arc2</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_and" name="Android, serveur, noyau
 Claude"><bpmn:flowNodeRef>and1</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_ubu" name="Ubuntu
@@ -13,9 +13,9 @@ Claude"><bpmn:flowNodeRef>kon1</bpmn:flowNodeRef><bpmn:flowNodeRef>kon2</bpmn:fl
 Claude, Michelle"><bpmn:flowNodeRef>bet1</bpmn:flowNodeRef><bpmn:flowNodeRef>bet2</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_sec" name="Sécurité
 Michelle"><bpmn:flowNodeRef>sec1</bpmn:flowNodeRef><bpmn:flowNodeRef>sec2</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_qs" name="Assurance qualité
 Jaques"><bpmn:flowNodeRef>qs1</bpmn:flowNodeRef><bpmn:flowNodeRef>qs2</bpmn:flowNodeRef></bpmn:lane></bpmn:laneSet>
-<bpmn:task id="pl1" name="Fixer les objectifs"><bpmn:documentation>Responsable : Olaf Winkler</bpmn:documentation></bpmn:task>
-<bpmn:task id="pl2" name="Accepter ou refuser les risques"><bpmn:documentation>Responsable : Olaf Winkler</bpmn:documentation></bpmn:task>
-<bpmn:task id="pl3" name="Approuver chaque version"><bpmn:documentation>Responsable : Olaf Winkler</bpmn:documentation></bpmn:task>
+<bpmn:task id="pl1" name="Fixer les objectifs"><bpmn:documentation>Responsable : LiSoftware</bpmn:documentation></bpmn:task>
+<bpmn:task id="pl2" name="Accepter ou refuser les risques"><bpmn:documentation>Responsable : LiSoftware</bpmn:documentation></bpmn:task>
+<bpmn:task id="pl3" name="Approuver chaque version"><bpmn:documentation>Responsable : LiSoftware</bpmn:documentation></bpmn:task>
 <bpmn:task id="anf1" name="Décrire les exigences et leur validation"><bpmn:documentation>Responsable : Michelle, suppléance : Claude</bpmn:documentation></bpmn:task>
 <bpmn:task id="anf2" name="Classer les défauts"><bpmn:documentation>Responsable : Michelle, suppléance : Claude</bpmn:documentation></bpmn:task>
 <bpmn:task id="arc1" name="Concevoir la structure et les interfaces"><bpmn:documentation>Responsable : Claude, suppléance : Jean-Marie</bpmn:documentation></bpmn:task>

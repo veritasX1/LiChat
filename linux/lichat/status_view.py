@@ -177,7 +177,9 @@ class StatusUI:
     def audience_text(self):
         choice, count = self.account.status_choice or {"art": "alle"}, len(self.account.status_audience())
         people = "1 Person" if count == 1 else f"{count} Personen"
-        return {"alle": f"Alle ({people})", "ausser": f"Alle außer … ({people})", "nur": f"Nur … ({people})"}[choice["art"]]
+        names = sorted(map(self.account.display, self.account.status_audience()), key=str.lower)
+        some = "Nur " + (" und " if count == 2 else ", ").join(names[:2]) + (f" und {count - 2} weitere" if count > 2 else "") if names else f"Nur … ({people})"
+        return {"alle": f"Alle ({people})", "ausser": f"Alle außer … ({people})", "nur": some}[choice["art"]]
 
     # ------------------------------------------------------------------------------------------ settings
 
@@ -391,7 +393,8 @@ class StatusViewer:
 
     def draw(self, content):
         text = content["text"]
-        self.lasts = SHOWN_S + min(len(text), TEXT_MAX) / 25
+        told = content["beschreibung"]             # what is written on the picture (048a8652)
+        self.lasts = SHOWN_S + min(len(text) + len(told), 2 * TEXT_MAX) / 25
         if content["art"] is None:
             label = Gtk.Label(label=text, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, justify=Gtk.Justification.CENTER, hexpand=True, margin_start=60, margin_end=60,
                               css_classes=["lichat-status-text"] + (["lichat-status-text-long"] if len(text) > 200 else []))
@@ -414,7 +417,7 @@ class StatusViewer:
             self.media.set_playing(not self.held)
         picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         picture.set_hexpand(True)
-        picture.set_alternative_text(f"{'Foto' if content['art'] == 'bild' else 'Clip'} von {self.account.display(self.name)}")
+        picture.set_alternative_text(told or f"{'Foto' if content['art'] == 'bild' else 'Clip'} von {self.account.display(self.name)}")
         self.put(picture)
         self.caption.set_label(text)
         self.caption.set_visible(bool(text))
@@ -578,6 +581,11 @@ class StatusViewer:
         self.win.fill_list()
 
 
+# as in style.css, from corner to corner; the same on Android (StatusView.kt, GROUNDS)
+PAPERS = {"blau": ((29, 99, 216), (18, 53, 127)), "gruen": ((31, 122, 69), (13, 69, 39)), "orange": ((184, 80, 11), (122, 44, 6)),
+          "rosa": ((184, 48, 111), (112, 26, 71)), "lila": ((106, 63, 196), (58, 32, 128)), "grau": ((74, 77, 87), (38, 40, 46))}
+
+
 def children(box):
     child = box.get_first_child()
     while child is not None:
@@ -586,15 +594,17 @@ def children(box):
 
 
 class StatusMaker:
-    """Text on a colour, or a photo or clip with a text to it; who sees it stands beside „Teilen“."""
+    """Text on a colour, plain or with everything that goes on a photo (048a8652), or a photo or clip with a text to it; who sees it stands beside „Teilen“."""
 
     def __init__(self, win):
         self.win, self.account, self.style = win, win.account, "blau"
         self.data = self.kind = self.seconds = self.media = self.file = None
         self.plain = self.drawing = None           # the photo or clip without anything on it, and what is on it: it can be changed until it is shared
-        self.stopped, self.share_after, win.status_maker = False, False, self
+        self.board = None                          # words that are more than plain: the area with everything on it
+        self.stopped, self.share_after, win.status_maker, self.working, self.leaving = False, False, self, False, None
         self.dialog = Adw.Dialog(title="Neuer Status", content_width=440, content_height=620)
         self.dialog.connect("closed", self.closed)
+        self.dialog.connect("close-attempt", lambda *_: self.ask_leave())
         page = Adw.ToolbarView()
         page.add_top_bar(Adw.HeaderBar())
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=16, margin_end=16, margin_bottom=16)
@@ -618,7 +628,8 @@ class StatusMaker:
                                  input_hints=Gtk.InputHints.UPPERCASE_SENTENCES | Gtk.InputHints.SPELLCHECK | Gtk.InputHints.EMOJI)
         self.text.update_property([Gtk.AccessibleProperty.LABEL], ["Text für den Status"])
         self.text.get_buffer().connect("changed", self.typed)
-        box.append(Gtk.ScrolledWindow(child=self.text, min_content_height=64, max_content_height=100, css_classes=["card"], hscrollbar_policy=Gtk.PolicyType.NEVER))
+        self.field = Gtk.ScrolledWindow(child=self.text, min_content_height=64, max_content_height=100, css_classes=["card"], hscrollbar_policy=Gtk.PolicyType.NEVER)
+        box.append(self.field)
         line = Gtk.Box(spacing=8)
         self.camera = Gtk.Button(label="Kamera", css_classes=["flat"])
         self.camera.connect("clicked", lambda *_: self.film())
@@ -626,16 +637,16 @@ class StatusMaker:
         self.pick = Gtk.Button(label="Foto oder Clip …", css_classes=["flat"])
         self.pick.connect("clicked", lambda *_: self.choose())
         line.append(self.pick)
-        self.mark = Gtk.Button(label="Text und mehr …", css_classes=["flat"], visible=False, tooltip_text="Texte, Emojis, Sticker und Zeichnungen auf das Foto oder den Clip setzen")
+        self.mark = Gtk.Button(label="Text und mehr …", css_classes=["flat"])
         self.mark.connect("clicked", lambda *_: self.draw_on())
         line.append(self.mark)
         self.drop = Gtk.Button(label="Entfernen", css_classes=["flat", "lichat-remove"], visible=False)
-        self.drop.connect("clicked", lambda *_: self.fresh(None, None))
+        self.drop.connect("clicked", lambda *_: self.fresh(None, None) if self.board is None else self.words_again(self.board.said))
         line.append(self.drop)
         self.count = Gtk.Label(css_classes=["lichat-subtitle"], hexpand=True, xalign=1)
         line.append(self.count)
         box.append(line)
-        self.note = Gtk.Label(wrap=True, xalign=0, css_classes=["lichat-subtitle"], label=HONEST, visible=not self.account.status_choice)
+        self.note = Gtk.Label(wrap=True, xalign=0, css_classes=["lichat-subtitle"], label=HONEST)
         box.append(self.note)
         self.going = Gtk.ProgressBar(visible=False)
         box.append(self.going)
@@ -643,10 +654,12 @@ class StatusMaker:
         self.who = Gtk.Button(css_classes=["flat"], hexpand=True, halign=Gtk.Align.START)
         self.who.connect("clicked", lambda *_: win.choose_audience(self.dialog, self.look))
         line.append(self.who)
+        self.why = Gtk.Label(wrap=True, xalign=0, css_classes=["lichat-subtitle"], accessible_role=Gtk.AccessibleRole.STATUS)
         self.share = Gtk.Button(label="Teilen", css_classes=["suggested-action", "pill"])
         self.share.connect("clicked", lambda *_: self.publish())
         line.append(self.share)
         box.append(line)
+        box.append(self.why)
         page.set_content(box)
         self.dialog.set_child(page)
         self.look()
@@ -667,25 +680,58 @@ class StatusMaker:
         text = self.written()
         self.count.set_label(f"{len(text)} von {TEXT_MAX}" if len(text) > TEXT_MAX - 100 else "")
         self.who.set_label("Sehen können ihn: " + self.win.audience_text())
+        self.who.get_child().set_ellipsize(Pango.EllipsizeMode.END)
         self.words.set_valign(Gtk.Align.END if self.data else Gtk.Align.CENTER)
         self.words.set_margin_bottom(12 if self.data else 0)
-        self.colours.set_visible(not self.data)
-        for widget in (self.mark, self.drop):
-            widget.set_visible(bool(self.data))
+        self.colours.set_visible(not self.data or self.board is not None)
+        self.field.set_visible(self.board is None)
+        self.words.set_visible(self.board is None)
+        self.drop.set_visible(bool(self.data))
+        self.drop.set_label("Entfernen" if self.board is None else "Ohne Gestaltung")
+        self.mark.set_tooltip_text("Texte, Emojis, Sticker und Zeichnungen auf das Foto oder den Clip setzen" if self.data and self.board is None
+                                   else "Schrift, Größe, Farbe und Ausrichtung wählen, Emojis, Sticker und Zeichnungen dazusetzen")
         for widget in (self.camera, self.pick):          # something else: remove this first
             widget.set_visible(not self.data)
         (self.stage.add_css_class if self.data else self.stage.remove_css_class)("lichat-status-media")
         self.preview.set_visible(bool(self.data))
-        self.share.set_sensitive((bool(text) or bool(self.data)) and len(text) <= TEXT_MAX and bool(self.account.status_audience()))
+        why = "Bei dieser Auswahl sieht niemand deinen Status." if not self.account.status_audience() else f"Der Text ist zu lang, höchstens {TEXT_MAX} Zeichen." \
+            if len(text) > TEXT_MAX else "Schreib zuerst etwas oder wähl ein Foto." if not text and not self.data else None
+        self.why.set_label(why or "")
+        self.why.set_visible(bool(why) and not self.working)
+        self.share.set_sensitive(why is None and not self.working)
+        self.dialog.set_can_close(not text and not self.data)
 
     def colour(self, key):
         self.stage.remove_css_class(style_of(self.style))
         self.style = key
         self.stage.add_css_class(style_of(key))
+        if self.board is not None:                  # another area under the same words
+            drawing = self.board.copy()
+            self.busy(True)
+            self.win.worker.wait(lambda: (drawing.paper(bilder.board(*PAPERS[key])), self.finished(drawing.finish()))[1], lambda made, error: self.designed(drawing, made, error))
+
+    def ask_leave(self):
+        """Something is written or chosen: it goes only after a yes."""
+        if self.leaving is not None:
+            return
+        self.leaving = Adw.AlertDialog(heading="Status verwerfen?", body="Was du geschrieben oder gestaltet hast, geht verloren.")
+        self.leaving.add_response("weiter", "Weiter bearbeiten")
+        self.leaving.add_response("weg", "Verwerfen")
+        self.leaving.set_response_appearance("weg", Adw.ResponseAppearance.DESTRUCTIVE)
+        self.leaving.set_default_response("weiter")
+        self.leaving.set_close_response("weiter")
+
+        def answered(_d, answer):
+            self.leaving = None
+            if answer == "weg":
+                self.dialog.force_close()
+        self.leaving.connect("response", answered)
+        self.leaving.present(self.dialog)
 
     def say(self, text):
-        self.note.set_label(text or "")
-        self.note.set_visible(bool(text))
+        self.note.set_label(text or HONEST)
+        if text:
+            self.note.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
 
     def choose(self):
         dialog = Gtk.FileDialog(title="Foto oder Clip wählen")
@@ -743,11 +789,14 @@ class StatusMaker:
         self.win.worker.wait(job, done)
 
     def fresh(self, data, kind, seconds=None):
-        self.plain, self.drawing = data, None
+        self.plain, self.drawing, self.board = data, None, None
         self.take(data, kind, seconds)
 
     def draw_on(self):
-        """The editor of the photos. On a clip it shows the first picture, what is put there stands on all of them."""
+        """The editor of the photos. On a clip it shows the first picture, what is put there stands on all of them. Without either: an area for words."""
+        if not self.data or self.board is not None:
+            self.design()
+            return
         clip, plain, was, file = self.kind == "clip", self.plain, self.drawing, self.file
         self.busy(True)
 
@@ -773,6 +822,40 @@ class StatusMaker:
             drawing_of.append(was.copy() if was is not None else bilder.Drawing.of(first_picture(file) if clip else plain))
             return drawing_of[0]
         self.win.worker.wait(job, opened)
+
+    def design(self):
+        text, paper, was = self.written(), PAPERS[self.style], self.board
+        self.busy(True)
+
+        def opened(drawing, error):
+            if self.stopped:
+                return
+            self.busy(False)
+            if drawing is None:
+                self.say(str(error))
+                return
+            self.markup = MarkupWindow(self.win, drawing, lambda made: self.designed(drawing, made), self.finished)
+            self.markup.present()
+        self.win.worker.wait(lambda: was.copy() if was is not None else bilder.Drawing.written(bilder.board(*paper), text), opened)
+
+    def finished(self, made):
+        return self.account.prepare_photo(made)[0]
+
+    def designed(self, drawing, made, error=None):
+        if self.stopped:
+            return
+        self.busy(False)
+        if made is None:
+            self.say(str(error))
+        elif drawing.plain is not None:             # nothing was done to them: they stay words
+            self.words_again(drawing.plain)
+        else:
+            self.board = drawing
+            self.take(made, "bild")
+
+    def words_again(self, text):
+        self.fresh(None, None)
+        self.text.get_buffer().set_text(text)
 
     def with_marks(self, clip, marks):
         fd, name = klartext.file(".mp4", len(clip))
@@ -806,7 +889,8 @@ class StatusMaker:
         self.look()
 
     def busy(self, on):
-        for widget in (self.camera, self.pick, self.mark, self.text, self.who, self.drop):
+        self.working = on
+        for widget in (self.camera, self.pick, self.mark, self.text, self.who, self.drop, self.colours):
             widget.set_sensitive(not on)
         if on:
             self.share.set_sensitive(False)
@@ -822,7 +906,9 @@ class StatusMaker:
                         self.publish()
             self.win.choose_audience(self.dialog, chosen)
             return
-        account, text, style, data, kind, seconds = self.account, self.written(), self.style, self.data, self.kind, self.seconds
+        account, text, style, data, kind, seconds, told = self.account, self.written(), self.style, self.data, self.kind, self.seconds, ""
+        if self.board is not None:
+            text, told = "", self.board.said           # it stands on the picture already
         self.busy(True)
         self.say(None)
         self.going.set_visible(True)
@@ -839,8 +925,8 @@ class StatusMaker:
             if error:
                 self.say(str(error))
                 return
-            self.dialog.close()
-        self.win.uploader.do(lambda: account.publish_status(text, style, data, kind, seconds, progress=moved, cancelled=lambda: self.stopped), done)
+            self.dialog.force_close()
+        self.win.uploader.do(lambda: account.publish_status(text, style, data, kind, seconds, progress=moved, cancelled=lambda: self.stopped, description=told), done)
 
     def quiet(self):
         if self.media is not None:

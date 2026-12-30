@@ -3,7 +3,7 @@
 <bpmn:collaboration id="K_organisation"><bpmn:documentation>Abteilungen als Bahnen, mit Verantwortlichen und Aufgaben. BPMN kennt kein eigenes Organigramm, deshalb zeigen Bahnen die Zuständigkeit.</bpmn:documentation><bpmn:participant id="T_li" name="LiSoftware" processRef="P_li"/></bpmn:collaboration>
 <bpmn:process id="P_li" name="LiSoftware" isExecutable="false">
 <bpmn:laneSet id="L_li"><bpmn:lane id="B_pl" name="Projektleitung
-Olaf Winkler"><bpmn:flowNodeRef>pl1</bpmn:flowNodeRef><bpmn:flowNodeRef>pl2</bpmn:flowNodeRef><bpmn:flowNodeRef>pl3</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_anf" name="Anforderungen
+LiSoftware"><bpmn:flowNodeRef>pl1</bpmn:flowNodeRef><bpmn:flowNodeRef>pl2</bpmn:flowNodeRef><bpmn:flowNodeRef>pl3</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_anf" name="Anforderungen
 Michelle"><bpmn:flowNodeRef>anf1</bpmn:flowNodeRef><bpmn:flowNodeRef>anf2</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_arc" name="Architektur
 Claude"><bpmn:flowNodeRef>arc1</bpmn:flowNodeRef><bpmn:flowNodeRef>arc2</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_and" name="Android, Server, Kern
 Claude"><bpmn:flowNodeRef>and1</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_ubu" name="Ubuntu
@@ -13,9 +13,9 @@ Claude"><bpmn:flowNodeRef>kon1</bpmn:flowNodeRef><bpmn:flowNodeRef>kon2</bpmn:fl
 Claude, Michelle"><bpmn:flowNodeRef>bet1</bpmn:flowNodeRef><bpmn:flowNodeRef>bet2</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_sec" name="Sicherheit
 Michelle"><bpmn:flowNodeRef>sec1</bpmn:flowNodeRef><bpmn:flowNodeRef>sec2</bpmn:flowNodeRef></bpmn:lane><bpmn:lane id="B_qs" name="Qualitätssicherung
 Jaques"><bpmn:flowNodeRef>qs1</bpmn:flowNodeRef><bpmn:flowNodeRef>qs2</bpmn:flowNodeRef></bpmn:lane></bpmn:laneSet>
-<bpmn:task id="pl1" name="Ziele festlegen"><bpmn:documentation>Verantwortlich: Olaf Winkler</bpmn:documentation></bpmn:task>
-<bpmn:task id="pl2" name="Risiken annehmen oder ablehnen"><bpmn:documentation>Verantwortlich: Olaf Winkler</bpmn:documentation></bpmn:task>
-<bpmn:task id="pl3" name="Jede Freigabe erteilen"><bpmn:documentation>Verantwortlich: Olaf Winkler</bpmn:documentation></bpmn:task>
+<bpmn:task id="pl1" name="Ziele festlegen"><bpmn:documentation>Verantwortlich: LiSoftware</bpmn:documentation></bpmn:task>
+<bpmn:task id="pl2" name="Risiken annehmen oder ablehnen"><bpmn:documentation>Verantwortlich: LiSoftware</bpmn:documentation></bpmn:task>
+<bpmn:task id="pl3" name="Jede Freigabe erteilen"><bpmn:documentation>Verantwortlich: LiSoftware</bpmn:documentation></bpmn:task>
 <bpmn:task id="anf1" name="Anforderungen und Abnahme beschreiben"><bpmn:documentation>Verantwortlich: Michelle, Vertretung: Claude</bpmn:documentation></bpmn:task>
 <bpmn:task id="anf2" name="Fehler einstufen"><bpmn:documentation>Verantwortlich: Michelle, Vertretung: Claude</bpmn:documentation></bpmn:task>
 <bpmn:task id="arc1" name="Aufbau und Schnittstellen entwerfen"><bpmn:documentation>Verantwortlich: Claude, Vertretung: Jean-Marie</bpmn:documentation></bpmn:task>

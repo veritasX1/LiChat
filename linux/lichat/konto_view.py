@@ -7,7 +7,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import klartext, konto  # noqa: E402
 
@@ -16,6 +16,8 @@ OTHERS = ("Bei anderen bleibt, was du ihnen geschickt hast. Auf deinen weiteren 
           "Eine Sicherung bleibt in ihrem Ordner, dein Konto bringt sie nicht zurück.")
 NAME = "Deinen Benutzernamen bekommt niemand mehr, auch du nicht."
 MASTODON = "Dein Mastodon-Konto wird hier abgemeldet. Bei deinem Anbieter bleibt es bestehen."
+STILL_LISTED = ("Dein Mastodon-Konto ist hier abgemeldet. Dein Anbieter war nicht erreichbar, dort bleibt LiChat eingetragen: "
+                "Entziehe den Zugriff auf {} unter Einstellungen, Konto, Autorisierte Anwendungen.")
 OPERATOR = "Du betreibst diesen Server. Ohne dein Konto verwaltet ihn in LiChat nur noch, wer sonst Betreiber ist."
 
 
@@ -32,22 +34,21 @@ class AccountEndUI:
         operator = Gtk.Label(label=OPERATOR, wrap=True, xalign=0, visible=account.inviting()["ich"])
         box.append(operator)
         self.wait_beside(account.ask_inviting, lambda said, _error: said and operator.set_visible(said["ich"]))      # as the server says it now
-        foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=20, margin_end=20, margin_top=10, margin_bottom=16)
-        foot.append(Gtk.Label(label=f"Gib zur Bestätigung deinen Benutzernamen ein: {account.username}", wrap=True, xalign=0, selectable=False, css_classes=["heading"]))
+        box.append(Gtk.Label(label=f"Gib zur Bestätigung deinen Benutzernamen ein: {account.username}", wrap=True, xalign=0, selectable=False, margin_top=10, css_classes=["heading"]))
         typed = Gtk.Entry(css_classes=["lichat-field"], input_hints=Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.LOWERCASE)
         typed.update_property([Gtk.AccessibleProperty.LABEL], ["Benutzername zur Bestätigung"])
-        foot.append(typed)
-        problem = Gtk.Label(wrap=True, xalign=0, css_classes=["error"], visible=False)
-        foot.append(problem)
+        box.append(typed)
+        problem = Gtk.Label(wrap=True, xalign=0, css_classes=["error"], visible=False, accessible_role=Gtk.AccessibleRole.STATUS)
+        box.append(problem)
         no, yes = Gtk.Button(label="Abbrechen"), Gtk.Button(label="Endgültig löschen", css_classes=["destructive-action"], sensitive=False)
-        buttons = Gtk.Box(spacing=8, homogeneous=True)
+        buttons = Gtk.Box(spacing=8, homogeneous=True, margin_start=20, margin_end=20, margin_top=10, margin_bottom=16)
         buttons.append(no)
         buttons.append(yes)
-        foot.append(buttons)
-        view = Adw.ToolbarView(content=Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True))
+        rolls = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+        view = Adw.ToolbarView(content=rolls)
         view.add_top_bar(Adw.HeaderBar())
-        view.add_bottom_bar(foot)                # always in view, however little room there is
-        dialog = Adw.Dialog(title="Konto endgültig löschen?", content_width=440, child=view)
+        view.add_bottom_bar(buttons)             # only these: in a very low window more would be cut off
+        dialog = Adw.Dialog(title="Konto endgültig löschen?", content_width=520, child=view)
         typed.connect("changed", lambda *_: yes.set_sensitive(typed.get_text().strip().lower() == account.username))
         no.connect("clicked", lambda *_: dialog.close())
 
@@ -63,6 +64,7 @@ class AccountEndUI:
                 busy(False)
                 problem.set_label(error)
                 problem.set_visible(True)
+                problem.announce(error, Gtk.AccessibleAnnouncementPriority.MEDIUM)
                 return
             self.account_is_gone(dialog)
 
@@ -74,8 +76,19 @@ class AccountEndUI:
             self.wait_beside(lambda: konto.delete_for_good(account), done)
         yes.connect("clicked", go)
         self.account_end_dialog = (dialog, typed, no, yes, problem)          # for the GUI test
+        place, begun = rolls.get_vadjustment(), []
+
+        def laid_out():
+            if problem.get_visible():
+                place.set_value(place.get_upper() - place.get_page_size())          # what went wrong stands at the end
+            elif not begun and place.get_page_size() > 0:
+                begun.append(True)
+                if place.get_upper() <= place.get_page_size():
+                    typed.grab_focus()               # else it would roll past what is lost
+            return False
+        place.connect("changed", lambda *_: GLib.idle_add(laid_out))
         dialog.present(self)
-        typed.grab_focus()
+        no.grab_focus()
         return dialog
 
     @staticmethod
@@ -96,7 +109,7 @@ class AccountEndUI:
                 try:
                     masto.leave()
                 except Exception as error:
-                    said.append(str(error))
+                    said.append(STILL_LISTED.format(masto.server) if getattr(error, "grund", None) == "nicht_erreichbar" else str(error))
                     with contextlib.suppress(Exception):       # its folder goes with the rest
                         masto.leave(only_here=True)
             with account.lock:

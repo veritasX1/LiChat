@@ -7,7 +7,7 @@ private val UNSEEN = setOf(0x034F, 0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0)
 
 /** What is on a picture, said by whoever sent it (cc5b47c2): one line, no signs one cannot see (they may join two emojis), nothing that turns the
  *  writing around, at most [WORDS_MAX] characters. The same on Ubuntu (fremdtext.py), shared/bildbeschreibung/faelle.json holds the two together. */
-fun pictureWords(said: Any?): String {
+fun pictureWords(said: Any?, most: Int = WORDS_MAX): String {
     if (said !is String) return ""
     val signs = said.codePoints().toArray(); val plain = StringBuilder()
     fun kind(i: Int) = Character.getType(signs[i]).toByte()
@@ -21,7 +21,7 @@ fun pictureWords(said: Any?): String {
         }
     }
     val words = plain.split(' ').filter { it.isNotEmpty() }.joinToString(" ")
-    return (if (words.codePointCount(0, words.length) > WORDS_MAX) words.substring(0, words.offsetByCodePoints(0, WORDS_MAX)) else words).trim()
+    return (if (words.codePointCount(0, words.length) > most) words.substring(0, words.offsetByCodePoints(0, most)) else words).trim()
 }
 
 /** For the screen reader and under the picture: „Foto: ein roter Ball“. */

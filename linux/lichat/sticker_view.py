@@ -16,7 +16,7 @@ from pathlib import Path
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .player import Player
-from . import hinweise, klartext, sticker as core, tgs_zeichnen
+from . import fehlertext, hinweise, klartext, sticker as core, tgs_zeichnen
 from .fedi_view import NOT_HERE as FEDI_NOT
 from .konten import is_masto
 from .photo_view import is_media
@@ -56,7 +56,7 @@ def frames(data, box=SIZE * 2, still=False, limit=FRAMES_MAX):
     from PIL import Image
     image = Image.open(io.BytesIO(data))
     if image.width * image.height > PIXELS_MAX:
-        raise ValueError("Bild zu groß")
+        raise fehlertext.Told("Bild zu groß")
     there = getattr(image, "n_frames", 1)
     if still and there > 1:                # one for all
         numbers = sorted({there * part // 4 for part in range(4)})
@@ -283,14 +283,14 @@ def hang(popover, widget):
 
 
 def quietly(job):
-    """For Worker.wait: any failure (a broken file, a wrong key) becomes a ValueError the window can show."""
+    """For Worker.wait: any failure (a broken file, a wrong key) becomes a sentence the window can show."""
     def run():
         try:
             return job()
         except (ValueError, OSError):
             raise
         except Exception as error:
-            raise ValueError(str(error) or error.__class__.__name__) from None
+            raise fehlertext.Told(fehlertext.said(error)) from None
     return run
 
 
@@ -352,6 +352,7 @@ class StickerUI:
 
     def show_info(self, text, seconds=4):
         """A calm grey line over the input (not the red of a problem) that goes by itself."""
+        self.notice.announce(text, Gtk.AccessibleAnnouncementPriority.LOW)
         self.notice.add_css_class("lichat-notice-info")
         self.notice.set_label(text)
         self.notice.set_visible(True)
@@ -373,7 +374,7 @@ class StickerUI:
         try:
             self.account.stickers.set_keep(value.get_string())
         except (core.StickerError, OSError) as error:
-            self.show_notice(str(error))
+            self.show_notice(fehlertext.said(error))
             return
         action.set_state(value)
 
@@ -761,15 +762,11 @@ class StickerUI:
             return
         answer = self.take_reply(cid)
 
-        def job():
-            account.send_sticker(cid, sid, changed=self.upload_moved, **answer)
-            return cid
-
         def done(_cid, error):
             self.show_notice(error)
             self.fill_list()
             self.show_conversation()
-        self.uploader.do(job, done)
+        self.keep_and_send(cid, lambda: account.send_sticker(cid, sid, changed=self.upload_moved, defer=True, **answer), done, attachment=True)
 
     # -------------------------------------------------------------------------- own sticker from a photo
 
@@ -864,7 +861,7 @@ class StickerUI:
             try:
                 self.account.stickers.add_own(made[state["shape"]])
             except (core.StickerError, OSError) as error:
-                self.show_notice(str(error))
+                self.show_notice(fehlertext.said(error))
                 return
             self.reopen_drawer("zuletzt")
         dialog.connect("response", answered)
@@ -920,7 +917,7 @@ class StickerUI:
                 except core.StickerError:
                     continue                      # a folder without pictures is no pack
             if not packs:
-                raise ValueError("In diesem Ordner sind keine Bilder oder Sticker")
+                raise fehlertext.Told("In diesem Ordner sind keine Bilder oder Sticker")
             return packs
 
         def done(packs, error):
@@ -958,12 +955,12 @@ class StickerUI:
             files = []
             for path in paths:
                 if path.stat().st_size > 50 * 1024 * 1024:
-                    raise ValueError(f"{path.name} ist zu groß für ein Sticker-Paket")
+                    raise fehlertext.Told(f"{path.name} ist zu groß für ein Sticker-Paket")
                 files.append((path.name, path.read_bytes()))
             try:
                 return read_packs(files)
             except core.StickerError as error:
-                raise ValueError(str(error)) from None
+                raise fehlertext.Told(str(error)) from None
         wait(job, lambda packs, error: self.show_notice(error) if packs is None else
              self.pack_preview(packs[0]) if len(packs) == 1 else self.packs_question(packs))
 
@@ -1010,7 +1007,7 @@ class StickerUI:
             try:
                 pid = self.account.stickers.add_pack(pack)
             except (core.StickerError, OSError) as error:
-                self.show_notice(str(error))
+                self.show_notice(fehlertext.said(error))
                 return
             self.show_info(f"Paket „{pack['name']}“ hinzugefügt – {count} Sticker.")
             self.reopen_drawer("paket:" + pid)
@@ -1086,9 +1083,9 @@ class StickerUI:
                 try:
                     return core.fetch_signal_pack(pack_id, pack_key, get=get)
                 except core.StickerError as error:
-                    raise ValueError(str(error)) from None
+                    raise fehlertext.Told(str(error)) from None
                 except Exception as error:          # no network, 404 …
-                    raise ValueError(f"Signal-Paket nicht geladen ({error.__class__.__name__})") from None
+                    raise fehlertext.Told("Das Paket von Signal ließ sich nicht laden. Besteht eine Internetverbindung, und stimmt der Link?") from None
 
             def done(pack, error):
                 self.show_notice(error)

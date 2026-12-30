@@ -229,7 +229,7 @@ fun Waits(account: Account, cid: String, text: String, onAnew: () -> Unit) {
 @Composable
 fun MissingDevicesCard(count: Int, onRemove: () -> Unit, onKeep: () -> Unit) {
     val colors = palette()
-    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().dimmedAndShut(), contentAlignment = Alignment.Center) {
         Column(Modifier.liDialogFlaeche().padding(36.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText(if (count == 1) "Hast du eines deiner Geräte abgemeldet?" else "Hast du mehrere deiner Geräte abgemeldet?", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center),
                 modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp).semantics { heading() })
@@ -247,7 +247,7 @@ fun MissingDevicesCard(count: Int, onRemove: () -> Unit, onKeep: () -> Unit) {
 @Composable
 fun CameBackCard(at: String, onRemove: () -> Unit, onMe: () -> Unit) {
     val colors = palette()
-    Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().dimmedAndShut(), contentAlignment = Alignment.Center) {
         Column(Modifier.liDialogFlaeche().padding(36.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText("Dein Konto wurde aus einer Sicherung wiederhergestellt", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp))
             BasicText("Das war $at auf einem anderen Gerät. Warst du es nicht, hat jemand deine Sicherung und den Code. Entferne das Gerät dann und erzeuge einen neuen Code.",

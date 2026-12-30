@@ -28,9 +28,9 @@ def shown_name(text, most=NAME_MAX):
     return line(text, most)
 
 
-def picture_words(text):
+def picture_words(text, most=WORDS_MAX):
     """What is on a picture, said by whoever sent it (cc5b47c2): read out and shown like a name, only longer. shared/bildbeschreibung/faelle.json"""
-    return shown_name(text, WORDS_MAX)
+    return shown_name(text, most)
 
 
 def many_lines(text):

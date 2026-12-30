@@ -162,16 +162,19 @@ Alle Kurzbefehle zeigt Strg+? oder „Tastaturkurzbefehle“ im Menü ⋮.
 **Auf Ubuntu** ziehst du Fotos auch ins Gespräch oder fügst sie mit Strg+V ein. Ein Klick auf ein wartendes Foto öffnet „Markieren und
 zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
 
-**Fotos markieren auf Ubuntu.** Unten wählst du Stift, Marker, Bleistift, Lineal für gerade Linien oder den Radierer. Er nimmt ganze Striche und Formen weg, das Foto bleibt.
+**Fotos markieren auf Ubuntu.** Unten wählst du Stift, Marker, Bleistift, Linie oder den Radierer. Er nimmt ganze Striche und Formen weg, das Foto bleibt.
 Unter „+“ findest du Text, Unterschrift, Lupe, Formen, Emoji und Sticker. Für Text gibt es sechs Schriften, auf Wunsch mit einer Fläche dahinter. Deine Unterschrift speichert LiChat nicht.
 
-**Markiertes wieder ändern.** Nimm „Auswählen“ und klick oder tipp auf das Element, auch auf einen einzelnen Strich. Zieh es an seinen Platz. Am blauen Punkt an der Ecke wird es
-größer, kleiner oder gedreht, bei Formen ziehst du an den kleinen Punkten nur die Breite oder die Höhe. Pfeile und Linien fasst du an ihren Enden. Darunter stehen „Kleiner“,
-„Größer“, „Nach vorne“, „Nach hinten“ und „Löschen“, dazu Farbe, Strichdicke oder Schrift. Einen Text öffnet ein Doppelklick, ein Doppeltipp oder „Ändern“. Jeden Schritt nimmst du mit
-„Rückgängig“ zurück. Auch wenn du das Foto danach drehst oder zuschneidest, bleibt alles änderbar, bis zu „Fertig“.
+**Markiertes wieder ändern.** Auf Android tippst du das Element an, egal welches Werkzeug gerade gewählt ist. Einen einzelnen Strich nimmst du, indem du den Finger kurz darauf ruhen lässt.
+Auf Ubuntu nimmst du „Auswählen“ und klickst das Element an. Zieh es an seinen Platz. Am blauen Punkt an der Ecke wird es größer, kleiner oder gedreht, bei Formen ziehst du an den
+kleinen Punkten nur die Breite oder die Höhe. Pfeile und Linien fasst du an ihren Enden. Daneben (Ubuntu: darunter) stehen „Nach vorne“, „Nach hinten“ und „Löschen“, dazu wählst du
+Farbe, Strichdicke oder Schrift. Einen Text öffnet ein Doppeltipp, ein Doppelklick oder „Ändern“. Jeden Schritt nimmst du mit „Rückgängig“ zurück. Auch wenn du das Foto danach drehst
+oder zuschneidest, bleibt alles änderbar, bis zu „Fertig“.
 
-**Fotos markieren auf Android.** Tipp auf das wartende Foto, dann auf „Markieren“. In der untersten Reihe stehen alle Werkzeuge nebeneinander, auch Text, Formen, Emoji,
-Unterschrift und Lupe. Ausgewähltes vergrößerst, drehst und verschiebst du auch mit zwei Fingern, egal wo sie liegen. Ist nichts ausgewählt, holen zwei Finger das Foto näher heran.
+**Fotos markieren auf Android.** Tipp auf das wartende Foto, dann auf „Markieren“. Unten stehen Stift, Marker, Bleistift, Radierer und Text. Das Zeichen mit Quadrat und Kreis öffnet die
+Formen: Linie, Pfeil, Rechteck, Kreis und Sprechblase. Unter „+“ findest du Emoji, Unterschrift und Lupe. Darüber wählst du die Farbe, der bunte Kreis öffnet alle Farben, und mit dem
+Regler daneben die Strichdicke. Oben stehen „Rückgängig“, „Wiederholen“, „Zuschneiden“ und „Drehen“. Zwei Finger vergrößern das Foto oder das gewählte Element. Der Haken führt zurück
+ins Gespräch. Beim Kreuz fragt LiChat nach, bevor etwas Gezeichnetes verloren geht. Deine Unterschrift speichert LiChat nicht.
 
 **Kamera auf Ubuntu.** „+“, dann „Kamera“: Foto aufnehmen, ansehen, bei Bedarf neu aufnehmen. Mit „Foto verwenden“ wartet es über dem Eingabefeld.
 Die Kamera ist nur an, solange du hineinschaust, das Mikrofon bleibt aus. Verworfene Fotos sind sofort weg.
@@ -274,7 +277,7 @@ an, gibt es beide nicht. Geht eine Antwort nicht hinaus, sagt LiChat es dir und 
 
 **Warum antwortet niemand?** Schau auf die Häkchen: ✓ heißt beim Server, ✓✓ heißt auf dem anderen Gerät angekommen. Ob jemand gelesen hat, siehst du nur, wenn ihr beide Lesebestätigungen eingeschaltet habt. „Zuletzt online“ gibt es nicht.
 
-**„Nicht gesendet“ steht unter meiner Nachricht.** Prüfe dein Internet und tippe dann auf die Nachricht. LiChat versucht es auch einen Tag lang von selbst. Ist das Postfach der anderen Person voll, sagt LiChat das. Die Nachricht geht dann von selbst hinaus, sobald dort wieder Platz ist. Ausnahme: Ändert sich die Gruppe in dieser Zeit fünfmal oder öfter, zum Beispiel durch neue Personen oder Geräte, können bei dieser Person die ältesten Nachrichten fehlen. Bei dir steht trotzdem „Gesendet“. Auch „Senden widerrufen“ kann dann verloren gehen: Bei dir steht „widerrufen“, die andere Person sieht den Text aber weiter. Das beheben wir in 1.1. Steht über dem Eingabefeld eine Frage zu einem Gerät, beantworte sie zuerst.
+**„Nicht gesendet“ steht unter meiner Nachricht.** Prüfe dein Internet und tippe dann auf die Nachricht. LiChat versucht es auch einen Tag lang von selbst. Ist das Postfach der anderen Person voll, sagt LiChat das. Die Nachricht geht dann von selbst hinaus, sobald dort wieder Platz ist. Hat sich eine Gruppe oft geändert und hat jemand dort noch eine ältere Version als 1.1, können einer Person, die länger weg war, Nachrichten fehlen, und auch „Senden widerrufen“ kommt dann vielleicht nicht an. Bei dir steht trotzdem „Gesendet“ oder „widerrufen“. Aktualisiert dann LiChat auf allen Geräten und schickt die Nachrichten noch einmal. Steht über dem Eingabefeld eine Frage zu einem Gerät, beantworte sie zuerst.
 
 **Nachrichten kommen verspätet (Android).** Einstellungen → Verbindung → Akku-Einschränkung ausschalten.
 
@@ -334,8 +337,11 @@ aktualisiert ist. Vorher zeigt LiChat die Reihe nicht an.
 weiter und links zurück, Halten hält an, nach unten wischen schließt. Auf Ubuntu blättern die Pfeiltasten, die Leertaste hält an, Esc schließt.
 Eine Antwort landet als normale Nachricht in eurem Einzelgespräch.
 
-**Einen Status einstellen.** Auf das + an deinem Bild tippen, Text schreiben oder „Foto oder Clip …“ wählen, dann „Teilen“. Ein Clip wird auf 30 Sekunden
+**Einen Status einstellen.** Auf das + an deinem Bild tippen, Text schreiben oder ein Foto oder einen Clip wählen, dann „Teilen“. Ein Clip wird auf 30 Sekunden
 gekürzt und verkleinert. Ort und Kameradaten entfernt LiChat.
+
+**Den Text gestalten (Android).** Du schreibst direkt auf die Fläche. Darunter wählst du Schrift, Ausrichtung, Farbe, Hintergrund und Größe. Nach dem Haken kannst du den Text verschieben,
+mit zwei Fingern vergrößern und drehen. Ein Doppeltipp öffnet ihn wieder. Oben findest du Kamera, Fotos, Emojis und den Stift. Vor dem Verwerfen fragt LiChat nach.
 
 **Aufnehmen und beschriften.** „Kamera“ zeigt dein Bild. Auf Android ist einmal Tippen ein Foto, Halten nimmt ein Video bis 30 Sekunden auf. Auf Ubuntu gibt es
 dafür „Foto“ und „Video aufnehmen“. Das Mikrofon ist nur während der Aufnahme an, die Kamera nur, solange dieses Bild offen ist. Mit „Text und mehr …“ setzt du Texte, Emojis
@@ -462,6 +468,12 @@ darauf installiert sie, mehr ist nicht zu tun. Im WLAN lädt LiChat sie schon vo
 Reißt das Netz ab, geht es von selbst an derselben Stelle weiter, auch wenn du LiChat verlässt. Mitten in eine Aufnahme oder beim Senden installiert LiChat
 nichts. Danach sagt eine Mitteilung Bescheid, und ein Tipp führt dich zurück, wo du warst. Beim ersten Mal fragt Android einmal nach, ob LiChat das darf.
 Was neu ist, steht auch in den Einstellungen unter „Updates“. Dort kannst du die automatische Suche ausschalten.
+
+**Welche Art von Update?** Ein großes Update ändert Grundlegendes (2.0). Ein Funktionsupdate bringt Neues (1.1). Ein Korrekturupdate behebt Fehler oder passt
+Kleinigkeiten an (1.1.1).
+
+**Vorschau-Versionen** kommen früher und können noch Fehler haben. Du bekommst sie nur, wenn du „Vorschau-Versionen anbieten“ einschaltest: unter Android in den
+Einstellungen bei „Updates“, unter Ubuntu im Menü ⋮ bei „Softwareupdate …“. Schaltest du das wieder aus, behältst du deine Version, bis eine neuere fertige erscheint. Mach vorher eine Sicherung.
 
 **Updates unter Ubuntu.** Sie gehen genauso: Mitteilung antippen, den Rest macht LiChat. Es lädt, installiert und startet neu, danach ist dasselbe
 Gespräch offen und dein angefangener Text steht noch da. Unter „Softwareupdate …“ im Menü ⋮ siehst du, was neu ist, und schaltest die automatische Suche

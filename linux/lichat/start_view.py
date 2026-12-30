@@ -45,6 +45,8 @@ def problem():
 def say(label, text):
     label.set_label(text or "")
     label.set_visible(bool(text))
+    if text:
+        label.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
 
 
 def link(text, clicked):
@@ -275,8 +277,10 @@ class StartUI:
         return entry
 
     def show_unopened(self):
-        """There is an account, it only does not open right now (the keyring is locked, a file cannot be read)."""
+        """There is an account, it only does not open right now (the keyring is locked, a file cannot be read): why, and what helps."""
         box = column("LiChat kann dein Konto gerade nicht öffnen", "Es ist noch da.")
+        self.open_why = problem()
+        box.append(self.open_why)
         again = Gtk.Button(label="Noch einmal versuchen", css_classes=["lichat-blue"], halign=Gtk.Align.CENTER)
         again.connect("clicked", lambda *_: self.begin())
         box.append(again)
@@ -285,11 +289,12 @@ class StartUI:
             box.append(link("Nur Mastodon öffnen", lambda: self.again_main(None)))
         box.append(link("Neu einrichten …", self.ask_new_setup))
         self.show_page(box, focus=again)
+        say(self.open_why, self.unopened)
 
     def ask_new_setup(self):
         ask = self.new_setup_dialog = Adw.AlertDialog(heading="LiChat neu einrichten?", body=(
-            "Du brauchst dafür eine neue Einladung oder deine Sicherung. Dein bisheriges Konto wird nicht gelöscht, nur beiseitegelegt. "
-            "LiChat öffnet es dann nicht mehr."))
+            "Mit deiner Sicherung bekommst du dein Konto zurück. Ohne sie brauchst du eine neue Einladung und kommst an dein bisheriges Konto nicht mehr heran. "
+            "Seine Dateien werden nicht gelöscht, nur beiseitegelegt."))
         ask.add_response("nein", "Abbrechen")
         ask.add_response("ja", "Neu einrichten")
         ask.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE)

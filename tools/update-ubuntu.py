@@ -4,8 +4,10 @@
     python3 tools/update-ubuntu.py schluessel <datei>                         einmalig: neues Schlüsselpaar, der geheime Teil in die Datei (0600)
     python3 tools/update-ubuntu.py signieren <paket.tar.gz> <datei> <Satz …>  <Satz …>: was neu ist, je ein Satz
 
+Eine Vorschau (486923f5) erkennt das Werkzeug an „reife“ im Paket: Sie kommt nach ubuntu-vorschau.json, nie nach ubuntu.json.
+
 Der geheime Schlüssel gehört nie ins Repo und nie auf den Server. Der öffentliche steht in linux/lichat/update.py (KEYS). Das Paket muss im
-selben Ordner bleiben. Erst das Paket hochladen, dann ubuntu.json.sig und ubuntu.json zuletzt."""
+selben Ordner bleiben. Erst das Paket hochladen, dann die .sig und die .json zuletzt."""
 import hashlib
 import json
 import os
@@ -34,18 +36,24 @@ def main(args):
     package, key = Path(args[1]), Ed25519PrivateKey.from_private_bytes(Path(args[2]).read_bytes())
     with tarfile.open(package) as tar:
         said = json.load(tar.extractfile("lichat/paket.json"))
-    if package.name != f"lichat-ubuntu-{said['version']}.tar.gz":
-        print(f"Im Paket steht {said['version']}, die Datei heißt {package.name}")
+    grade = said.get("reife", "stabil")
+    if grade not in ("stabil", "vorschau"):
+        print(f"Im Paket steht der Reifegrad „{grade}“. Veröffentlicht wird nur „stabil“ oder „vorschau“.")
+        return 1
+    preview = grade == "vorschau"
+    if package.name != f"lichat-ubuntu-{said['version']}{'-vorschau' if preview else ''}.tar.gz":
+        print(f"Im Paket steht {said['version']} ({grade}), die Datei heißt {package.name}")
         return 1
     known = re.search(r"^KEYS = (\([^)]*\))", (Path(__file__).resolve().parent.parent / "linux/lichat/update.py").read_text(), re.M)[1]
     if key.public_key().public_bytes_raw().hex() not in known:
         print("Achtung: Der öffentliche Schlüssel dazu steht nicht in linux/lichat/update.py. LiChat nimmt dieses Update nicht an.", file=sys.stderr)
     data = package.read_bytes()
-    raw = json.dumps({"version": said["version"], "code": said["code"], "datei": package.name, "groesse": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+    raw = json.dumps({"version": said["version"], "code": said["code"], "reife": grade, "datei": package.name, "groesse": len(data), "sha256": hashlib.sha256(data).hexdigest(),
                       "neu": args[3:], "pakete": PAKETE}, ensure_ascii=False, indent=1).encode()
-    package.with_name("ubuntu.json").write_bytes(raw)
-    package.with_name("ubuntu.json.sig").write_bytes(key.sign(raw))
-    print(f"ubuntu.json und ubuntu.json.sig für LiChat {said['version']} ({said['code']}) in {package.parent}")
+    name = "ubuntu-vorschau.json" if preview else "ubuntu.json"
+    package.with_name(name).write_bytes(raw)
+    package.with_name(name + ".sig").write_bytes(key.sign(raw))
+    print(f"{name} und {name}.sig für LiChat {said['version']} ({said['code']}) in {package.parent}")
     return 0
 
 

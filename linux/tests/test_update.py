@@ -34,12 +34,12 @@ def main(argv):
 WELL = '(HERE / "bleibt").touch(); (HERE / "startet").unlink(missing_ok=True); return 0'
 
 
-def fill(folder, code, version, does=WELL, probe=RUNS, main=None):
+def fill(folder, code, version, does=WELL, probe=RUNS, main=None, grade=None):
     (folder / "lichat").mkdir(parents=True)
     (folder / "main.py").write_text(main or (ROOT / "linux" / "main.py").read_text())
     (folder / "lichat-cli").write_text("#!/usr/bin/env python3\n")
     (folder / "install.sh").write_text("#!/bin/sh\n")
-    (folder / "paket.json").write_text(json.dumps({"version": version, "code": code}))
+    (folder / "paket.json").write_text(json.dumps({"version": version, "code": code, **({"reife": grade} if grade else {})}))
     (folder / "lichat" / "__init__.py").write_text(f'VERSION = "{version}"\n')
     (folder / "lichat" / "update.py").write_text(probe.replace("{code}", str(code)))
     (folder / "lichat" / "app.py").write_text(APP.replace("{code}", str(code)).replace("{does}", does))
@@ -95,16 +95,17 @@ class Updates(unittest.TestCase):
         update.PAUSES = (0.02,) * 3
         self.states, self.again = [], []
 
-    def offer(self, code=69, version="1.0.67", data=None, key=None, news=("Neues",), packages=("dpkg",), **more):
+    def offer(self, code=69, version="1.0.67", data=None, key=None, news=("Neues",), packages=("dpkg",), preview=False, **more):
         if data is None:
             shutil.rmtree(self.at / "bau", ignore_errors=True)
-            fill(self.at / "bau", code, version, **more)
+            fill(self.at / "bau", code, version, **{"grade": "vorschau" if preview else None, **more})
             (self.at / "bau" / "gross.bin").write_bytes(os.urandom(300_000))
             data = pack(self.at / "bau")
-        name = f"lichat-ubuntu-{version}.tar.gz"
+        name = f"lichat-ubuntu-{version}{'-vorschau' if preview else ''}.tar.gz"
         self.files[name] = data
-        raw = json.dumps({"version": version, "code": code, "datei": name, "groesse": len(data), "sha256": hashlib.sha256(data).hexdigest(), "neu": news, "pakete": packages}).encode()
-        self.files["ubuntu.json"], self.files["ubuntu.json.sig"] = raw, (key or self.key).sign(raw)
+        raw = json.dumps({"version": version, "code": code, "datei": name, "groesse": len(data), "sha256": hashlib.sha256(data).hexdigest(), "neu": news, "pakete": packages, **({"reife": "vorschau"} if preview else {})}).encode()
+        said = "ubuntu-vorschau.json" if preview else "ubuntu.json"
+        self.files[said], self.files[said + ".sig"] = raw, (key or self.key).sign(raw)
         return name
 
     def updater(self, **more):
@@ -338,6 +339,154 @@ class Updates(unittest.TestCase):
             self.assertFalse(updater.possible)
             self.assertIsNone(updater.look())
             self.assertEqual(self.asked, [])
+
+    # ---- kinds of updates and previews (486923f5)
+
+    def test_the_shared_cases(self):
+        cases = json.loads((ROOT / "shared" / "updates" / "faelle.json").read_text())
+        for case in cases["art"]:
+            self.assertEqual(update.kind(case["von"], case["auf"]), case["art"], case)
+        made = lambda said: said and update.Offer(said["version"], said["code"], "", "", 1, grade=said["reife"])
+        for case in cases["angebot"]:
+            here, two = case["installiert"], {"stabil": made(case["stabil"]), "vorschau": made(case["vorschau"]) if case["schalter"] else None}
+            found = update.choose(here["version"], here["code"], two["stabil"], two["vorschau"])
+            self.assertIs(found, two[case["angeboten"]] if case["angeboten"] else None, case["fall"])
+            self.assertEqual(found and update.kind_words(here["version"], found), case["sagt"], case["fall"])
+
+    def test_a_preview_only_for_who_wants_it(self):
+        self.offer()
+        name, wants = self.offer(code=70, version="1.1", preview=True), [False]
+        updater = self.updater(previews=lambda: wants[0])
+        self.assertEqual(updater.search().version, "1.0.67")
+        self.assertFalse([a for a in self.asked if "vorschau" in a[0]], "ohne Schalter wird nicht danach gefragt")
+        wants[0] = True
+        found = updater.search()
+        self.assertEqual((found.version, found.name, found.file), ("1.1", "1.1 Vorschau", name))
+        self.assertIsNone(self.go(updater).error)
+        self.assertEqual(self.start(), ["Fassung 70"])
+        self.assertTrue(update.preview_runs(self.home / "fassungen" / "70"))
+
+    def test_no_preview_or_a_broken_one_leaves_the_stable(self):
+        self.offer()
+        updater = self.updater(previews=lambda: True)
+        self.assertEqual(updater.search().code, 69)
+        for key, junk in ((Ed25519PrivateKey.generate(), None), (None, b"{"), (None, b"[]"), (None, b"{}")):
+            self.offer(code=70, version="1.1", preview=True, key=key)
+            if junk is not None:
+                self.files["ubuntu-vorschau.json"], self.files["ubuntu-vorschau.json.sig"] = junk, self.key.sign(junk)
+            self.assertEqual(updater.search().code, 69)
+        self.offer(code=70, version="1.1", preview=True)
+        del self.files["ubuntu-vorschau.json.sig"]
+        self.assertEqual(updater.search().code, 69)
+
+    def test_one_file_in_the_place_of_the_other(self):
+        self.offer(code=70, version="1.1", preview=True)
+        self.offer()
+        both = [(self.files[n], self.files[n + ".sig"]) for n in ("ubuntu.json", "ubuntu-vorschau.json")]
+        (self.files["ubuntu-vorschau.json"], self.files["ubuntu-vorschau.json.sig"]), (self.files["ubuntu.json"], self.files["ubuntu.json.sig"]) = both
+        with self.assertRaises(UpdateError):
+            self.updater().search()
+        good = {"version": "1.1", "code": 70, "datei": "lichat-ubuntu-1.1.tar.gz", "groesse": 10, "sha256": "0" * 64}
+        self.assertEqual(update.read_offer(json.dumps({**good, "reife": "stabil"})).grade, "stabil")
+        for grade in ("vorschau", "test", "", None, 1):
+            with self.assertRaises(ValueError, msg=grade):
+                update.read_offer(json.dumps({**good, "reife": grade}))
+        early = {**good, "datei": "lichat-ubuntu-1.1-vorschau.tar.gz", "reife": "vorschau"}
+        self.assertEqual(update.read_offer(json.dumps(early), update.PREVIEW).grade, "vorschau")
+        for wrong in ({"reife": "stabil"}, {"reife": "test"}, {"datei": good["datei"]}):
+            with self.assertRaises(ValueError, msg=wrong):
+                update.read_offer(json.dumps({**early, **wrong}), update.PREVIEW)
+        with self.assertRaises((ValueError, KeyError)):
+            update.read_offer(json.dumps(good), update.PREVIEW)
+
+    def test_the_package_says_it_too(self):
+        for preview, grade in ((False, "vorschau"), (False, "test"), (True, "stabil"), (True, None)):
+            self.files.clear()
+            self.offer(code=68, version="1.0.66")
+            self.offer(code=70, version="1.1", preview=preview, grade=grade)
+            self.assertEqual(self.go(self.updater(previews=lambda: True)).error, update.NOT_INSTALLED, (preview, grade))
+            self.untouched()
+
+    def test_switched_off(self):
+        self.offer(code=68, version="1.0.66")
+        name, wants = self.offer(code=70, version="1.1", preview=True), [True]
+        updater = self.updater(previews=lambda: wants[0])
+        offer, ready = updater.look()
+        self.assertTrue(ready and (self.at / "cache" / name).exists())
+        wants[0] = False
+        updater.switched()
+        self.assertEqual((updater.state, (self.at / "cache" / name).exists()), (update.State(), False), "das Angebot und was geladen war sind sofort weg")
+        self.assertTrue(updater.net.is_set(), "gleich noch einmal gesucht")
+        self.assertIsNone(updater.look())
+        self.files.clear()                                       # no network either: not out of what was known before
+        self.assertEqual((self.go(updater).error, self.again), (update.NOT_LOADED, []))
+
+    def test_switched_off_while_it_goes_on(self):
+        self.offer(code=68, version="1.0.66")
+        name, wants, busy = self.offer(code=70, version="1.1", preview=True), [True], [True]
+        updater = self.updater(previews=lambda: wants[0], busy=lambda: busy[0])
+        updater.go()
+        until = time.time() + 10
+        while updater.state.phase != update.APP_BUSY and time.time() < until:
+            time.sleep(0.01)
+        wants[0] = False
+        updater.switched()
+        busy[0] = False
+        state = self.go(updater)
+        self.assertEqual((state.phase, state.offer, state.error, self.again), (update.REST, None, None, []))
+        self.assertFalse((self.at / "cache" / name).exists())
+        self.untouched()
+
+    def test_switched_off_while_it_loads(self):
+        self.offer(code=68, version="1.0.66")
+        name, wants = self.offer(code=70, version="1.1", preview=True), [True]
+        updater = self.updater(previews=lambda: wants[0])
+
+        def watch(state):
+            if state.phase == update.LOADING and state.loaded and wants[0]:
+                wants[0] = False
+                updater.switched()
+        updater.watch = watch
+        state = self.go(updater)
+        self.assertEqual((state.phase, state.offer, state.error, self.again), (update.REST, None, None, []))
+        self.assertEqual(list((self.at / "cache").iterdir()), [], "auch nichts Halbes bleibt liegen")
+        self.untouched()
+
+    def test_turned_while_it_asks(self):
+        self.offer()
+        self.offer(code=70, version="1.1", preview=True)
+        wants = [False]
+        updater = self.updater(previews=lambda: wants[0], free=lambda: False)
+        read = updater._read
+        self.assertEqual(updater.look()[0].code, 69)
+        wants[0] = True
+        updater.switched()
+        self.assertEqual(updater.look()[0].code, 70, "nicht erst nach sechs Stunden")
+        updater.looked = None
+        updater._read = lambda name, grade: (updater.switched(), read(name, grade))[1]
+        updater.look()
+        self.assertIsNone(updater.looked, "umgelegt, während gefragt wurde: gleich noch einmal")
+
+    def test_a_stable_offer_stays_when_it_is_switched_off(self):
+        self.offer()
+        updater = self.updater(previews=lambda: False)
+        updater.look()
+        updater.switched()
+        self.assertEqual((updater.state.offer.code, updater.state.ready), (69, True))
+
+    def test_the_tool_never_mixes_them(self):
+        secret, tool = self.at / "geheim", [sys.executable, str(ROOT / "tools" / "update-ubuntu.py")]
+        subprocess.run([*tool, "schluessel", str(secret)], check=True, capture_output=True)
+        for grade, name, good in ((None, "lichat-ubuntu-1.1.tar.gz", "ubuntu.json"), ("stabil", "lichat-ubuntu-1.1.tar.gz", "ubuntu.json"), ("vorschau", "lichat-ubuntu-1.1-vorschau.tar.gz", "ubuntu-vorschau.json"),
+                                  ("vorschau", "lichat-ubuntu-1.1.tar.gz", None), ("stabil", "lichat-ubuntu-1.1-vorschau.tar.gz", None), ("test", "lichat-ubuntu-1.1.tar.gz", None)):
+            place = self.at / "hinaus"
+            shutil.rmtree(place, ignore_errors=True)
+            fill(place / "bau", 70, "1.1", grade=grade)
+            (place / name).write_bytes(pack(place / "bau"))
+            done = subprocess.run([*tool, "signieren", str(place / name), str(secret), "Neues"], capture_output=True, text=True)
+            self.assertEqual((sorted(p.name for p in place.glob("*.json*")), done.returncode), ([good, good + ".sig"] if good else [], 0 if good else 1), (grade, name))
+            if good:
+                self.assertEqual(update.read_offer((place / good).read_bytes(), grade or "stabil").code, 70)
 
     # ---- the starter
 

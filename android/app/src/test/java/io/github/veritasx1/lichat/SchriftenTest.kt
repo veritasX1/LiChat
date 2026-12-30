@@ -100,4 +100,14 @@ class SchriftenTest {
         }
         assertTrue("$half", half > 5000)
     }
+
+    /** The same lines on Ubuntu (048a8652). */
+    @Test
+    fun theAreaToWriteOn() {
+        val c = cases.getJSONObject("schreibflaeche")
+        assertEquals(listOf(c.getInt("breite"), c.getInt("hoehe")), listOf(io.github.veritasx1.lichat.ui.PAPER_W, io.github.veritasx1.lichat.ui.PAPER_H))
+        assertEquals(listOf("umbruch", "ausgang", "hoechstens", "stufe").map { c.getDouble(it).toFloat() },
+            listOf(io.github.veritasx1.lichat.ui.WIDE, io.github.veritasx1.lichat.ui.PAPER_WORDS, io.github.veritasx1.lichat.ui.HIGH, io.github.veritasx1.lichat.ui.SMALLER))
+        assertEquals(c.getJSONArray("ausrichtungen").let { a -> List(a.length()) { a.getString(it) } }, io.github.veritasx1.lichat.ui.Align.entries.map { it.title })
+    }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -56,6 +57,7 @@ import io.github.veritasx1.lichat.core.StatusChoice
 import io.github.veritasx1.lichat.core.StatusContent
 import io.github.veritasx1.lichat.uploadWork
 import io.github.veritasx1.lichat.waitWork
+import io.github.veritasx1.lichat.sendWork
 import io.github.veritasx1.lichat.work
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -68,13 +70,13 @@ import java.util.Locale
  */
 
 internal val STATUS_STYLES = listOf("blau" to "Blau", "gruen" to "Grün", "orange" to "Orange", "rosa" to "Rosa", "lila" to "Lila", "grau" to "Grau")
-private val GROUNDS = mapOf("blau" to (0xFF1D63D8 to 0xFF12357F), "gruen" to (0xFF1F7A45 to 0xFF0D4527), "orange" to (0xFFB8500B to 0xFF7A2C06),
+internal val GROUNDS = mapOf("blau" to (0xFF1D63D8 to 0xFF12357F), "gruen" to (0xFF1F7A45 to 0xFF0D4527), "orange" to (0xFFB8500B to 0xFF7A2C06),
     "rosa" to (0xFFB8306F to 0xFF701A47), "lila" to (0xFF6A3FC4 to 0xFF3A2080), "grau" to (0xFF4A4D57 to 0xFF26282E))
 /** A photo or a short text; a long one gets more. */
 internal var statusShownS = 6.0
-private const val HONEST = "Nach 24 Stunden verschwindet der Status bei allen wieder. Bildschirmfotos kann LiChat nicht verhindern."
+internal const val HONEST = "Nach 24 Stunden bei allen weg. Bildschirmfotos kann LiChat nicht verhindern."
 
-private fun ground(style: String) = (GROUNDS[style] ?: GROUNDS.getValue("blau")).let { (a, b) -> Brush.linearGradient(listOf(Color(a), Color(b))) }
+internal fun ground(style: String) = (GROUNDS[style] ?: GROUNDS.getValue("blau")).let { (a, b) -> Brush.linearGradient(listOf(Color(a), Color(b))) }
 private fun ago(seconds: Double) = (seconds / 60).toInt().let { if (it < 1) "gerade eben" else if (it < 60) "vor $it Min." else "vor ${it / 60} Std." }
 
 // ---------------------------------------------------------------------------------------------- the row
@@ -172,7 +174,7 @@ internal fun StatusViewer(account: Account, version: Int, start: String, onClose
         }
     }
     val shown = content
-    val lasts = if (shown == null) 0.0 else if (shown.kind == "clip") shown.seconds ?: STATUS_CLIP_S else statusShownS + shown.text.length / 25.0
+    val lasts = if (shown == null) 0.0 else if (shown.kind == "clip") shown.seconds ?: STATUS_CLIP_S else statusShownS + (shown.text.length + shown.description.length) / 25.0
     LaunchedEffect(name, entry.id, shown != null, halted) {
         if (shown == null || shown.kind == "clip") return@LaunchedEffect
         if (halted) return@LaunchedEffect
@@ -198,7 +200,7 @@ internal fun StatusViewer(account: Account, version: Int, start: String, onClose
                 shown.kind == null -> Box(Modifier.fillMaxSize().background(ground(shown.style)), contentAlignment = Alignment.Center) { Words(shown.text) }
                 shown.kind == "bild" -> {
                     val picture = remember(shown) { FullImages.decode(shown.data, Pictures.PHOTO_PX) }
-                    if (picture != null) Image(picture, "Foto von ${account.display(name)}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    if (picture != null) Image(picture, shown.description.ifEmpty { "Foto von ${account.display(name)}" }, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     else BasicText("Dieser Status lässt sich nicht anzeigen", style = style(17f, 400, Color.White))
                 }
                 else -> key(entry.id) { ClipPlayer(shown.data, playing = !halted, loop = false, sound = true, onProgress = { progress = (it / lasts).toFloat().coerceIn(0f, 1f) },
@@ -239,7 +241,7 @@ internal fun StatusViewer(account: Account, version: Int, start: String, onClose
                     val text = answer.trim(); val who = name; val id = entry.id
                     if (text.isEmpty()) return
                     focus.clearFocus()
-                    work({ status.answer(who, id, text) }) { _, error -> if (error == null) answer = ""; note = error ?: "Gesendet"; Hub.changed() }
+                    sendWork(account, { status.chatOf(who).orEmpty() }, { status.answer(who, id, text, defer = true) }) { _, error -> if (error == null) answer = ""; note = error ?: "Gesendet"; Hub.changed() }
                 }
                 LaunchedEffect(note) { if (note == "Gesendet") { kotlinx.coroutines.delay(1500); note = null } }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0x66000000)).border(1.dp, Color(0x99FFFFFF), RoundedCornerShape(20.dp)).padding(start = 14.dp),
@@ -354,8 +356,8 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
     val context = androidx.compose.ui.platform.LocalContext.current
     val colors = palette()
     val status = account.status
+    val board = remember { StatusBoard() }
     var text by remember { mutableStateOf("") }
-    var look by remember { mutableStateOf("blau") }
     var going by remember { mutableStateOf<Float?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var choosing by remember { mutableStateOf(false) }
@@ -371,9 +373,12 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
     val choice = remember(version, changed) { status.choice }
     val audience = remember(version, changed) { status.audience() }
     val busy = going != null || preparing != null || opening
-    val length = text.trim().let { it.codePointCount(0, it.length) }
-    val ready = !busy && (length > 0 || media != null) && length <= STATUS_TEXT_MAX && audience.isNotEmpty()
-    androidx.activity.compose.BackHandler(onBack = onClose)
+    val length = (if (media == null) board.written else text).trim().let { it.codePointCount(0, it.length) }
+    val ready = !busy && (if (media == null) !board.empty else true) && length <= STATUS_TEXT_MAX && audience.isNotEmpty()
+    // words and marks go only when somebody says so (048a8652)
+    var leaving by remember { mutableStateOf(false) }
+    val leave = { if (going == null && (text.isNotBlank() || !board.empty || drawing != null)) leaving = true else onClose() }
+    androidx.activity.compose.BackHandler(onBack = leave)
     fun draw() {
         val chosen = media ?: return; val was = drawing
         problem = null
@@ -385,53 +390,26 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
         }
     }
     fun publish() {
-        val said = text; val of = look; val on = drawn
+        val words = if (media == null) board.drawing.plain else null; val as_picture = if (media == null && words == null) board.drawing.copy() else null
+        val told = as_picture?.said.orEmpty()
+        val said = words ?: if (media == null) "" else text; val of = if (media == null) board.look else ""; val on = drawn
         going = 0f; problem = null
         uploadWork({
             val clip = media?.clip?.let { if (on != null) ClipMaker.written(context, it, on) else it }
-            val data = clip?.data ?: if (on != null) Pictures.photo(Pictures.encode(on)).first else media?.data
-            if (stopped.get()) null else status.publish(said, of, data, media?.let { if (clip != null) "clip" else "bild" }, clip?.seconds,
-            progress = { sent, whole -> going = (sent.toFloat() / whole.coerceAtLeast(1)) }, cancelled = { stopped.get() }) }) { id, error ->
+            val painted = as_picture?.finished() ?: on
+            val data = clip?.data ?: if (painted != null) Pictures.photo(Pictures.encode(painted)).first else media?.data
+            if (stopped.get()) null else status.publish(said, of, data, if (data == null) null else if (clip != null) "clip" else "bild", clip?.seconds,
+            progress = { sent, whole -> going = (sent.toFloat() / whole.coerceAtLeast(1)) }, cancelled = { stopped.get() }, description = told) }) { id, error ->
             Hub.changed()
             if (!stopped.get()) { going = null; problem = error; if (id != null) onClose() }
         }
     }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(colors.grouped).pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.statusBars)) {
-            BarBox {
-                Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onClose) }
-                BasicText("Neuer Status", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
-            }
-            Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(horizontal = 16.dp)) {
-                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(14.dp)).then(if (media == null) Modifier.background(ground(look)) else Modifier.background(Color.Black)),
-                    contentAlignment = Alignment.Center) {
-                    if (media?.clip != null) key(media) { Box {
-                        ClipPlayer(media.data, playing = going == null && editing == null, loop = true, sound = false)
-                        drawn?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.FillBounds) }
-                    } }
-                    else if (media != null) (drawn?.asImageBitmap() ?: remember(media) { FullImages.decode(media.data, Pictures.PHOTO_PX) })?.let { Image(it, "Ausgewähltes Foto", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                    if (media == null) BasicText(text.trim(), style = style(if (text.length > 200) 16f else 24f, 600, Color.White).copy(textAlign = TextAlign.Center), overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(20.dp))
-                    else if (text.isNotBlank()) BasicText(text.trim(), style = style(16f, 400, Color.White).copy(textAlign = TextAlign.Center), maxLines = 6, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x80000000)).padding(12.dp))
-                }
-                if (media == null) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
-                    for ((id, label) in STATUS_STYLES) Box(Modifier.size(44.dp).selectable(selected = look == id, role = Role.RadioButton) { look = id }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(34.dp).then(if (look == id) Modifier.border(2.5.dp, colors.label, CircleShape) else Modifier).padding(4.dp).clip(CircleShape).background(ground(id)))
-                    }
-                }
-                BasicTextField(text, { text = it }, enabled = going == null, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent), maxLines = 4,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(colors.cell).padding(horizontal = 14.dp, vertical = 12.dp).semantics { contentDescription = "Text für den Status" },
-                    decorationBox = { inner -> Box { if (text.isEmpty()) BasicText(if (media == null) "Was gibt es Neues?" else "Text dazu", style = style(17f, 400, colors.placeholder)); inner() } })
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (media == null) { TextButton("Kamera", colors.accent, enabled = !busy, onClick = onCamera); TextButton("Foto oder Clip …", colors.accent, enabled = !busy, onClick = onPick) }
-                    else { TextButton("Text und mehr …", colors.accent, enabled = !busy, onClick = { draw() }); TextButton("Entfernen", colors.red, enabled = !busy, onClick = onDrop) }
-                    Spacer(Modifier.weight(1f))
-                    if (length > STATUS_TEXT_MAX - 100) BasicText("$length von $STATUS_TEXT_MAX", style = style(13f, 400, if (length > STATUS_TEXT_MAX) colors.red else colors.secondary))
-                }
+        @Composable
+        fun Foot() {
+                val colors = palette()
                 val said = problem ?: failed
-                (said ?: preparing ?: when { media?.clip?.cut == true -> "Der Clip ist auf die ersten ${STATUS_CLIP_S.toInt()} Sekunden gekürzt."; choice == null -> HONEST; else -> null })?.let {
+                (said ?: preparing ?: when { media?.clip?.cut == true -> "Der Clip ist auf die ersten ${STATUS_CLIP_S.toInt()} Sekunden gekürzt."; else -> HONEST })?.let {
                     BasicText(it, style = style(13f, 400, if (said != null) colors.red else colors.secondary), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).saidAtOnce())
                 }
                 if (busy) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(3.dp).clip(CircleShape).background(colors.fill)) {
@@ -442,16 +420,51 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
                     else Box(Modifier.fillMaxHeight().fillMaxWidth(0.3f).graphicsLayer { translationX = if (TypingAnimation.running) size.width * 2.4f * run.value else 0f }.background(colors.accent))
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(enabled = !busy, role = Role.Button) { choosing = true }.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                    Column(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !busy, role = Role.Button) { choosing = true }.padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.Center) {
                         BasicText("Sehen können ihn", style = style(12f, 400, colors.secondary))
-                        BasicText(audienceText(choice, audience.size), style = style(16f, 400, colors.accent), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicText(audienceText(account, choice, audience), style = style(16f, 400, colors.accent), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(Modifier.clip(CircleShape).background(if (ready) colors.mine else colors.fill).clickable(enabled = ready, role = Role.Button) {
                         if (choice == null) { shareAfter = true; choosing = true } else publish()         // the first time: decide who sees it
                     }.padding(horizontal = 24.dp, vertical = 12.dp)) { BasicText("Teilen", style = style(17f, 600, if (ready) colors.onMine else colors.tertiary)) }
                 }
+                // why not (048a8652)
+                if (!busy) (if (audience.isEmpty()) "Bei dieser Auswahl sieht niemand deinen Status." else if (length > STATUS_TEXT_MAX) "Der Text ist zu lang, höchstens $STATUS_TEXT_MAX Zeichen." else if (!ready) "Schreib oder zeichne zuerst etwas." else null)?.let {
+                    BasicText(it, style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 8.dp, bottom = 6.dp))
+                }
+        }
+        if (media == null) CompositionLocalProvider(LocalPalette provides Palette(dark = true)) {
+            StatusBoardPage(board, busy, onCamera, onPick, leave) { Foot() }
+        } else
+        Column(Modifier.fillMaxSize().background(colors.grouped).pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.statusBars)) {
+            BarBox {
+                Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = leave) }
+                BasicText("Neuer Status", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
+            }
+            Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(horizontal = 16.dp)) {
+                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(14.dp)).background(Color.Black),
+                    contentAlignment = Alignment.Center) {
+                    if (media?.clip != null) key(media) { Box {
+                        ClipPlayer(media.data, playing = going == null && editing == null, loop = true, sound = false)
+                        drawn?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.FillBounds) }
+                    } }
+                    else if (media != null) (drawn?.asImageBitmap() ?: remember(media) { FullImages.decode(media.data, Pictures.PHOTO_PX) })?.let { Image(it, "Ausgewähltes Foto", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    if (text.isNotBlank()) BasicText(text.trim(), style = style(16f, 400, Color.White).copy(textAlign = TextAlign.Center), maxLines = 6, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x80000000)).padding(12.dp))
+                }
+                BasicTextField(text, { text = it }, enabled = going == null, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent), maxLines = 4,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(colors.cell).padding(horizontal = 14.dp, vertical = 12.dp).semantics { contentDescription = "Text für den Status" },
+                    decorationBox = { inner -> Box { if (text.isEmpty()) BasicText("Text dazu", style = style(17f, 400, colors.placeholder)); inner() } })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton("Text und mehr …", colors.accent, enabled = !busy, onClick = { draw() }); TextButton("Entfernen", colors.red, enabled = !busy, onClick = onDrop)
+                    Spacer(Modifier.weight(1f))
+                    if (length > STATUS_TEXT_MAX - 100) BasicText("$length von $STATUS_TEXT_MAX", style = style(13f, 400, if (length > STATUS_TEXT_MAX) colors.red else colors.secondary))
+                }
+                Foot()
             }
         }
+        if (leaving) SureCard("Status verwerfen?", "Was du geschrieben oder gezeichnet hast, geht verloren.", "Verwerfen", "Weiter bearbeiten", { leaving = false }, colors.red) { leaving = false; onClose() }
         if (choosing) AudienceCard(account, onClose = { choosing = false; shareAfter = false }) {
             val go = shareAfter
             choosing = false; shareAfter = false; changed++
@@ -467,9 +480,14 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
     }
 }
 
-private fun audienceText(choice: StatusChoice?, count: Int): String {
-    val people = if (count == 1) "1 Person" else "$count Personen"
-    return when (choice?.kind) { "ausser" -> "Alle außer … ($people)"; "nur" -> "Nur … ($people)"; else -> "Alle ($people)" }
+/** With their names where there are few. */
+private fun audienceText(account: Account, choice: StatusChoice?, who: List<String>): String {
+    val people = if (who.size == 1) "1 Person" else "${who.size} Personen"
+    return when (choice?.kind) {
+        "ausser" -> "Alle außer … ($people)"
+        "nur" -> who.map(account::display).sortedBy { it.lowercase() }.let { if (it.isEmpty()) "Nur … ($people)" else "Nur " + it.take(2).joinToString(if (it.size == 2) " und " else ", ") + if (it.size > 2) " und ${it.size - 2} weitere" else "" }
+        else -> "Alle ($people)"
+    }
 }
 
 /** Who sees mine – kept until changed. */
@@ -534,7 +552,7 @@ internal fun StatusSettings(account: Account, version: Int, onAudience: () -> Un
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAudience).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     BasicText("Wer sieht meinen Status?", style = style(17f, 400, colors.label))
-                    BasicText(remember(version) { audienceText(status.choice, status.audience().size) }, style = style(13f, 400, colors.secondary))
+                    BasicText(remember(version) { audienceText(account, status.choice, status.audience()) }, style = style(13f, 400, colors.secondary))
                 }
                 GlyphIcon(Glyph.Chevron, colors.tertiary, 14.dp)
             }

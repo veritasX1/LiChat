@@ -14,6 +14,7 @@ from gi.repository import Adw, Gtk  # noqa: E402
 
 from lichat import app as app_module, konto, konto_view  # noqa: E402
 from lichat.account import Account, LiChatError  # noqa: E402
+from lichat.masto import no as masto_no  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
 
@@ -63,6 +64,20 @@ def main():
     assert menu.get_item_attribute_value(last, "label", None).get_string() == "Konto löschen …" and window.lookup_action("kontoloeschen")
     window.lookup_action("kontoloeschen").activate(None)
     settle(0.5)
+    with mock.patch.object(app_module.Window, "masto", True):               # the longest: with a Mastodon account, on one's own server
+        window.account_end_dialog[0].force_close()
+        settle(0.4)
+        dialog = window.ask_account_end()
+        until(lambda: any(isinstance(w, Gtk.Label) and w.get_label() == konto_view.OPERATOR and w.get_visible() for w in walk(dialog)), 10)
+        settle(0.4)
+        assert konto_view.MASTODON in " ".join(texts(dialog))
+        shot(window, "konto-loeschen-mastodon.png")
+        rolls = next(w for w in walk(dialog) if isinstance(w, Gtk.ScrolledWindow)).get_vadjustment()
+        assert rolls.get_upper() <= rolls.get_page_size(), ("alles ist ohne Rollen zu lesen", rolls.get_upper(), rolls.get_page_size())
+        dialog.force_close()
+        settle(0.4)
+    window.lookup_action("kontoloeschen").activate(None)
+    settle(0.4)
     dialog, typed, no, yes, problem = window.account_end_dialog
     until(lambda: any(isinstance(w, Gtk.Label) and w.get_label() == konto_view.OPERATOR and w.get_visible() for w in walk(dialog)), 10)
     settle(0.3)
@@ -101,8 +116,30 @@ def main():
             ok, place = one.compute_bounds(window)               # not in the dialog: that one may be higher than the window, and is cut off
             assert ok and place.get_y() >= 0 and place.get_y() + place.get_height() <= window.get_height(), (words, one, window.get_height())
         assert not problem.get_layout().is_ellipsized() and problem.get_layout().get_pixel_size()[1] <= problem.get_height(), words
-    window.set_default_size(980, 640)
+    dialog.force_close()
+
+    # a very low window: it begins with what is lost, the buttons are whole, and the field is there after rolling
+    window.set_default_size(360, 228)
+    settle(0.5)
+    window.lookup_action("kontoloeschen").activate(None)
+    settle(0.6)
+    dialog, typed, no, yes, problem = window.account_end_dialog
+    rolls = next(w for w in walk(dialog) if isinstance(w, Gtk.ScrolledWindow))
+    whole = lambda one: (place := one.compute_bounds(window)[1]).get_y() >= 0 and place.get_y() + place.get_height() <= window.get_height()
+    shot(window, "konto-loeschen-niedrig.png")
+    assert rolls.get_vadjustment().get_value() == 0 and whole(no) and whole(yes), window.get_height()
+    typed.grab_focus()
     settle(0.4)
+    shot(window, "konto-loeschen-niedrig-feld.png")
+    assert whole(typed) and whole(no) and whole(yes)
+    dialog.force_close()
+    window.set_default_size(980, 640)
+    settle(0.5)
+    window.lookup_action("kontoloeschen").activate(None)
+    settle(0.6)
+    dialog, typed, no, yes, problem = window.account_end_dialog
+    assert typed.get_focus_child() is not None or typed.has_focus(), "wo alles zu sehen ist, wird gleich getippt"
+    typed.set_text("erika.mustermann")
 
     with mock.patch.object(window, "quit_all") as ended:
         yes.emit("clicked")
@@ -115,9 +152,21 @@ def main():
     settle(1.5)
     assert not folder.exists(), "nichts schreibt danach noch einmal hinein"
 
+    # the provider cannot be reached: signed out here all the same, and what is left to do there
+    left_there = mock.Mock(server="mastodon.example", leave=mock.Mock(side_effect=[masto_no("nicht_erreichbar", "Meldest du dich nur hier ab, …"), None]))
+    with mock.patch.object(window, "quit_all"), mock.patch.object(app_module.Window, "masto", left_there), mock.patch.object(konto, "wipe", return_value=[]):
+        folder.mkdir()
+        window.account_is_gone(dialog)
+        until(lambda: len(window.account_end_dialog) == 1, 10)
+        settle(0.4)
+        assert window.account_end_dialog[0].get_body() == konto_view.STILL_LISTED.format("mastodon.example") and left_there.leave.call_args.kwargs == {"only_here": True}, (window.account_end_dialog[0].get_body(), left_there.mock_calls)
+        shot(window, "konto-mastodon-rest.png")
+        window.account_end_dialog[0].force_close()
+        settle(0.4)
+
     # something would not go: it says what, and ends only then
     with mock.patch.object(window, "quit_all") as ended, mock.patch.object(konto, "wipe", return_value=["/dort/drüben"]):
-        folder.mkdir()
+        window.account_end_dialog = ()           # the one before is a single one, too
         window.account_is_gone(dialog)
         until(lambda: len(window.account_end_dialog) == 1, 10)
         settle(0.4)

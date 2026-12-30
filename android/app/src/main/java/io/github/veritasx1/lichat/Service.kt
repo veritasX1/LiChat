@@ -135,6 +135,9 @@ object Settings {
     /** 930e680d: nothing is looked for until the person has decided. */
     fun updatesAsked(context: Context) = prefs(context).contains("updates")
     fun setUpdates(context: Context, on: Boolean) = prefs(context).edit().putBoolean("updates", on).apply()
+    /** 486923f5: previews too – off until somebody wants them. */
+    fun previews(context: Context) = prefs(context).getBoolean("updates_vorschau", false)
+    fun setPreviews(context: Context, on: Boolean) = prefs(context).edit().putBoolean("updates_vorschau", on).apply()
     /** Darstellung (e18e7a37), only on this phone: „auto“, „hell“ or „dunkel“, and the colour combination's id. */
     fun appearance(context: Context) = prefs(context).getString("erscheinungsbild", "auto") ?: "auto"
     fun setAppearance(context: Context, mode: String) {

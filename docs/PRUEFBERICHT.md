@@ -1,6 +1,6 @@
 # LiChat – Prüfbericht
 
-Stand: 30. Dezember 2026, für die Fassung 1.0.75.
+Stand: 30. Dezember 2026, für die Fassung 1.1.
 
 Dieser Bericht zeigt, wie wir LiChat prüfen, was dabei herauskam und was noch fehlt. Wohin LiChat Daten schickt, steht im [Transparenzbericht](TRANSPARENZ-1.0.md).
 
@@ -40,23 +40,27 @@ In der App selbst steckt keine KI.
 
 ## Automatische Tests
 
-So viele Tests liefen am 30. Dezember 2026 für die Fassung 1.0.75, alle ohne Fehler. Kern und Server haben sich danach nicht mehr geändert:
+So viele Tests liefen am 30. Dezember 2026 für die Fassung 1.1. Im letzten Lauf waren alle ohne Fehler, was davor nicht klappte, steht darunter. Kern und Server haben sich seit 1.0.75 nicht geändert, ihre Zahlen stammen von dort:
 
 | Teil | Tests | Wer hat gemessen |
 |---|---|---|
 | Verschlüsselung (Kern) | 99, zwei weitere werden übersprungen | Claude |
 | Server | 252 | Claude |
-| Android | 630 | Claude |
-| Ubuntu | 761 | Jean-Marie |
-| Ubuntu, Abläufe in echten Fenstern | 56 | Jean-Marie |
+| Android | 728 | Claude |
+| Ubuntu | 910 | Jean-Marie |
+| Ubuntu, Abläufe in echten Fenstern | 59 Abläufe | Jean-Marie |
 
-Nicht alle Reihen liefen auf demselben Rechner. Die Android-App aus dem Paket hat Michelle zusätzlich von Hand in einem virtuellen Handy geprüft. Das Update von 1.0.74 hat sie dort mit dem endgültigen Stand geprüft. Auf einem echten Handy hat sie das Update von einem Vorabstand auf den endgültigen Stand geprüft und die App dort kurz gestartet.
+Nicht alle Reihen liefen auf demselben Rechner. Vor dem letzten Lauf waren einzelne Tests rot. Dahinter steckten auch einzelne echte Fehler in den neuen Änderungen, unter Android und Ubuntu. Sie sind behoben. Die übrigen Tests passten nicht mehr zum neuen Ablauf oder zum Testrechner und sind berichtigt.
+
+Michelle hat zusätzlich am fertigen Paket geprüft: das Android-Paket in einem virtuellen Handy, mit dem Update von 1.0.75, einem vollen Postfach, der älteren Fassung bei den anderen, vollem Speicher und einem Beenden mitten im Senden. Dabei fand sie in einem früheren Stand von 1.1 zwei Fehler, durch die Nachrichten verloren gehen konnten. Sie sind behoben, die Behebung ist am Paket geprüft. Dazu stellte sie einen Fehler nach, den es auch in 1.0.75 gibt: Ein Widerruf, eine Bearbeitung oder eine Reaktion ohne Verbindung kam nie bei den anderen an, sah aber erledigt aus. Auch das ist in 1.1 behoben. Am endgültigen Android-Paket hat sie das Update, das volle Postfach, das Beenden mitten im Senden, den Widerruf ohne Verbindung und den Weg zurück wiederholt. Voller Speicher und die ältere Fassung bei den anderen sind nur an früheren Ständen von 1.1 vom selben Tag geprüft. Auch der Weg zurück auf den Stand von 1.0.75 hat dort geklappt. Unter Ubuntu hat sie das fertige Paket mit eigenen Prüfprogrammen untersucht: Update von 1.0.75, Weg zurück und wieder nach vorn, volle Postfächer und gemischte Fassungen. Auf einem echten Handy lief ein früherer Stand von 1.1 vom selben Tag: Update von 1.0.75, Starten, Senden, Empfangen und ein Foto klappten. Der endgültige Stand ist dort installiert und läuft, das Senden und Empfangen haben wir damit dort nicht noch einmal geprüft.
+
+**Neu in 1.1 geprüft: ein volles Postfach.** Dafür haben wir Gruppen nachgestellt, die sich oft ändern, während ein Gerät lange weg ist, auch gemischt mit der Fassung 1.0.75. Benutzen alle 1.1 und liegt das Gespräch auf einem einzigen Server, kamen in unseren Messungen alle Nachrichten an. Das galt auch, wenn sich die Gruppe weiter änderte, bevor das Gerät die nachgereichten Nachrichten abgeholt hatte. War ein Gerät weniger als 75 Sekunden ohne Verbindung und änderte sich die Gruppe in dieser Zeit oft, fehlten in einem Versuch Nachrichten. Diese Lücke ist noch offen. Einzelne Reaktionen gingen verloren, zum Beispiel wenn sie vor der Nachricht eintrafen. Das war schon in 1.0.75 so und ist noch nicht behoben. In Gesprächen über zwei Server können weiterhin Nachrichten fehlen. Hat jemand noch eine ältere Fassung, können Nachrichten fehlen. In einem Fall fehlen mit 1.1 sogar mehr als vorher: wenn ein zurückgekehrtes Gerät sofort selbst schreibt. Dafür kommt an, was es schreibt. Das steht auch in den Versionshinweisen.
 
 Sie prüfen zum Beispiel, ob gefälschte Nachrichten abgewiesen werden, ob beim Abbrechen etwas verloren geht, unter Ubuntu auch bei voller Platte, und ob der Server Inhalte lesen könnte. Die Tests liegen zum großen Teil beim Quelltext. Einige Testdateien veröffentlichen wir noch nicht. Die öffentlichen Tests decken deshalb nicht alles ab, was wir intern prüfen.
 
 ## Verifikation: Halten wir, was wir versprechen?
 
-Muse hat 112 Aussagen aus Hilfe, Transparenzbericht, README und Webseite gesammelt und mit Quelltext und Tests verglichen. Muse hat dabei nur gelesen und nichts ausgeführt.
+Muse hat am Stand 1.0.73 112 Aussagen aus Hilfe, Transparenzbericht, README und Webseite gesammelt und mit Quelltext und Tests verglichen. Muse hat dabei nur gelesen und nichts ausgeführt.
 
 | Urteil von Muse | Aussagen |
 |---|---|

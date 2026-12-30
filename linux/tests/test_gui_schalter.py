@@ -12,6 +12,7 @@ from gi.repository import Adw, GLib  # noqa: E402
 
 from lichat import app as app_module  # noqa: E402
 from lichat.account import Account  # noqa: E402
+from lichat.fehlertext import NO_ROOM  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
 SWITCHES = {"lesebestaetigungen": "read_receipts", "tippanzeige": "typing_indicator", "kopplungshinweise": "coupling_hints", "anfragen": "requests_wanted"}
@@ -34,9 +35,9 @@ def main():
     for name, field in SWITCHES.items():
         action, before = window.lookup_action(name), getattr(erika, field)
         shown = lambda: action.get_state().get_boolean()
-        with mock.patch.object(erika, "save", side_effect=OSError(28, "Kein Platz auf dem Gerät")):
+        with mock.patch.object(erika, "save", side_effect=OSError(28, "No space left on device")):
             action.change_state(GLib.Variant.new_boolean(not before))
-            until(lambda: window.notice.get_visible() and "Kein Platz" in window.notice.get_label(), 10)
+            until(lambda: window.notice.get_visible() and window.notice.get_label() == NO_ROOM, 10)
         assert (shown(), getattr(erika, field)) == (before, before), name
         window.show_notice(None)
         action.change_state(GLib.Variant.new_boolean(not before))

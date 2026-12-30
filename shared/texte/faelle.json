@@ -240,5 +240,10 @@
   "STRAẞE",
   "Schön 😀",
   "ÄÖÜ äöü ß é € „so“ – …"
- ]
+ ],
+  "schreibflaeche": {
+    "hinweis": "Text-Status ohne Foto (048a8652). Fläche in Punkten; einheit = kürzere Seite / 160. umbruch: Zeilen höchstens so breit wie dieser Teil der Fläche, an Leerzeichen, ein zu langes Wort wird geteilt. ausgang: Schriftgröße in Einheiten. Solange der Text höher ist als hoechstens × Höhe, wird er um stufe kleiner. Ohne Rand um die Buchstaben, anders als auf Fotos. Nur Klassisch, weiß, ohne Fläche, zentriert, in der Mitte und in Ausgangsgröße bleibt es ein Text-Status, alles andere ist ein Bild mit beschreibung.",
+    "breite": 1080, "hoehe": 1920, "umbruch": 0.86, "ausgang": 10, "hoechstens": 0.94, "stufe": 0.95,
+    "ausrichtungen": ["Linksbündig", "Zentriert", "Rechtsbündig"]
+  }
 }

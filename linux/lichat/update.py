@@ -1,7 +1,8 @@
 """Updates with one tap (04a000e4), the twin of LiUpdate.kt: the same states and words. No GTK here; update_view.py shows it.
 
 On lisoftware.de: ubuntu.json {version, code, datei, groesse, sha256, neu: […], pakete: […]}, ubuntu.json.sig (64 bytes, Ed25519 over the raw bytes
-of ubuntu.json) and the package. Nothing else is fetched; no identifier, no device data goes out. The signature is checked before the JSON is
+of ubuntu.json) and the package. Previews (486923f5), only for who wants them: the same as ubuntu-vorschau.json with "reife": "vorschau", and the
+package has „-vorschau“ in its name, which versions up to 1.0.75 do not take. Nothing else is fetched; no identifier, no device data goes out. The signature is checked before the JSON is
 read, and the package against what stands in there – a changed server cannot slip in anything.
 
 Fetched (on from where it broke) → size, SHA-256 → unpacked into a folder of its own → started on trial → it stands beside the others as
@@ -29,6 +30,8 @@ SOURCE = "https://lisoftware.de/lichat/download/"
 # Ed25519, 32 bytes each as hex: the main and the spare key. Empty: LiChat does not look for updates.
 KEYS = ("fcaf11e05ae56d8421b635ad38ca92ab5a09cd963c17e4c7afbfb894e30d0f2f",
         "0e65849663d397685042ffa4b0887dff235fbca41df77c1ffd641bbdd089ee0b")
+
+STABLE, PREVIEW = "stabil", "vorschau"          # „reife“, signed in the JSON and once more in paket.json; anything else is for nobody
 
 APART_S = 6 * 3600                  # between two looks by itself
 PAUSES = (1, 2, 4, 8, 15, 30, 30, 60, 60, 60, 120, 120)
@@ -62,6 +65,10 @@ class Answered(OSError):
     """The server is there and says no."""
 
 
+class NotWanted(Exception):
+    """A preview, and they were switched off meanwhile."""
+
+
 class OnlyFree(OSError):
     """The network costs money now, and nobody tapped."""
 
@@ -75,6 +82,11 @@ class Offer:
     size: int
     news: tuple = ()
     packages: tuple = ()
+    grade: str = STABLE
+
+    @property
+    def name(self):
+        return self.version + (" Vorschau" if self.grade == PREVIEW else "")
 
 
 @dataclass(frozen=True)
@@ -103,6 +115,35 @@ def words(state):
             INSTALLING: "Wird installiert …"}[state.phase]
 
 
+# ---------------------------------------------------------------------------------------------- which version is which (486923f5, shared/updates)
+
+def parts(version):
+    """„1.0.75“ and „1.0.75-test“ → [1, 0, 75]; what is missing counts as 0, so 1.1 is 1.1.0."""
+    found = [int(n) for n in re.match(r"[0-9]*(\.[0-9]+)*", version)[0].split(".") if n]
+    return found + [0] * (4 - len(found))
+
+
+def kind(old, new):
+    """„gross“, „funktion“, „korrektur“, or „gleich“."""
+    old, new = parts(old), parts(new)
+    return "gross" if old[0] != new[0] else "funktion" if old[1] != new[1] else "korrektur" if old != new else "gleich"
+
+
+def kind_words(old, offer):
+    """The same for the person: „Funktionsupdate · Vorschau“, „Fertige Version“."""
+    preview, what = offer.grade == PREVIEW, kind(old, offer.version)
+    if what == "gleich":
+        return "Neue Vorschau" if preview else "Fertige Version"
+    return {"gross": "Großes Update", "funktion": "Funktionsupdate", "korrektur": "Korrekturupdate"}[what] + (" · Vorschau" if preview else "")
+
+
+def choose(version, code, stable, preview):
+    """Which of the two is for who has [version] with [code]. Never a lower version: a correction for everybody may be built after a preview of the
+    next one. [preview] is only given when previews are wanted."""
+    fits = [o for o, grade in ((stable, STABLE), (preview, PREVIEW)) if o and o.grade == grade and o.code > code and parts(o.version) >= parts(version)]
+    return max(fits, key=lambda o: (parts(o.version), o.code), default=None)
+
+
 # ---------------------------------------------------------------------------------------------- where LiChat stands
 
 def own():
@@ -122,6 +163,10 @@ def package(folder):
         return said if type(said["code"]) is int and isinstance(said["version"], str) else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def preview_runs(folder=None):
+    return (package(folder or own()) or {}).get("reife") == PREVIEW
 
 
 def can_update(folder=None):
@@ -217,12 +262,14 @@ def signed(raw, signature, keys=None):
     return False
 
 
-def read_offer(raw):
-    """ubuntu.json – only after [signed]."""
+def read_offer(raw, grade=STABLE):
+    """ubuntu.json, or for [grade] PREVIEW ubuntu-vorschau.json – only after [signed]. One in the place of the other is refused."""
     said = json.loads(raw)
-    offer = Offer(said["version"], said["code"], said["datei"], said["sha256"].lower(), said["groesse"], tuple(said.get("neu") or ()), tuple(said.get("pakete") or ()))
+    if (said["reife"] if "reife" in said or grade != STABLE else STABLE) != grade:
+        raise ValueError("falscher Reifegrad")
+    offer = Offer(said["version"], said["code"], said["datei"], said["sha256"].lower(), said["groesse"], tuple(said.get("neu") or ()), tuple(said.get("pakete") or ()), grade)
     if not (re.fullmatch(r"[0-9]+(\.[0-9]+){1,3}", offer.version) and type(offer.code) is int and type(offer.size) is int and offer.size > 0
-            and offer.file == f"lichat-ubuntu-{offer.version}.tar.gz" and re.fullmatch(r"[0-9a-f]{64}", offer.sha256)
+            and offer.file == f"lichat-ubuntu-{offer.version}{'-vorschau' if grade == PREVIEW else ''}.tar.gz" and re.fullmatch(r"[0-9a-f]{64}", offer.sha256)
             and all(isinstance(n, str) for n in offer.news) and all(re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", p) for p in offer.packages)):
         raise ValueError("ubuntu.json passt nicht")
     return offer
@@ -242,14 +289,15 @@ def missing_packages(names):
 
 class Update:
     """[watch](state) is told on any thread. [online], [free]: is there a network, and one that costs nothing. [busy]: a recording, something being
-    sent – then nothing is swapped. [restart](offer): everything is in place."""
+    sent – then nothing is swapped. [restart](offer): everything is in place. [previews]: they are wanted."""
 
-    def __init__(self, folder=None, source=SOURCE, keys=None, cache=None, watch=None, online=lambda: True, free=lambda: True, busy=lambda: False, restart=lambda offer: None):
+    def __init__(self, folder=None, source=SOURCE, keys=None, cache=None, watch=None, online=lambda: True, free=lambda: True, busy=lambda: False, restart=lambda offer: None, previews=lambda: False):
         self.folder = folder or own()
         self.place = base(self.folder)
         self.source, self.keys = source, keys or KEYS
         self.cache = cache or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "lichat" / "update"
         self.watch, self.online, self.free, self.busy, self.restart = watch or (lambda state: None), online, free, busy, restart
+        self.previews = previews
         self.state, self.lock = State(), threading.Lock()
         self.net = threading.Event()             # the network came back, or another one
         self.ended = False
@@ -260,6 +308,10 @@ class Update:
     @property
     def possible(self):
         return any(self.keys) and can_update(self.folder)
+
+    @property
+    def version(self):
+        return (package(self.folder) or {}).get("version") or ""
 
     @property
     def code(self):
@@ -289,11 +341,44 @@ class Update:
 
     def ask(self):
         """The newest version there, None when it is not newer than this one. OSError: no way there; ValueError: not signed by us, or nonsense."""
-        raw, signature = self._get("ubuntu.json", 64 * 1024), self._get("ubuntu.json.sig", 64)
+        stable, preview = self._read("ubuntu.json", STABLE), None
+        if self.previews():
+            try:
+                preview = self._read("ubuntu-vorschau.json", PREVIEW)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass                             # there is none just now, and the stable one counts all the same
+        return choose(self.version, self.code, stable, preview)
+
+    def _read(self, name, grade):
+        raw, signature = self._get(name, 64 * 1024), self._get(name + ".sig", 64)
         if not signed(raw, signature, self.keys):
             raise ValueError("Signatur passt nicht")
-        offer = read_offer(raw)
-        return offer if offer.code > self.code else None
+        return read_offer(raw, grade)
+
+    def wanted(self, offer):
+        return offer.grade != PREVIEW or bool(self.previews())
+
+    def switched(self):
+        """The switch for previews was turned: [by_itself] looks again at once. Off: a preview that was found or fetched is gone right away; one that is
+        being installed stops."""
+        self.looked = None
+        if not self.previews():
+            self._forget_previews()
+        self.net.set()
+
+    def _forget_previews(self):
+        with self.lock:
+            offer = self.state.offer
+            if self._tapped or offer is None or offer.grade != PREVIEW:
+                offer = None
+            else:
+                self.state = State()
+        if not self._tapped:
+            for old in self.cache.glob("*-vorschau.tar.gz"):
+                old.unlink(missing_ok=True)
+        if offer is not None:
+            (self.cache / f"{offer.sha256}.teil").unlink(missing_ok=True)
+            self.watch(self.state)
 
     def search(self):
         """Says in [state] what there is. UpdateError: the server cannot be reached."""
@@ -301,6 +386,8 @@ class Update:
             offer = self.ask()
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             raise UpdateError(NOT_REACHED) from error
+        if offer is not None and not self.wanted(offer):
+            return None                              # switched off while it was asking
         with self.lock:
             if self.state.phase == REST:
                 # [error] stays: the search at the start must not wipe away „ließ sich nicht starten“ before anybody read it
@@ -357,7 +444,7 @@ class Update:
         while True:
             before = part.stat().st_size if part.exists() else 0
             try:
-                if only_free and not self.free():
+                if only_free and not (self.free() and self.wanted(offer)):
                     raise OnlyFree
                 return self._fetch_on(offer, part, only_free, lambda loaded: said(loaded, False, False))
             except (OSError, http.client.HTTPException) as error:
@@ -405,7 +492,7 @@ class Update:
                     there += len(chunk)
                     if there > offer.size:
                         break
-                    if only_free and not self.free():
+                    if only_free and not (self.free() and self.wanted(offer)):
                         raise OnlyFree
                     said(there)
             if there > offer.size:
@@ -436,7 +523,7 @@ class Update:
                 tar.extractall(room, members, filter="data")
             new = room / "lichat"
             said = package(new)
-            if not said or (said["code"], said["version"]) != (offer.code, offer.version) or (new / "fassungen").exists():
+            if not said or (said["code"], said["version"], said.get("reife", STABLE)) != (offer.code, offer.version, offer.grade) or (new / "fassungen").exists():
                 raise UpdateError(NOT_INSTALLED)
             self.try_out(new, room, offer)
             return new
@@ -491,6 +578,8 @@ class Update:
             last = [None]
 
             def said(loaded, waits, server):
+                if not self.wanted(offer):
+                    raise NotWanted
                 phase = LOADING if not waits else NO_SERVER if server else NO_NETWORK
                 step = (phase, loaded * 200 // offer.size)
                 if step != last[0]:
@@ -503,9 +592,17 @@ class Update:
                 if self.state.phase != APP_BUSY:
                     self.set(phase=APP_BUSY)
                 time.sleep(0.5)
+            if not self.wanted(offer):
+                raise NotWanted
             self.set(phase=INSTALLING)
             self.put_in(new, offer)
             self.restart(offer)
+        except NotWanted:
+            if new is not None:
+                shutil.rmtree(new.parent, ignore_errors=True)
+            for file in (self._file(offer), self.cache / f"{offer.sha256}.teil"):
+                file.unlink(missing_ok=True)
+            self.set(offer=None, ready=False, phase=REST)
         except Exception as error:
             print(f"Update: {error.__cause__ or error!r}", file=sys.stderr, flush=True)
             if new is not None:
@@ -521,7 +618,7 @@ class Update:
                 return self.ask()
             except OSError as error:
                 known = self.state.offer
-                if known and self.here(known):
+                if known and self.wanted(known) and self.here(known):
                     return known                     # the version known from before will do
                 online = self.online()
                 if online:
@@ -543,11 +640,13 @@ class Update:
         if self._tapped or not self.possible:
             return None
         if self.looked is None or time.monotonic() - self.looked >= APART_S:
+            self.looked = now = time.monotonic()          # before: a switch turned while it asks sets it back, and that must stay
             try:
                 self.search()
             except UpdateError:
+                if self.looked == now:
+                    self.looked = None
                 return None
-            self.looked = time.monotonic()
         offer = self.state.offer
         if offer is None or (self.place / "fassungen" / str(offer.code)).exists():
             return None
@@ -556,9 +655,13 @@ class Update:
         if not self.state.ready and self.free():
             try:
                 self.fetch(offer, patience=2, only_free=True)
-                self.set(ready=True)
+                if self.wanted(offer):
+                    self.set(ready=True)
             except (UpdateError, OSError):
                 pass
+        if not self.wanted(offer):
+            self._forget_previews()
+            return None
         return None if self._tapped else (offer, self.state.ready)
 
     def by_itself(self, wanted, tell):

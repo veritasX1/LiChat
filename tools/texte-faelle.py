@@ -17,6 +17,10 @@ ABOUT = ("Texte auf einem Foto oder Video. schriften: in dieser Reihenfolge, die
          "neuer_text: Ein neuer Text, mit seiner Fläche so breit wie „text“, wird auf einem Foto der Breite „foto“ um diesen Faktor kleiner (auf vier Stellen). Wird er später geändert, bleibt die Größe. "
          "Auf ein Video kommt ein durchsichtiges Bild in der Größe des Videos, über jedes Einzelbild gelegt.")
 
+BOARD = ("Text-Status ohne Foto (048a8652). Fläche in Punkten; einheit = kürzere Seite / 160. umbruch: Zeilen höchstens so breit wie dieser Teil der Fläche, an Leerzeichen, "
+         "ein zu langes Wort wird geteilt. ausgang: Schriftgröße in Einheiten. Solange der Text höher ist als hoechstens × Höhe, wird er um stufe kleiner. Ohne Rand um die Buchstaben, "
+         "anders als auf Fotos. Nur Klassisch, weiß, ohne Fläche, zentriert, in der Mitte und in Ausgangsgröße bleibt es ein Text-Status, alles andere ist ein Bild mit beschreibung.")
+
 
 def made():
     colours = [*bilder.COLOURS, (255, 149, 0), (175, 82, 222), (128, 128, 128), (148, 148, 148), (150, 150, 150), (0, 255, 255)]
@@ -26,7 +30,9 @@ def made():
             "rand": {"seite": 0.35, "oben": 0.1, "ecke": 0.25},
             "schrift_auf": [{"farbe": c, "schrift": schriften.written_on(c)} for c in colours],
             "neuer_text": [{"foto": photo, "text": wide, "faktor": round(bilder.text_factor(wide, photo), 4)} for photo, wide in ((1000, 200), (1000, 940), (1000, 941), (1000, 1880), (720, 3000))],
-            "fremde_zeichen": ["Привет, как дела?", "Καλημέρα", "STRAẞE", "Schön 😀", "ÄÖÜ äöü ß é € „so“ – …"]}
+            "fremde_zeichen": ["Привет, как дела?", "Καλημέρα", "STRAẞE", "Schön 😀", "ÄÖÜ äöü ß é € „so“ – …"],
+            "schreibflaeche": {"hinweis": BOARD, "breite": bilder.BOARD[0], "hoehe": bilder.BOARD[1], "umbruch": bilder.BOARD_WIDE, "ausgang": bilder.BOARD_WORDS,
+                               "hoechstens": bilder.BOARD_HIGH, "stufe": bilder.SMALLER, "ausrichtungen": [name for name, _key in bilder.ALIGNS]}}
 
 
 if __name__ == "__main__":

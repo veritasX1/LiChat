@@ -63,7 +63,64 @@ def when(at):
     return time.strftime("%d.%m. %H:%M", time.localtime(at))
 
 
+def tell(account, news):
+    """News in the console, one line each."""
+    hinted = set()
+    for item in news:
+        chat = shown(item["chat"]) if item.get("chat") else "–"
+        if item.get("synced"):
+            print("Verlauf vom anderen Gerät übernommen")
+        elif item.get("joined"):
+            if not account.chats.get(item["chat"], {}).get("intern"):
+                print(f"[{chat}] neues Gespräch")
+        elif item.get("system"):
+            print(f"[{chat}] {item['system']}")
+            if item["system"] == account.UNREADABLE and chat not in hinted:
+                hinted.add(chat)
+                print(f"[{chat}]   Bleibt das so, nimmt dich ein anderes Mitglied wieder auf: "
+                      f"lichat-cli neu-aufnehmen {chat} {account.username} {account.device_id[:8]}")
+        elif item.get("removed"):
+            print(f"[{chat}] {item['removed']} hat dich aus dem Gespräch entfernt")
+        elif "reaction" in item:
+            if item["reaction"]:
+                print(f"[{chat}] {item['from']} reagiert {item['reaction']} auf „{item.get('target', '')}“")
+            else:
+                print(f"[{chat}] {item['from']} nimmt die Reaktion {item.get('before') or ''} auf „{item.get('target', '')}“ zurück".replace("  ", " "))
+        elif item.get("picture"):
+            print(f"[{chat}] neues Profilbild von {item['picture']}")
+        elif item.get("edited"):
+            edited = next((m for m in account.chats[item["chat"]]["messages"] if m.get("mid") == item["edited"]), {})
+            print(f"[{chat}] {by(account, item['from'])} hat bearbeitet: {edited.get('text', '')}")
+        elif item.get("unsent"):
+            print(f"[{chat}] {by(account, item['from'])} hat eine Nachricht widerrufen")
+        elif item.get("problem"):
+            print(f"[{chat}] ⚠ {item['problem']}")
+        elif "opened" in item:
+            # fe9f2029 (Michelle 84a2318e: this crashed „abholen“ – the event has no sender of its own)
+            print(f"[{chat}] Einmal-Bild geöffnet")
+        elif item.get("fedi_anfrage"):
+            print(f"[{chat}] Anfrage aus dem Fediverse von {account.title(item['chat'])} – lichat-cli annehmen|ablehnen {chat}")
+        elif item.get("text") is None:
+            continue                # anything else without a line of its own
+        else:
+            quote = item.get("antwort")
+            about = f" (↪ {by(account, quote.get('from') or '?')}: {quote.get('text', '')[:40]})" if quote else ""
+            mark = " (@dich)" if item.get("mention") else ""
+            who = by(account, item.get("from", "?"))     # mine, from another of my devices
+            print(f"[{chat}] {when(item['at'])} {who}{mark}{about}: {item['text']}")
+
+
 def main(argv):
+    opened = []
+    try:
+        return run(argv, opened)
+    finally:
+        # Before writing after a break the mailbox is emptied (16be33a8): what came with it is said here, nobody else would.
+        for account in opened:
+            tell(account, [n for n in account.news_on_the_way() if not n.get("receipt") and not n.get("typing") and not n.get("hint") and not n.get("settings")])
+
+
+def run(argv, opened):
     profile = os.environ.get("LICHAT_PROFIL", "standard")
     if argv[:1] == ["--profil"] and len(argv) > 1:
         profile, argv = argv[1], argv[2:]
@@ -104,6 +161,7 @@ def main(argv):
         return 0
 
     account = Account(folder)
+    opened.append(account)
     if command == "ich":
         print(f"{account.full_name(account.username)} · Gerät {account.device_id} · {account.info['server']} · Profil {profile}")
     elif command == "neu":
@@ -157,49 +215,7 @@ def main(argv):
                 news = []
             if news or command == "abholen" or (limit and time.time() >= limit):
                 break
-        hinted = set()
-        for item in news:
-            chat = shown(item["chat"]) if item.get("chat") else "–"
-            if item.get("synced"):
-                print("Verlauf vom anderen Gerät übernommen")
-            elif item.get("joined"):
-                if not account.chats.get(item["chat"], {}).get("intern"):
-                    print(f"[{chat}] neues Gespräch")
-            elif item.get("system"):
-                print(f"[{chat}] {item['system']}")
-                if item["system"] == account.UNREADABLE and chat not in hinted:
-                    hinted.add(chat)
-                    print(f"[{chat}]   Bleibt das so, nimmt dich ein anderes Mitglied wieder auf: "
-                          f"lichat-cli neu-aufnehmen {chat} {account.username} {account.device_id[:8]}")
-            elif item.get("removed"):
-                print(f"[{chat}] {item['removed']} hat dich aus dem Gespräch entfernt")
-            elif "reaction" in item:
-                if item["reaction"]:
-                    print(f"[{chat}] {item['from']} reagiert {item['reaction']} auf „{item.get('target', '')}“")
-                else:
-                    print(f"[{chat}] {item['from']} nimmt die Reaktion {item.get('before') or ''} auf „{item.get('target', '')}“ zurück".replace("  ", " "))
-            elif item.get("picture"):
-                print(f"[{chat}] neues Profilbild von {item['picture']}")
-            elif item.get("edited"):
-                edited = next((m for m in account.chats[item["chat"]]["messages"] if m.get("mid") == item["edited"]), {})
-                print(f"[{chat}] {by(account, item['from'])} hat bearbeitet: {edited.get('text', '')}")
-            elif item.get("unsent"):
-                print(f"[{chat}] {by(account, item['from'])} hat eine Nachricht widerrufen")
-            elif item.get("problem"):
-                print(f"[{chat}] ⚠ {item['problem']}")
-            elif "opened" in item:
-                # fe9f2029 (Michelle 84a2318e: this crashed „abholen“ – the event has no sender of its own)
-                print(f"[{chat}] Einmal-Bild geöffnet")
-            elif item.get("fedi_anfrage"):
-                print(f"[{chat}] Anfrage aus dem Fediverse von {account.title(item['chat'])} – lichat-cli annehmen|ablehnen {chat}")
-            elif item.get("text") is None:
-                continue                # anything else without a line of its own
-            else:
-                quote = item.get("antwort")
-                about = f" (↪ {by(account, quote.get('from') or '?')}: {quote.get('text', '')[:40]})" if quote else ""
-                mark = " (@dich)" if item.get("mention") else ""
-                who = by(account, item.get("from", "?"))     # mine, from another of my devices
-                print(f"[{chat}] {when(item['at'])} {who}{mark}{about}: {item['text']}")
+        tell(account, news)
         if not news:
             print("nichts Neues")
     elif command == "gespraeche":
@@ -398,6 +414,7 @@ def main(argv):
         cid = account.chat(args[0])
         until = time.time() + (float(args[1]) if len(args) > 1 else 0)
         sent = 0
+        account.up_to_date(cid)
         while True:
             account._typed.pop(cid, None)
             sent += account.typing(cid)

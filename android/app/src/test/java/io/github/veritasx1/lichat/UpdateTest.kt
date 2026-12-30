@@ -36,6 +36,8 @@ class UpdateTest {
     @Volatile private var ranges = true
     /** Says no with this instead. */
     @Volatile private var refuses = 0
+    /** vorschau.json; null: there is none. */
+    @Volatile private var previewJson: String? = null
     private val cm get() = context.getSystemService(android.net.ConnectivityManager::class.java)
     private val net by lazy { cm.activeNetwork!! }
     private fun leads(out: Boolean, wifi: Boolean = true) = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance().also { c ->
@@ -56,10 +58,12 @@ class UpdateTest {
         server = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
         thread(isDaemon = true) { runCatching { while (true) server.accept().let { s -> thread(isDaemon = true) { runCatching { s.use {
             asked.incrementAndGet()
-            val read = s.getInputStream().bufferedReader(); var from = 0; var asksVersion = false
-            while (true) { val line = read.readLine(); if (line != null && "version.json" in line) asksVersion = true; if (line.isNullOrEmpty()) break; if (ranges && line.startsWith("Range: bytes=")) from = line.removePrefix("Range: bytes=").trimEnd('-').toInt() }
+            val read = s.getInputStream().bufferedReader(); var from = 0; var asksVersion = false; var asksPreview = false
+            while (true) { val line = read.readLine(); if (line != null && "version.json" in line) asksVersion = true; if (line != null && "vorschau.json" in line) asksPreview = true; if (line.isNullOrEmpty()) break; if (ranges && line.startsWith("Range: bytes=")) from = line.removePrefix("Range: bytes=").trimEnd('-').toInt() }
             begins.add(from)
             if (refuses != 0) { s.getOutputStream().write("HTTP/1.1 $refuses No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); return@use }
+            if (asksPreview) { asked.decrementAndGet(); begins.removeAt(begins.size - 1); val json = previewJson?.toByteArray()
+                s.getOutputStream().write((if (json == null) "HTTP/1.1 404 No\r\nContent-Length: 0" else "HTTP/1.1 200 OK\r\nContent-Length: ${json.size}").toByteArray() + "\r\nConnection: close\r\n\r\n".toByteArray() + (json ?: ByteArray(0))); return@use }
             if (asksVersion) { val json = """{"version":"9.9.9","code":9999,"datei":"LiChat-9.9.9.apk","sha256":"$sha","groesse":${apk.size}}""".toByteArray()
                 s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${json.size}\r\nConnection: close\r\n\r\n".toByteArray() + json); return@use }
             val out = s.getOutputStream(); val end = minOf(apk.size, from + most)
@@ -179,6 +183,74 @@ class UpdateTest {
         refuses = 0; network(true); shadowOf(cm).networkCallbacks.forEach { c -> c.onCapabilitiesChanged(net, leads(true)) }
         it.join(5_000); assertTrue("wartet nicht weiter", !it.isAlive)
         LiUpdate.imHintergrund(); assertTrue(LiUpdate.zustand.bereit)
+    }
+
+    private fun cases(what: String) = org.json.JSONObject(File(File(System.getProperty("lichat.server")).parentFile, "shared/updates/faelle.json").readText()).getJSONArray(what).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+
+    /** 486923f5: the same cases as on Ubuntu. */
+    @Test
+    fun whatKindOfUpdateItIs() {
+        for (c in cases("art")) assertEquals(c.toString(), c.getString("art"), LiUpdate.art(c.getString("von"), c.getString("auf")))
+        assertEquals("korrektur", LiUpdate.art("1.1-test", "1.1.1"))
+    }
+
+    @Test
+    fun whatIsOffered() {
+        fun one(c: org.json.JSONObject, key: String) = c.optJSONObject(key)?.let { LiUpdate.Stand(it.getString("version"), it.getLong("code"), "$key.apk", "", 0, emptyList(), it.getString("reife")) }
+        for (c in cases("angebot")) {
+            val mine = one(c, "installiert")!!
+            val got = LiUpdate.auswahl(mine.version, mine.code, one(c, "stabil"), one(c, "vorschau").takeIf { c.getBoolean("schalter") })
+            assertEquals(c.getString("fall"), if (c.isNull("angeboten")) null else c.getString("angeboten") + ".apk", got?.datei)
+            if (got != null) assertEquals(c.getString("fall"), c.getString("sagt"), LiUpdate.artWorte(mine.version, got))
+        }
+    }
+
+    private val preview get() = LiUpdate.Stand("10.0", 10_001, "LiChat-10.0-vorschau.apk", sha, apk.size.toLong(), emptyList(), LiUpdate.VORSCHAU)
+    private fun json(reife: String?) = """{"version":"10.0","code":10001,"datei":"LiChat-10.0-vorschau.apk","sha256":"$sha","groesse":${apk.size}${if (reife == null) "" else ",\"reife\":\"$reife\""}}"""
+    @Suppress("DEPRECATION")
+    private fun lies(reife: String?, file: String = preview.datei) = shadowOf(context.packageManager).setPackageArchiveInfo(File(folder, file).path, PackageInfo().apply {
+        val sign = arrayOf(Signature("30820122")); packageName = context.packageName; longVersionCode = 10_001; signatures = sign
+        signingInfo = org.robolectric.shadow.api.Shadow.newInstanceOf(android.content.pm.SigningInfo::class.java).also { shadowOf(it).setSignatures(sign); shadowOf(it).setPastSigningCertificates(sign) }
+        applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = context.packageName; metaData = android.os.Bundle().apply { if (reife != null) putString("li.reife", reife) } }
+    })
+
+    /** Off: only the file for everybody. On: the preview, and when that file is missing, broken or something else, the stable one all the same. */
+    @Test
+    fun previewsOnlyForWhoWantsThem() {
+        previewJson = json("vorschau")
+        assertEquals("9.9.9", LiUpdate.pruefen(context, source)!!.version); assertEquals("10.0", LiUpdate.pruefen(context, source, true)!!.version)
+        for (other in listOf(null, "kein json", json(null), json("stabil"), json("test"))) { previewJson = other; assertEquals(other, "9.9.9", LiUpdate.pruefen(context, source, true)!!.version) }
+    }
+
+    /** version.json is not signed: what the app itself says about it counts. */
+    @Test
+    fun aPreviewThatIsCalledStableIsRefused() {
+        lies("vorschau"); val said = preview.let { LiUpdate.Stand(it.version, it.code, it.datei, it.sha256, it.groesse, it.neu) }
+        assertTrue(runCatching { LiUpdate.laden(context, source, said) }.isFailure); assertEquals(0, folder.list()!!.size)
+        assertArrayEquals(apk, LiUpdate.laden(context, source, preview).readBytes())
+        folder.deleteRecursively(); lies(null); assertTrue("und umgekehrt", runCatching { LiUpdate.laden(context, source, preview) }.isFailure)
+    }
+
+    @Test
+    fun switchedOffTheOfferIsGoneAtOnce() {
+        var on = true; previewJson = json("vorschau"); lies("vorschau")
+        LiUpdate.einrichten(context, source, "LiChat", android.R.drawable.ic_menu_add, android.content.Intent(), { false }, { false }, vorschau = { on })
+        LiUpdate.laden(context, source, preview); LiUpdate.suchen(); assertEquals("10.0", LiUpdate.zustand.stand!!.version); assertTrue(LiUpdate.zustand.bereit)
+        on = false; LiUpdate.umgeschaltet()
+        assertEquals(null, LiUpdate.zustand.stand); assertTrue("auch das Geladene", folder.list()!!.none { "vorschau" in it })
+        LiUpdate.suchen(); assertEquals("9.9.9", LiUpdate.zustand.stand!!.version)
+        // LiUpdate is one for the whole process: nothing stays on offer for the next test
+        on = true; LiUpdate.suchen(); on = false; LiUpdate.umgeschaltet(); assertEquals(null, LiUpdate.zustand.stand)
+    }
+
+    /** Turned off in the middle of the download: called off, without a word about something that failed. */
+    @Test
+    fun switchedOffWhileItLoads() {
+        var on = true; previewJson = json("vorschau"); lies("vorschau")
+        LiUpdate.einrichten(context, source, "LiChat", android.R.drawable.ic_menu_add, android.content.Intent(), { false }, { false }, vorschau = { on })
+        LiUpdate.suchen(); LiUpdate.los(); while (LiUpdate.zustand.geladen < 100_000) Thread.sleep(5)
+        on = false; LiUpdate.umgeschaltet(); assertEquals(null, LiUpdate.zustand.stand)
+        Thread.sleep(1_500); assertEquals(LiUpdate.Zustand(), LiUpdate.zustand); assertTrue(folder.list()!!.joinToString(), folder.list()!!.none { "vorschau" in it || it.endsWith(".teil") })
     }
 
     @Test

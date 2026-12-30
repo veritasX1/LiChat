@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Ein langsamer Server, um das In-App-Update der Messfassung zu prüfen (6a849621).
 
-    python3 tools/update-probe.py neue.apk 69 [--kbs 1500] [--abbruch 1]
+    python3 tools/update-probe.py neue.apk 69 [--version 1.1] [--vorschau] [--kbs 1500] [--abbruch 1]
     adb reverse tcp:8092 tcp:8092
 
+--version: wie in der APK, niedriger als die installierte bietet LiChat sie nicht an · --vorschau: sie steht nur in vorschau.json (486923f5)
 --kbs: Kilobyte je Sekunde · --abbruch N: die ersten N Downloads brechen in der Mitte ab. Hört nur auf diesem Rechner (127.0.0.1)."""
 import argparse
 import hashlib
@@ -15,19 +16,24 @@ from pathlib import Path
 args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 args.add_argument("apk", type=Path)
 args.add_argument("code", type=int)
+args.add_argument("--version", default="99.0")
+args.add_argument("--vorschau", action="store_true")
 args.add_argument("--kbs", type=int, default=1500)
 args.add_argument("--abbruch", type=int, default=0)
 args.add_argument("--port", type=int, default=8092)
 args = args.parse_args()
 data = args.apk.read_bytes()
-name = "LiChat-probe.apk"
-info = {"version": f"Probe {args.code}", "code": args.code, "datei": name, "sha256": hashlib.sha256(data).hexdigest(), "groesse": len(data), "neu": ["Nur zum Prüfen"]}
+name = "LiChat-probe-vorschau.apk" if args.vorschau else "LiChat-probe.apk"
+info = {"version": args.version, "code": args.code, "datei": name, "sha256": hashlib.sha256(data).hexdigest(), "groesse": len(data), "neu": ["Nur zum Prüfen"]}
+pages = {"/version.json": info}
+if args.vorschau:
+    pages = {"/version.json": {**info, "version": "1.0", "code": 1, "datei": "LiChat-probe.apk"}, "/vorschau.json": {**info, "reife": "vorschau"}}
 broken = [args.abbruch]
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps(info).encode() if self.path == "/version.json" else data if self.path == f"/{name}" else None
+        body = json.dumps(pages[self.path]).encode() if self.path in pages else data if self.path == f"/{name}" else None
         span = self.headers.get("Range", "")
         start = int(span[6:-1]) if body is data and span.startswith("bytes=") and span.endswith("-") and span[6:-1].isdigit() else 0
         self.send_response(404 if body is None else 206 if start else 200)

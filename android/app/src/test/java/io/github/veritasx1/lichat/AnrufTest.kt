@@ -10,6 +10,7 @@ import io.github.veritasx1.lichat.core.KeyVault
 import io.github.veritasx1.lichat.core.StatusChoice
 import io.github.veritasx1.lichat.ui.*
 import org.junit.After
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -92,6 +93,7 @@ httpd.serve_forever()
             compose.mainClock.advanceTimeByFrame()
         }
     }
+    private fun named(what: String) = compose.onAllNodesWithContentDescription(what).fetchSemanticsNodes().isNotEmpty()
     private fun there(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) { content() } }
 
@@ -380,13 +382,13 @@ httpd.serve_forever()
             if (open.value) MarkupEditor(photo, onCancel = { open.value = false }) { open.value = false }
             TapShield(if (open.value) 0 else -1)
         } }
-        until { there("Fertig") }
-        val at = compose.onNodeWithText("Fertig").fetchSemanticsNode().boundsInRoot
+        until { named("Fertig") }
+        val at = compose.onNodeWithContentDescription("Fertig").fetchSemanticsNode().boundsInRoot
         val phone = compose.onNodeWithContentDescription("Anrufen").fetchSemanticsNode().boundsInRoot
         assertTrue("$at $phone", at.overlaps(phone)); val spot = at.intersect(phone).center
         fun tap() = compose.onAllNodes(isRoot())[0].performTouchInput { click(spot) }
         compose.mainClock.autoAdvance = false
-        tap(); compose.mainClock.advanceTimeByFrame(); assertFalse("at once", there("Fertig")); tap()          // the photo is still being made
+        tap(); compose.mainClock.advanceTimeByFrame(); assertFalse("at once", named("Fertig")); tap()          // the photo is still being made
         val end = System.currentTimeMillis() + 10_000
         while (open.value) { assertTrue(System.currentTimeMillis() < end); Thread.sleep(5); Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); compose.mainClock.advanceTimeByFrame() }
         tap(); compose.mainClock.advanceTimeBy(100); assertEquals(0, calls)
@@ -394,17 +396,38 @@ httpd.serve_forever()
         compose.mainClock.advanceTimeBy(CORNER_REST_MS + 100); tap(); compose.mainClock.advanceTimeBy(100); assertEquals(1, calls)
     }
 
+    /** a4a5b20b: the question about a device goes, a missed call moves into its place – the second tap calls nobody, one a moment later does. */
+    @Test
+    fun theQuestionGoesAndNobodyIsCalled() {
+        for (one in listOf(erika, max)) one.phone.knows = { true }
+        val cid = erika.others(max.username, max); val chat = erika.chat(cid); val now = System.currentTimeMillis() / 1000
+        repeat(3) { chat.getJSONArray("messages").put(JSONObject().put("mid", "ruf$it").put("from", max.username).put("at", now).put("text", "Verpasster Sprachanruf").put("system", true).put("anruf", JSONObject().put("stand", "besetzt").put("art", "ton"))) }
+        chat.put("fremd", JSONObject().put("AAAA", JSONObject().put("name", max.username).put("von", JSONObject.NULL).put("art", "angehalten")))
+        var calls = 0; val version = androidx.compose.runtime.mutableStateOf(0)
+        show { ChatScreen(erika, cid, version.value, null, {}, {}, { _, _ -> }, onPhone = { calls++ }, decide = { chat.remove("fremd"); version.value++ }) }
+        assertTrue("there is a question", erika.lists.question(cid) != null); until { there("Zurückrufen") && there("Trotzdem senden …") }; compose.waitForIdle()
+        fun spots() = compose.onAllNodesWithText("Zurückrufen").fetchSemanticsNodes().map { it.boundsInRoot }
+        val before = spots(); compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { chat.remove("fremd"); version.value++; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); compose.mainClock.advanceTimeBy(100); assertFalse(there("Trotzdem senden …"))
+        val after = spots(); assertTrue("they moved: $before $after", before != after); val spot = after.last().center
+        fun tap() = compose.onAllNodes(isRoot())[0].performTouchInput { click(spot) }
+        tap(); compose.mainClock.advanceTimeBy(300); tap(); compose.mainClock.advanceTimeBy(100); assertEquals("a second tap calls nobody", 0, calls)
+        compose.mainClock.advanceTimeBy(TAP_REST_MS + 100); tap(); compose.mainClock.advanceTimeBy(100); assertEquals("meant", 1, calls)
+        compose.mainClock.autoAdvance = true
+    }
+
     /** 464e5feb: „back“ and „Abbrechen“ throw nothing away unasked; with nothing drawn they just leave. */
     @Test
     fun marksAreNotLostByAccident() {
         val d = Drawing(android.graphics.BitmapFactory.decodeByteArray(photo, 0, photo.size)); var left = 0
         show { MarkupScreen(d, onCancel = { left++ }) {} }
-        compose.onNodeWithText("Abbrechen").performClick(); compose.waitForIdle(); assertEquals(1, left)
+        compose.onNodeWithContentDescription("Abbrechen").performClick(); compose.waitForIdle(); assertEquals(1, left)
         val canvas = compose.onNodeWithContentDescription("Foto zum Markieren")
         fun draw() = canvas.performTouchInput { swipe(androidx.compose.ui.geometry.Offset(centerX - 200, centerY), androidx.compose.ui.geometry.Offset(centerX + 200, centerY), 300) }
-        draw(); compose.onNodeWithText("Abbrechen").performClick(); until { there("Markierungen verwerfen?") }; shot("markieren-verwerfen"); assertEquals(1, left)
+        draw(); compose.onNodeWithContentDescription("Abbrechen").performClick(); until { there("Markierungen verwerfen?") }; shot("markieren-verwerfen"); assertEquals(1, left)
         compose.onNodeWithText("Weiter bearbeiten").performClick(); until { !there("Markierungen verwerfen?") }; assertEquals(1, left); assertEquals(1, d.marks.size)
-        compose.onNodeWithText("Abbrechen").performClick(); until { there("Verwerfen") }; compose.onNodeWithText("Verwerfen").performClick(); compose.waitForIdle(); assertEquals(2, left)
-        d.undo(); compose.onNodeWithText("Abbrechen").performClick(); compose.waitForIdle(); assertEquals("taken back: nothing to lose", 3, left)
+        compose.onNodeWithContentDescription("Abbrechen").performClick(); until { there("Verwerfen") }; compose.onNodeWithText("Verwerfen").performClick(); compose.waitForIdle(); assertEquals(2, left)
+        d.undo(); compose.onNodeWithContentDescription("Abbrechen").performClick(); compose.waitForIdle(); assertEquals("taken back: nothing to lose", 3, left)
     }
 }

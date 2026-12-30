@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.click
@@ -838,7 +839,7 @@ httpd.serve_forever()
         canvas.performTouchInput { swipe(Offset(centerX - 200, centerY), Offset(centerX + 200, centerY), 300) }    // red pen across the middle
         compose.onNodeWithContentDescription("Rückgängig").performClick()
         canvas.performTouchInput { swipe(Offset(centerX - 200, centerY), Offset(centerX + 200, centerY), 300) }
-        compose.onNodeWithText("Fertig").performClick()
+        compose.onNodeWithContentDescription("Fertig").performClick()
         compose.waitUntil(10_000) { result != null }
         val picture = android.graphics.BitmapFactory.decodeByteArray(result!!, 0, result!!.size)
         org.junit.Assert.assertEquals(800 to 600, picture.width to picture.height)
@@ -858,15 +859,20 @@ httpd.serve_forever()
         val d = io.github.veritasx1.lichat.ui.Drawing(android.graphics.BitmapFactory.decodeByteArray(testJpeg(0xFF34A853.toInt(), 800, 600), 0, testJpeg(0xFF34A853.toInt(), 800, 600).size))
         shot("2j-markieren-auswahl") { io.github.veritasx1.lichat.ui.MarkupScreen(d, {}) {} }
         val canvas = compose.onNode(androidx.compose.ui.test.hasContentDescription("Foto zum Markieren"))
-        fun tool(name: String) = compose.onNode(androidx.compose.ui.test.hasText(name).or(androidx.compose.ui.test.hasContentDescription(name)).and(androidx.compose.ui.test.hasClickAction())).performScrollTo().performClick()
+        fun tool(name: String) {
+            when (name) { "Pfeil", "Rechteck", "Linie" -> compose.onNodeWithContentDescription("Formen").performClick(); "Emoji", "Unterschrift", "Lupe" -> compose.onNodeWithContentDescription("Mehr").performClick() }
+            compose.waitForIdle()
+            val button = compose.onNode((androidx.compose.ui.test.hasText(name).or(androidx.compose.ui.test.hasContentDescription(name))).and(androidx.compose.ui.test.hasClickAction()))
+            runCatching { button.performScrollTo() }; button.performClick(); compose.waitForIdle()
+        }
         fun label() = d.marks.filterIsInstance<io.github.veritasx1.lichat.ui.Mark.Label>().single()
         tool("Pfeil"); canvas.performTouchInput { swipe(Offset(centerX - 250, centerY + 200), Offset(centerX - 60, centerY + 60), 200) }
         tool("Text"); canvas.performTouchInput { click(center) }
-        compose.onNodeWithContentDescription("Text").performTextInput("Hallo"); compose.onNodeWithText("Hinzufügen").performClick(); compose.waitForIdle()
+        compose.onNodeWithContentDescription("Dein Text").performTextInput("Hallo"); compose.onNodeWithText("Hinzufügen").performClick(); compose.waitForIdle()
         org.junit.Assert.assertEquals("Hallo", label().text); org.junit.Assert.assertEquals("mit Rahmen", 1, d.chosen)
         tool("Schreibmaschine"); org.junit.Assert.assertEquals(io.github.veritasx1.lichat.ui.Font.Typewriter, label().font)
         tool("Blau"); org.junit.Assert.assertEquals(0xFF007AFF.toInt(), label().color)
-        tool("Größer"); val size = label().size; org.junit.Assert.assertTrue(size > d.unit * 9)
+        if (out != null) captureScreenRoboImage("$out/2j-markieren-auswahl-text.png"); org.junit.Assert.assertTrue(d.grow(1.2f)); val size = label().size; org.junit.Assert.assertTrue(size > d.unit * 9)
         val was = label().at
         canvas.performTouchInput { swipe(center, Offset(centerX + 150, centerY - 120), 300) }
         org.junit.Assert.assertTrue("verschoben", label().at.x > was.x + 20 && label().at.y < was.y - 20)
@@ -885,14 +891,14 @@ httpd.serve_forever()
         val spot = f.toScreen(label().at)
         canvas.performTouchInput { click(spot) }; canvas.performTouchInput { click(spot) }; compose.waitForIdle()
         if (out != null) captureScreenRoboImage("$out/2j-markieren-aendern.png")
-        compose.onNodeWithContentDescription("Text").performTextReplacement("Moin"); compose.onNodeWithText("Übernehmen").performClick(); compose.waitForIdle()
+        compose.onNodeWithContentDescription("Dein Text").performTextReplacement("Moin"); compose.onNodeWithText("Übernehmen").performClick(); compose.waitForIdle()
         org.junit.Assert.assertEquals("Moin", label().text)
         compose.onNodeWithContentDescription("Rückgängig").performClick(); org.junit.Assert.assertEquals("Hallo", label().text)
         compose.onNodeWithContentDescription("Wiederholen").performClick(); org.junit.Assert.assertEquals("Moin", label().text)
         // with the pen a short tap on the arrow chooses it, and it goes on its own
         tool("Stift"); val arrow = d.marks[0] as io.github.veritasx1.lichat.ui.Mark.Shape
         canvas.performTouchInput { click(f.toScreen((arrow.a + arrow.b) / 2f)) }
-        org.junit.Assert.assertEquals(io.github.veritasx1.lichat.ui.Tool.Select, d.tool); org.junit.Assert.assertEquals(0, d.chosen)
+        org.junit.Assert.assertEquals("the pen stays", io.github.veritasx1.lichat.ui.Tool.Pen, d.tool); org.junit.Assert.assertEquals(0, d.chosen)
         if (out != null) captureScreenRoboImage("$out/2j-markieren-pfeil.png")
         tool("Drehen"); org.junit.Assert.assertEquals("nichts eingebrannt", 2, d.marks.size); org.junit.Assert.assertEquals(600 to 800, d.picture.width to d.picture.height)
         if (out != null) captureScreenRoboImage("$out/2j-markieren-gedreht.png")
@@ -906,6 +912,24 @@ httpd.serve_forever()
         }
         org.junit.Assert.assertEquals("kein Strich dabei", 1, d.marks.size)
         org.junit.Assert.assertTrue(canvas.fetchSemanticsNode().size.let { d.frame(it.width.toFloat(), it.height.toFloat()).scale / 1f } > f.scale)
+        // a finger that rests takes a stroke, and it goes with it (464e5feb)
+        d.letGo(); val g = canvas.fetchSemanticsNode().size.let { d.frame(it.width.toFloat(), it.height.toFloat()) }
+        val from = Offset(canvas.fetchSemanticsNode().size.width / 2f - 200, canvas.fetchSemanticsNode().size.height / 2f + 260)
+        canvas.performTouchInput { swipe(from, from + Offset(400f, 0f), 300) }; compose.waitForIdle()
+        val line = d.marks.indexOfLast { it is io.github.veritasx1.lichat.ui.Mark.Stroke }; org.junit.Assert.assertTrue(line >= 0)
+        val before = (d.marks[line] as io.github.veritasx1.lichat.ui.Mark.Stroke).points[0]; val count = d.marks.size
+        canvas.performTouchInput { down(from + Offset(200f, 0f)); advanceEventTime(700); move(); moveBy(Offset(0f, -90f)); up() }; compose.waitForIdle()
+        org.junit.Assert.assertEquals("nothing new drawn", count, d.marks.size); org.junit.Assert.assertEquals(line, d.chosen)
+        org.junit.Assert.assertEquals(before.y - 90 / g.scale, (d.marks[line] as io.github.veritasx1.lichat.ui.Mark.Stroke).points[0].y, 3f)
+        // any colour, and how thick, in one step
+        tool("Andere Farbe"); if (out != null) captureScreenRoboImage("$out/2j-markieren-farben.png")
+        compose.onNodeWithContentDescription("Farbraster").performTouchInput { click(Offset(width * 0.79f, height * 0.5f)) }; compose.waitForIdle()
+        val own = (d.marks[line] as io.github.veritasx1.lichat.ui.Mark.Stroke).color; org.junit.Assert.assertTrue(own !in io.github.veritasx1.lichat.ui.MARKUP_COLORS)
+        val thin = (d.marks[line] as io.github.veritasx1.lichat.ui.Mark.Stroke).width
+        compose.onNodeWithContentDescription("Strichdicke").performTouchInput { swipe(centerLeft, centerRight, 300) }; compose.waitForIdle()
+        org.junit.Assert.assertTrue((d.marks[line] as io.github.veritasx1.lichat.ui.Mark.Stroke).width > thin * 1.5f)
+        compose.onNodeWithContentDescription("Rückgängig").performClick(); org.junit.Assert.assertEquals("one step for the whole way", thin, (d.marks[line] as io.github.veritasx1.lichat.ui.Mark.Stroke).width, 0.01f)
+        compose.onNodeWithContentDescription("Formen").performClick(); compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/2j-markieren-formen.png")
     }
 
     @Test
@@ -2383,6 +2407,22 @@ httpd.serve_forever()
 
     @Test
     fun explain() = shot("8-erklaerung") { ChatList(erika, 0, emptyMap(), null, false, {}, {}, {}, {}); Explain({}, {}) }
+
+    /** 5ed660a9: while a question that has to be answered is there, nothing beside it does anything – the buttons in it do. */
+    @Test
+    fun nothingBehindAQuestion() {
+        var behind = 0; var answered = 0; val which = androidx.compose.runtime.mutableStateOf(0)
+        shot("8b-dahinter") {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().clickable { behind++ })
+            when (which.value) { 1 -> Explain({ answered++ }, {}); 2 -> io.github.veritasx1.lichat.ui.MissingDevicesCard(1, {}, { answered++ }); 3 -> io.github.veritasx1.lichat.ui.CameBackCard("heute", {}, { answered++ }) }
+        }
+        fun beside() { for (at in listOf(Offset(8f, 8f), Offset(60f, 60f))) compose.onRoot().performTouchInput { click(at) }; compose.waitForIdle() }
+        beside(); assertEquals("without one", 2, behind)
+        for ((i, yes) in listOf("Weiter", "Behalten", "Das war ich").withIndex()) {
+            which.value = i + 1; compose.waitForIdle(); beside(); assertEquals(yes, 2, behind)
+            compose.onNodeWithText(yes).performClick(); compose.waitForIdle(); assertEquals(yes, i + 1, answered); assertEquals(yes, 2, behind)
+        }
+    }
 
     /** Card e18e7a37: every own combination and some of the palettes, light and dark. */
     @Test

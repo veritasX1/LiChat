@@ -1,0 +1,393 @@
+{
+ "hinweis": "Was in der Warteschlange neben einem Paket steht, damit LiChat es nach Schlüsselwechseln neu schreiben kann (5c213791). „chat“ und „epoche“ kommen überall dazu. „geheim“ darf in keinem Vermerk stehen.",
+ "hoechstens_zurueck": 2,
+ "auf_einmal": 20,
+ "pruefwert": [
+  [
+   "",
+   "e3b0c44298fc1c149afbf4c8996fb924"
+  ],
+  [
+   "Chor",
+   "11a2d71c811f6cfaa36abcfec78bc1df"
+  ],
+  [
+   "Grüße 👋",
+   "3745eff80308b1845900bac669c48240"
+  ]
+ ],
+ "faelle": [
+  {
+   "paket": {
+    "t": "text",
+    "text": "geheim",
+    "mid": "00112233445566ff",
+    "at": 5
+   },
+   "vermerk": {
+    "was": "text",
+    "mid": "00112233445566ff"
+   }
+  },
+  {
+   "paket": {
+    "t": "anhang",
+    "mid": "00112233445566ff",
+    "at": 5,
+    "schluessel": "geheim",
+    "name": "geheim.pdf",
+    "beschreibung": "geheim"
+   },
+   "vermerk": {
+    "was": "anhang",
+    "mid": "00112233445566ff"
+   }
+  },
+  {
+   "paket": {
+    "t": "anhang",
+    "mid": "00112233445566ff",
+    "at": 5,
+    "schluessel": "geheim",
+    "einmal": true,
+    "beschreibung": "Ein Hund"
+   },
+   "vermerk": {
+    "was": "anhang",
+    "mid": "00112233445566ff",
+    "worte": "Ein Hund"
+   }
+  },
+  {
+   "paket": {
+    "t": "bearbeiten",
+    "mid": "00112233445566ff",
+    "text": "geheim",
+    "at": 6
+   },
+   "vermerk": {
+    "was": "bearbeiten",
+    "mid": "00112233445566ff",
+    "at": 6
+   }
+  },
+  {
+   "paket": {
+    "t": "reaktion",
+    "mid": "00112233445566ff",
+    "emoji": "👍"
+   },
+   "vermerk": {
+    "was": "reaktion",
+    "mid": "00112233445566ff"
+   }
+  },
+  {
+   "paket": {
+    "t": "stimme",
+    "mid": "00112233445566ff",
+    "wahl": [
+     1
+    ],
+    "at": 7
+   },
+   "vermerk": {
+    "was": "stimme",
+    "mid": "00112233445566ff",
+    "at": 7
+   }
+  },
+  {
+   "paket": {
+    "t": "umfrage_ende",
+    "mid": "00112233445566ff",
+    "id": "aa",
+    "at": 8,
+    "stand": {}
+   },
+   "vermerk": {
+    "was": "umfrage_ende",
+    "mid": "00112233445566ff",
+    "at": 8
+   }
+  },
+  {
+   "paket": {
+    "t": "anheften",
+    "mid": "00112233445566ff"
+   },
+   "vermerk": {
+    "was": "anheften",
+    "mid": "00112233445566ff"
+   }
+  },
+  {
+   "paket": {
+    "t": "anheften",
+    "mid": ""
+   },
+   "vermerk": {
+    "was": "anheften",
+    "mid": ""
+   }
+  },
+  {
+   "paket": {
+    "t": "titel",
+    "titel": "Chor"
+   },
+   "vermerk": {
+    "was": "titel",
+    "wert": "11a2d71c811f6cfaa36abcfec78bc1df"
+   }
+  },
+  {
+   "paket": {
+    "t": "titel",
+    "titel": ""
+   },
+   "vermerk": {
+    "was": "titel",
+    "wert": "e3b0c44298fc1c149afbf4c8996fb924"
+   }
+  },
+  {
+   "paket": {
+    "t": "gruppenbild",
+    "bild": "AAAA"
+   },
+   "vermerk": {
+    "was": "gruppenbild",
+    "wert": "63c1dd951ffedf6f7fd968ad4efa39b8"
+   }
+  },
+  {
+   "paket": {
+    "t": "gruppenbild",
+    "bild": "AAAA",
+    "bisher": true
+   },
+   "vermerk": {
+    "was": "gruppenbild",
+    "wert": "63c1dd951ffedf6f7fd968ad4efa39b8",
+    "bisher": true
+   }
+  },
+  {
+   "paket": {
+    "t": "verschwinden",
+    "s": 86400
+   },
+   "vermerk": {
+    "was": "verschwinden",
+    "wert": 86400
+   }
+  },
+  {
+   "paket": {
+    "t": "verschwinden",
+    "s": 86400,
+    "bisher": true,
+    "kann": []
+   },
+   "vermerk": {
+    "was": "verschwinden",
+    "wert": 86400,
+    "bisher": true
+   }
+  },
+  {
+   "paket": {
+    "t": "roster",
+    "devices": {
+     "erika": [
+      "1"
+     ],
+     "max": [
+      "2"
+     ]
+    },
+    "title": "Chor"
+   },
+   "vermerk": {
+    "was": "roster"
+   }
+  },
+  {
+   "paket": {
+    "t": "profile",
+    "bild": "AAAA"
+   },
+   "vermerk": {
+    "was": "profile"
+   }
+  },
+  {
+   "paket": {
+    "t": "name",
+    "vorname": "Erika",
+    "nachname": "Mustermann"
+   },
+   "vermerk": {
+    "was": "name"
+   }
+  },
+  {
+   "paket": {
+    "t": "verlassen"
+   },
+   "vermerk": {
+    "was": "verlassen"
+   }
+  },
+  {
+   "paket": {
+    "t": "status",
+    "id": "bb",
+    "schluessel": "geheim",
+    "sha256": "cc",
+    "groesse": 9,
+    "at": 9
+   },
+   "vermerk": {
+    "was": "status",
+    "id": "bb"
+   }
+  },
+  {
+   "paket": {
+    "t": "tippt",
+    "at": 9
+   },
+   "vermerk": {
+    "was": "tippt"
+   }
+  },
+  {
+   "paket": {
+    "t": "anruf",
+    "id": "dd",
+    "at": 9
+   },
+   "vermerk": {
+    "was": "anruf"
+   }
+  },
+  {
+   "paket": {
+    "t": "kopplung",
+    "at": 9
+   },
+   "vermerk": {
+    "was": "kopplung"
+   }
+  },
+  {
+   "paket": {
+    "t": "zurueckrufen",
+    "mid": "00112233445566ff",
+    "at": 10
+   },
+   "vermerk": {
+    "was": "zurueckrufen",
+    "inhalt": {
+     "t": "zurueckrufen",
+     "mid": "00112233445566ff",
+     "at": 10
+    }
+   }
+  },
+  {
+   "paket": {
+    "t": "quittung",
+    "art": "gelesen",
+    "mids": [
+     "00112233445566ff"
+    ],
+    "at": 11
+   },
+   "vermerk": {
+    "was": "quittung",
+    "inhalt": {
+     "t": "quittung",
+     "art": "gelesen",
+     "mids": [
+      "00112233445566ff"
+     ],
+     "at": 11
+    }
+   }
+  },
+  {
+   "paket": {
+    "t": "einmal_geoeffnet",
+    "mid": "00112233445566ff"
+   },
+   "vermerk": {
+    "was": "einmal_geoeffnet",
+    "inhalt": {
+     "t": "einmal_geoeffnet",
+     "mid": "00112233445566ff"
+    }
+   }
+  },
+  {
+   "paket": {
+    "t": "verschwinden_kann",
+    "kann": [
+     "ee"
+    ]
+   },
+   "vermerk": {
+    "was": "verschwinden_kann",
+    "inhalt": {
+     "t": "verschwinden_kann",
+     "kann": [
+      "ee"
+     ]
+    }
+   }
+  },
+  {
+   "paket": {
+    "t": "status_weg",
+    "id": "bb"
+   },
+   "vermerk": {
+    "was": "status_weg",
+    "inhalt": {
+     "t": "status_weg",
+     "id": "bb"
+    }
+   }
+  },
+  {
+   "paket": {
+    "t": "zustellung",
+    "schluessel": "ff",
+    "at": 1
+   },
+   "vermerk": {
+    "was": "zustellung",
+    "inhalt": {
+     "t": "zustellung",
+     "schluessel": "ff",
+     "at": 1
+    }
+   }
+  },
+  {
+   "paket": {
+    "t": "etwas_neues",
+    "wert": 1
+   },
+   "vermerk": {
+    "was": "etwas_neues",
+    "inhalt": {
+     "t": "etwas_neues",
+     "wert": 1
+    }
+   }
+  }
+ ]
+}

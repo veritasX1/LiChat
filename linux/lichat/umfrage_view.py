@@ -261,5 +261,5 @@ class PollMaker:
 
         def shown():
             GLib.idle_add(lambda: (win.fill_list(), win.show_conversation(), win.scroll_down(), False)[-1])
-        win.worker.do(lambda: account.send_poll(cid, poll, changed=shown),
-                      lambda _r, error: (win.show_notice(error), win.fill_list(), win.show_conversation()))
+        win.keep_and_send(cid, lambda: account.send_poll(cid, poll, changed=shown, defer=True),
+                          lambda _r, error: (win.show_notice(error), win.fill_list(), win.show_conversation()))

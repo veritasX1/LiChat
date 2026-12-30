@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 30. Dezember 2026 (Android, Ubuntu und Server 1.0.75) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 30. Dezember 2026 (Android und Ubuntu 1.1, Server 1.0.75) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
@@ -18,7 +18,7 @@ Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbi
 | Wohin | Wann | Wozu |
 |---|---|---|
 | Dein LiChat-Server | solange die App läuft, als wartende Abfrage | Nachrichten senden und abholen, Schlüssel austauschen |
-| lisoftware.de (Android: APK von lisoftware.de oder GitHub; Ubuntu: Paket von lisoftware.de) | beim Start der App und danach alle 6 Stunden, abschaltbar (Android: Einstellungen → Updates, Ubuntu: Menü → Softwareupdate), und wenn du selbst suchst | fragen, ob es eine neue Version gibt, und sie laden: im WLAN und am Kabel schon vorab, sonst wenn du auf die Mitteilung tippst |
+| lisoftware.de (Android: APK von lisoftware.de oder GitHub; Ubuntu: Paket von lisoftware.de) | beim Start der App und danach alle 6 Stunden, abschaltbar (Android: Einstellungen → Updates, Ubuntu: Menü → Softwareupdate), und wenn du selbst suchst | fragen, ob es eine neue Version gibt, und sie laden: im WLAN und am Kabel schon vorab, sonst wenn du auf die Mitteilung tippst. Hast du Vorschau-Versionen eingeschaltet, fragt LiChat dort auch danach |
 | cdn.signal.org | nur wenn du einen Signal-Sticker-Link einfügst und das Laden bestätigst | dieses eine Sticker-Paket holen, danach liegt es auf deinem Gerät |
 | dein Mastodon-Server und der Rechner, auf dem er Bilder ablegt | nur wenn du dich mit einem Mastodon-Konto anmeldest | private Nachrichten senden und abholen, Bilder daraus laden |
 | die Seite, deren Link du schreibst (nur Ubuntu) | nur wenn du „Vorschau für Links erstellen“ einschaltest, ab Werk aus | Titel, Beschreibung und Bild für die Vorschau holen, die verschlüsselt mitgeht |
@@ -91,6 +91,8 @@ Keine Berechtigung für Kontakte, Standort, Speicher oder Fotos. Fotos wählst d
 **Kontakte teilen:** Wer deinen Kontakt hat, kann ihn an andere weitergeben: Benutzername, Server und den Fingerabdruck deiner Schlüssel, nie deinen Namen oder dein Bild. Schreibt dein Server mit anderen Servern, steht in deinem eigenen Kontakt auch der Schlüssel, mit dem dir Personen von dort schreiben können. Wird dein Kontakt in LiChat weitergegeben, fehlt er. Du erfährst davon nichts. Beim Empfänger gilt er immer als ungeprüft.
 
 **Er ordnet Gruppenänderungen** (seit 1.0.23): Nimmst du jemanden auf oder entfernst jemanden, fragt dein Gerät den Server, ob gerade jemand anderes schneller war. So kann sich eine Gruppe nicht mehr spalten. Der Server erfährt dabei, dass dein Gerät eine Gruppe mit dieser Kennung ändert, aber nicht, was sich ändert oder wie die Gruppe heißt. Wer die Gruppe geändert hat, speichert er nicht.
+
+**Fehlende Gruppenänderungen** (seit 1.1): War dein Gerät eine Weile nicht verbunden und will in einer Gruppe wieder etwas senden, fragt es den Server, ob ihm dort Änderungen fehlen, und holt sie. Das betrifft auch, was LiChat von selbst sendet, etwa die Haken. Der Server sieht dabei, für welche Gruppe dein Gerät fragt, aber keine Inhalte. Führt ein anderer Server die Gruppe, sieht das auch er.
 
 **Er bewahrt deine Geräteliste auf** (seit 1.0.45): Deine eigenen Geräte unterschreiben, welche Geräte zu dir gehören. Die Liste enthält deinen Benutzernamen, die öffentlichen Schlüssel deiner Geräte und welches Gerät den Eintrag unterschrieben hat, aber keine Gerätenamen und keine Uhrzeit. Fälschen kann der Server Einträge nicht, denn LiChat prüft die Unterschriften. Frühere Einträge bleiben stehen, auch die Schlüssel abgemeldeter Geräte. Abrufen kann die Liste jedes angemeldete Konto auf deinem Server. An deine Gesprächspartner schickt LiChat sie außerdem verschlüsselt im Gespräch.
 

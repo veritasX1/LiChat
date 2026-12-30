@@ -18,6 +18,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .account import LiChatError, b64, cleaned, refused, unb64, write_private
+from .fremdtext import picture_words
 
 STATUS_MAGIC = b"LiChat-Status-1"
 DAY = 24 * 3600
@@ -56,7 +57,7 @@ def seal_status(header, media=b""):
 
 
 def read_status(sealed, info):
-    """What is inside, every field looked at: {"text", "stil", "art", "mime", "dauer", "daten"}. Not what was announced: LiChatError."""
+    """What is inside, every field looked at: {"text", "stil", "art", "mime", "dauer", "daten", "beschreibung"}. Not what was announced: LiChatError."""
     if len(sealed) != info["groesse"] or hashlib.sha256(sealed).hexdigest() != info["sha256"]:
         raise LiChatError(BROKEN)
     try:
@@ -76,7 +77,7 @@ def read_status(sealed, info):
         raise LiChatError(BROKEN) from None
     return {"text": text.replace("\0", "")[:TEXT_MAX] if isinstance(text, str) else "", "stil": style if isinstance(style, str) and re.fullmatch(r"[a-z0-9-]{1,20}", style) else "",
             "art": kind, "mime": KINDS.get(kind), "daten": media,
-            "dauer": lasts}
+            "dauer": lasts, "beschreibung": picture_words(head.get("beschreibung"), TEXT_MAX) if kind == "bild" else ""}
 
 
 def announced(data, received):
@@ -259,8 +260,8 @@ class Status:
 
     # ------------------------------------------------------------------------------------------ making one
 
-    def publish_status(self, text="", style="", data=None, kind=None, duration=None, choice=None, progress=None, cancelled=None):
-        """One for everybody in [choice] (else the last one chosen). [kind]: „bild“ or „clip“ with its [data]."""
+    def publish_status(self, text="", style="", data=None, kind=None, duration=None, choice=None, progress=None, cancelled=None, description=""):
+        """One for everybody in [choice] (else the last one chosen). [kind]: „bild“ or „clip“ with its [data]. [description]: what is written on the picture."""
         text = str(text).strip()
         if not text and not data:
             raise LiChatError("Leerer Status")
@@ -272,6 +273,8 @@ class Status:
         if data:
             if kind == "bild":
                 data = self.prepare_photo(data)[0]
+                if words := picture_words(description, TEXT_MAX):
+                    header["beschreibung"] = words
             elif kind == "clip":
                 if not duration or duration > CLIP_S + 0.5:
                     raise LiChatError(f"Ein Clip darf höchstens {CLIP_S} Sekunden lang sein")

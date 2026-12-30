@@ -17,7 +17,10 @@ from lichat_server.app import create_app  # noqa: E402
 def main():
     headless_only()
     init = Path(SCRATCH) / "init.py"
-    for text, newer in ((f'VERSION = "{VERSION}"', False), ('VERSION = "0.9.99"', False), ('VERSION = "1.0.100"', True), ("kaputt", False)):
+    major, minor = VERSION.split(".")[:2]
+    later = f"{major}.{int(minor) + 1}"
+    for text, newer in ((f'VERSION = "{VERSION}"', False), ('VERSION = "0.9.99"', False), ('VERSION = "1.0.75"', False), (f'VERSION = "{VERSION}.100"', True),
+                        (f'VERSION = "{later}"', True), ("kaputt", False)):
         init.write_text(text + "\n")
         assert app_module.newer_here(file=init) is newer, text
     assert app_module.newer_here(file=Path(SCRATCH) / "fehlt") is False
