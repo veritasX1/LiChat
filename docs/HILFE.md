@@ -274,7 +274,7 @@ an, gibt es beide nicht. Geht eine Antwort nicht hinaus, sagt LiChat es dir und 
 
 **Warum antwortet niemand?** Schau auf die Häkchen: ✓ heißt beim Server, ✓✓ heißt auf dem anderen Gerät angekommen. Ob jemand gelesen hat, siehst du nur, wenn ihr beide Lesebestätigungen eingeschaltet habt. „Zuletzt online“ gibt es nicht.
 
-**„Nicht gesendet“ steht unter meiner Nachricht.** Prüfe dein Internet und tippe dann auf die Nachricht. LiChat versucht es auch einen Tag lang von selbst. Ist das Postfach der anderen Person voll, sagt LiChat das. Die Nachricht geht dann von selbst hinaus, sobald dort wieder Platz ist. Ausnahme: Ändert sich die Gruppe in dieser Zeit fünfmal oder öfter, zum Beispiel durch neue Personen oder Geräte, können bei dieser Person die ältesten Nachrichten fehlen. Bei dir steht trotzdem „Gesendet“. Steht über dem Eingabefeld eine Frage zu einem Gerät, beantworte sie zuerst.
+**„Nicht gesendet“ steht unter meiner Nachricht.** Prüfe dein Internet und tippe dann auf die Nachricht. LiChat versucht es auch einen Tag lang von selbst. Ist das Postfach der anderen Person voll, sagt LiChat das. Die Nachricht geht dann von selbst hinaus, sobald dort wieder Platz ist. Ausnahme: Ändert sich die Gruppe in dieser Zeit fünfmal oder öfter, zum Beispiel durch neue Personen oder Geräte, können bei dieser Person die ältesten Nachrichten fehlen. Bei dir steht trotzdem „Gesendet“. Auch „Senden widerrufen“ kann dann verloren gehen: Bei dir steht „widerrufen“, die andere Person sieht den Text aber weiter. Das beheben wir in 1.1. Steht über dem Eingabefeld eine Frage zu einem Gerät, beantworte sie zuerst.
 
 **Nachrichten kommen verspätet (Android).** Einstellungen → Verbindung → Akku-Einschränkung ausschalten.
 
@@ -296,7 +296,7 @@ an, gibt es beide nicht. Geht eine Antwort nicht hinaus, sagt LiChat es dir und 
 - **Markieren:** Ein Stern, nur für dich.
 - **Info:** Wann sie gesendet, bei wem sie angekommen und von wem sie gelesen wurde.
 - **Bearbeiten** (15 Minuten lang) und **Senden widerrufen** (2 Minuten lang). Alle sehen „Bearbeitet“ bzw. eine graue
-  Zeile.
+  Zeile. In seltenen Fällen kommt ein Widerruf nicht an, siehe „Häufige Fragen“.
 - **Löschen** nur bei dir.
 
 **Uhrzeiten.** Im Gespräch nach links wischen (Ubuntu: zwei Finger auf dem Touchpad) zeigt die Uhrzeit jeder Nachricht.
