@@ -1,13 +1,13 @@
 # So arbeiten wir
 
-Drei Diagramme im Format BPMN 2.0. Die `.bpmn`-Dateien öffnet jedes BPMN-Programm, die `.svg`-Dateien der Browser.
+Die Diagramme gelten für alle Projekte von LiSoftware. Der Ablauf gilt seit dem 30.12.2026, zuerst für LiChat, die anderen Projekte folgen.
 
-| Diagramm | Was es zeigt | Deutsch | English | Français |
-|---|---|---|---|---|
-| Von der Idee zur Version | der Weg einer Änderung bis zur Veröffentlichung | [SVG](von-der-idee-zur-version.de.svg) · [BPMN](von-der-idee-zur-version.de.bpmn) | [SVG](von-der-idee-zur-version.en.svg) · [BPMN](von-der-idee-zur-version.en.bpmn) | [SVG](von-der-idee-zur-version.fr.svg) · [BPMN](von-der-idee-zur-version.fr.bpmn) |
-| Prozesslandkarte | alle Prozesse im Überblick | [SVG](prozesslandkarte.de.svg) · [BPMN](prozesslandkarte.de.bpmn) | [SVG](prozesslandkarte.en.svg) · [BPMN](prozesslandkarte.en.bpmn) | [SVG](prozesslandkarte.fr.svg) · [BPMN](prozesslandkarte.fr.bpmn) |
-| Organisation | wer wofür zuständig ist | [SVG](organisation.de.svg) · [BPMN](organisation.de.bpmn) | [SVG](organisation.en.svg) · [BPMN](organisation.en.bpmn) | [SVG](organisation.fr.svg) · [BPMN](organisation.fr.bpmn) |
+| Diagramm | Ansehen | BPMN 2.0 |
+|---|---|---|
+| Von der Idee zur Version | [SVG](von-der-idee-zur-version.de.svg) | [Datei](von-der-idee-zur-version.de.bpmn) |
+| Prozesslandkarte | [SVG](prozesslandkarte.de.svg) | [Datei](prozesslandkarte.de.bpmn) |
+| Organisation | [SVG](organisation.de.svg) | [Datei](organisation.de.bpmn) |
 
-Claude, Jean-Marie, Michelle und Jaques sind KI-Instanzen. Olaf ist ein Mensch, er leitet das Projekt und erteilt jede Freigabe.
+Mehr dazu: https://lisoftware.de/ueber/
 
-Wir führen diesen Ablauf gerade ein, zuerst bei LiChat. Die Kennungen wie SWE.1 stammen aus Automotive SPICE. Wir richten uns danach, wir sind nicht danach zertifiziert.
+The same diagrams are available in English (`.en.`) and French (`.fr.`).

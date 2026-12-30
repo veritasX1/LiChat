@@ -42,6 +42,8 @@ SUP.10"></bpmn:callActivity>
 OWASP"></bpmn:callActivity>
 <bpmn:callActivity id="val" name="Mit Menschen erproben
 geplant, VAL.1"></bpmn:callActivity>
+<bpmn:callActivity id="bet" name="Betreiben und sichern
+ISO 12207"></bpmn:callActivity>
 </bpmn:process>
 <bpmndi:BPMNDiagram id="D_landkarte"><bpmndi:BPMNPlane id="E_landkarte" bpmnElement="K_landkarte">
 <bpmndi:BPMNShape id="T_fue_di" bpmnElement="T_fue" isHorizontal="true"><dc:Bounds x="10" y="10" width="1504" height="112"/></bpmndi:BPMNShape>
@@ -62,7 +64,8 @@ geplant, VAL.1"></bpmn:callActivity>
 <bpmndi:BPMNShape id="sup9_di" bpmnElement="sup9" isExpanded="false"><dc:Bounds x="610" y="310" width="152" height="80"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="sup10_di" bpmnElement="sup10" isExpanded="false"><dc:Bounds x="794" y="310" width="152" height="80"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="sec_di" bpmnElement="sec" isExpanded="false"><dc:Bounds x="978" y="310" width="152" height="80"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="val_di" bpmnElement="val" isExpanded="false"><dc:Bounds x="1162" y="310" width="152" height="80"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="val_di" bpmnElement="val" isExpanded="false"><dc:Bounds x="1346" y="310" width="152" height="80"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="bet_di" bpmnElement="bet" isExpanded="false"><dc:Bounds x="1162" y="310" width="152" height="80"/></bpmndi:BPMNShape>
 <bpmndi:BPMNEdge id="F1_s_anf_di" bpmnElement="F1_s_anf"><di:waypoint x="336" y="208"/><di:waypoint x="426" y="208"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="F2_anf_arc_di" bpmnElement="F2_anf_arc"><di:waypoint x="578" y="208"/><di:waypoint x="610" y="208"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="F3_arc_bau_di" bpmnElement="F3_arc_bau"><di:waypoint x="762" y="208"/><di:waypoint x="794" y="208"/></bpmndi:BPMNEdge>
