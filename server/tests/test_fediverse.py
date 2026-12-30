@@ -351,6 +351,26 @@ class FediverseTest(unittest.TestCase):
         self.app.bridge.tidy()
         self.assertIsNone(self.app.bridge.person(mark=actor[-32:])["schluessel"])
 
+    def test_it_goes_with_the_account(self):
+        """On, paused, and while the bridge is off."""
+        self.other.person("max", shared="https://b.test/inbox")
+        actor = self.on()
+        self.assertEqual(self.post(actor, self.note(actor)), 202)
+        self.send()
+        self.receipt()
+        self.assertEqual(self.call("POST", "/v1/konto/loeschen", {"name": "erna"}, token=self.erna["token"])[0], 200)
+        self.assertEqual(self.call("GET", actor[24:])[0], 410)
+        self.until(lambda: len(self.other.got) == 2)
+        self.assertEqual(json.loads(self.other.got[1][3])["type"], "Delete")
+        self.assertIsNone(self.app.bridge.person(mark=actor[-32:])["username"])
+
+        store = self.app.store
+        store.register(store.create_invite(), "moritz", "k" * 40)
+        store.db.execute("INSERT INTO fedi_personen VALUES ('m', 'moritz', 'Moritz', x'01', 2, 1)")
+        fediverse.forget_profile(store, "moritz")
+        store.remove_account("moritz")
+        self.assertEqual(store.db.execute("SELECT username, name, schluessel, an FROM fedi_personen WHERE kennung = 'm'").fetchone(), (None, "", None, 0))
+
     def test_the_last_device_pauses_it(self):
         actor, second = self.on(), self.device("erna", self.erna)
         self.call("PUT", "/v1/fediverse/geraet", {"schluessel": second["schluessel"]}, second["token"])

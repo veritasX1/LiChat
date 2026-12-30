@@ -41,3 +41,11 @@ def hand_on(folder, target):
 
 def delete(folder):
     Secret.password_clear_sync(SCHEMA, {"folder": str(folder)}, None)
+
+
+def delete_all(folder):
+    """Every key for [folder] and for what lies in it: Mastodon, accounts laid aside. Those of other folders stay."""
+    found = Secret.password_search_sync(SCHEMA, {}, Secret.SearchFlags.ALL, None)
+    folders = {item.get_attributes().get("folder") for item in found}
+    for name in {str(folder)} | {f for f in folders if f and Path(f).is_relative_to(folder)}:
+        delete(name)

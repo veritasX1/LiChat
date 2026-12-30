@@ -17,6 +17,8 @@
       <a href="hilfe.html">Hilfe</a>
       <a href="server.html">Eigener Server</a>
       <a href="transparenz.html" aria-current="page">Transparenz</a>
+      <a href="pruefbericht.html">Prüfbericht</a>
+      <a href="sicherheit.html">Sicherheit</a>
       <a href="fahrplan.html">Fahrplan</a>
       <a href="https://github.com/veritasX1/LiChat">GitHub</a>
     </nav>
@@ -37,7 +39,7 @@
   </nav>
   <article>
 <h1 id="transparenzbericht-lichat-10">Transparenzbericht LiChat 1.0</h1>
-<p>Stand: 29. Dezember 2026 (Android, Ubuntu und Server 1.0.74) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
+<p>Stand: 30. Dezember 2026 (Android, Ubuntu und Server 1.0.75) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat</p>
 <p>Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.</p>
 <section><h2 id="kurz-gesagt">Kurz gesagt</h2>
 <ul>
@@ -347,7 +349,7 @@
 </tr>
 </tbody>
 </table>
-<p>„Solange das Konto besteht“ heißt zurzeit: auf Dauer. Selbst löschen kannst du dein Konto noch nicht, das ist geplant.</p>
+<p>„Solange das Konto besteht“ heißt: bis du es löschst (Einstellungen → „Konto löschen …“, ab 1.0.75). Dann löscht der Server alles aus dieser Liste, was zu deinem Konto gehört, auch was für deine Geräte noch bereitliegt. Übrig bleibt eine Prüfsumme deines Benutzernamens, damit ihn niemand neu bekommt und für dich gehalten wird. Wer die Datenbank hat und einen Namen vermutet, kann damit prüfen, ob es ihn gab. Nachrichten, die du schon verschickt hast und die noch auf andere warten, werden ihnen zugestellt. Andere Server erfahren von der Löschung nur, dass du die gemeinsamen Gespräche verlassen hast. In Sicherungen, die der Betreiber vorher gemacht hat, steht dein Konto weiter.</p>
 <p><strong>Eigenes Mastodon-Konto</strong> (seit 1.0.64, nur wenn du dich damit anmeldest): LiChat zeigt dann deine privaten Nachrichten von Mastodon und schickt welche in deinem Namen. <strong>Auch sie sind nicht Ende-zu-Ende verschlüsselt, dein Mastodon-Server und der andere können sie lesen.</strong> Dein LiChat-Server ist daran nicht beteiligt.</p>
 <ul>
 <li>Anmelden kannst du dich nur im Browser bei deinem Anbieter. LiChat bekommt kein Passwort, sondern einen Zugriff, den du jederzeit zurücknehmen kannst. Er liegt verschlüsselt auf deinem Gerät.</li>
@@ -399,7 +401,7 @@
 </section><section><h2 id="was-wir-noch-verbessern-wollen">Was wir noch verbessern wollen</h2>
 <ul>
 <li>Die Anmeldung am Server nutzt einen geheimen Geräteschlüssel (Bearer-Token über HTTPS). Geplant ist, dass jedes Gerät seine Anfragen zusätzlich selbst signiert.</li>
-<li>Der Server kann sehen, welche Pakete zur selben Unterhaltung gehören (die MLS-Gruppenkennung ist ein zufälliger Wert, aber sie wiederholt sich).</li>
+<li>Der Server kann sehen, welche Pakete zum selben Gespräch gehören (die MLS-Gruppenkennung ist ein zufälliger Wert, aber sie wiederholt sich).</li>
 <li>Neue Gruppenmitglieder und neue Geräte sehen ältere Nachrichten nicht (außer der einmaligen Übertragung beim Koppeln). Das ist so gewollt, kann aber überraschen.</li>
 </ul>
 <p>Fragen oder Fehler? Schreib uns über die Hilfeseite.</p></section>

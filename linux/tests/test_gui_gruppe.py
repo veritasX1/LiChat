@@ -102,6 +102,10 @@ def main():
     assert all(t.get_active() for t in ticks().values()), "die Suche vergisst niemanden"
     settle(0.5)
     shot("gruppe-5-neu.png")
+    search.set_text("@frieda@chat.example.org")          # f7ee5e73: a whole address, too
+    assert until(lambda: "frieda@chat.example.org" in ticks()), ticks()
+    search.set_text("")
+    until(lambda: len(ticks()) == 2)
     dialog.emit("response", "ja")
     dialog.force_close()
     assert until(lambda: win.current not in (None, cid) and not win.composing)
@@ -200,7 +204,7 @@ def main():
     assert until(lambda: me.roles(cid)["verwalter"] == [me.username])
     assert until(lambda: win.roles_dialog is None and win.get_visible_dialog() is None)
 
-    press("Unterhaltung verlassen")
+    press("Gespräch verlassen")
     choice = next(w for w in walk(win.out_dialog.get_extra_child()) if isinstance(w, Gtk.DropDown))
     assert choice.get_model().get_string(choice.get_selected()) == me.display(me.successor(cid))
     names = [choice.get_model().get_string(n) for n in range(choice.get_model().get_n_items())]
@@ -211,25 +215,25 @@ def main():
     answer("nein")
     settle(0.5)
     assert not me.chats[cid].get("removed")
-    press("Unterhaltung verlassen")
+    press("Gespräch verlassen")
     choice = next(w for w in walk(win.out_dialog.get_extra_child()) if isinstance(w, Gtk.DropDown))
     choice.set_selected(names.index(me.display(heir.username)))
     answer("ja")
-    assert until(lambda: me.chats[cid].get("removed")) and until(lambda: "Du hast die Unterhaltung verlassen." in labels())
+    assert until(lambda: me.chats[cid].get("removed")) and until(lambda: "Du hast das Gespräch verlassen." in labels())
     settle(0.5)
     assert roles_of(heir)["verwalter"] == [heir.username], "an die Person, die ausgesucht ist"
-    assert labels().count("Du hast die Unterhaltung verlassen.") == 1 and not any("hat dich aus" in x for x in labels()), labels()
+    assert labels().count("Du hast das Gespräch verlassen.") == 1 and not any("hat dich aus" in x for x in labels()), labels()
     shot("gruppe-3-danach.png")
     me.chats[cid]["messages"].clear()                 # the history cleared: still said why nothing can be written
     win.show_conversation()
     settle(0.5)
-    assert "Du hast die Unterhaltung verlassen." in labels(), labels()
+    assert "Du hast das Gespräch verlassen." in labels(), labels()
 
     # The other side, thrown out by somebody else: by the name one knows
     me.chats[cid]["removed"] = stays.username
     win.show_conversation()
     settle(0.5)
-    assert f"{me.display(stays.username)} hat dich aus der Unterhaltung entfernt." in labels(), labels()
+    assert f"{me.display(stays.username)} hat dich aus dem Gespräch entfernt." in labels(), labels()
     print("ALLES OK", flush=True)
 
 

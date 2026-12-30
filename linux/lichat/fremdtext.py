@@ -6,6 +6,7 @@ import re
 import unicodedata
 
 NAME_MAX = 40
+WORDS_MAX = 1500
 
 
 def _turns(c):
@@ -18,13 +19,18 @@ def line(text, most):
     return " ".join(text.split())[:most].strip()
 
 
-def shown_name(text):
+def shown_name(text, most=NAME_MAX):
     """The name somebody gives themselves: no signs one cannot see, or two names look the same. They may join two emojis."""
     if not isinstance(text, str):
         return ""
     text = "".join(c for i, c in enumerate(text) if not (unicodedata.category(c) == "Cf" or c in "\u034f\u115f\u1160\u2800\u3164\uffa0")
                    or c == "\u200d" and 0 < i < len(text) - 1 and unicodedata.category(text[i + 1]) == "So" and (text[i - 1] == "\ufe0f" or unicodedata.category(text[i - 1]) in ("So", "Sk")))
-    return line(text, NAME_MAX)
+    return line(text, most)
+
+
+def picture_words(text):
+    """What is on a picture, said by whoever sent it (cc5b47c2): read out and shown like a name, only longer. shared/bildbeschreibung/faelle.json"""
+    return shown_name(text, WORDS_MAX)
 
 
 def many_lines(text):

@@ -179,6 +179,17 @@ httpd.serve_forever()
         } finally { erika.setDraft(cid, "") }
     }
 
+    /** e1a70e45: where LiChat waits for a decision the list shows it. */
+    @Test
+    fun warnedInList() {
+        val chat = erika.chat(group)
+        chat.put("fremd", org.json.JSONObject().put("AAAA", org.json.JSONObject().put("name", "erna").put("von", "bernd").put("art", "angehalten")))
+        try {
+            shot("1d-warnzeichen") { ChatList(erika, 0, emptyMap(), null, true, {}, {}, {}, {}) }
+            compose.onNodeWithContentDescription(io.github.veritasx1.lichat.ui.WARNS, useUnmergedTree = true).assertExists()
+        } finally { chat.remove("fremd") }
+    }
+
     /** Michelle 24e8f89c: notifications refused – said plainly in the list and in the settings. */
     /** Something has to be decided in the conversation first: what it is and the ways out, above the input. */
     @Test
@@ -191,8 +202,91 @@ httpd.serve_forever()
             shot("3p-geraet-angehalten", dark = true) { ChatScreen(erika, group, 0, null, {}, {}, { _, _ -> }, decide = decide) }
             compose.onNodeWithText("LiChat sendet hier nichts, bis du entscheidest.", substring = true).assertExists()
             compose.onNodeWithText("bernd entfernen").assertExists()
+            compose.onNodeWithText("Trotzdem senden …").performClick(); assertEquals("asked once more", 0, asked)
+            compose.onNodeWithText("liest dann alles mit", substring = true).assertExists(); if (out != null) captureScreenRoboImage("$out/3p-trotzdem.png")
+            compose.onNodeWithText("Abbrechen").performClick(); compose.onNodeWithText("Trotzdem senden …").performClick()
             compose.onNodeWithText("Trotzdem senden").performClick()
             assertEquals(1, asked); assertEquals(null, erika.lists.question(group))
+        } finally { chat.remove("fremd") }
+    }
+
+    /** dfdb8f18: all of them are named, also in large type; the ways out wrap. */
+    @Test
+    fun severalDevicesToDecide() {
+        val chat = erika.chat(group); val now = androidx.compose.runtime.mutableStateOf(0)
+        fun of(name: String, by: Any) = org.json.JSONObject().put("name", name).put("von", by).put("art", "angehalten")
+        val strange = org.json.JSONObject().put("AAAA", of("erna", "bernd")).put("BBBB", of("max.mustermann", "moritz")).put("CCCC", of("erna", org.json.JSONObject.NULL))
+        chat.put("fremd", strange)
+        val size = androidx.compose.runtime.mutableStateOf(1f)
+        try {
+            shot("3v-mehrere-geraete") {
+                val d = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, size.value)) {
+                    ChatScreen(erika, group, now.value, null, {}, {}, { _, _ -> }, decide = { it(erika) }) }
+            }
+            for (button in listOf("1 Gerät entfernen", "bernd entfernen", "moritz entfernen", "Trotzdem senden …")) compose.onNodeWithText(button).assertExists()
+            compose.onNodeWithText("Trotzdem senden …").performClick()
+            compose.onNodeWithText("Diese 3 Geräte lesen dann alles mit", substring = true).assertExists(); if (out != null) captureScreenRoboImage("$out/3v-rueckfrage.png")
+            // one more meanwhile: asked anew, with all of them
+            strange.put("DDDD", of("karla", "bernd")); now.value++; compose.waitForIdle()
+            compose.onNodeWithText("In diesem Gespräch sind 4 nicht bestätigte Geräte", substring = true).assertExists()
+            size.value = 2f; compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/3v-grosse-schrift.png")
+            compose.onNodeWithText("Trotzdem senden …").assertExists()
+        } finally { chat.remove("fremd") }
+    }
+
+    /** 7036b45e: the button that agrees lies where the one that asks was. A double tap agrees to nothing, one after reading does. */
+    @Test
+    fun tappingTwiceAgreesToNothing() {
+        val chat = erika.chat(group); var agreed = 0
+        try {
+            chat.put("fremd", org.json.JSONObject().put("AAAA", org.json.JSONObject().put("name", "erna").put("von", "bernd").put("art", "angehalten")))
+            val asked = androidx.compose.runtime.mutableStateOf(erika.lists.question(group)!!)
+            shot("3w-doppeltipp") { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                io.github.veritasx1.lichat.ui.Geraetefrage(erika, group, asked.value, { agreed++ }, {}) } }
+            fun twice(ask: String, yes: String) {
+                agreed = 0; compose.waitForIdle()
+                val spot = compose.onNodeWithText(ask).fetchSemanticsNode().boundsInRoot.center
+                fun tap() = compose.onRoot().performTouchInput { click(spot) }
+                compose.mainClock.autoAdvance = false
+                tap(); compose.mainClock.advanceTimeBy(150)
+                assertTrue("same place", compose.onNodeWithText(yes).fetchSemanticsNode().boundsInRoot.contains(spot))
+                for (n in 1..5) { tap(); compose.mainClock.advanceTimeBy(300); assertEquals("$yes, tap $n", 0, agreed) }
+                compose.mainClock.advanceTimeBy(600); tap(); compose.mainClock.advanceTimeBy(100); assertEquals(yes, 1, agreed)
+                compose.mainClock.autoAdvance = true
+            }
+            twice("Trotzdem senden …", "Trotzdem senden")
+            chat.remove("fremd"); erika.profiles.put("listen_streit", org.json.JSONObject().put("erna", 1))
+            asked.value = erika.lists.question(group)!!
+            twice("Neu bestätigen …", "Neu bestätigen")
+        } finally { chat.remove("fremd"); erika.profiles.remove("listen_streit") }
+    }
+
+    /** ae9eb299: after „Abbrechen“ a button that takes somebody out lies in its place, and after taking one out the next name moves up. */
+    @Test
+    fun tappingTwiceTakesNobodyOut() {
+        val chat = erika.chat(group); var done = 0
+        fun strange(vararg by: String) = org.json.JSONObject().apply { by.forEachIndexed { i, who -> put("AAA$i", org.json.JSONObject().put("name", "erna").put("von", who).put("art", "angehalten")) } }
+        try {
+            chat.put("fremd", strange("mo")); val asked = androidx.compose.runtime.mutableStateOf(erika.lists.question(group)!!); var then: io.github.veritasx1.lichat.core.DeviceLists.Question? = null
+            shot("3x-abbrechen-doppelt") { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                io.github.veritasx1.lichat.ui.Geraetefrage(erika, group, asked.value, { done++; then?.let { asked.value = it } }, {}) } }
+            fun spot(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+            fun tap(at: Offset) = compose.onRoot().performTouchInput { click(at) }
+            compose.onNodeWithText("Trotzdem senden …").performClick(); compose.waitForIdle()
+            val cancel = spot("Abbrechen"); compose.mainClock.autoAdvance = false
+            tap(cancel.center); compose.mainClock.advanceTimeBy(150)
+            val now = listOf("1 Gerät entfernen", "Gerät entfernen", "mo entfernen").filter { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }.map { spot(it) }
+            val at = now.map { it.intersect(cancel) }.first { it.width > 0 && it.height > 0 }.center          // both buttons are there, one after the other
+            tap(at); compose.mainClock.advanceTimeBy(200); tap(at); compose.mainClock.advanceTimeBy(200); assertEquals("nobody is out", 0, done)
+            compose.mainClock.advanceTimeBy(600); tap(at); compose.mainClock.advanceTimeBy(100); assertEquals("meant", 1, done)
+            compose.mainClock.autoAdvance = true; compose.waitForIdle()
+            // two in question: the second tap must not meet the next one
+            chat.put("fremd", strange("mo", "li")); val both = erika.lists.question(group)!!
+            chat.put("fremd", strange("li")); then = erika.lists.question(group)!!
+            done = 0; asked.value = both; compose.waitForIdle(); val out = spot("mo entfernen").center; compose.mainClock.autoAdvance = false
+            tap(out); compose.mainClock.advanceTimeBy(150); tap(out); compose.mainClock.advanceTimeBy(200); assertEquals(1, done)
+            compose.mainClock.autoAdvance = true
         } finally { chat.remove("fremd") }
     }
 
@@ -209,7 +303,7 @@ httpd.serve_forever()
         if (out != null) captureScreenRoboImage("$out/3u-anderer-fehler.png")
         compose.onNodeWithText("Nicht gesendet, keine Verbindung").assertExists()
         compose.onNodeWithText("Gerät entfernen").assertExists()
-        compose.onNodeWithText("Trotzdem senden").assertExists()
+        compose.onNodeWithText("Trotzdem senden …").assertExists()
         erika.chat(group).remove("fremd")
         erika.chat(group).getJSONArray("messages").let { it.remove(it.length() - 1) }
     }
@@ -219,7 +313,7 @@ httpd.serve_forever()
         var to = ""
         val question = io.github.veritasx1.lichat.core.DeviceLists.Question(false, "erna", null, io.github.veritasx1.lichat.core.aloneText("erna"), true)
         shot("3t-alte-unterhaltung") { io.github.veritasx1.lichat.ui.Geraetefrage(erika, cid, question, {}, { to = it }) }
-        compose.onNodeWithText("Neue Unterhaltung").performClick()
+        compose.onNodeWithText("Neues Gespräch").performClick()
         assertEquals("erna", to)
     }
 
@@ -242,6 +336,24 @@ httpd.serve_forever()
     fun notificationsOff() {
         shot("1b-mitteilungen-aus") { ChatList(erika, 0, emptyMap(), null, true, {}, {}, {}, {}, notifying = false) }
         compose.onNodeWithText("Mitteilungen sind aus", substring = true).assertExists()
+    }
+
+    /** 0dfe02d9: only the own user name, typed, opens the way. */
+    @Test
+    fun deleteAccount() {
+        var opened = 0; var yes = 0; var card by androidx.compose.runtime.mutableStateOf(false)
+        shot("6n-konto-loeschen") {
+            if (!card) SettingsScreen(erika, false, true, {}, {}, {}, {}, onDelete = { opened++ })
+            else io.github.veritasx1.lichat.ui.DeleteAccountCard("erika", true, true, false, null, {}) { yes++ }
+        }
+        compose.onNodeWithText("Konto löschen …").performScrollTo().performClick(); org.junit.Assert.assertEquals(1, opened)
+        if (out != null) captureScreenRoboImage("$out/6n-konto-zeile.png")
+        card = true; compose.waitForIdle()
+        if (out != null) captureScreenRoboImage("$out/6n-konto-karte.png")
+        compose.onNodeWithText("Endgültig löschen").performClick(); org.junit.Assert.assertEquals(0, yes)
+        val field = compose.onNodeWithContentDescription("Benutzername zur Bestätigung")
+        field.performTextInput("ann"); compose.onNodeWithText("Endgültig löschen").performClick(); org.junit.Assert.assertEquals(0, yes)
+        field.performTextInput("a"); compose.onNodeWithText("Endgültig löschen").performClick(); org.junit.Assert.assertEquals(1, yes)
     }
 
     @Test
@@ -461,12 +573,13 @@ httpd.serve_forever()
     @Test
     fun backupCode() {
         var got = ""
-        shot("6k-sicherung-code", content = backups(io.github.veritasx1.lichat.ui.BackupState(code = "482910573628104957361205847391")) { got = it })
+        shot("6k-sicherung-code") { io.github.veritasx1.lichat.ui.NewCode("482910573628104957361205847391", 1, {}) { got = "folder" } }
+        compose.onNodeWithText("Tipp die zweite und die letzte Fünfergruppe", substring = true).assertExists()
         compose.onNodeWithText("Ordner wählen").performScrollTo().performClick(); org.junit.Assert.assertEquals("", got)
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Letzte fünf Ziffern")).performTextInput("47390")
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Diese zehn Ziffern")).performTextInput("5736247391")
         compose.onNodeWithText("Das stimmt nicht überein.").assertExists()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Letzte fünf Ziffern")).performTextClearance()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Letzte fünf Ziffern")).performTextInput("47391")
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Diese zehn Ziffern")).performTextClearance()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Diese zehn Ziffern")).performTextInput("0573647391")
         compose.onNodeWithText("Ordner wählen").performScrollTo().performClick(); org.junit.Assert.assertEquals("folder", got)
     }
 
@@ -662,7 +775,7 @@ httpd.serve_forever()
         var opened = 0
         compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) {
             ChatScreen(erika, cid, 1, null, {}, {}, { _, _ -> }, AttachmentActions(open = { opened++ }, openOnce = { opened++ })) } }
-        for (label in listOf("Datei Packliste.pdf", "Foto, Einmal-Ansicht, Tippen zum Ansehen", "Foto")) {
+        for (label in listOf("Datei Packliste.pdf", "Foto, Einmal-Ansicht, Tippen zum Ansehen", "Foto ohne Beschreibung")) {
             compose.onNodeWithContentDescription(label).performTouchInput { longClick() }
             compose.waitForIdle()
             compose.onNodeWithText("Antworten").assertExists(label)
@@ -670,7 +783,7 @@ httpd.serve_forever()
             compose.onNodeWithText("Antworten").performClick()
             compose.waitForIdle()
         }
-        compose.onNodeWithContentDescription("Foto").performClick()
+        compose.onNodeWithContentDescription("Foto ohne Beschreibung").performClick()
         compose.waitForIdle()
         org.junit.Assert.assertEquals(1, opened)
     }
@@ -726,6 +839,7 @@ httpd.serve_forever()
         compose.onNodeWithContentDescription("Rückgängig").performClick()
         canvas.performTouchInput { swipe(Offset(centerX - 200, centerY), Offset(centerX + 200, centerY), 300) }
         compose.onNodeWithText("Fertig").performClick()
+        compose.waitUntil(10_000) { result != null }
         val picture = android.graphics.BitmapFactory.decodeByteArray(result!!, 0, result!!.size)
         org.junit.Assert.assertEquals(800 to 600, picture.width to picture.height)
         val red = (0 until picture.height step 2).sumOf { y -> (0 until picture.width step 2).count { x ->
@@ -810,15 +924,16 @@ httpd.serve_forever()
 
     @Test
     fun photoSendSheet() {
-        var chosen: Pair<Boolean, Boolean>? = null
-        shot("2g-foto-senden") { io.github.veritasx1.lichat.ui.PhotoSendSheet(testJpeg(0xFF34A853.toInt()), {}) { o, s -> chosen = o to s } }
+        var chosen: Pair<Boolean, Boolean>? = null; var words = ""
+        shot("2g-foto-senden") { io.github.veritasx1.lichat.ui.PhotoSendSheet(testJpeg(0xFF34A853.toInt()), {}) { o, s, w -> chosen = o to s; words = w } }
         compose.onNodeWithText("Einmal-Ansicht").performClick()
+        compose.onNodeWithContentDescription("Bildbeschreibung").performTextInput("  Ein grünes Feld ")
         compose.onNodeWithText("Senden").performClick()
-        org.junit.Assert.assertEquals(true to false, chosen)
+        org.junit.Assert.assertEquals(true to false, chosen); org.junit.Assert.assertEquals("Ein grünes Feld", words)
     }
 
     @Test
-    fun onceViewer() = shot("2h-einmal-ansicht") { io.github.veritasx1.lichat.ui.OnceViewer(testJpeg(0xFFCC3333.toInt()), false, {}) {} }
+    fun onceViewer() = shot("2h-einmal-ansicht") { io.github.veritasx1.lichat.ui.OnceViewer(testJpeg(0xFFCC3333.toInt()), false, "Ein rotes Feld", {}) {} }
 
     /** 43358d35: Fotos, Links, Dokumente in the info – never one-time pictures. */
     @Test
@@ -1431,7 +1546,7 @@ httpd.serve_forever()
         compose.onNodeWithText("Alle dürfen Name und Bild ändern").performClick()
         compose.onNodeWithText("bernd").performScrollTo().performClick(); picture("4r-ernennen")
         compose.onNodeWithText("Ernennen").performClick()
-        compose.onNodeWithText("Unterhaltung verlassen").performScrollTo().performClick(); picture("4r-uebergeben")
+        compose.onNodeWithText("Gespräch verlassen").performScrollTo().performClick(); picture("4r-uebergeben")
         compose.onNodeWithText("Verlassen").performClick()
         compose.onNodeWithText("Verwaltung aufheben …").performScrollTo().performClick()
         compose.onNodeWithText("Aufheben").performClick()
@@ -2136,7 +2251,7 @@ httpd.serve_forever()
         val bytes = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         var result: Pair<Boolean, Boolean>? = null
         var back: androidx.activity.OnBackPressedDispatcher? = null
-        shot("3h-hohes-foto") { back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher; io.github.veritasx1.lichat.ui.PhotoSendSheet(bytes, onCancel = {}, onMarkup = {}, confirm = "Fertig", backKeeps = true) { o, p -> result = o to p } }
+        shot("3h-hohes-foto") { back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher; io.github.veritasx1.lichat.ui.PhotoSendSheet(bytes, onCancel = {}, onMarkup = { _, _, _ -> }, confirm = "Fertig", backKeeps = true) { o, p, _ -> result = o to p } }
         val bar = compose.onNodeWithText("Fertig").fetchSemanticsNode().boundsInRoot
         val picture = compose.onNode(androidx.compose.ui.test.hasContentDescription("Foto")).fetchSemanticsNode().boundsInRoot
         org.junit.Assert.assertTrue("Foto ragt über die Kopfzeile: $picture / $bar", picture.top >= bar.bottom)
@@ -2256,7 +2371,7 @@ httpd.serve_forever()
     fun setupSuggestions() {
         var sent = ""
         var to = ""
-        shot("7d-name-vergeben") { SetupScreen(false, "„erika“ ist schon vergeben. Frei wären:", suggestions = listOf("erika.mueller", "erika.m", "anna2")) { s, _, n, _, _ -> sent = n; to = s } }
+        shot("7d-name-vergeben") { SetupScreen(false, "„erika“ ist schon vergeben. Frei wären:", suggestions = listOf("erika.mueller", "erika.m", "erika2")) { s, _, n, _, _ -> sent = n; to = s } }
         compose.onNodeWithText("erika.m").performClick()
         // bf77cf96: no server from the factory – typed without https://, which is added
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Server")).performTextInput("chat.example.org")

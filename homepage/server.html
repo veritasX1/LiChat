@@ -17,6 +17,8 @@
       <a href="hilfe.html">Hilfe</a>
       <a href="server.html" aria-current="page">Eigener Server</a>
       <a href="transparenz.html">Transparenz</a>
+      <a href="pruefbericht.html">Prüfbericht</a>
+      <a href="sicherheit.html">Sicherheit</a>
       <a href="fahrplan.html">Fahrplan</a>
       <a href="https://github.com/veritasX1/LiChat">GitHub</a>
     </nav>
@@ -123,8 +125,8 @@ dann trag für die Adresse nur IPv4 ein.</p>
 Server keine großen Anhänge mehr an. <code>sudo lichat-server status</code> sagt es dir.</p>
 <p><strong>Die Sicherung</strong> läuft jeden Tag um 3 Uhr, sieben werden aufgehoben. Darin sind Konten, Geräte, Einstellungen und die Schlüssel des Servers, aber keine
 Nachrichten oder Anhänge, die noch auf Abholung warten. Sie liegt auf derselben Platte wie der Server. Sichere deshalb ab und zu auch auf einen USB-Stick.</p>
-<p>Beim Zurückspielen auf demselben Rechner bleiben entfernte Geräte entfernt, benutzte Einladungen gelten nicht noch einmal, und Betreiber bleibt, wer es
-zuletzt war.</p>
+<p>Beim Zurückspielen auf demselben Rechner bleiben entfernte Geräte entfernt und gelöschte Konten gelöscht, ihre Namen bekommt niemand neu.
+Benutzte Einladungen gelten nicht noch einmal, und Betreiber bleibt, wer es zuletzt war.</p>
 <p><strong>Neuer Rechner?</strong> Steck den USB-Stick an und starte <code>sudo LiChat/lichat-server einrichten --aus /media/…/lichat-sicherung-…</code>, mit dem Datum aus dem Dateinamen.</p>
 <p><strong>Läuft schon ein Webserver</strong>, ändert der Befehl daran nichts. Er legt die passende Einstellung für nginx bereit und sagt dir, wo sie liegt.</p>
 <p><strong>Daten auf einer USB-Platte?</strong> Beim Raspberry Pi sollen sie nicht auf der SD-Karte liegen. Schließ die Platte an und nenn ihren Ordner:

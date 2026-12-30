@@ -196,6 +196,29 @@ httpd.serve_forever()
         comes("Vier"); erika.leave(cid); MitteilungEmpfaenger.act(context, erika, MitteilungEmpfaenger.REPLY, cid, "Zu spät"); assertEquals("Zu spät", erika.draft(cid)); Settings.setPreview(context, false)
     }
 
+    /** e1a70e45: said once, until it is decided; what was there at the start is not news. */
+    @Test
+    fun aDecisionIsAskedForOnce() {
+        val (erika, _, cid) = two()
+        val context = org.robolectric.RuntimeEnvironment.getApplication(); val manager = org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
+        fun said() = manager.allNotifications.map { it.extras.getCharSequence("android.text").toString() }
+        fun stranger(there: Boolean) { if (there) erika.chat(cid).put("fremd", org.json.JSONObject().put("AAAA", org.json.JSONObject().put("name", "max").put("von", "max").put("art", "angehalten"))) else erika.chat(cid).remove("fremd") }
+        Settings.setPreview(context, true); Hub.openChat = null
+        stranger(true); Warnung.look(context, erika); assertEquals("there at the start", emptyList<String>(), said())
+        stranger(false); Warnung.look(context, erika); stranger(true); Warnung.look(context, erika)
+        assertEquals(listOf("In „${erika.title(cid)}“ ist ein Gerät, das nicht bestätigt ist."), said())
+        Notifications.cancelAsking(context, cid); Warnung.look(context, erika); assertEquals("only once", emptyList<String>(), said())
+        stranger(false); Warnung.look(context, erika); stranger(true); erika.mute(cid, true); Warnung.look(context, erika); assertEquals("muted, too", 1, said().size)
+        Settings.setPreview(context, false); assertEquals(listOf("Bitte ein Gespräch ansehen."), said())
+        stranger(false); Warnung.look(context, erika); assertEquals(emptyList<String>(), said())
+        // several (dfdb8f18): nothing new as long as one that was told is still there
+        fun held(vararg keys: String) { erika.chat(cid).put("fremd", org.json.JSONObject().also { all -> keys.forEach { all.put(it, org.json.JSONObject().put("name", "max").put("von", "max").put("art", "angehalten")) } }); Warnung.look(context, erika) }
+        Settings.setPreview(context, true); held("AAAA", "BBBB"); assertEquals(listOf("In „${erika.title(cid)}“ sind 2 Geräte, die nicht bestätigt sind."), said())
+        Notifications.cancelAsking(context, cid); held("BBBB", "CCCC"); assertEquals(emptyList<String>(), said())
+        held("CCCC"); assertEquals(listOf("In „${erika.title(cid)}“ ist ein Gerät, das nicht bestätigt ist."), said())
+        stranger(false); Warnung.look(context, erika); assertEquals(emptyList<String>(), said()); Settings.setPreview(context, false)
+    }
+
     @Test
     fun whoCallsIsNotShownToEverybody() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()

@@ -30,6 +30,7 @@ window.lichat { -gtk-icon-size: 12pt; }      /* 16 px, and with „Großer Text�
 .lichat-list > row:selected .lichat-list-typing { color: @lc_on_mine; }
 .lichat-time { font-size: 9pt; color: @lc_quiet; }
 .lichat-unread { background-color: @lc_unread; border-radius: 999px; min-width: 9px; min-height: 9px; }
+.lichat-warns { color: #ffffff; background-color: @lc_red; border-radius: 999px; padding: 3px; }
 .lichat-avatar { border-radius: 999px; color: #ffffff; font-weight: 600; background-image: linear-gradient(#a5abb8, #858994); }
 .lichat-avatar-picture { border-radius: 999px; }
 /* In the chosen row GTK marks the avatar :selected too and paints it like selected text – it stays grey with a white

@@ -61,8 +61,8 @@ Server keine großen Anhänge mehr an. `sudo lichat-server status` sagt es dir.
 **Die Sicherung** läuft jeden Tag um 3 Uhr, sieben werden aufgehoben. Darin sind Konten, Geräte, Einstellungen und die Schlüssel des Servers, aber keine
 Nachrichten oder Anhänge, die noch auf Abholung warten. Sie liegt auf derselben Platte wie der Server. Sichere deshalb ab und zu auch auf einen USB-Stick.
 
-Beim Zurückspielen auf demselben Rechner bleiben entfernte Geräte entfernt, benutzte Einladungen gelten nicht noch einmal, und Betreiber bleibt, wer es
-zuletzt war.
+Beim Zurückspielen auf demselben Rechner bleiben entfernte Geräte entfernt und gelöschte Konten gelöscht, ihre Namen bekommt niemand neu.
+Benutzte Einladungen gelten nicht noch einmal, und Betreiber bleibt, wer es zuletzt war.
 
 **Neuer Rechner?** Steck den USB-Stick an und starte `sudo LiChat/lichat-server einrichten --aus /media/…/lichat-sicherung-…`, mit dem Datum aus dem Dateinamen.
 

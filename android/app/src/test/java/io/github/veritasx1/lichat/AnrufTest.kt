@@ -296,17 +296,17 @@ httpd.serve_forever()
         compose.onAllNodesWithText("Entfernen")[0].performClick(); until { there("Abbrechen") }
         compose.onAllNodesWithText("Entfernen").let { it[it.fetchSemanticsNodes().size - 1] }.performClick(); assertEquals(1, done.size); assertTrue(done[0] in listOf(max.username, lena.username))
         until { !there("Abbrechen") }
-        compose.onNodeWithText("Unterhaltung verlassen").performScrollTo().performClick()
-        until { there("Unterhaltung verlassen?") }; shot("gruppe-2-verlassen"); assertEquals(1, done.size)
+        compose.onNodeWithText("Gespräch verlassen").performScrollTo().performClick()
+        until { there("Gespräch verlassen?") }; shot("gruppe-2-verlassen"); assertEquals(1, done.size)
         compose.onNodeWithText("Verlassen").performClick(); assertEquals("weg", done.last())
     }
 
     @Test
     fun afterLeaving() {
         val cid = erika.start(listOf(max.username, lena.username)); erika.remove(cid, listOf(lena.username)); erika.add(cid, listOf(lena.username)); erika.leave(cid)
-        for (line in listOf("entfernt", "hinzugefügt")) assertTrue(line, erika.chat(cid).getJSONArray("messages").toString().contains("Du hast Lena Mustermann " + if (line == "entfernt") "aus der Unterhaltung entfernt." else "hinzugefügt."))
+        for (line in listOf("entfernt", "hinzugefügt")) assertTrue(line, erika.chat(cid).getJSONArray("messages").toString().contains("Du hast Lena Mustermann " + if (line == "entfernt") "aus dem Gespräch entfernt." else "hinzugefügt."))
         show { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }) }
-        until { there("Du hast die Unterhaltung verlassen.") }; shot("gruppe-3-danach")
+        until { there("Du hast das Gespräch verlassen.") }; shot("gruppe-3-danach")
         assertTrue(compose.onAllNodesWithText("hat dich", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
@@ -347,5 +347,64 @@ httpd.serve_forever()
         fake(); val cid = erika.others(max.username, max); val id = max.phone.call(cid, SDP); comes(); wait { Telefon.now?.phase == "klingelt" }
         show { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, onPhone = {}) }
         until { there("Sprachanruf") }; assertFalse(there("Zurückrufen")); max.phone.end(id); comes(); until { there("Zurückrufen") }; assertTrue(there("Verpasster Sprachanruf"))
+    }
+
+    /** Bubbles, calls and grey lines take each other's places in the list while it is scrolled and while new ones come in. */
+    @Test
+    fun callsAmongMessages() {
+        for (one in listOf(erika, max)) one.phone.knows = { true }
+        val cid = erika.others(max.username, max); val version = androidx.compose.runtime.mutableStateOf(0)
+        fun missed(video: Boolean = false) { max.phone.end(max.phone.call(cid, SDP, picture = video)); erika.fetch() }
+        fun grey(n: Int) = erika.chat(cid).getJSONArray("messages").put(org.json.JSONObject().put("system", true).put("text", "Zeile $n").put("at", System.currentTimeMillis() / 1000).put("mid", "grau$n"))
+        for (n in 1..36) { if (n % 3 == 0) missed(n % 2 == 0) else if (n % 7 == 0) grey(n) else if (n % 2 == 0) erika.send(cid, "Nachricht $n") else { max.send(cid, "Antwort $n " + "lang ".repeat(n)); erika.fetch() } }
+        show { ChatScreen(erika, cid, version.value, null, {}, {}, { _, _ -> }, onPhone = {}) }
+        until { there("Zurückrufen") }
+        val rows = compose.onAllNodes(hasScrollToIndexAction())[0]
+        for (round in 1..3) {
+            for (to in listOf(12, 30, 3, 22, 0, 34, 8, 0)) { rows.performScrollToIndex(to); compose.waitForIdle() }
+            for (n in 1..6) { rows.performTouchInput { swipeDown(durationMillis = 90) }; compose.waitForIdle() }
+            missed(); version.value++; compose.waitForIdle()
+            for (n in 1..6) { rows.performTouchInput { swipeUp(durationMillis = 90) }; compose.waitForIdle() }
+            grey(100 + round); max.send(cid, "Neu $round"); erika.fetch(); version.value++; compose.waitForIdle()
+        }
+        rows.performScrollToIndex(0); until { there("Neu 3") }
+    }
+
+    /** „Fertig“ of the editor lies where „Anrufen“ is: the second tap of a double one calls nobody, one a moment later does. */
+    @Test
+    fun doneTwiceCallsNobody() {
+        for (one in listOf(erika, max)) one.phone.knows = { true }
+        val cid = erika.others(max.username, max); var calls = 0; val open = androidx.compose.runtime.mutableStateOf(true)
+        show { androidx.compose.foundation.layout.Box {
+            ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, onPhone = { calls++ })
+            if (open.value) MarkupEditor(photo, onCancel = { open.value = false }) { open.value = false }
+            TapShield(if (open.value) 0 else -1)
+        } }
+        until { there("Fertig") }
+        val at = compose.onNodeWithText("Fertig").fetchSemanticsNode().boundsInRoot
+        val phone = compose.onNodeWithContentDescription("Anrufen").fetchSemanticsNode().boundsInRoot
+        assertTrue("$at $phone", at.overlaps(phone)); val spot = at.intersect(phone).center
+        fun tap() = compose.onAllNodes(isRoot())[0].performTouchInput { click(spot) }
+        compose.mainClock.autoAdvance = false
+        tap(); compose.mainClock.advanceTimeByFrame(); assertFalse("at once", there("Fertig")); tap()          // the photo is still being made
+        val end = System.currentTimeMillis() + 10_000
+        while (open.value) { assertTrue(System.currentTimeMillis() < end); Thread.sleep(5); Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); compose.mainClock.advanceTimeByFrame() }
+        tap(); compose.mainClock.advanceTimeBy(100); assertEquals(0, calls)
+        for (n in 1..4) { compose.mainClock.advanceTimeBy(700); tap() }; compose.mainClock.advanceTimeBy(100); assertEquals("whoever keeps tapping calls nobody", 0, calls)
+        compose.mainClock.advanceTimeBy(CORNER_REST_MS + 100); tap(); compose.mainClock.advanceTimeBy(100); assertEquals(1, calls)
+    }
+
+    /** 464e5feb: „back“ and „Abbrechen“ throw nothing away unasked; with nothing drawn they just leave. */
+    @Test
+    fun marksAreNotLostByAccident() {
+        val d = Drawing(android.graphics.BitmapFactory.decodeByteArray(photo, 0, photo.size)); var left = 0
+        show { MarkupScreen(d, onCancel = { left++ }) {} }
+        compose.onNodeWithText("Abbrechen").performClick(); compose.waitForIdle(); assertEquals(1, left)
+        val canvas = compose.onNodeWithContentDescription("Foto zum Markieren")
+        fun draw() = canvas.performTouchInput { swipe(androidx.compose.ui.geometry.Offset(centerX - 200, centerY), androidx.compose.ui.geometry.Offset(centerX + 200, centerY), 300) }
+        draw(); compose.onNodeWithText("Abbrechen").performClick(); until { there("Markierungen verwerfen?") }; shot("markieren-verwerfen"); assertEquals(1, left)
+        compose.onNodeWithText("Weiter bearbeiten").performClick(); until { !there("Markierungen verwerfen?") }; assertEquals(1, left); assertEquals(1, d.marks.size)
+        compose.onNodeWithText("Abbrechen").performClick(); until { there("Verwerfen") }; compose.onNodeWithText("Verwerfen").performClick(); compose.waitForIdle(); assertEquals(2, left)
+        d.undo(); compose.onNodeWithText("Abbrechen").performClick(); compose.waitForIdle(); assertEquals("taken back: nothing to lose", 3, left)
     }
 }

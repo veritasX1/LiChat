@@ -3,6 +3,7 @@ package io.github.veritasx1.lichat
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -35,7 +36,7 @@ class WartenderLinkTest : WithServer() {
 
     private fun shot(name: String) { compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/link-$name.png") }
     private fun there(part: String) = compose.onAllNodesWithText(part, substring = true).fetchSemanticsNodes().isNotEmpty()
-    private fun until(part: String) = try { compose.waitUntil(20_000) { compose.waitForIdle(); there(part) } } catch (e: Throwable) { shot("FEHLT"); throw AssertionError("kam nicht: $part", e) }
+    private fun until(part: String) = try { compose.waitUntil(20_000) { compose.waitForIdle(); there(part) } } catch (e: Throwable) { shot("FEHLT"); throw AssertionError("kam nicht: $part, zu sehen: " + compose.onAllNodes(SemanticsMatcher("") { true }).fetchSemanticsNodes().flatMap { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty() }.joinToString(" | "), e) }
     private fun tap(text: String) { compose.waitForIdle(); compose.onNodeWithText(text).performClick(); compose.waitForIdle() }
     private fun open(link: String) { compose.runOnIdle { incoming.value = Intent(Intent.ACTION_VIEW, Uri.parse(link)) }; compose.waitForIdle() }
 
@@ -49,7 +50,7 @@ class WartenderLinkTest : WithServer() {
         assertThrows(io.github.veritasx1.lichat.core.LiChatException::class.java) { KeyVault.Plain.create(folder) }
         assertThrows(io.github.veritasx1.lichat.core.LiChatException::class.java) { io.github.veritasx1.lichat.core.Account.register(folder, url, "x", "max") { KeyVault.Plain.create(folder) } }
         assertArrayEquals(key, File(folder, "key").readBytes())
-        tap("Noch einmal versuchen"); until("Starte dein Handy neu"); chats.writeBytes(good); tap("Noch einmal versuchen"); until("Noch keine Unterhaltungen"); assertEquals("erika", Hub.account!!.username)
+        tap("Noch einmal versuchen"); until("Starte dein Handy neu"); chats.writeBytes(good); tap("Noch einmal versuchen"); until("Noch keine Gespräche"); assertEquals("erika", Hub.account!!.username)
     }
 
     @Test
@@ -72,6 +73,28 @@ class WartenderLinkTest : WithServer() {
         people[0].fetch(); assertEquals("nichts geht hinaus, bevor man es will", 0, people[0].links.joins.size)
         tap("Um Aufnahme bitten"); compose.waitUntil(20_000) { compose.waitForIdle(); people[0].fetch(); people[0].links.joins.size == 1 }
         assertEquals("erika", people[0].links.joins.single().name)
+    }
+
+    @Test
+    fun aContactLinkThatNamesNobodyIsSaid() {
+        val folder = Hub.folder(app); Hub.account = Account.register(folder, url, serverSide("store.create_invite()"), "erika") { KeyVault.Plain.create(folder) }
+        compose.setContent { LiChatApp(mutableStateOf(null), KeyVault.Plain, incoming = incoming) }
+        until("Noch keine Gespräche"); open("lichat://kontakt?name=" + Uri.encode("dein konto wird gesperrt\nruf an")); until(WaitingLink.UNKNOWN); shot("6-ungueltig")
+        assertFalse(there("gesperrt")); assertFalse(there("Kontakt hinzufügen?"))
+        open("lichat://kontakt?server=${Uri.encode(url)}&name=lena&fp=00"); until("Kontakt hinzufügen?")
+    }
+
+    /** f7ee5e73: „+“ under „Neue Nachricht“ begins the conversation, once, and offers what can be attached; what was typed goes along. */
+    @Test
+    fun aPhotoAsTheFirstMessage() {
+        val hers = File(root, "lena"); Account.register(hers, url, serverSide("store.create_invite()"), "lena") { KeyVault.Plain.create(hers) }
+        val folder = Hub.folder(app); val erika = Account.register(folder, url, serverSide("store.create_invite()"), "erika") { KeyVault.Plain.create(folder) }; Hub.account = erika
+        compose.setContent { LiChatApp(mutableStateOf(null), KeyVault.Plain, incoming = incoming) }
+        until("Noch keine Gespräche"); compose.onNodeWithContentDescription("Neue Nachricht").performClick(); until("QR-Code scannen")
+        compose.onNodeWithContentDescription("An").performTextInput("lena"); compose.onNodeWithContentDescription("Nachricht").performTextInput("Schau mal")
+        compose.onNodeWithContentDescription("Anhang").performTouchInput { doubleClick() }
+        until("Fotos"); shot("7-erstes-foto")
+        assertEquals(1, erika.visibleChats().size); assertEquals("Schau mal", erika.draft(erika.visibleChats().single()))
     }
 
     @Test

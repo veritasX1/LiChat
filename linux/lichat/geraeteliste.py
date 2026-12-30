@@ -22,16 +22,65 @@ LIST_PAUSE_S = 3600             # until somebody whose list could not be had is 
 MOST_ENTRIES = 10000     # a server that never comes to an end is not listened to any longer
 LEFT_OUT = "Ein Gerät von {name} ist nicht bestätigt und wurde nicht aufgenommen. Frag {name}, ob ein neues Gerät dazugekommen ist."
 TAKEN_OUT = "Über {by} kam ein Gerät unter dem Namen von {name} in die Gruppe. {name} hat es nicht bestätigt, LiChat hat es entfernt."
-INSIDE = ("In dieser Unterhaltung ist ein Gerät unter dem Namen von {name}, das {name} nicht bestätigt hat. LiChat sendet hier nichts, "
+INSIDE = ("In diesem Gespräch ist ein Gerät unter dem Namen von {name}, das {name} nicht bestätigt hat. LiChat sendet hier nichts, "
           "bis du entscheidest oder das Gerät weg ist.")
 OTHERS = ("Die Geräte von {name} sind andere als bisher. Vielleicht hat {name} LiChat neu eingerichtet. Neue Geräte kommen erst dazu, "
           "wenn du {name} neu bestätigst.")
 MINE = "Auf dem Server steht eine Geräteliste für dein Konto, die nicht von deinen Geräten stammt. LiChat benutzt sie nicht."
-ALONE = "Diese Unterhaltung gehört zu einem Gerät, das {name} nicht bestätigt hat. LiChat sendet hier nichts. Schreib {name} in einer neuen Unterhaltung."
+ALONE = "Dieses Gespräch gehört zu einem Gerät, das {name} nicht bestätigt hat. LiChat sendet hier nichts. Schreib {name} in einem neuen Gespräch."
 WRONG_NUMBERS = "Die Geräteliste von {name} passte nicht zur Gruppe. LiChat hat sie berichtigt."
 GONE = "Ein Gerät unter dem Namen von {name} war nicht bestätigt. Du hast es entfernt."
 HELD = ("Über {by} kam wieder ein nicht bestätigtes Gerät unter dem Namen von {name} in die Gruppe. LiChat sendet hier nichts, "
         "bis du entscheidest.")
+
+
+def listed(parts):
+    return " und ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+
+
+def counted(values):
+    """[(value, how often)], in the order they came first."""
+    return [(v, values.count(v)) for v in dict.fromkeys(values)]
+
+
+def under(names):
+    """„unter dem Namen von Erika“ or „2 unter dem Namen von Erika und 1 unter dem Namen von Max“. [names]: one per device, as shown."""
+    each = counted(names)
+    return f"unter dem Namen von {each[0][0]}" if len(each) == 1 else listed([f"{n} unter dem Namen von {name}" for name, n in each])
+
+
+def bar_text(names, by, alone):
+    """What is said about the devices held here: every name, how many, and who let them in as far as that is known (None: it is not). The words are the
+    same on Android, shared/geraetefrage/faelle.json holds the two together."""
+    if len(names) == 1:
+        return (HELD if by[0] else ALONE if alone else INSIDE).format(by=by[0], name=names[0])
+    count, people = len(names), counted([b for b in by if b])
+    if alone and not people and len(set(names)) == 1:
+        return f"Dieses Gespräch gehört zu {count} Geräten, die {names[0]} nicht bestätigt hat. LiChat sendet hier nichts. Schreib {names[0]} in einem neuen Gespräch."
+    said = [f"In diesem Gespräch sind {count} nicht bestätigte Geräte{':' if len(set(names)) > 1 else ''} {under(names)}."]
+    if people:
+        unknown = by.count(None)
+        said.append(f"Alle kamen über {people[0][0]}." if people[0][1] == count else
+                    ", ".join(f"{'über' if i else 'Über'} {who} {'kam' if n == 1 else 'kamen'} {n}" for i, (who, n) in enumerate(people)) + ".")
+        if unknown:
+            said.append(f"Bei {unknown} davon weiß LiChat nicht, über wen {'es kam' if unknown == 1 else 'sie kamen'}.")
+    return " ".join([*said, "LiChat sendet hier nichts, bis du entscheidest."])
+
+
+def take_out_text(by):
+    """The button for those nobody knows who let them in; None: there are none."""
+    unknown = by.count(None)
+    return None if not unknown else "Gerät entfernen" if len(by) == 1 else f"{unknown} Gerät{'e' if unknown > 1 else ''} entfernen" if unknown < len(by) else "Geräte entfernen"
+
+
+def anyway_text(names):
+    """What follows from „Trotzdem senden“ – for exactly these devices."""
+    people = listed(list(dict.fromkeys(names)))
+    if len(names) == 1:
+        return f"Das nicht bestätigte Gerät liest dann alles mit, was du hier schreibst. Frag {people} vorher selbst, zum Beispiel am Telefon, ob es dazugehört."
+    read = (f"Diese {len(names)} Geräte {under(names)} lesen dann alles mit, was du hier schreibst." if len(set(names)) == 1 else
+            f"Diese {len(names)} Geräte lesen dann alles mit, was du hier schreibst: {under(names)}.")
+    return f"{read} Frag {people} vorher selbst, zum Beispiel am Telefon, ob sie dazugehören."
 
 
 def named(entry):
@@ -550,7 +599,7 @@ class DeviceLists:
             with self.lock:
                 known = self._known_list(user)
                 if known and unb64(key) in {bytes(d) for d in known[4]} and cid in self._groups() and not self.chats[cid].get("removed"):
-                    line = self._system(self.chats[cid], f"{self.display(by)} hat ein Gerät von {'dir' if user == self.username else self.display(user)} aus der Unterhaltung entfernt.")
+                    line = self._system(self.chats[cid], f"{self.display(by)} hat ein Gerät von {'dir' if user == self.username else self.display(user)} aus dem Gespräch entfernt.")
                     self._aside.append({"chat": cid, "system": line["text"]})
                 self.profiles["geraete_weg"].remove(entry)
                 self.save()
@@ -705,24 +754,33 @@ class DeviceLists:
             line["frage"] = True
         self._aside.append({"chat": cid, "system": text, **more})
 
+    def _all_held(self, cid):
+        """{key: (name, who let it in – None: not known, or not to be blamed)} of the devices the person has to decide about."""
+        with self.lock:
+            return {k: (f["name"], None if f.get("streit") else f["von"]) for k, f in (self.chats[cid].get("fremd") or {}).items() if f["art"] == "angehalten"}
+
     def held(self, cid):
-        """Nothing is sent here until the person decides: {"name", "von"} – remove „von“ from the group, or send_anyway()."""
-        return next(({"name": f["name"], "von": None if f.get("streit") else f["von"]} for f in (self.chats[cid].get("fremd") or {}).values() if f["art"] == "angehalten"), None)
+        """Nothing is sent here until the person decides: {"name", "von"} of the first – remove „von“ from the group, or send_anyway()."""
+        return next(({"name": name, "von": by} for name, by in self._all_held(cid).values()), None)
 
     def _guarded(self, cid):
         """Somebody nobody confirmed is in here, and nothing has been decided: no other way of writing is offered either."""
         return any(f["art"] != "wartet" for f in ((self.chats.get(cid) or {}).get("fremd") or {}).values())
 
     def question(self, cid):
-        """What the person has to decide in this conversation: {"art": "angehalten" | "andere", "name", "von", "text"} or None."""
+        """What the person has to decide in this conversation: {"art": "angehalten" | "andere", "name", "von", "text"} or None. Held, also
+        "geraete": {key: (name, von)} – all of them; what the person says counts for these and for none that comes later (dfdb8f18)."""
         chat = self.chats.get(cid) or {}
         if not chat or chat.get("removed") or chat.get("intern"):
             return None
         other = next((n for n in sorted(chat["roster"]) if self.differs(n)), None)
         if other:
             return {"art": "andere", "name": other, "von": None, "text": OTHERS.format(name=self.display(other))}
-        held = self.held(cid)
-        return {"art": "angehalten", **held, "text": self.held_text(held, cid), "allein": self._left_behind(cid)} if held else None
+        held = self._all_held(cid)
+        if not held:
+            return None
+        name, by = next(iter(held.values()))
+        return {"art": "angehalten", "name": name, "von": by, "geraete": held, "text": self.held_text(held, cid), "allein": self._left_behind(cid)}
 
     def _left_behind(self, cid):
         """A conversation of just two without any confirmed device of the other person (they set LiChat up anew, or it never was
@@ -744,12 +802,14 @@ class DeviceLists:
         self._look_after(cid)
 
     def held_text(self, held, cid):
-        return (HELD if held["von"] else ALONE if self._left_behind(cid) else INSIDE).format(by=self.display(held["von"] or ""), name=self.display(held["name"]))
+        """[held]: as _all_held() has them."""
+        return bar_text([self.display(n) for n, _ in held.values()], [b and self.display(b) for _, b in held.values()], self._left_behind(cid))
 
-    def send_anyway(self, cid):
+    def send_anyway(self, cid, devices):
+        """[devices]: the keys the person was told about. Any other one that is held stays so, and is asked about."""
         with self.lock:
-            for stranger in (self.chats[cid].get("fremd") or {}).values():
-                if stranger["art"] == "angehalten":
+            for key, stranger in (self.chats[cid].get("fremd") or {}).items():
+                if stranger["art"] == "angehalten" and key in devices:
                     stranger.update(art="wartet", ich=True)          # my word, not LiChat's: it stays so
             self.save()
 
@@ -770,6 +830,6 @@ class DeviceLists:
         strange = [f["art"] for f in (self.chats[cid].get("fremd") or {}).values()]
         if "neu" in strange:
             self._look_after(cid)
-        held = self.held(cid)
+        held = self._all_held(cid)
         if held:
             raise LiChatError(self.held_text(held, cid))

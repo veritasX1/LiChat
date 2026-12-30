@@ -47,7 +47,7 @@ def main():
     def question():
         until(lambda: isinstance(window.get_visible_dialog(), Adw.AlertDialog), 20)
         dialog = window.get_visible_dialog()
-        assert dialog.get_heading() == "Trotzdem senden?" and (dialog.get_default_response(), dialog.get_close_response()) == ("nicht", "nicht")
+        assert dialog.get_heading() == f"Trotzdem an „{erika.title(cid)}“ senden?" and (dialog.get_default_response(), dialog.get_close_response()) == ("nicht", "nicht")
         assert (dialog.get_response_label("senden"), dialog.get_response_label("nicht")) == ("Trotzdem senden", "Nicht senden")
         return dialog
 
@@ -103,6 +103,22 @@ def main():
     window.forward(cid, erika.chats[cid]["messages"][-1], cid)
     answer(question(), "Trotzdem senden")
     until(lambda: len(sent()) == count + 1, 10)
+    until(lambda: not erika.uploads and not window.uploader.busy, 20)
+
+    # a film with a picture's ending is cleaned like any other: no question
+    import subprocess
+    named = Path(SCRATCH) / "urlaub.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=10:d=1", "-pix_fmt", "yuv420p", "-metadata", "location=+52.5200+013.4050/", str(named)], check=True, timeout=60)
+    named = named.rename(named.with_suffix(".jpg"))
+    window.set_staged([])
+    window.stage_paths([named])
+    until(lambda: len(window.staged) == 1, 20)
+    assert window.staged[0].path == str(named) and window.staged[0].mime == "video/mp4" and not isinstance(window.get_visible_dialog(), Adw.AlertDialog)
+    window.send_staged("")
+    until(lambda: len(sent()) == count + 2 and sent()[-1] == "Video.mp4", 20)
+    until(lambda: not erika.uploads and not window.uploader.busy, 20)
+    max_.fetch()
+    assert b"+52.5200" not in max_.open_attachment(max_.chats[cid]["messages"][-1]["anhang"])
     print("ALLES OK", flush=True)
     os._exit(0)
 

@@ -229,6 +229,7 @@ object Notifications {
         for (there in runCatching { manager.activeNotifications }.getOrNull().orEmpty()) {
             val old = there.notification; val missed = there.tag == AnrufDienst.MISSED
             if (there.tag == "hinweis") { manager.cancel(there.tag, there.id); continue }
+            if (there.tag == ASKING) { manager.notify(there.tag, there.id, askingNote(context, old.contentIntent, null)); continue }
             if (!missed && (there.tag != null || old.category != Notification.CATEGORY_MESSAGE)) continue
             val chat = synchronized(lines) { lines.keys.find { it.hashCode() == there.id } }; val count = synchronized(lines) { lines[chat]?.size ?: 1 }
             val plain = Notification.Builder(context, old.channelId).setSmallIcon(R.drawable.ic_stat_lichat).setAutoCancel(true).setCategory(old.category).setContentIntent(old.contentIntent).setOnlyAlertOnce(true)
@@ -278,6 +279,15 @@ object Notifications {
             .setContentTitle(if (preview) who else appName(context)).setContentText(io.github.veritasx1.lichat.ui.ansageText(if (preview) who else "Jemand", way)).build())
     }
     fun cancelHint(context: Context, chat: String) = context.getSystemService(NotificationManager::class.java).cancel("hinweis", chat.hashCode())
+
+    private const val ASKING = "frage"
+    private fun askingNote(context: Context, open: PendingIntent?, said: String?) = Notification.Builder(context, Toene.channel(context, Toene.general(context, false)))
+        .setSmallIcon(R.drawable.ic_stat_lichat).setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(open).setContentTitle(appName(context))
+        .setContentText(said ?: "Bitte ein Gespräch ansehen.").setStyle(Notification.BigTextStyle().bigText(said ?: "Bitte ein Gespräch ansehen.")).build()
+    /** LiChat waits for a decision there (Warnung.kt). */
+    fun asking(context: Context, chat: String, said: String) = context.getSystemService(NotificationManager::class.java).notify(ASKING, chat.hashCode(),
+        askingNote(context, open(context, chat), said.takeIf { Settings.preview(context) && !Settings.lock(context) }))
+    fun cancelAsking(context: Context, chat: String) = context.getSystemService(NotificationManager::class.java).cancel(ASKING, chat.hashCode())
 
     internal fun open(context: Context, chat: String?): PendingIntent =
         PendingIntent.getActivity(context, chat?.hashCode() ?: 0,
@@ -389,6 +399,7 @@ class LiChatService : Service() {
             account.standing = { synchronized(wake) { networkCame = true; wake.notifyAll() } }
             val waiting = Hub.connected.value
             try {
+                Warnung.look(this, account)          // before the first fetch, and after every one
                 // First without waiting: connected at once, and what was left lying goes out now – not after the
                 // server's 50 s without news (Michelle 27.12.).
                 val news = account.fetch(if (waiting) WAIT_S else 0) { handle(account, it) }

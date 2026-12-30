@@ -1,6 +1,6 @@
 # Verschlüsselte Sicherung
 
-Stand: Fassung 1.0.74, 29. Dezember 2026
+Stand: Fassung 1.0.75, 30. Dezember 2026
 
 Eine Datei, die du selbst aufbewahrst. Mit ihr und einem Code aus 30 Ziffern kommst du nach einem verlorenen Handy wieder in dein Konto,
 mit Verlauf, Bildern und Dateien. Kein Dienst dahinter, nichts davon geht über den Server. Dasselbe Format auf Android und Ubuntu.
@@ -51,7 +51,7 @@ an die Datei oder das verlorene Handy kommt, kann damit nichts mehr unterschreib
 
 Jeder Schritt lässt sich nach einem Abbruch wiederholen. Der Fortschritt steht verschlüsselt auf dem neuen Gerät.
 
-**Der Zugang gilt nicht mehr** (Gerät abgemeldet oder die Sicherung schon einmal zurückgespielt). Dann hilft die Datei nur noch für den Verlauf:
+**Der Zugang gilt nicht mehr** (Gerät abgemeldet, Konto gelöscht oder die Sicherung schon einmal zurückgespielt). Dann hilft die Datei nur noch für den Verlauf:
 Konto per Kopplung oder Einladung einrichten, danach Einstellungen › Sicherung › „Verlauf einspielen“. Vorhandene Nachrichten werden nicht doppelt.
 
 ## „Bitte neu aufnehmen“

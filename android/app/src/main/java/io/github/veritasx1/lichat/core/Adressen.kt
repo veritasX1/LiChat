@@ -24,7 +24,7 @@ private const val AT_ONCE = 5                    // conversations changed over a
 private const val PAUSE_MS = 60_000L
 private const val LATER_MS = 3600_000L           // a conversation where it did not work
 
-internal fun olderText(name: String) = "$name benutzt noch ein älteres LiChat und kann erst nach einem Update in diese Unterhaltung."
+internal fun olderText(name: String) = "$name benutzt noch ein älteres LiChat und kann erst nach einem Update in dieses Gespräch."
 internal fun movedText(new: String, name: String) = "Dein LiChat-Server nennt jetzt die Adresse $new. Dein Name bleibt $name."
 internal fun elsewhereText(name: String) = "„$name“ ist auf einem anderen LiChat-Server. Dorthin kann LiChat noch nicht schreiben."
 

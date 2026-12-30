@@ -16,7 +16,7 @@ from gi.repository import Adw, Gtk  # noqa: E402
 
 from lichat import app as app_module, sicherung_view  # noqa: E402
 from lichat.account import Account  # noqa: E402
-from lichat.sicherung import digits, shown_code  # noqa: E402
+from lichat.sicherung import USED_TEXT, digits, shown_code, used  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
 
@@ -77,11 +77,12 @@ def main():
     settle(0.4)
     code = win.backup_new[0]
     assert all(group in texts(win.backup_dialog) for group in shown_code(code).split()) and not win.backup_go.get_sensitive()
-    win.backup_check.set_text("00000" if code[-5:] != "00000" else "11111")
+    at = 5 * win.backup_group_asked
+    win.backup_check.set_text(("00000" if code[at:at + 5] != "00000" else "11111") + code[-5:])          # the last one alone is not enough
     settle(0.2)
     assert "Das stimmt nicht überein." in texts(win.backup_dialog) and not win.backup_go.get_sensitive()
     shot(win, "sicherung-2-code.png")
-    win.backup_check.set_text(code[-5:])
+    win.backup_check.set_text(code[at:at + 5] + code[-5:])
     settle(0.2)
     win.draw_backup()                  # what is typed stays
     settle(0.2)
@@ -184,6 +185,16 @@ def main():
     settle(0.2)
     assert "Der Code passt nicht" in win.restore_note.get_label() and win.account is None
     shot(win, "sicherung-5-zurueck.png")
+    # the long answer to a file that no longer leads into the account: all of it to be read, and the button below it still there
+    with mock.patch.object(Account, "come_back", side_effect=lambda *_a, **_k: (_ for _ in ()).throw(used())):
+        win.restore_button.emit("clicked")
+        until(lambda: win.restore_note.get_label() == USED_TEXT and not win.backup_doing)
+    settle(0.4)
+    shot(win, "sicherung-5b-geloescht.png")
+    assert not win.restore_note.get_layout().is_ellipsized() and win.restore_note.get_layout().get_pixel_size()[1] <= win.restore_note.get_height()
+    for one in (win.restore_note, win.restore_button):
+        ok, place = one.compute_bounds(win)
+        assert ok and place.get_y() >= 0 and place.get_y() + place.get_height() <= win.get_height(), one
     win.restore_code.set_text(shown_code(code))
     settle(0.2)
     win.restore_button.emit("clicked")

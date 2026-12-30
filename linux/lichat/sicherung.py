@@ -41,8 +41,8 @@ WRONG = "Der Code passt nicht zu dieser Datei, oder die Datei ist beschädigt"
 NO_FILE = "Das ist keine Sicherung von LiChat"
 NOT_YET = "Dieses Gerät ist noch nicht fertig gekoppelt. Öffne LiChat auf deinem anderen Gerät, danach geht es."
 USED = "used"                                   # LiChatError.grund: only the history can be had from this file
-USED_TEXT = ("Mit dieser Datei kommst du nicht mehr in dein Konto: Das Gerät wurde abgemeldet, oder die Sicherung wurde schon einmal zurückgespielt. "
-             "Den Verlauf kannst du trotzdem einspielen, sobald LiChat hier eingerichtet ist.")
+USED_TEXT = ("Mit dieser Datei kommst du nicht mehr in dein Konto: Das Gerät wurde abgemeldet, das Konto wurde gelöscht, oder die Sicherung wurde schon einmal zurückgespielt. "
+             "Nach einer Abmeldung kannst du den Verlauf trotzdem einspielen, sobald LiChat hier mit demselben Konto eingerichtet ist. Ein gelöschtes Konto kommt nicht zurück.")
 WAITS = "Dieses Gespräch wartet noch, bis {name} wieder online ist. Dann kannst du hier schreiben."
 CAME_BACK = "{name} hat LiChat aus einer Sicherung wiederhergestellt."
 I_CAME_BACK = "Du hast LiChat aus einer Sicherung wiederhergestellt."
@@ -319,7 +319,7 @@ class Backup:
     def come_back(cls, folder, source, code, key=None, progress=None):
         """The account out of a backup, on a device without LiChat. LiChatError.grund „used“: only the history can be had from it."""
         folder = Path(folder)
-        key = key_for_new(folder, key)
+        key_for_new(folder, None)                   # an account is there: said before the long way through the file
         opened = Opened(source, code)
         konto = opened.konto
         try:
@@ -335,6 +335,7 @@ class Backup:
             except LiChatError as error:
                 raise used() if error.status == 401 else error
         as_old("GET", "/v1/devices")                # before anything big is unpacked
+        key = key_for_new(folder, key)              # made only now: a wrong code or an old backup leaves no key behind
         folder.mkdir(parents=True, exist_ok=True)
         os.chmod(folder, 0o700)
         room_for(folder, opened.size())

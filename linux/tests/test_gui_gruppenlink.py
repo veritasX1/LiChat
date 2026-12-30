@@ -114,7 +114,7 @@ def main():
     assert any("Einladung in die Gruppe „Grillabend“" in t for t in texts(win.list)), texts(win.list)
     button(win.bubbles, "Ansehen").emit("clicked")
     assert until(lambda: win.get_visible_dialog() is getattr(win, "group_dialog", None) is not None)
-    assert win.group_dialog.get_heading() == "In die Gruppe „Grillabend“?" and "Max Mustermann (max.mustermann)" in win.group_dialog.get_body()
+    assert win.group_dialog.get_heading() == "In die Gruppe „Grillabend“?" and "Als einladende Person steht Max Mustermann (max.mustermann) im Link. Das kann LiChat nicht prüfen." in win.group_dialog.get_body()
     assert win.group_dialog.get_default_response() == "nein" and not me.joining
     settle(0.5)
     shot("glink-4-bitten.png")

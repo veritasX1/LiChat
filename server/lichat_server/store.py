@@ -48,6 +48,10 @@ LIST_MAX = 4096      # entries of a list of devices: what the apps check at most
 INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
+def name_mark(username):
+    return hashlib.sha256(b"LiChat-vergeben-1\n" + username.encode()).hexdigest()
+
+
 def invite_key(code):
     """What a person typed, as stored: upper case, without spaces and dashes, then in groups of four again.
     Older codes (before 09.10., mixed case) are looked up as they are."""
@@ -162,6 +166,8 @@ class Store:
                 id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, people INTEGER NOT NULL, seen TEXT NOT NULL DEFAULT '');
             -- Who runs this server, and what they decide here. Tables of their own: an older version still runs on this database.
             CREATE TABLE IF NOT EXISTS betreiber (username TEXT PRIMARY KEY REFERENCES accounts(username) ON DELETE CASCADE);
+            -- Deleted accounts: nobody gets such a name again and is taken for them. Only a hash of the name, and no day.
+            CREATE TABLE IF NOT EXISTS vergeben (pruefsumme TEXT PRIMARY KEY) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS betreiber_einladung (code TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS einstellungen (name TEXT PRIMARY KEY, wert TEXT NOT NULL);
             -- Decided once: a server that already has people stays as it was, a new one starts closed.
@@ -202,6 +208,15 @@ class Store:
         with self.lock, self.db:
             self.db.execute("BEGIN IMMEDIATE")
             yield
+
+    def empty_log(self):
+        """What was deleted still stands in the write-ahead log until that is written over (secure_delete does not reach it): empty it now.
+        False: somebody was reading just then – the hourly purge does it."""
+        with self.lock, contextlib.closing(sqlite3.connect(self.path, isolation_level=None, timeout=1)) as db:
+            try:
+                return db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+            except sqlite3.OperationalError:
+                return False
 
     # Invitations ---------------------------------------------------------------------------------
 
@@ -300,7 +315,7 @@ class Store:
                 row = self.db.execute("SELECT expires FROM invites WHERE code = ?", (code,)).fetchone()
             if row is None or row[0] < self.clock():
                 raise KeyError("invite")
-            if self.db.execute("SELECT 1 FROM accounts WHERE username = ?", (username,)).fetchone():
+            if self.db.execute("SELECT 1 FROM accounts WHERE username = ?", (username,)).fetchone() or self._gone([username]):
                 raise ValueError("taken")
             self.db.execute("DELETE FROM invites WHERE code = ?", (code,))
             self.db.execute("UPDATE invite_used SET username = ? WHERE code = ?", (username, code))
@@ -313,7 +328,29 @@ class Store:
         """The first [wanted] of [candidates] nobody has (ebc3d629)."""
         taken = {row[0] for row in self.db.execute(
             f"SELECT username FROM accounts WHERE username IN ({','.join('?' * len(candidates))})", candidates)} if candidates else set()
+        taken |= self._gone(candidates)
         return [n for n in candidates if n not in taken][:wanted]
+
+    def _gone(self, names):
+        """Those of [names] that belonged to a deleted account."""
+        marks = {name_mark(n): n for n in names}
+        return {marks[row[0]] for row in self.db.execute(f"SELECT pruefsumme FROM vergeben WHERE pruefsumme IN ({','.join('?' * len(marks))})", list(marks))}
+
+    def remove_account(self, username):
+        """Everything about this person, at once: devices with what waits for them, keys, invitations, lists, requests. What others have
+        got stays with them. The name is not given to anybody again."""
+        with self.change():
+            for row in self.db.execute("SELECT id FROM devices WHERE username = ?", (username,)).fetchall():
+                self._forget_device(row[0])
+            for table in ("pins", "links", "invite_used", "geraeteliste", "zustellschluessel", "anfrageschluessel", "anfragen_gesperrt", "anfragen",
+                          "beitritte_offen", "beitritte", "betreiber"):
+                self.db.execute(f"DELETE FROM {table} WHERE username = ?", (username,))
+            self.db.execute("DELETE FROM eingang WHERE name = ?", (username,))
+            self.db.execute("DELETE FROM invites WHERE note = ?", (f"von:{username}",))
+            self.db.execute("DELETE FROM accounts WHERE username = ?", (username,))
+            self.db.execute("INSERT OR IGNORE INTO vergeben VALUES (?)", (name_mark(username),))
+        self.forget_orphans()
+        self.empty_log()
 
     def add_device(self, username, identity):
         """Another device of an existing account (called by an already signed-in device)."""
@@ -435,7 +472,8 @@ class Store:
             if not self.db.execute("SELECT 1 FROM devices WHERE id = ? AND username = ?", (device, username)).fetchone():
                 return False
             self._forget_device(device)
-            return True
+        self.empty_log()
+        return True
 
     def renew_token(self, device):
         """A new token for this device. The old one works until the new one is used for the first time, and not any longer (Michelle zu
@@ -461,6 +499,7 @@ class Store:
     def remove_device(self, device):
         with self.change():
             self._forget_device(device)
+        self.empty_log()
 
     def devices(self, username):
         """Public directory entry: device ids and identity keys – what a sender needs to verify."""
@@ -632,6 +671,7 @@ class Store:
             self.attachment_path(attachment).unlink(missing_ok=True)
         self.pieces.purge()
         self.forget_orphans()
+        self.empty_log()
         return gone
 
     # Order of group changes (5f2fec5e) -----------------------------------------------------------

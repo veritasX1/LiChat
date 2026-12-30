@@ -23,6 +23,19 @@ class GruppenlinkTest : WithServer() {
     private fun inside(a: Account, cid: String) = a.members(cid).sorted()
     private fun waiting(a: Account) = a.server.call("GET", "/v1/beitritte").getJSONArray("bitten").length()
 
+    /** e1a70e45: a name in a link is a fact only for a person whose code I have compared, with their own keys in it. */
+    @Test
+    fun whoInvitesIsOnlyWhatTheLinkSays() {
+        val erika = person("erika"); val max = person("max"); val lena = person("lena")
+        val link = erika.start(listOf("max"), "Kegeln").let { erika.links.make(it) }.link
+        assertFalse(lena.links.look(link).checked)
+        lena.addContact("erika"); assertFalse("a contact, but never compared", lena.links.look(link).checked)
+        lena.addContactLink(erika.contactLink()); assertTrue(lena.links.look(link).checked)
+        val real = lena.links.look(link).said
+        assertFalse(lena.links.namesAChecked(JSONObject(real.toString()).put("fp", "0".repeat(32)).put("konto", "0".repeat(32)), "erika"))
+        assertFalse(lena.links.namesAChecked(real, "max"))
+    }
+
     @Test
     fun the_same_as_ubuntu() {
         val cases = JSONObject(File(repo, "shared/gruppenlink/faelle.json").readText())

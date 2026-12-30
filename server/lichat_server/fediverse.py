@@ -459,6 +459,18 @@ class Sending:
         self.next, self.tries, self.busy, self.refused = now, 0, False, False
 
 
+def forget_profile(store, username):
+    """The account goes while the bridge is off: nobody can be told any more, but nothing of it stays."""
+    if store.db.execute("SELECT 1 FROM sqlite_master WHERE name = 'fedi_personen'").fetchone():
+        with store.change():
+            for (mark,) in store.db.execute("SELECT kennung FROM fedi_personen WHERE username = ?", (username,)).fetchall():
+                for table in ("fedi_gesehen", "fedi_eigene", "fedi_kontakte"):
+                    store.db.execute(f"DELETE FROM {table} WHERE kennung = ?", (mark,))
+                store.db.execute("UPDATE fedi_personen SET an = 0, name = '', schluessel = NULL, username = NULL, geaendert = ? WHERE kennung = ?", (store.clock(), mark))
+            for table in ("fedi_geraete", "fedi_gesperrt"):
+                store.db.execute(f"DELETE FROM {table} WHERE username = ?", (username,))
+
+
 class Bridge(Caller):
     def __init__(self, store, doorbell, home, base, mode, allowed=(), blocked=(), testnet=None, targets=None, clock=time.time):
         from .app import Limiter

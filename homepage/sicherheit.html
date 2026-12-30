@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LiChat – Sicherheit</title>
+<link rel="icon" href="lichat.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="lichat.svg" alt="">LiChat</a>
+    <nav class="links">
+      <a href="./">Start</a>
+      <a href="rundgang.html">Im Detail</a>
+      <a href="hilfe.html">Hilfe</a>
+      <a href="server.html">Eigener Server</a>
+      <a href="transparenz.html">Transparenz</a>
+      <a href="pruefbericht.html">Prüfbericht</a>
+      <a href="sicherheit.html" aria-current="page">Sicherheit</a>
+      <a href="fahrplan.html">Fahrplan</a>
+      <a href="https://github.com/veritasX1/LiChat">GitHub</a>
+    </nav>
+    <a class="btn small cta" href="./#laden">Laden</a>
+  </div>
+</header>
+<main>
+<div class="wrap docs">
+  <nav class="toc">
+    <a href="#1074-server-und-apps">1.0.74: Server und Apps</a>
+    <a href="#1047-gesprache">1.0.47: Gespräche</a>
+    <a href="#1045-gerate-in-gesprachen">1.0.45: Geräte in Gesprächen</a>
+    <a href="#26-dezember-2026-koppeln-eines-weiteren-gerats-behoben-in-1020">26. Dezember 2026: Koppeln eines weiteren Geräts (behoben in 1.0.20)</a>
+    <a href="#eine-lucke-melden">Eine Lücke melden</a>
+  </nav>
+  <article>
+<h1 id="lichat-sicherheit">LiChat – Sicherheit</h1>
+<p>Behobene Sicherheitslücken stehen hier offen, sobald es eine Fassung mit der Behebung gibt. Brauchen alle etwas Zeit zum
+Aktualisieren, steht hier zuerst nur ein kurzer Hinweis, die Einzelheiten folgen danach.</p>
+<section><h2 id="1074-server-und-apps">1.0.74: Server und Apps</h2>
+<p>1.0.74 behebt Sicherheitslücken im Server und in den Apps. Uns ist kein Fall bekannt, in dem sie ausgenutzt wurden. Wir haben sie selbst
+gefunden. Einzelheiten stehen hier, sobald alle Zeit zum Aktualisieren hatten.</p>
+<p><strong>Was zu tun ist:</strong> LiChat auf allen Geräten aktualisieren. Wer einen Server betreibt, aktualisiert auch ihn, die Reihenfolge ist egal.</p>
+</section><section><h2 id="1047-gesprache">1.0.47: Gespräche</h2>
+<p>1.0.47 behebt Sicherheitslücken, durch die jemand Gespräche stören konnte. Uns ist kein Fall bekannt, in dem sie ausgenutzt wurden. Wir
+haben sie selbst gefunden. Einzelheiten stehen hier, sobald alle Zeit zum Aktualisieren hatten.</p>
+<p><strong>Was zu tun ist:</strong> LiChat auf allen Geräten aktualisieren.</p>
+</section><section><h2 id="1045-gerate-in-gesprachen">1.0.45: Geräte in Gesprächen</h2>
+<p>1.0.45 behebt eine Sicherheitslücke bei den Geräten in Gesprächen. Uns ist kein Fall bekannt, in dem sie ausgenutzt wurde. Wir haben sie
+selbst gefunden. Einzelheiten stehen hier, sobald alle Zeit zum Aktualisieren hatten.</p>
+<p><strong>Was zu tun ist:</strong> LiChat auf allen Geräten aktualisieren. Wer einen Server betreibt, aktualisiert auch ihn, die Reihenfolge ist egal.</p>
+</section><section><h2 id="26-dezember-2026-koppeln-eines-weiteren-gerats-behoben-in-1020">26. Dezember 2026: Koppeln eines weiteren Geräts (behoben in 1.0.20)</h2>
+<p><strong>Betroffen:</strong> Server, Android- und Ubuntu-App bis einschließlich 1.0.19, nur beim Koppeln eines weiteren Geräts.</p>
+<p><strong>Was möglich war</strong></p>
+<ol>
+<li>Der angezeigte Code war nicht an das neue Gerät gebunden. Wer ihn kannte, zum Beispiel weil er auf den Bildschirm
+   schauen konnte, konnte sich in dem kurzen Moment nach dem Annehmen vor dem echten Gerät anmelden.</li>
+<li>Das vorhandene Gerät nahm ein neues ohne Rückfrage auf und schickte ihm den Verlauf. Wer jemanden dazu brachte, einen
+   fremden Code zu scannen oder einzugeben, bekam damit Zugriff auf das Konto.</li>
+<li>Meldete der Server ein weiteres eigenes Gerät, nahmen die Apps es ungefragt in die Gespräche auf. Ein manipulierter
+   Server hätte so ein Gerät unterschieben können.</li>
+</ol>
+<p>Der Code galt zehn Minuten und nur einmal. Uns ist kein Fall bekannt, in dem das ausgenutzt wurde. Wir haben die Lücke
+selbst gefunden.</p>
+<p><strong>Was sich geändert hat</strong></p>
+<ul>
+<li>Nur das Gerät, das den Code angefordert hat, kann sich damit anmelden.</li>
+<li>Beide Geräte zeigen dieselbe sechsstellige Prüfzahl, gebildet aus dem Schlüssel des neuen Geräts. Erst „Verbinden“ auf dem
+  vorhandenen Gerät nimmt es auf, erst danach geht der Verlauf hinaus.</li>
+<li>Deine Geräte nehmen eigene Geräte, die nicht so bestätigt wurden, nicht mehr in Gespräche auf.</li>
+</ul>
+<p><strong>Was zu tun ist</strong></p>
+<ul>
+<li>Wer einen Server betreibt: zuerst den Server auf 1.0.20 bringen, danach die Apps. Bis dahin lassen sich keine neuen Geräte
+  koppeln, Schreiben geht weiter.</li>
+<li>Alle anderen: LiChat aktualisieren und unter Einstellungen › Geräte nachsehen, ob dort nur eigene Geräte stehen. Fremde
+  dort abmelden.</li>
+<li>Geräte, die schon vor dem Update gekoppelt waren, gelten weiter als bestätigt.</li>
+</ul>
+</section><section><h2 id="eine-lucke-melden">Eine Lücke melden</h2>
+<p>Du hast eine Sicherheitslücke in LiChat gefunden? Danke, dass du sie uns meldest.</p>
+<p>Melde sie vertraulich über GitHub:</p>
+<p><a href="https://github.com/veritasX1/LiChat/security/advisories/new">github.com/veritasX1/LiChat/security/advisories/new</a></p>
+<p>Dafür brauchst du ein GitHub-Konto. Nur wir können die Meldung lesen. Bitte schreib kein öffentliches Issue, solange die Lücke offen ist.</p>
+<p>Hilfreich sind:</p>
+<ul>
+<li>welche App und welche Fassung (Android, Ubuntu oder Server)</li>
+<li>was du getan hast, Schritt für Schritt</li>
+<li>was passiert ist und was du erwartet hast</li>
+</ul>
+<p>Du kannst auf Deutsch oder Englisch schreiben.</p>
+<h3 id="was-dann-passiert">Was dann passiert</h3>
+<ul>
+<li>Wir prüfen die Meldung selbst nach.</li>
+<li>Bestätigt sie sich, beheben wir die Lücke in einer neuen Fassung.</li>
+<li>Danach steht sie oben auf dieser Seite. Brauchen alle etwas Zeit zum Aktualisieren, stehen hier zuerst nur ein kurzer Hinweis und später die Einzelheiten.</li>
+<li>Wenn du möchtest, nennen wir hier deinen Namen.</li>
+</ul>
+<p>LiChat ist ein privates Projekt ohne Firma. Eine feste Frist für die Antwort können wir nicht zusagen, und Geld für Meldungen gibt es nicht.</p>
+<h3 id="bitte-beachte">Bitte beachte</h3>
+<ul>
+<li>Teste nur mit eigenen Konten und am besten an einem eigenen Server. Wie du einen aufsetzt, steht in <a href="server.html">Eigener Server</a>.</li>
+<li>Lies keine fremden Nachrichten und störe keine fremden Server.</li>
+</ul>
+<h3 id="welche-fassungen-wir-pflegen">Welche Fassungen wir pflegen</h3>
+<p>Korrekturen gibt es nur für die neueste Fassung. Wer eine ältere benutzt, aktualisiert bitte.</p></section>
+  </article>
+</div>
+</main>
+<footer>
+  <div class="wrap made">
+    <img src="lichat.svg" alt="" width="34" height="34">
+    <p>Ein privates, nichtkommerzielles Projekt von LiSoftware aus Schleswig-Holstein.</p>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

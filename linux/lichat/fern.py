@@ -14,14 +14,16 @@ their device „<id>@b.example“, so a list of receivers stays a flat list and 
     group would fall apart for them.
 """
 
+import functools
 import contextlib
 import hashlib
+import os
 import re
 import secrets
 import time
 import urllib.parse
 
-from .account import LiChatError, b64, lichat_core, refused, unb64
+from .account import WELCOME, LiChatError, b64, lichat_core, refused, unb64
 
 ONE_DAY = 24 * 3600
 GIVE_UP_S = 30 * ONE_DAY        # the server keeps it no longer
@@ -34,7 +36,20 @@ NOT_CHECKED = "Die Geräte von {name} lassen sich gerade nicht prüfen, der Serv
 # Not all of their devices: one forgotten in a drawer would close the group for good – whoever it belongs to can take it out.
 ONE_NOT_READY = "Ein Gerät von {name} hat noch kein neueres LiChat. {name} kann LiChat dort einmal öffnen oder das Gerät unter Einstellungen › Geräte herausnehmen."
 MINE_NOT_READY = "Ein anderes Gerät von dir hat noch kein neueres LiChat. Öffne LiChat dort einmal, oder nimm es unter Einstellungen › Geräte heraus."
-MOST_KEPT = 1000                # packets for people whose delivery key has not come yet
+# Packets that wait here: no delivery key yet, or no room in the mailbox. What does not fit is never dropped in silence (ba381c32): a message
+# is „Nicht gesendet“ and goes out later, anything else is said in the chat (it may use twice as much), a change of keys always fits.
+# For tests: LICHAT_WARTESCHLANGE="5" (packets) or "5,20000" (packets, bytes).
+def most(text):
+    count, _, size = (text or "").partition(",")
+    return int(count) if count.isdigit() and int(count) else 1000, int(size) if size.isdigit() and int(size) else 12 << 20
+
+
+MOST_KEPT, MOST_BYTES = most(os.environ.get("LICHAT_WARTESCHLANGE"))
+# The core reads at most 1000 packets of one sender that lie behind a gap. Before that new keys are made, they count from the start.
+MOST_MISSED = 800
+FULL_BOX = "Das Postfach von {name} ist voll. Die Nachricht geht hinaus, sobald dort wieder Platz ist."
+GONE = "{name} ist nicht mehr in diesem Gespräch. Die Nachricht ist dort nicht angekommen."
+FULL_NOTE = "Das Postfach von {name} ist voll. Was du hier änderst, kommt dort gerade nicht an."
 NEED_CODE = "Um „{name}“ zu schreiben, brauchst du den Kontakt-Code dieser Person. Lass ihn dir zeigen oder schicken."
 OLD_CODE = "Der Kontakt-Code von „{name}“ gilt nicht mehr. Lass dir einen neuen geben."
 REFUSED = "„{name}“ nimmt gerade keine Nachrichten von dir an. Lass dir den Kontakt-Code noch einmal geben."
@@ -74,6 +89,10 @@ def hashed(key):
     return hashlib.sha256(bytes.fromhex(key)).hexdigest()
 
 
+class NoRoom(LiChatError):
+    """Somebody has it on none of their devices; the others got it."""
+
+
 class CodeNeeded(LiChatError):
     """Nothing of that person known yet: the app offers to ask them (anfragen.py)."""
 
@@ -87,6 +106,13 @@ class Elsewhere:
     def connected(self):
         """Whether my server passes on to others."""
         return bool(self.profiles.get("verbund") and self.device.home)
+
+    @functools.cached_property
+    def _full(self):
+        """{device: (when to try again, the pause)}: mailboxes without room."""
+        return {}
+
+    _kept_sent = (0, 0)             # since when, how many packets from the queue
 
     @property
     def _their_keys(self):
@@ -104,7 +130,7 @@ class Elsewhere:
         return f"/v1/anhaenge/{info['id']}{end}"
 
     def waits(self, message):
-        """Whether one of my messages still waits for another server."""
+        """Whether one of my messages still waits for another server, or for room in a mailbox."""
         return bool(message.get("fern_wartet"))
 
     # ------------------------------------------------------------------------------------------ asking and sending
@@ -160,25 +186,186 @@ class Elsewhere:
                     return name
         return (self.profiles.get("fern_personen") or {}).get(device)
 
-    def _post(self, to, blob, status=None):
+    def _room_here(self, size, much=1):
+        kept = self.profiles.get("ohne_schluessel") or []
+        return not kept or len(kept) < MOST_KEPT * much and sum(len(e["blob"]) for e in kept) + size <= MOST_BYTES * much
+
+    def _post(self, to, blob, status=None, kind=None):
         """A packet to these devices, wherever they are → the server's answer; {"wartet": [address]}: not there yet, my server keeps
-        trying; {"abgelehnt": [device]}: their server does not take it from me. [status]: whose key it is – taken back if that goes."""
+        trying; {"abgelehnt": [device]}: their server does not take it from me; {"aufgehoben": [device]}: no room there right now, it
+        waits here; {"kein_platz": [device]}: not here either, they do not get it. [status]: whose key it is – taken back if that goes.
+        [kind]: "nachricht" – the caller marks it; "leise" – worth no word (a receipt, „tippt“); "muss" – always kept, as a change of keys is."""
+        self._send_kept()           # what waited goes first
         here, there = split_far(to)
-        if not there:
-            return self.server.call("POST", "/v1/messages", {"to": here, "blob": blob})
-        self._send_kept()           # what waited for a key goes first
-        parts, no_key, nobody = self._parts(there, {d for e in self.profiles.get("ohne_schluessel") or [] for d in e["to"]})
+        behind = {d for e in self.profiles.get("ohne_schluessel") or [] for d in e["to"]}
+        first, held = [d for d in here if d not in behind], [d for d in here if d in behind]
+        parts, no_key, nobody = self._parts(there, behind) if there else ([], [], [])
         answer = {"unknown": [], "full": []}
-        if here or parts:
-            answer = self.server.call("POST", "/v1/messages", {"to": here, "blob": blob, "fern": parts})
-        if no_key:
+        if first or parts:
+            answer = self.server.call("POST", "/v1/messages", {"to": first, "blob": blob, **({"fern": parts} if there else {})})
+            held += self._no_room(answer, first, parts)
+        left_out = []
+        if no_key or held:
+            with self.lock:
+                cid, change = self._about_packet(blob)
+                if not (kind == "muss" or change or self._room_here(len(blob), 1 if kind else 2)):
+                    left_out, no_key, held = sorted(no_key + held), [], []
+                    self._count_missed(cid, left_out)
+                    if kind is None:
+                        self._say_full(cid, left_out)
+                    self.save()
+        if no_key or held:
             with self.lock:
                 kept = self.profiles.setdefault("ohne_schluessel", [])
-                kept.append({"to": no_key, "blob": blob, "seit": int(time.time()), **({"status": status, "teil": bool(parts)} if status else {})})
-                del kept[:-MOST_KEPT]
+                partly = bool(parts or set(first) - set(held))
+                kept.append({"to": no_key + held, "blob": blob, "seit": int(time.time()), **({"status": status, "teil": partly} if status else {})})
+                if kind is None and cid in self.chats:
+                    self.chats[cid].pop("voll_gesagt", None)
                 self.save()
-        return {**answer, "abgelehnt": (answer.get("abgelehnt") or []) + nobody,
-                "wartet": sorted(set(answer.get("wartet") or []) | {d.partition("@")[2] for d in no_key})}
+        return {**answer, "abgelehnt": (answer.get("abgelehnt") or []) + nobody, "aufgehoben": held, "kein_platz": left_out,
+                "wartet": sorted(set(answer.get("wartet") or []) | {d.partition("@")[2] for d in no_key + held if far(d)})}
+
+    def _shut(self, cid):
+        """Nothing would get to anybody there: their packets wait here, and no more fit."""
+        with self.lock:
+            behind = {d for e in self.profiles.get("ohne_schluessel") or [] for d in e["to"]}
+            return bool(behind) and set(self.targets(cid)) <= behind and not self._room_here(2000)
+
+    @staticmethod
+    def _about_packet(blob):
+        """(its conversation, whether nothing after it can be read without it)"""
+        packet = unb64(blob)
+        if packet[:1] == WELCOME:
+            return None, True
+        try:
+            conversation, _, change = lichat_core.Device.about(packet[1:])
+            return bytes(conversation).hex(), change
+        except Exception:
+            return None, False
+
+    def _count_missed(self, cid, devices):
+        """These devices do not get a packet of mine (under the lock): counted until the keys change, see _close_gaps."""
+        if cid in self.chats and devices:
+            gaps = self.chats[cid].setdefault("luecken", {})
+            for device in devices:
+                gaps[device] = gaps.get(device, 0) + 1
+
+    def _close_gaps(self, only=None):
+        """New keys before somebody missed so much that they could not read what comes after it."""
+        for cid, chat in list(self.chats.items()):
+            if only not in (None, cid) or max((chat.get("luecken") or {}).values(), default=0) < MOST_MISSED or chat.get("removed") or cid not in self._groups():
+                continue
+            try:
+                self._change(cid, lambda: {"commit": self.device.update_keys(bytes.fromhex(cid)), "roster": self.chats[cid]["roster"], "rest": self.targets(cid)})
+            except LiChatError:
+                pass                             # with the next fetch
+
+    def _say_full(self, cid, devices):
+        """A reaction, a new name … does not get there: one grey line, once until something fits again. Under the lock."""
+        chat = self.chats.get(cid)
+        if chat is None or chat.get("intern"):
+            return
+        said = chat.setdefault("voll_gesagt", [])
+        for name in sorted({self._whose(d) for d in devices} - {None, self.username, *said}):
+            said.append(name)
+            line = self._system(chat, FULL_NOTE.format(name=self.display(name)))
+            self._aside.append({"chat": cid, "system": line["text"]})
+
+    # A message that did not fit: message["kein_platz"] = {"an": [devices without it], "ganz": [people who have it on none], "da": somebody has it}; its place in the
+    # order is in profiles["nicht_gepasst"] = [[cid, mid]]. It is written once more for those devices only – the others have it.
+
+    def _still_without(self, cid, message):
+        """The devices that lack it, as things are now: somebody without it may have other devices meanwhile."""
+        roster, lacks = self.chats[cid]["roster"], message.get("kein_platz") or {}
+        now = set(self.targets(cid))
+        return (set(lacks.get("an") or []) & now) | {d for name in lacks.get("ganz") or [] for d in roster.get(name) or [] if d in now}
+
+    def _without(self, cid):
+        """Devices that still lack an older message here: a newer one goes behind it. Under the lock."""
+        waiting = [mid for c, mid in self.profiles.get("nicht_gepasst") or [] if c == cid]
+        if not waiting:
+            return set()
+        messages = {m.get("mid"): m for m in self.chats[cid]["messages"]}
+        return {d for mid in waiting if messages.get(mid) and self._may_leave(cid, messages[mid]) for d in self._still_without(cid, messages[mid])}
+
+    def _not_fitted(self, cid, message, refused, unknown=(), again=False):
+        """Notes who did not get it → whether somebody has it on none of their devices. Under the lock."""
+        waiting, place = self.profiles.setdefault("nicht_gepasst", []), [cid, message["mid"]]
+        lacked = message.pop("kein_platz", None) or {}
+        before = lacked.get("ganz") or []
+        if not refused:
+            if place in waiting:
+                waiting.remove(place)
+            return False
+        nowhere = sorted(name for name, devices in self.chats[cid]["roster"].items() if name != self.username and set(devices) & set(refused)
+                         and set(devices) <= set(refused) | set(unknown) and (not again or name in before))
+        there = lacked.get("da") or any(name != self.username and name not in nowhere and set(devices) - set(unknown) for name, devices in self.chats[cid]["roster"].items())
+        message["kein_platz"] = {"an": sorted(refused), "ganz": nowhere, "da": bool(there)}
+        if place not in waiting:
+            waiting.append(place)
+        return bool(nowhere)
+
+    def _send_refused(self, cid=None, mid=None):
+        """What did not fit, the oldest first: a device that still has no room for it gets none of the later ones in that chat either.
+        [mid]: tapped – also after thirty days."""
+        if not self.profiles.get("nicht_gepasst") or not self._refused_turn.acquire(blocking=False):
+            return
+        try:
+            now, shut, known = time.time(), {}, {}
+            for place in [p for p in self.profiles["nicht_gepasst"] if cid in (None, p[0])]:
+                c, m = place
+                with self.lock:
+                    chat = self.chats.get(c)
+                    if chat is None or chat.get("removed"):
+                        self.profiles["nicht_gepasst"].remove(place)
+                        continue
+                    if c not in known:
+                        known[c] = {each.get("mid"): each for each in chat["messages"]}
+                    message = known[c].get(m)
+                    missing = self._still_without(c, message) if message and self._may_leave(c, message) else set()
+                    if not missing or m != mid and message["at"] < now - GIVE_UP_S:
+                        self.profiles["nicht_gepasst"].remove(place)
+                        if message and not missing:              # whoever lacked it is not here any more
+                            if not self._may_leave(c, message) or (message.get("kein_platz") or {}).get("da") or message.get("status") != "fehler":
+                                message.pop("kein_platz", None)
+                                if message.get("status") == "fehler" and self._may_leave(c, message):
+                                    message["status"] = "gesendet"
+                        elif message and message.get("status") != "fehler":
+                            message.pop("kein_platz", None)      # a device nobody has used for thirty days; the person has it
+                        self.save()
+                        continue
+                    behind = {d for e in self.profiles.get("ohne_schluessel") or [] for d in e["to"]}
+                    ready = missing - shut.setdefault(c, set())
+                    at_once = {d for d in ready if d not in behind and self._full.get(d, (0, 0))[0] <= now}
+                    payload = self._again_payload(message)
+                    if not self._room_here(3 * len(self._payload(payload)) // 2 + 2000):
+                        ready = at_once
+                    if not ready:
+                        shut[c] |= missing
+                        continue
+                    if at_once and not self._kept_turn(now):
+                        return
+                try:
+                    self._deliver(c, message, payload, (ready, missing - ready))
+                except NoRoom:
+                    pass
+                except LiChatError:
+                    shut[c] |= missing
+                if c in shut:
+                    shut[c] |= set((message.get("kein_platz") or {}).get("an") or [])
+        finally:
+            self._refused_turn.release()
+
+    def _no_room(self, answer, here, parts):
+        """Which of the devices just written to have a full mailbox: asked again after a minute, later every quarter of an hour."""
+        full = set(answer.get("full") or [])
+        for device in [*here, *(f"{d}@{p['adresse']}" for p in parts for d in p["to"])]:
+            if device in full:
+                pause = min(2 * self._full.get(device, (0, 30))[1], 900)
+                self._full[device] = (time.time() + pause, pause)
+            else:
+                self._full.pop(device, None)
+        return sorted(full)
 
     def _parts(self, there, waiting=()):
         """[waiting]: devices for which something older still waits here: this goes behind it. → ([{adresse, schluessel, to}], devices whose delivery key is not known yet, devices of nobody here)"""
@@ -194,27 +381,51 @@ class Elsewhere:
         return [{"adresse": a, "schluessel": k, "to": d} for (a, k), d in parts.items()], no_key, nobody
 
     def _send_kept(self):
-        """Packets that waited for a delivery key, in order, as far as there is one now."""
+        """Packets that waited for a delivery key or for room, in order for each device. A device that still cannot get the oldest
+        gets none of the later ones either: without a change of keys in between it could not read them."""
         if not self.profiles.get("ohne_schluessel"):
             return
         with self.lock:
-            limit = time.time() - GIVE_UP_S
-            for entry in list(self.profiles["ohne_schluessel"]):
-                parts, no_key, _ = self._parts(split_far(entry["to"])[1])
-                if not parts and entry["seit"] > limit:
-                    continue
-                if parts:
-                    if entry.get("status"):
-                        entry["teil"] = True            # some of their devices may have it from here on
-                    try:
-                        self.server.call("POST", "/v1/messages", {"to": [], "blob": entry["blob"], "fern": parts})
-                    except LiChatError as error:
-                        if not refused(error):
-                            return                  # with the next one, in the same order
-                entry["to"] = no_key
-                if not no_key or entry["seit"] <= limit:
-                    self.profiles["ohne_schluessel"].remove(entry)
+            now = time.time()
+            limit, blocked, given_up = now - GIVE_UP_S, {d for d, (due, _) in self._full.items() if due > now}, False
+            try:
+                for entry in list(self.profiles["ohne_schluessel"]):
+                    here, there = split_far(entry["to"])
+                    first = [d for d in here if d not in blocked]
+                    parts, still, _ = self._parts(there, blocked)
+                    still += [d for d in here if d in blocked]
+                    old = entry["seit"] <= limit
+                    if not first and not parts and not old:
+                        blocked |= set(still)
+                        continue
+                    if first or parts:
+                        if not self._kept_turn(now):
+                            return
+                        if entry.get("status"):
+                            entry["teil"] = True            # some of their devices may have it from here on
+                        try:
+                            answer = self.server.call("POST", "/v1/messages", {"to": first, "blob": entry["blob"], **({"fern": parts} if parts else {})})
+                            still += self._no_room(answer, first, parts)
+                        except LiChatError as error:
+                            if not refused(error):
+                                return                  # with the next one, in the same order
+                    blocked |= set(still)
+                    entry["to"] = still
+                    if not still or old:
+                        self.profiles["ohne_schluessel"].remove(entry)
+                        given_up |= bool(still)
+            finally:
                 self.save()
+        if given_up:
+            self._give_up()
+
+    def _kept_turn(self, now):
+        """My server takes 300 packets in ten minutes from me: a third stays free for what is written now."""
+        begun, count = self._kept_sent
+        if now - begun > 600:
+            begun, count = now, 0
+        self._kept_sent = (begun, count + 1)
+        return count < 200
 
     def _say_refused(self, cid, answer):
         """Somebody in a group does not get it although the others do: one grey line, once."""
@@ -395,13 +606,18 @@ class Elsewhere:
     # ------------------------------------------------------------------------------------------ delivery keys
 
     def _keep_elsewhere(self):
-        """After each fetch, once my server is connected with others."""
+        """After each fetch; most of it once my server is connected with others."""
         if not self.connected:
+            self._send_kept()           # a mailbox may have been full
+            self._send_refused()
+            self._close_gaps()
             return
         self._keep_my_key()
         self._tell_my_key()
         self._pass_on_keys()
         self._send_kept()
+        self._send_refused()
+        self._close_gaps()
         self._give_up()
         self._keep_requests()
 

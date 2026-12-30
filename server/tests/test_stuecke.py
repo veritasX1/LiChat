@@ -24,6 +24,9 @@ class Pieces(unittest.TestCase):
 
     def setUp(self):
         test_api.ApiTest.setUp(self)
+        room = mock.patch.object(stuecke.shutil, "disk_usage", lambda _: types.SimpleNamespace(total=100 * 1024 * M, free=50 * 1024 * M))
+        room.start()                       # not the disk of whoever runs the tests (be68d914)
+        self.addCleanup(room.stop)
         self.device, self.erika = self.account("erika")
         _, self.bernd = self.account("bernd")
 

@@ -456,6 +456,20 @@ class Delivering(Two):
         self.empty()
         self.assertEqual(self.mail(self.max)[-4:], [b"0", b"1", b"2", b"3"])
 
+    def test_one_person_does_not_take_all_the_room(self):
+        """That server is off: whoever writes a lot fills a quarter, everybody else still gets something kept."""
+        bernd = self.a.person("bernd")
+        self.b.stop()
+        with mock.patch.multiple("lichat_server.verbund", OUTBOX_PACKETS=16, OUTBOX_BYTES=16000), mock.patch.multiple("lichat_server.store", OUTBOX_PACKETS=16, OUTBOX_BYTES=16000):
+            full = [bool(self.write(self.erika, self.max, b"%d" % n)[1]["full"]) for n in range(6)]
+            self.assertEqual(full, [False] * 4 + [True] * 2)
+            self.assertEqual([bool(self.write(bernd, self.max, bytes(1500))[1]["full"]) for _ in range(3)], [False, False, True], "by size, too")
+            self.b.start()
+            self.pumped()
+            self.empty()
+            self.assertFalse(self.write(self.erika, self.max, b"wieder")[1]["full"], "room again as soon as it is gone")
+        self.assertIn(b"wieder", self.mail(self.max))
+
     def test_large_ones_count_by_size(self):
         with mock.patch.multiple("lichat_server.store", MAILBOX_MESSAGES=0, FULL_BYTES=2500):
             self.assertEqual([self.write(self.erika, self.max, bytes(1000))[1]["full"] for _ in range(3)], [[], [], [f"{self.max['device']}@b.example"]])

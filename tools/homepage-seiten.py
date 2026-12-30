@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Hilfe, Server-Anleitung und Transparenzbericht für die Homepage – aus docs/*.md erzeugt (eine Quelle für Repo und
-Seite): homepage/hilfe.html, server.html, transparenz.html. Links zwischen den Dokumenten zeigen auf die Seiten."""
+Seite): homepage/hilfe.html, server.html, transparenz.html, pruefbericht.html, sicherheit.html. Links zwischen den Dokumenten zeigen auf die Seiten."""
 
 import html
 import re
@@ -11,8 +11,12 @@ import markdown
 HIER = Path(__file__).resolve().parent.parent
 SEITEN = [("HILFE.md", "hilfe.html", "LiChat – Hilfe", "Hilfe"),
           ("SERVER.md", "server.html", "Eigener LiChat-Server – Schritt für Schritt", "Eigener Server"),
-          ("TRANSPARENZ-1.0.md", "transparenz.html", "LiChat 1.0 – Transparenzbericht", "Transparenzbericht")]
+          ("TRANSPARENZ-1.0.md", "transparenz.html", "LiChat 1.0 – Transparenzbericht", "Transparenzbericht"),
+          ("PRUEFBERICHT.md", "pruefbericht.html", "LiChat – Prüfbericht", "Prüfbericht"),
+          ("SICHERHEITSHINWEISE.md", "sicherheit.html", "LiChat – Sicherheit", "Sicherheit")]
+MELDEN = "https://github.com/veritasX1/LiChat/security/advisories/new"
 LINKS = {"HILFE.md": "hilfe.html", "SERVER.md": "server.html", "TRANSPARENZ-1.0.md": "transparenz.html",
+         "PRUEFBERICHT.md": "pruefbericht.html", "SICHERHEITSHINWEISE.md": "sicherheit.html",
          "ARCHITEKTUR.md": "https://github.com/veritasX1/LiChat/blob/main/docs/ARCHITEKTUR.md"}
 
 KOPF = """<!doctype html>
@@ -34,6 +38,8 @@ KOPF = """<!doctype html>
       <a href="hilfe.html"{h}>Hilfe</a>
       <a href="server.html"{s}>Eigener Server</a>
       <a href="transparenz.html"{t}>Transparenz</a>
+      <a href="pruefbericht.html"{p}>Prüfbericht</a>
+      <a href="sicherheit.html"{m}>Sicherheit</a>
       <a href="fahrplan.html">Fahrplan</a>
       <a href="https://github.com/veritasX1/LiChat">GitHub</a>
     </nav>
@@ -62,8 +68,29 @@ KOPF = """<!doctype html>
 """
 
 
+def ersetzt(text, alt, neu):
+    assert text.count(alt) == 1, (alt, text.count(alt))
+    return text.replace(alt, neu)
+
+
+def sicherheit(hinweise):
+    """Die Seite „Sicherheit“: die Hinweise, dahinter der Meldeweg aus SECURITY.md statt des kurzen Absatzes."""
+    weg = (HIER / "SECURITY.md").read_text().partition("## So meldest du sie\n")[2]
+    assert weg
+    weg = ersetzt(weg, MELDEN, f"[{MELDEN.removeprefix('https://')}]({MELDEN})")
+    weg = ersetzt(weg, "Danach steht sie in den [Sicherheitshinweisen](docs/SICHERHEITSHINWEISE.md).", "Danach steht sie oben auf dieser Seite.")
+    weg = ersetzt(ersetzt(weg, "stehen dort zuerst", "stehen hier zuerst"), "nennen wir dort deinen Namen", "nennen wir hier deinen Namen")
+    weg = ersetzt(weg, "[SERVER.md](docs/SERVER.md)", "[Eigener Server](server.html)").replace("\n## ", "\n### ")
+    vorn = ersetzt(hinweise, "# LiChat – Sicherheitshinweise", "# LiChat – Sicherheit").partition("## Eine Lücke melden")[0]
+    return vorn + "## Eine Lücke melden\n\nDu hast eine Sicherheitslücke in LiChat gefunden? Danke, dass du sie uns meldest.\n\n" + weg
+
+
 def seite(quelle, ziel, titel, name):
     md = (HIER / "docs" / quelle).read_text()
+    if ziel == "sicherheit.html":
+        md = sicherheit(md)
+    if ziel == "pruefbericht.html":
+        md = ersetzt(md, f"[Melde sie vertraulich]({MELDEN}).", "[So meldest du sie vertraulich](sicherheit.html#eine-lucke-melden).")
     for alt, neu in LINKS.items():
         md = md.replace(f"({alt})", f"({neu})")
     text = markdown.markdown(md, extensions=["tables", "fenced_code", "toc"])
@@ -74,7 +101,8 @@ def seite(quelle, ziel, titel, name):
     aktiv = ' aria-current="page"'
     (HIER / "homepage" / ziel).write_text(KOPF.format(titel=html.escape(titel), inhalt=inhalt, text=text,
                                                      h=aktiv if ziel == "hilfe.html" else "", s=aktiv if ziel == "server.html" else "",
-                                                     t=aktiv if ziel == "transparenz.html" else ""))
+                                                     t=aktiv if ziel == "transparenz.html" else "",
+                                                     p=aktiv if ziel == "pruefbericht.html" else "", m=aktiv if ziel == "sicherheit.html" else ""))
     print(ziel)
 
 

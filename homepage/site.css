@@ -74,10 +74,10 @@ code, pre, kbd { font-family: var(--mono); }
 .nav .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; color: var(--text); font-size: 19px; }
 .nav .brand img { width: 26px; height: 26px; }
 .nav .links { display: flex; gap: 22px; margin-left: auto; font-size: 13.5px; }
-.nav .links a { color: var(--text); opacity: 0.8; }
+.nav .links a { color: var(--text); opacity: 0.8; white-space: nowrap; }
 .nav .links a:hover, .nav .links a.active { opacity: 1; text-decoration: none; color: var(--accent-text); }
 .nav .cta { font-size: 13.5px; }
-@media (max-width: 760px) { .nav .links { display: none; } .nav .cta { margin-left: auto; } }
+@media (max-width: 980px) { .nav .links { display: none; } .nav .cta { margin-left: auto; } }
 
 /* --- buttons --- */
 .btn {

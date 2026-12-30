@@ -432,7 +432,7 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
                 }
                 val said = problem ?: failed
                 (said ?: preparing ?: when { media?.clip?.cut == true -> "Der Clip ist auf die ersten ${STATUS_CLIP_S.toInt()} Sekunden gekürzt."; choice == null -> HONEST; else -> null })?.let {
-                    BasicText(it, style = style(13f, 400, if (said != null) colors.red else colors.secondary), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                    BasicText(it, style = style(13f, 400, if (said != null) colors.red else colors.secondary), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).saidAtOnce())
                 }
                 if (busy) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(3.dp).clip(CircleShape).background(colors.fill)) {
                     val run = androidx.compose.animation.core.rememberInfiniteTransition(label = "arbeit").animateFloat(0f, 1f,
@@ -502,7 +502,7 @@ internal fun AudienceCard(account: Account, onClose: () -> Unit, onDone: () -> U
             }
         }
     }
-    problem?.let { BasicText(it, style = style(13f, 400, colors.red)) }
+    problem?.let { BasicText(it, style = style(13f, 400, colors.red), modifier = Modifier.saidAtOnce()) }
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton("Abbrechen", colors.accent, onClick = onClose)
         val left = if (kind == "ausser") people.size - names.size else names.size

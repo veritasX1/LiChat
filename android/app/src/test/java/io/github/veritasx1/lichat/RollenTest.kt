@@ -131,7 +131,7 @@ class RollenTest : WithServer() {
         assertEquals("erika" to null, erika.roles.successor(cid) to max.roles.successor(cid))
         erika.leave(cid, "max")
         settled(erika, max, erika)                     // erika takes her out and is no administrator
-        assertEquals(listOf("erika hat dir die Verwaltung der Gruppe gegeben.", "erika hat die Unterhaltung verlassen."), lines(max, cid).takeLast(2))
+        assertEquals(listOf("erika hat dir die Verwaltung der Gruppe gegeben.", "erika hat das Gespräch verlassen."), lines(max, cid).takeLast(2))
         assertFalse(lines(erika, cid).any { "nicht mehr" in it })
         assertEquals(listOf("erika", "max") to listOf("max"), erika.members(cid).sorted() to erika.roles.of(cid)!!.admins)
         assertFalse(erika.chat(cid).has("abschiede"))

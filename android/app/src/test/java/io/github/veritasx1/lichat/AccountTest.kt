@@ -2,6 +2,8 @@ package io.github.veritasx1.lichat
 
 import io.github.veritasx1.lichat.core.Account
 import io.github.veritasx1.lichat.core.Umfrage
+import io.github.veritasx1.lichat.core.accountGone
+import io.github.veritasx1.lichat.core.deleteForGood
 import io.github.veritasx1.lichat.core.endPoll
 import io.github.veritasx1.lichat.core.pollResult
 import io.github.veritasx1.lichat.core.sendPoll
@@ -217,7 +219,7 @@ httpd.serve_forever()
         assertEquals("Verein", bernd.title(cid))
         erika.remove(cid, listOf("erna"))
         assertEquals(listOf(News.Kind.Removed), erna.fetch().filter { it.kind != News.Kind.Receipt }.map { it.kind })
-        assertEquals(listOf("erika hat erna aus der Unterhaltung entfernt."), bernd.fetch().filter { it.kind != News.Kind.Receipt }.map { it.text })
+        assertEquals(listOf("erika hat erna aus dem Gespräch entfernt."), bernd.fetch().filter { it.kind != News.Kind.Receipt }.map { it.text })
         try { erna.send(cid, "Hallo?"); throw AssertionError("Senden muss abgelehnt werden") } catch (e: LiChatException) { }
     }
 
@@ -389,7 +391,7 @@ httpd.serve_forever()
         assertEquals("2 Nachrichten gelöscht, zuletzt: Du: Zwei", erika.deletedWords(cid).second)
         erika.restore(cid)
         erika.deleteChat(cid)
-        assertEquals("Ganze Unterhaltung, 3 Nachrichten", erika.deletedWords(cid).second)
+        assertEquals("Ganzes Gespräch, 3 Nachrichten", erika.deletedWords(cid).second)
     }
 
     @Test
@@ -557,8 +559,8 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         for (mine in listOf(phone, tablet)) {
             assertEquals("erika", mine.chat(cid).getString("removed"))
             val lines = mine.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it).optString("text") } }
-            assertEquals(listOf("Du hast die Unterhaltung verlassen."), lines.filter { "verlassen" in it })
-            try { mine.send(cid, "noch da?"); throw AssertionError("nach dem Verlassen") } catch (e: LiChatException) { assertEquals("Du hast die Unterhaltung verlassen.", e.message) }
+            assertEquals(listOf("Du hast das Gespräch verlassen."), lines.filter { "verlassen" in it })
+            try { mine.send(cid, "noch da?"); throw AssertionError("nach dem Verlassen") } catch (e: LiChatException) { assertEquals("Du hast das Gespräch verlassen.", e.message) }
         }
     }
 
@@ -603,7 +605,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         val last = phone.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }
         assertEquals("erika" to "Vom Tablet", last.getString("from") to last.getString("text"))
         // Ubuntu console as a third device, accepted on the phone
-        val console = ProcessBuilder("python3", File(repo, "linux/lichat-cli").absolutePath, "--profil", "anna3", "koppeln", url, "Rechner")
+        val console = ProcessBuilder("python3", File(repo, "linux/lichat-cli").absolutePath, "--profil", "erika3", "koppeln", url, "Rechner")
             .redirectErrorStream(true).apply { environment()["XDG_DATA_HOME"] = File(root, "cli").absolutePath }.start()
         val reader = console.inputStream.bufferedReader()
         val consoleCode = reader.readLine().substringAfter(":").trim().substringBefore(" ")
@@ -613,15 +615,15 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertTrue("Kotlin und Python zeigen dieselbe Zahl: $line / ${request.number}", request.number in line)
         phone.confirmLink(request, pollMs = 100)
         assertTrue(reader.readText().contains("Gekoppelt als erika"))
-        assertTrue(cli("anna3", "abholen").contains("Verlauf vom anderen Gerät übernommen"))     // Kotlin → Python, same format
-        assertTrue(cli("anna3", "verlauf", cid.take(8)).contains("Vor dem Tablet"))
+        assertTrue(cli("erika3", "abholen").contains("Verlauf vom anderen Gerät übernommen"))     // Kotlin → Python, same format
+        assertTrue(cli("erika3", "verlauf", cid.take(8)).contains("Vor dem Tablet"))
         assertEquals(3, phone.myDevices().size)
         // signed out from the phone
         phone.removeMyDevice(tablet.deviceId)
         bernd.fetch()
         bernd.send(cid, "Ohne Tablet")
         try { tablet.fetch(); throw AssertionError("abgemeldet") } catch (e: LiChatException) { }
-        assertTrue(cli("anna3", "abholen").contains("Ohne Tablet"))
+        assertTrue(cli("erika3", "abholen").contains("Ohne Tablet"))
     }
 
     /** 2b67751e, a phone and the Ubuntu side: whichever does not know what their own group is learns it from the other's next word,
@@ -957,13 +959,13 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         val a = erika.start(listOf("bernd")); val b = erika.start(listOf("bernd"), "Grillabend")
         val photo = ByteArray(40_000).also { java.util.Random(7).nextBytes(it) }
         val marker = "UNVERSCHLUESSELT-ERKENNBAR".toByteArray()
-        erika.setDraftPhotos(a, listOf(Account.DraftPhoto(photo, "Strand.jpg"), Account.DraftPhoto(marker + photo, "Plan.png", "image/png", secret = true, asFile = true)))
+        erika.setDraftPhotos(a, listOf(Account.DraftPhoto(photo, "Strand.jpg", words = "Ein Strand"), Account.DraftPhoto(marker + photo, "Plan.png", "image/png", secret = true, asFile = true)))
         val again = Account(File(root, "erika"), KeyVault.Plain.load(File(root, "erika"))!!)
         val kept = again.draftPhotos(a)
         assertEquals(listOf("Strand.jpg", "Plan.png"), kept.map { it.name })
         assertEquals(photo.toList(), kept[0].bytes.toList())
         assertTrue(kept[1].secret && kept[1].asFile && !kept[1].once)
-        assertEquals("image/png", kept[1].mime)
+        assertEquals("image/png", kept[1].mime); assertEquals(listOf("Ein Strand", ""), kept.map { it.words })
         assertEquals("die andere Unterhaltung hat keine", 0, again.draftPhotos(b).size)
         val onDisk = File(File(root, "erika"), "entwuerfe").walkTopDown().filter { it.isFile }.map { it.readBytes() }.toList()
         assertTrue(onDisk.isNotEmpty())
@@ -1628,6 +1630,50 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         assertEquals(News.Kind.Problem, erika.fetch().single().kind); assertEquals(emptyList<News>(), erika.fetch())
     }
 
+    /** cc5b47c2: a picture in words – the same rules as Ubuntu, along with the picture and passed on with it; of a one-time picture nothing stays. */
+    @Test
+    fun aPictureInWords() {
+        val cases = JSONObject(File(File(System.getProperty("lichat.server")).parentFile, "shared/bildbeschreibung/faelle.json").readText()).getJSONArray("faelle")
+        for (i in 0 until cases.length()) cases.getJSONObject(i).let { assertEquals(it.getString("name"), it.getString("gezeigt"), io.github.veritasx1.lichat.core.pictureWords(it.opt("roh"))) }
+        val erika = person("erika"); val bernd = person("bernd"); val cid = erika.start(listOf("bernd")); bernd.fetch()
+        fun last(who: Account) = who.last(cid).getJSONObject("anhang")
+        val photo = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(60, 40, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        erika.sendAttachment(cid, photo, "Foto.jpg", "image/jpeg", "bild", words = " Ein roter\nBall "); bernd.fetch()
+        assertEquals(listOf("Ein roter Ball", "Ein roter Ball"), listOf(last(erika), last(bernd)).map { it.optString("beschreibung") })
+        assertEquals("Foto: Ein roter Ball", io.github.veritasx1.lichat.core.pictureSaid(last(bernd)))
+        bernd.forward(cid, bernd.last(cid).getString("mid"), cid); erika.fetch(); assertEquals("Ein roter Ball", last(erika).optString("beschreibung"))
+        erika.sendAttachment(cid, ByteArray(300), "Plan.bin", "application/octet-stream", "datei", words = "Nichts"); assertFalse(last(erika).has("beschreibung"))
+        erika.sendAttachment(cid, photo, "Foto.jpg", "image/jpeg", "bild", once = true, words = "Nur für dich"); assertFalse("sent: gone here", last(erika).has("beschreibung"))
+        bernd.fetch(); assertEquals("Nur für dich", last(bernd).optString("beschreibung"))
+        bernd.openOnce(cid, bernd.last(cid).getString("mid")); assertFalse("opened: gone there", last(bernd).has("beschreibung"))
+    }
+
+    /** 0dfe02d9: goodbye everywhere, then the server knows nobody of that name; without a connection nothing has happened. */
+    @Test
+    fun theAccountGoesForGood() {
+        val erika = person("erika"); val bernd = person("bernd"); val erna = person("erna")
+        val two = erika.start(listOf("bernd")); val group = erika.start(listOf("bernd", "erna"), "Grillen"); bernd.fetch(); erna.fetch()
+        erika.send(group, "Bis bald"); bernd.fetch(); erna.fetch()
+        val url = erika.server.url
+        val away = Account(erika.folder, KeyVault.Plain.load(erika.folder)!!)
+        Account::class.java.getDeclaredField("server").apply { isAccessible = true }.set(away, Server("http://127.0.0.1:9", erika.server.token))
+        fun says() = assertThrows(LiChatException::class.java) { away.deleteForGood() }.message
+        assertEquals("Keine Verbindung zum Server. Dein Konto besteht noch. Versuch es später noch einmal.", says())          // nothing goes on by itself
+        File(erika.folder, "konto-loeschen").writeText("begonnen"); assertTrue("vielleicht schon gelöscht" in says()!!); File(erika.folder, "konto-loeschen").delete()
+        assertEquals("", away.chat(two).optString("removed")); assertEquals("", away.chat(group).optString("removed"))
+        assertEquals(url, erika.server.url); erika.myDevices()
+
+        // only the answer got lost: not a mistake, but gone; without the mark 401 stays one
+        assertFalse(accountGone(erika.folder)); erika.deleteForGood(); assertTrue(accountGone(erika.folder))
+        File(erika.folder, "konto-loeschen").writeText("begonnen"); erika.deleteForGood(); assertTrue(accountGone(erika.folder))
+        File(erika.folder, "konto-loeschen").delete(); assertEquals(401, assertThrows(LiChatException::class.java) { erika.deleteForGood() }.status)
+        assertThrows(LiChatException::class.java) { erika.myDevices() }
+        for (who in listOf(bernd, erna)) assertTrue(who.username, who.fetch().any { it.text == "erika hat das Gespräch verlassen." })
+        assertThrows(LiChatException::class.java) { erna.start(listOf("erika")) }
+        bernd.fetch(); erna.fetch(); erna.send(group, "Weiter geht es"); assertEquals(listOf("Weiter geht es"), texts(bernd))
+        assertEquals(setOf("bernd", "erna"), bernd.members(group).toSet())
+    }
+
     /** Card d45b319a: add, rename, picture, leave, mute – end to end, a grey line for everyone; Ubuntu renames too. */
     @Test
     fun groupLife() {
@@ -1649,7 +1695,7 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         assertFalse(File(root, "server").walk().filter { it.isFile }.any { String(it.readBytes(), Charsets.ISO_8859_1).contains("Grillabend") })
         erna.leave(cid)
         try { erna.send(cid, "noch da?"); throw AssertionError("nach dem Verlassen") } catch (e: LiChatException) { }
-        assertTrue(erika.fetch().any { it.text == "erna hat die Unterhaltung verlassen." })
+        assertTrue(erika.fetch().any { it.text == "erna hat das Gespräch verlassen." })
         bernd.fetch(); bernd.fetch()
         assertEquals(listOf("erika", "bernd").sorted(), bernd.members(cid).sorted())
         assertEquals(emptyList<News>(), erna.fetch())
@@ -1738,6 +1784,10 @@ a.react("$cid", asked["mid"], "👍")
         assertEquals("erika.mustermann", io.github.veritasx1.lichat.core.suggestUsername("Erika", "Mustermann"))
         assertEquals("juergen.gross", io.github.veritasx1.lichat.core.suggestUsername("Jürgen Groß"))
         assertEquals("jean-marie.lefevre", io.github.veritasx1.lichat.core.suggestUsername("Jean-Marie", "Lefèvre"))
+        // typed letter by letter, as a keyboard does it (9b99cbb6)
+        for ((typed, wanted) in listOf("erika.mustermann" to "erika.mustermann", "jean-marie" to "jean-marie", "erika_m" to "erika_m", "Erika Mustermann" to "erika.mustermann", "..erika" to "erika", "erika." to "erika."))
+            assertEquals(wanted, typed.fold("") { there, letter -> io.github.veritasx1.lichat.core.typedUsername(there + letter) })
+        assertEquals("erika", io.github.veritasx1.lichat.core.suggestUsername("erika."))
     }
 
     // 5f2fec5e: whoever changes a group at the same moment ends up in the same group. (More of it: linux/tests/test_account.py)

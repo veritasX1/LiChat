@@ -1,0 +1,197 @@
+{
+ "hinweis": "Rückfrage zu nicht bestätigten Geräten: beide Apps lesen diese Datei. von: über wen das Gerät kam, null: nicht bekannt. allein: Gespräch zu zweit ohne bestätigtes Gerät der anderen Person. entfernen: Knopf für die Geräte, von denen nicht bekannt ist, über wen sie kamen.",
+ "titel": "Garten",
+ "faelle": [
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": "Moritz"
+    }
+   ],
+   "allein": false,
+   "leiste": "Über Moritz kam wieder ein nicht bestätigtes Gerät unter dem Namen von Erika in die Gruppe. LiChat sendet hier nichts, bis du entscheidest.",
+   "rueckfrage": "Das nicht bestätigte Gerät liest dann alles mit, was du hier schreibst. Frag Erika vorher selbst, zum Beispiel am Telefon, ob es dazugehört.",
+   "entfernen": null,
+   "mitteilung": "In „Garten“ ist ein Gerät, das nicht bestätigt ist."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": null
+    }
+   ],
+   "allein": false,
+   "leiste": "In diesem Gespräch ist ein Gerät unter dem Namen von Erika, das Erika nicht bestätigt hat. LiChat sendet hier nichts, bis du entscheidest oder das Gerät weg ist.",
+   "rueckfrage": "Das nicht bestätigte Gerät liest dann alles mit, was du hier schreibst. Frag Erika vorher selbst, zum Beispiel am Telefon, ob es dazugehört.",
+   "entfernen": "Gerät entfernen",
+   "mitteilung": "In „Garten“ ist ein Gerät, das nicht bestätigt ist."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": null
+    }
+   ],
+   "allein": true,
+   "leiste": "Dieses Gespräch gehört zu einem Gerät, das Erika nicht bestätigt hat. LiChat sendet hier nichts. Schreib Erika in einem neuen Gespräch.",
+   "rueckfrage": "Das nicht bestätigte Gerät liest dann alles mit, was du hier schreibst. Frag Erika vorher selbst, zum Beispiel am Telefon, ob es dazugehört.",
+   "entfernen": "Gerät entfernen",
+   "mitteilung": "In „Garten“ ist ein Gerät, das nicht bestätigt ist."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": "Moritz"
+    },
+    {
+     "name": "Erika",
+     "von": "Moritz"
+    }
+   ],
+   "allein": false,
+   "leiste": "In diesem Gespräch sind 2 nicht bestätigte Geräte unter dem Namen von Erika. Alle kamen über Moritz. LiChat sendet hier nichts, bis du entscheidest.",
+   "rueckfrage": "Diese 2 Geräte unter dem Namen von Erika lesen dann alles mit, was du hier schreibst. Frag Erika vorher selbst, zum Beispiel am Telefon, ob sie dazugehören.",
+   "entfernen": null,
+   "mitteilung": "In „Garten“ sind 2 Geräte, die nicht bestätigt sind."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": null
+    },
+    {
+     "name": "Erika",
+     "von": null
+    }
+   ],
+   "allein": false,
+   "leiste": "In diesem Gespräch sind 2 nicht bestätigte Geräte unter dem Namen von Erika. LiChat sendet hier nichts, bis du entscheidest.",
+   "rueckfrage": "Diese 2 Geräte unter dem Namen von Erika lesen dann alles mit, was du hier schreibst. Frag Erika vorher selbst, zum Beispiel am Telefon, ob sie dazugehören.",
+   "entfernen": "Geräte entfernen",
+   "mitteilung": "In „Garten“ sind 2 Geräte, die nicht bestätigt sind."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": null
+    },
+    {
+     "name": "Erika",
+     "von": null
+    }
+   ],
+   "allein": true,
+   "leiste": "Dieses Gespräch gehört zu 2 Geräten, die Erika nicht bestätigt hat. LiChat sendet hier nichts. Schreib Erika in einem neuen Gespräch.",
+   "rueckfrage": "Diese 2 Geräte unter dem Namen von Erika lesen dann alles mit, was du hier schreibst. Frag Erika vorher selbst, zum Beispiel am Telefon, ob sie dazugehören.",
+   "entfernen": "Geräte entfernen",
+   "mitteilung": "In „Garten“ sind 2 Geräte, die nicht bestätigt sind."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": "Moritz"
+    },
+    {
+     "name": "Erika",
+     "von": null
+    }
+   ],
+   "allein": true,
+   "leiste": "In diesem Gespräch sind 2 nicht bestätigte Geräte unter dem Namen von Erika. Über Moritz kam 1. Bei 1 davon weiß LiChat nicht, über wen es kam. LiChat sendet hier nichts, bis du entscheidest.",
+   "rueckfrage": "Diese 2 Geräte unter dem Namen von Erika lesen dann alles mit, was du hier schreibst. Frag Erika vorher selbst, zum Beispiel am Telefon, ob sie dazugehören.",
+   "entfernen": "1 Gerät entfernen",
+   "mitteilung": "In „Garten“ sind 2 Geräte, die nicht bestätigt sind."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": "Moritz"
+    },
+    {
+     "name": "Max",
+     "von": "Moritz"
+    },
+    {
+     "name": "Erika",
+     "von": "Moritz"
+    }
+   ],
+   "allein": false,
+   "leiste": "In diesem Gespräch sind 3 nicht bestätigte Geräte: 2 unter dem Namen von Erika und 1 unter dem Namen von Max. Alle kamen über Moritz. LiChat sendet hier nichts, bis du entscheidest.",
+   "rueckfrage": "Diese 3 Geräte lesen dann alles mit, was du hier schreibst: 2 unter dem Namen von Erika und 1 unter dem Namen von Max. Frag Erika und Max vorher selbst, zum Beispiel am Telefon, ob sie dazugehören.",
+   "entfernen": null,
+   "mitteilung": "In „Garten“ sind 3 Geräte, die nicht bestätigt sind."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": "Moritz"
+    },
+    {
+     "name": "Max",
+     "von": "Paul"
+    },
+    {
+     "name": "Erika",
+     "von": "Moritz"
+    }
+   ],
+   "allein": false,
+   "leiste": "In diesem Gespräch sind 3 nicht bestätigte Geräte: 2 unter dem Namen von Erika und 1 unter dem Namen von Max. Über Moritz kamen 2, über Paul kam 1. LiChat sendet hier nichts, bis du entscheidest.",
+   "rueckfrage": "Diese 3 Geräte lesen dann alles mit, was du hier schreibst: 2 unter dem Namen von Erika und 1 unter dem Namen von Max. Frag Erika und Max vorher selbst, zum Beispiel am Telefon, ob sie dazugehören.",
+   "entfernen": null,
+   "mitteilung": "In „Garten“ sind 3 Geräte, die nicht bestätigt sind."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Erika",
+     "von": "Moritz"
+    },
+    {
+     "name": "Max",
+     "von": null
+    },
+    {
+     "name": "Erika",
+     "von": null
+    }
+   ],
+   "allein": false,
+   "leiste": "In diesem Gespräch sind 3 nicht bestätigte Geräte: 2 unter dem Namen von Erika und 1 unter dem Namen von Max. Über Moritz kam 1. Bei 2 davon weiß LiChat nicht, über wen sie kamen. LiChat sendet hier nichts, bis du entscheidest.",
+   "rueckfrage": "Diese 3 Geräte lesen dann alles mit, was du hier schreibst: 2 unter dem Namen von Erika und 1 unter dem Namen von Max. Frag Erika und Max vorher selbst, zum Beispiel am Telefon, ob sie dazugehören.",
+   "entfernen": "2 Geräte entfernen",
+   "mitteilung": "In „Garten“ sind 3 Geräte, die nicht bestätigt sind."
+  },
+  {
+   "geraete": [
+    {
+     "name": "Max",
+     "von": "Paul"
+    },
+    {
+     "name": "Erika",
+     "von": null
+    },
+    {
+     "name": "Karla",
+     "von": "Moritz"
+    }
+   ],
+   "allein": false,
+   "leiste": "In diesem Gespräch sind 3 nicht bestätigte Geräte: 1 unter dem Namen von Max, 1 unter dem Namen von Erika und 1 unter dem Namen von Karla. Über Paul kam 1, über Moritz kam 1. Bei 1 davon weiß LiChat nicht, über wen es kam. LiChat sendet hier nichts, bis du entscheidest.",
+   "rueckfrage": "Diese 3 Geräte lesen dann alles mit, was du hier schreibst: 1 unter dem Namen von Max, 1 unter dem Namen von Erika und 1 unter dem Namen von Karla. Frag Max, Erika und Karla vorher selbst, zum Beispiel am Telefon, ob sie dazugehören.",
+   "entfernen": "1 Gerät entfernen",
+   "mitteilung": "In „Garten“ sind 3 Geräte, die nicht bestätigt sind."
+  }
+ ]
+}

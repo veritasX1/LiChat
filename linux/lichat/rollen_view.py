@@ -128,7 +128,7 @@ class RolesUI:
             self.roles_job(lambda a, cid: a.no_admin(cid, name))
 
     def heir_choice(self, cid):
-        """For „Unterhaltung verlassen?“ → (what to show, who is chosen), or None: nobody has to take over."""
+        """For „Gespräch verlassen?“ → (what to show, who is chosen), or None: nobody has to take over."""
         first = self.account.successor(cid)
         if first is None:
             return None

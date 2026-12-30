@@ -352,14 +352,23 @@ class GroupLinks:
                        if a["gesendet"] and a["seit"] > limit), key=lambda a: a["seit"])
 
     def look_at_link(self, text):
-        """Before asking: {"gruppe", "von": the name here, "chat": I am in it already, "wartet": I asked already}"""
+        """Before asking: {"gruppe", "von": the name here, "chat": I am in it already, "wartet": I asked already,
+        "geprueft": the person it names is one whose code I have compared, and it names their keys}."""
         link = self.parse_link(text)
         if not link or link["art"] != "gruppe":
             raise LiChatError("Das ist kein Link in eine Gruppe, oder es fehlt ein Teil davon.")
         name = self._link_from(link)
         inside = next((c for c in self._open_chats() if short(c) == link["id"]), None)
         mine = (self.profiles.get("beitreten") or {}).get(link["id"])
-        return {**link, "name": name, "chat": inside, "wartet": bool(mine and mine["gesendet"] and mine["key"] == link["key"])}
+        return {**link, "name": name, "chat": inside, "wartet": bool(mine and mine["gesendet"] and mine["key"] == link["key"]), "geprueft": self._names_a_checked(link, name)}
+
+    def _names_a_checked(self, link, name):
+        if not (self.contacts.get(name) or {}).get("verifiziert") or self.differs(name):
+            return False
+        known = self._known_list(name)
+        if known and link.get("konto"):
+            return known[0][:16].hex() == link["konto"]
+        return self.fingerprint(sorted(self.known_keys(name))) == link["fp"]
 
     def waits_for(self, text):
         """Whether I asked by this link and have no answer yet. Asks nobody."""

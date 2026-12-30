@@ -539,8 +539,9 @@ class StickerUI:
     def sticker_drawer(self, button, page=None):
         """Like the sticker drawer in Messages: tabs „Zuletzt“, „Meine“, one per pack; a click sends, a right click
         pins, removes, moves a pack. Below: „Aus Foto …“, „Paket importieren …“, „Signal-Link …“."""
-        if self.current is None:
-            self.show_notice("Erst das Gespräch beginnen, dann einen Sticker schicken.")
+        if self.current is None and (not self.composing or self.fedi_here() or not self.typed_people()):
+            if self.composing:
+                self.begin_with(None)               # says what is missing
             return None
         popover = Gtk.Popover(position=Gtk.PositionType.TOP, css_classes=["lichat-sticker-drawer"])
         hang(popover, button)
@@ -747,7 +748,7 @@ class StickerUI:
 
     def reopen_drawer(self, page=None):
         button = getattr(self, "sticker_drawer_button", None) or getattr(self, "attach_button", None)
-        if button is not None and button.get_root() is not None and self.current is not None:
+        if button is not None and button.get_root() is not None and (self.current is not None or self.composing):
             self.sticker_drawer(button, page)
 
     def send_sticker(self, sid, cid=None):
@@ -755,7 +756,8 @@ class StickerUI:
             self.sticker_drawer_popover.popdown()
         account, cid = self.account, cid or self.current
         if cid is None:
-            self.show_notice("Erst das Gespräch beginnen, dann einen Sticker schicken.")
+            if self.composing:
+                self.begin_with(lambda new: self.send_sticker(sid, new))
             return
         answer = self.take_reply(cid)
 
@@ -1154,7 +1156,8 @@ class StickerUI:
         """A .wastickers → the import preview; a TGS/WebM/animated WebP → „Als Sticker senden?“; the rest as before."""
         cid = cid or self.current
         if cid is None:
-            self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
+            if self.composing:
+                self.begin_with(lambda new: self.take_files(paths, new))
             return
         if is_masto(cid):
             self.masto_files(paths, cid)

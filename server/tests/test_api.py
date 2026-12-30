@@ -85,6 +85,69 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(status, 200, data)
         return data["device"], data["token"]
 
+    def test_an_account_goes_for_good(self):
+        """Nothing on the server says any more that there was somebody of that name – and nobody gets it again (0dfe02d9)."""
+        me, token = self.account("erika.mustermann")
+        other, theirs = self.account("max.mustermann")
+        second = self.app.store.add_device("erika.mustermann", "k" * 40)[1]
+        store, one = self.app.store, self.entry(1, bytes(32), name=b"erika.mustermann")[0]
+        self.assertEqual(self.call("POST", "/v1/geraeteliste", {"eintraege": [b64(one)]}, token=token)[0], 200)
+        self.call("POST", "/v1/messages", {"to": [me], "blob": b64(b"noch einer")}, token=theirs)
+        self.call("POST", "/v1/messages", {"to": [other], "blob": b64(b"ein Gruss")}, token=token)
+        store.set_operator("erika.mustermann"), store.set_who_invites("alle")
+        code = store.create_invite("von:erika.mustermann")
+        for table, columns in {"pins": "'1', 'erika.mustermann', 2e9", "links": None, "zustellschluessel": "'p', 'erika.mustermann', NULL",
+                               "anfrageschluessel": "'erika.mustermann', 's', 1", "anfragen_gesperrt": "'erika.mustermann', 'b.example'",
+                               "anfragen": "'1', 'erika.mustermann', 'b.example', 'w', NULL, 2e9", "beitritte_offen": "'erika.mustermann'",
+                               "beitritte": "'1', 'erika.mustermann', 'b.example', 'w', NULL, 2e9", "invite_used": "'c', 'n', 'erika.mustermann', 2e9",
+                               "eingang": "NULL, 'anfrage', 'erika.mustermann', 'b.example', 'w', x'00', 2e9"}.items():
+            if columns:
+                store.db.execute(f"INSERT INTO {table} VALUES ({columns})")
+        file = self.raw("PUT", "/v1/anhaenge", b"x" * 2000, token=token)[1]
+        self.assertTrue(list((store.dir / "anhaenge").iterdir()), file)
+
+        ask = lambda name, by: self.call("POST", "/v1/konto/loeschen", {"name": name} if name else {}, token=by)[0]
+        self.assertEqual([ask(None, token), ask("max.mustermann", token), ask("erika.mustermann", None)], [400, 400, 401])
+        self.assertEqual(ask("erika.mustermann", second), 200, "any of the devices may say so")
+        self.assertEqual([self.call("GET", "/v1/messages", token=t)[0] for t in (token, second)], [401, 401])
+        self.assertEqual(self.call("GET", "/v1/users/erika.mustermann/devices", token=theirs), self.call("GET", "/v1/users/niemand/devices", token=theirs))
+        tables = [r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        left = [(t, row) for t in tables for row in store.db.execute(f"SELECT * FROM {t}") if any("erika" in str(v) for v in row)]
+        self.assertEqual(left, [])
+        self.assertEqual(list((store.dir / "anhaenge").iterdir()), [])
+        self.assertEqual(self.in_files("erika", me), [], "not in the write-ahead log either")
+        self.assertEqual([m["blob"] for m in self.call("GET", "/v1/messages", token=theirs)[1]["messages"]], [b64(b"ein Gruss")], "what others have got stays theirs")
+
+        with self.assertRaises(KeyError):
+            store.register(code, "moritz", "k" * 40)
+        with self.assertRaises(ValueError):
+            store.register(store.create_invite(), "erika.mustermann", "k" * 40)
+        self.assertEqual(store.free_names(["erika.mustermann", "erika.mustermann2"]), ["erika.mustermann2"])
+
+    def in_files(self, *words):
+        """The files of the database in which one of [words] can still be read."""
+        return [p.name for p in pathlib.Path(self.tmp.name).glob("lichat.db*") if any(w.encode() in p.read_bytes() for w in words)]
+
+    def test_a_removed_device_is_gone_from_the_files(self):
+        store = self.app.store
+        device, token = self.account("erika.mustermann")
+        self.assertTrue(self.in_files(device))
+        self.assertEqual(self.call("GET", "/v1/devices", token=token)[0], 200)
+        reader = sqlite3.connect(store.path)                   # somebody reads just then: it does not fail, the hourly purge does it
+        reader.execute("BEGIN")
+        reader.execute("SELECT * FROM devices").fetchall()
+        begun = time.monotonic()
+        self.assertTrue(store.remove_own_device("erika.mustermann", device))
+        self.assertLess(time.monotonic() - begun, 5)
+        self.assertTrue(self.in_files(device))
+        reader.rollback()
+        reader.close()
+        store.purge()
+        self.assertEqual(self.in_files(device), [])
+        device = store.add_device("erika.mustermann", "k" * 40)[0]
+        store.remove_device(device)
+        self.assertEqual(self.in_files(device), [])
+
     def test_relay_access(self):
         """The way into the relay for calls (1ce3a760): only signed in, it runs out by itself and does not say who."""
         import hashlib

@@ -63,7 +63,7 @@ class Hints:
                     return False
                 packet = self._encrypted(cid, {"t": "kopplung", **what})
                 self.save()
-            self._post(targets, b64(MLS + bytes(packet)))
+            self._post(targets, b64(MLS + bytes(packet)), kind="leise")
             return True
         except LiChatError:
             return False

@@ -1,6 +1,6 @@
 # LiChat – Prüfbericht
 
-Stand: 29. Dezember 2026, für die Fassung 1.0.74.
+Stand: 30. Dezember 2026, für die Fassung 1.0.75.
 
 Dieser Bericht zeigt, wie wir LiChat prüfen, was dabei herauskam und was noch fehlt. Wohin LiChat Daten schickt, steht im [Transparenzbericht](TRANSPARENZ-1.0.md).
 
@@ -40,19 +40,19 @@ In der App selbst steckt keine KI.
 
 ## Automatische Tests
 
-So viele Tests liefen am 29. Dezember 2026 am Stand der Fassung 1.0.74, alle ohne Fehler:
+So viele Tests liefen am 30. Dezember 2026 für die Fassung 1.0.75, alle ohne Fehler. Kern und Server haben sich danach nicht mehr geändert:
 
 | Teil | Tests | Wer hat gemessen |
 |---|---|---|
 | Verschlüsselung (Kern) | 99, zwei weitere werden übersprungen | Claude |
-| Server | 246 | Claude, von Michelle wiederholt |
-| Android | 596 | Claude |
-| Ubuntu | 708 | Michelle, am Paket zum Herunterladen |
-| Ubuntu, Abläufe in echten Fenstern | 55 | Jean-Marie |
+| Server | 252 | Claude |
+| Android | 630 | Claude |
+| Ubuntu | 761 | Jean-Marie |
+| Ubuntu, Abläufe in echten Fenstern | 56 | Jean-Marie |
 
-Nicht alle Reihen liefen auf demselben Rechner. Die Android-App aus dem Paket hat Michelle zusätzlich von Hand in einem virtuellen Handy geprüft, auch das Update von 1.0.73.
+Nicht alle Reihen liefen auf demselben Rechner. Die Android-App aus dem Paket hat Michelle zusätzlich von Hand in einem virtuellen Handy geprüft. Das Update von 1.0.74 hat sie dort mit dem endgültigen Stand geprüft. Auf einem echten Handy hat sie das Update von einem Vorabstand auf den endgültigen Stand geprüft und die App dort kurz gestartet.
 
-Sie prüfen zum Beispiel, ob gefälschte Nachrichten abgewiesen werden, ob beim Abbrechen etwas verloren geht, unter Ubuntu auch bei voller Platte, und ob der Server Inhalte lesen könnte. Die Tests liegen zum großen Teil beim Quelltext.
+Sie prüfen zum Beispiel, ob gefälschte Nachrichten abgewiesen werden, ob beim Abbrechen etwas verloren geht, unter Ubuntu auch bei voller Platte, und ob der Server Inhalte lesen könnte. Die Tests liegen zum großen Teil beim Quelltext. Einige Testdateien veröffentlichen wir noch nicht. Die öffentlichen Tests decken deshalb nicht alles ab, was wir intern prüfen.
 
 ## Verifikation: Halten wir, was wir versprechen?
 

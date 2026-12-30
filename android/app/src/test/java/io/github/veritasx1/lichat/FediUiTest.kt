@@ -143,6 +143,19 @@ class FediUiTest {
         text("Max Mustermann").assertDoesNotExist(); text("bernd").performClick(); assertEquals(pair, picked)
     }
 
+    /** f7ee5e73: a photo as the very first message. */
+    @Test
+    fun aNewMessageCanBeginWithAPhoto() {
+        val begun = mutableListOf<Pair<List<String>, String>>()
+        show { NewMessage(null, {}, listOf("bernd" to "Bernd"), onAttach = { names, text -> begun += names to text }) { _, _ -> } }
+        compose.onNodeWithContentDescription("Anhang").performClick()
+        text("An wen? Benutzernamen eintragen.").assertIsDisplayed(); assertEquals(0, begun.size)
+        compose.onNodeWithContentDescription("An").performTextInput("Bernd, erika"); compose.onNodeWithContentDescription("Nachricht").performTextInput("Schau mal")
+        compose.onNodeWithContentDescription("Anhang").performClick()
+        assertEquals(listOf(listOf("bernd", "erika") to "Schau mal"), begun)
+        text("An wen? Benutzernamen eintragen.").assertDoesNotExist()
+    }
+
     @Test
     fun aNewMessage() {
         val asked = mutableListOf<Pair<String, String>>(); val inside = mutableListOf<List<String>>()

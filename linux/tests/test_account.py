@@ -669,6 +669,49 @@ class Attachments(Base):
         self.assertEqual((image.n_frames, image.info.get("loop")), (3, 0))
         self.assertTrue(info.get("vorschau"))
 
+    def test_a_picture_in_words(self):
+        """cc5b47c2: said by whoever sends it, somebody else's text for whoever gets it – and gone with a one-time picture."""
+        erika, bernd, erna = self.person("erika"), self.person("bernd"), self.person("erna")
+        cid, other = erika.start(["bernd"]), None
+        bernd.fetch()
+        photo = test_image(self.root / "ball.jpg", size=(400, 300)).read_bytes()
+        got = lambda: bernd.chats[cid]["messages"][-1]["anhang"]
+        erika.send_attachment(cid, photo, "a.jpg", "image/jpeg", "bild", words=" Ein roter\nBall\u202e ", caption="Schau")
+        bernd.fetch()
+        self.assertEqual((got()["beschreibung"], bernd.chats[cid]["messages"][-1]["text"]), ("Ein roter Ball", "Schau"))
+        self.assertEqual(self.reopen(bernd).chats[cid]["messages"][-1]["anhang"]["beschreibung"], "Ein roter Ball")
+        other = bernd.start(["erna"])
+        erna.fetch()
+        bernd.forward(cid, bernd.chats[cid]["messages"][-1]["mid"], other)
+        erna.fetch()
+        self.assertEqual(erna.chats[other]["messages"][-1]["anhang"]["beschreibung"], "Ein roter Ball", "geht beim Weiterleiten mit")
+        erika.send_attachment(cid, photo, "a.jpg", "image/jpeg", "bild")
+        bernd.fetch()
+        self.assertNotIn("beschreibung", got())
+        # whatever another program writes into it
+        cases = json.loads((Path(__file__).resolve().parents[2] / "shared/bildbeschreibung/faelle.json").read_text())["faelle"]
+        for case in cases:
+            info = {"art": "bild", **({} if case["roh"] is None else {"beschreibung": case["roh"]})}
+            account_module.tidy_attachment(info)
+            self.assertEqual(info.get("beschreibung", ""), case["gezeigt"], case["name"])
+        # a one-time picture: until it is opened, not longer – neither here nor at mine once it is sent
+        erika.send_attachment(cid, photo, "a.jpg", "image/jpeg", "bild", once=True, words="Nur für dich")
+        self.assertNotIn("beschreibung", erika.chats[cid]["messages"][-1]["anhang"])
+        bernd.fetch()
+        self.assertEqual(got()["beschreibung"], "Nur für dich")
+        bernd.open_once(cid, bernd.chats[cid]["messages"][-1]["mid"])
+        self.assertNotIn("beschreibung", got())
+        # never opened: gone at the next start after it lapsed
+        erika.send_attachment(cid, photo, "a.jpg", "image/jpeg", "bild", once=True, words="Nur für dich")
+        bernd.fetch()
+        bernd.chats[cid]["messages"][-1]["at"] -= 20 * 86400
+        bernd.save()
+        self.assertNotIn("Nur für dich", json.dumps(self.reopen(bernd).chats, ensure_ascii=False))
+        # waiting in the input
+        waiting = {"data": photo, "name": "a.jpg", "mime": "image/jpeg", "once": False, "secret": False, "marked": False, "as_file": False, "alt": "Ball"}
+        erika.set_draft_photos(cid, [waiting])
+        self.assertEqual(erika.draft_photos(cid), [waiting])
+
     def test_media_as_file_lose_metadata_too(self):
         """Michelle 9780f3a0: via „Datei“ an MP4 kept its place – files that are pictures, videos or sound are cleaned too."""
         import subprocess
@@ -1500,9 +1543,9 @@ class Remove(Base):
         self.assertCountEqual(erika.members(cid), ["erika", "bernd"])
         self.assertNotIn("erna", erika.chats[cid]["roster"])
         self.assertEqual(erna.fetch(), [{"chat": cid, "removed": "erika"}])
-        self.assertEqual(bernd.fetch(), [{"chat": cid, "system": "erika hat erna aus der Unterhaltung entfernt."}])
+        self.assertEqual(bernd.fetch(), [{"chat": cid, "system": "erika hat erna aus dem Gespräch entfernt."}])
         self.assertTrue(bernd.chats[cid]["messages"][-1]["system"])
-        self.assertEqual(erika.chats[cid]["messages"][-1]["text"], "Du hast erna aus der Unterhaltung entfernt.")
+        self.assertEqual(erika.chats[cid]["messages"][-1]["text"], "Du hast erna aus dem Gespräch entfernt.")
         self.assertNotIn("erna", bernd.chats[cid]["roster"])
         bernd.send(cid, "Jetzt ohne Erna")
         self.assertEqual([n["text"] for n in erika.fetch() if "text" in n], ["Jetzt ohne Erna"])
@@ -1545,8 +1588,8 @@ class GroupLife(Base):
         erna.leave(cid)
         with self.assertRaises(LiChatError):
             erna.send(cid, "noch da?")
-        self.assertIn("erna hat die Unterhaltung verlassen.", [n.get("system") for n in erika.fetch()])
-        self.assertIn("erna hat die Unterhaltung verlassen.", [n.get("system") for n in bernd.fetch()])
+        self.assertIn("erna hat das Gespräch verlassen.", [n.get("system") for n in erika.fetch()])
+        self.assertIn("erna hat das Gespräch verlassen.", [n.get("system") for n in bernd.fetch()])
         bernd.fetch()
         self.assertCountEqual(bernd.members(cid), ["erika", "bernd"])
         self.assertEqual(erna.fetch(), [], "die Bestätigung des Rauswurfs zeigt nichts mehr an")
@@ -1636,7 +1679,7 @@ class MacPoints(Base):
         self.assertEqual(erika.deleted_words(cid)[1], "2 Nachrichten gelöscht, zuletzt: Du: Zwei")
         erika.restore(cid)
         erika.delete_chat(cid)
-        self.assertEqual(erika.deleted_words(cid)[1], "Ganze Unterhaltung, 3 Nachrichten")
+        self.assertEqual(erika.deleted_words(cid)[1], "Ganzes Gespräch, 3 Nachrichten")
 
     def test_recently_deleted(self):
         erika, bernd = self.person("erika"), self.person("bernd")
@@ -2062,8 +2105,8 @@ class Devices(Base):
         self.assertEqual(sorted(bernd.members(cid)), ["bernd", "erna"])
         for mine in (phone, laptop):
             self.assertEqual(mine.chats[cid]["removed"], "erika")
-            self.assertEqual([m["text"] for m in mine.chats[cid]["messages"] if "verlassen" in m["text"]], ["Du hast die Unterhaltung verlassen."])
-            with self.assertRaisesRegex(LiChatError, "Du hast die Unterhaltung verlassen"):
+            self.assertEqual([m["text"] for m in mine.chats[cid]["messages"] if "verlassen" in m["text"]], ["Du hast das Gespräch verlassen."])
+            with self.assertRaisesRegex(LiChatError, "Du hast das Gespräch verlassen"):
                 mine.send(cid, "noch da?")
 
     def test_second_device(self):
@@ -2311,11 +2354,11 @@ class Server(Base):
         real, told = account_module.Server.call, []
         with mock.patch.object(account_module.Server, "call", lambda me, way, path, body=None, **k: (told.append(body), real(me, way, path, body, **k))[1]), \
                 self.assertRaises(LiChatError) as caught:
-            Account.register(self.root / "geraete" / "anna2", self.url, invite, "erika")
+            Account.register(self.root / "geraete" / "erika2", self.url, invite, "erika")
         self.assertEqual(set(told[0]), {"invite", "username", "identity"})
-        self.assertEqual(caught.exception.suggestions, ["anna2", "anna3", "anna7"])
-        account = Account.register(self.root / "geraete" / "anna2", self.url, invite, caught.exception.suggestions[0])
-        self.assertEqual(account.username, "anna2")
+        self.assertEqual(caught.exception.suggestions, ["erika2", "erika3", "erika7"])
+        account = Account.register(self.root / "geraete" / "erika2", self.url, invite, caught.exception.suggestions[0])
+        self.assertEqual(account.username, "erika2")
 
     def test_a_foreign_key_package_is_refused(self):
         """The server hands out Erna's key package as one of Bernd's devices – the conversation is not started."""
@@ -2423,15 +2466,15 @@ class Cli(Base):
         self.assertEqual(self.run_cli("erika", "code", chat)[1], self.run_cli("bernd", "code", chat)[1])
         # koppeln / geraet-hinzufuegen / geraete (da5cbfcb): a second device for erika from the console
         env = dict(os.environ, XDG_DATA_HOME=str(self.root / "cli"), LICHAT_SOFORT="1")
-        second = subprocess.Popen([sys.executable, str(ROOT / "linux" / "lichat-cli"), "--profil", "anna2", "koppeln", self.url, "Laptop"],
+        second = subprocess.Popen([sys.executable, str(ROOT / "linux" / "lichat-cli"), "--profil", "erika2", "koppeln", self.url, "Laptop"],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         first_line = second.stdout.readline()
         code = first_line.split(":")[1].split()[0]
         self.assertIn("in allen Gesprächen", self.run_cli("erika", "geraet-hinzufuegen", code, typed="ja\n")[1])
         self.assertIn("Gekoppelt als erika", second.communicate(timeout=30)[0])
         self.assertEqual(self.run_cli("erika", "geraete")[1].count("seit "), 2)
-        self.assertIn("(Laptop)", self.run_cli("anna2", "geraete")[1])
-        self.assertIn("neues Gespräch", self.run_cli("anna2", "abholen")[1])
+        self.assertIn("(Laptop)", self.run_cli("erika2", "geraete")[1])
+        self.assertIn("neues Gespräch", self.run_cli("erika2", "abholen")[1])
         # reagieren / zuruecknehmen / bearbeiten / zurueckrufen – Michelles Tests ohne Handy
         self.assertIn("reagiert 👍🏽", self.run_cli("erika", "reagieren", chat, "Konsole", "👍🏽")[1])
         self.assertIn("erika reagiert 👍🏽", self.run_cli("bernd", "abholen")[1])

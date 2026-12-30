@@ -45,8 +45,8 @@ private const val WRONG = "Der Code passt nicht zu dieser Datei, oder die Datei 
 private const val NO_FILE = "Das ist keine Sicherung von LiChat"
 private const val NOT_YET = "Dieses Gerät ist noch nicht fertig gekoppelt. Öffne LiChat auf deinem anderen Gerät, danach geht es."
 private const val NOT_WRITTEN = "Die Sicherung ließ sich nicht schreiben"
-private const val USED_TEXT = "Mit dieser Datei kommst du nicht mehr in dein Konto: Das Gerät wurde abgemeldet, oder die Sicherung wurde schon einmal zurückgespielt. " +
-    "Den Verlauf kannst du trotzdem einspielen, sobald LiChat hier eingerichtet ist."
+private const val USED_TEXT = "Mit dieser Datei kommst du nicht mehr in dein Konto: Das Gerät wurde abgemeldet, das Konto wurde gelöscht, oder die Sicherung wurde schon einmal zurückgespielt. " +
+    "Nach einer Abmeldung kannst du den Verlauf trotzdem einspielen, sobald LiChat hier mit demselben Konto eingerichtet ist. Ein gelöschtes Konto kommt nicht zurück."
 internal fun cameBack(name: String) = "$name hat LiChat aus einer Sicherung wiederhergestellt."
 internal const val I_CAME_BACK = "Du hast LiChat aus einer Sicherung wiederhergestellt."
 /** Of a chat, beside what a linked device gets. */

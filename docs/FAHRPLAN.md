@@ -2,7 +2,7 @@
 
 Stand: 29. Dezember 2026
 
-Hier steht, woran wir arbeiten und was wir vorhaben. Termine nennen wir nicht, und der Plan kann sich ändern. Fehler, durch die Nachrichten verloren gehen oder LiChat abstürzt, kommen immer zuerst dran.
+Hier steht, woran wir arbeiten und was wir vorhaben. Termine und Meilensteine stehen im [Projektplan](https://lisoftware.de/projektplan/lichat/). Beides kann sich ändern. Fehler, durch die Nachrichten verloren gehen oder LiChat abstürzt, kommen immer zuerst dran.
 
 ## In Arbeit: Schreiben ohne Internet
 

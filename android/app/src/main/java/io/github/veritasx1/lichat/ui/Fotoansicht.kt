@@ -100,7 +100,7 @@ fun fotosAus(messages: List<JSONObject>, geoeffnet: String = "", name: (String) 
     val info = m.optJSONObject("anhang") ?: return@mapNotNull null
     if (info.optString("art") != "bild" || info.optBoolean("einmal") || m.optBoolean("einmal")) return@mapNotNull null
     if (info.optBoolean("geheim") && info.optString("id") != geoeffnet) return@mapNotNull null
-    Foto(info, von = name(m.optString("from")), zeit = m.optLong("at"), nachricht = m)
+    Foto(info, von = name(m.optString("from")), zeit = m.optLong("at"), nachricht = m, worte = info.optString("beschreibung"))
 }.sortedBy { it.zeit }
 
 /** Kept for the profile picture: one photo, no share bar. */
@@ -336,7 +336,7 @@ private fun ZoomBild(foto: Foto, laden: ((JSONObject) -> ByteArray)?, aktiv: Boo
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (gezeigt != null) Image(gezeigt, contentDescription = "Foto", contentScale = ContentScale.Fit,
+        if (gezeigt != null) Image(gezeigt, contentDescription = if (foto.worte.isEmpty()) "Foto" else "Foto: ${foto.worte}", contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 scaleX = zoom.value; scaleY = zoom.value
                 translationX = verschoben.x; translationY = verschoben.y + runter

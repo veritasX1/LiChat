@@ -36,6 +36,8 @@
       <a href="hilfe.html">Hilfe</a>
       <a href="server.html">Eigener Server</a>
       <a href="transparenz.html">Transparenz</a>
+      <a href="pruefbericht.html">Prüfbericht</a>
+      <a href="sicherheit.html">Sicherheit</a>
       <a href="fahrplan.html">Fahrplan</a>
       <a href="https://github.com/veritasX1/LiChat">GitHub</a>
     </nav>
@@ -74,7 +76,7 @@
   <article>
 <h1>LiChat im Detail</h1>
 <p class="lead">Alles, was die App kann, wie du dorthin kommst und wo sie aufhört. Such dir im Inhaltsverzeichnis heraus, was du wissen willst, oder lies einfach von oben nach unten. Am Ende jedes Kapitels stehen Anleitungen, die dich Schritt für Schritt führen.</p>
-<p>Stand: Version 1.0.71. Die Personen auf den Bildern sind erfunden.</p>
+<p>Stand: Version 1.0.75. Die Personen auf den Bildern sind erfunden.</p>
 <section><h2 id="idee">Was LiChat ist</h2>
 <p>Ein Messenger für Android und Ubuntu. Der Server dazu steht nicht bei einer Firma, sondern bei jemandem, den du kennst, vielleicht auf einem Raspberry Pi bei dir im Flur. Die App bringt die Nachrichten dorthin, und wer angeschrieben ist, holt sie ab.</p>
 <p>Mitlesen kann der Server nicht. Verschlüsselt wird schon auf deinem Gerät, öffnen können es nur die Geräte der anderen. Eine Ausnahme gibt es: Nachrichten an Leute im Fediverse, zum Beispiel auf Mastodon. Die sind unverschlüsselt, und LiChat schreibt das auch dran.</p>
@@ -205,7 +207,9 @@
 <h3>Ich will den Text doch woanders haben</h3>
 <p>Nimm „Auswählen“ und tipp auf das Element, auch auf einen einzelnen Strich. Du kannst es verschieben, vergrößern, drehen, löschen oder nach vorne und hinten legen. Bei einem Text änderst du auch Wortlaut, Schrift und Farbe. Das geht, bis du auf „Fertig“ tippst.</p>
 <h3>Stehen in meinen Fotos noch Ort und Kamera?</h3>
-<p>Nein. Ort, Kameradaten und Aufnahmezeit nimmt LiChat vor dem Senden heraus, bei Videos genauso. Das gilt auch für Fotos, die du über „Dateien“ schickst. Dokumente wie PDFs gehen dagegen unverändert raus. Was in ihnen steht, etwa der Name des Verfassers, bleibt drin.</p>
+<p>Nein. Ort, Kameradaten, Aufnahmezeit und den Dateinamen nimmt LiChat vor dem Senden heraus, bei Videos und Tondateien genauso. Bei den anderen heißen sie „Foto.jpg“, „Video.mp4“ oder „Aufnahme.m4a“. Das gilt auch für Fotos, die du über „Dateien“ schickst.</p>
+<p>Manche Dateien kann LiChat nicht sicher bereinigen. Dann fragt es dich vorher: „Trotzdem senden?“ Du entscheidest, ob sie hinausgehen.</p>
+<p> Dokumente wie PDFs gehen dagegen unverändert raus. Was in ihnen steht, etwa der Name des Verfassers, bleibt drin.</p>
 <h3>Bilder, die nicht liegen bleiben sollen</h3>
 <ul><li><b>Einmal-Ansicht:</b> Das Bild lässt sich ein einziges Mal öffnen und ist dann weg. Ansehen kann man es nur auf dem Handy, am Rechner nicht. Öffnet es niemand, verfällt es nach 14 Tagen.</li><li><b>Verpixelt:</b> Es zeigt sich erst nach einem Tipp, falls im Bus jemand neben dir sitzt.</li></ul>
 <p>Bildschirmfotos sperrt LiChat bei der Einmal-Ansicht, und ab Android 14 steht es im Gespräch, wenn es jemand versucht. Mit einem zweiten Handy abfotografieren lässt sich trotzdem alles.</p>
@@ -220,6 +224,7 @@
 <details><summary>Mit der Webcam fotografieren (Ubuntu)</summary><ol><li>Klick auf „+“ und dann auf „Kamera“.</li><li>Klick auf „Aufnehmen“ und sieh dir das Bild an.</li><li>Gefällt es dir nicht, klick auf „Neu aufnehmen“, sonst auf „Foto verwenden“.</li><li>Schick es ab wie jedes andere Foto.</li></ol></details>
 <details><summary>Aus einer anderen App teilen (Android)</summary><ol><li>Öffne das Foto, zum Beispiel in deiner Galerie, und tippe auf „Teilen“.</li><li>Wähle LiChat und dann das Gespräch.</li><li>Fotos und Text kannst du noch ergänzen, bevor du sie abschickst. Videos und andere Dateien gehen sofort raus.</li></ol></details>
 <details><summary>Eine Datei schicken</summary><ol><li>Tippe auf „+“ und wähle „Dateien“.</li><li>Such die Datei aus. Sie darf so groß sein, wie dein Server erlaubt, höchstens 2 GB, und wird gleich verschickt.</li></ol></details>
+<details><summary>Wenn LiChat „Trotzdem senden?“ fragt</summary><ol><li>In dieser Datei könnten noch Ort, Kamera und Uhrzeit stehen. Bis zu deiner Antwort ist nichts hinausgegangen.</li><li>Ist dir das nicht recht, tippe auf „Nicht senden“.</li><li>Stört es dich nicht, wähle „Trotzdem senden“.</li></ol></details>
 <details><summary>Ein Foto sichern</summary><ol><li>Tippe im Gespräch auf das Foto, damit es groß wird.</li><li>Wähle „In Fotos sichern“. Auf Ubuntu heißt es „Sichern …“, dort suchst du den Ordner aus.</li></ol></details></div></section>
 <section><h2 id="sprache">Sprach- und Videonachrichten</h2>
 <p>Tipp auf das Mikrofon und rede. Das Quadrat beendet die Aufnahme, danach kannst du sie anhören, abschicken oder wegwerfen. Brauchst du einen Moment zum Nachdenken, halt sie mit ⏸ an und sprich später weiter.</p>
@@ -541,6 +546,7 @@
 <ul><li>Anrufe in Gruppen.</li><li>iPhone, Windows und Mac. Eine Fassung dafür gibt es nicht.</li><li>Mit WhatsApp, Signal oder Telegram schreiben.</li><li>Nachrichten in der Cloud aufheben. Sie liegen auf deinen Geräten und, wenn du willst, verschlüsselt in deiner Sicherung.</li><li>Dateien über 2 GB verschicken. Ältere Server nehmen höchstens 100 MB an.</li><li>Ein Bildschirmfoto in jedem Fall verhindern.</li></ul>
 <p>Fehlt dir hier eine Antwort, schreib uns auf <a href="https://github.com/veritasX1/LiChat/issues">GitHub</a>, dann ergänzen wir sie. Kurz gefasst steht alles auch in der <a href="hilfe.html">Hilfe</a>.</p>
 <div class="schritte"><h3>Schritt für Schritt</h3>
+<details><summary>Wenn LiChat dein Konto gerade nicht öffnen kann</summary><ol><li>Dein Konto ist noch da. Lösche LiChat nicht, sonst sind auch die Gespräche auf diesem Gerät weg.</li><li>Tippe auf „Noch einmal versuchen“.</li><li>Hilft das nicht, starte das Gerät neu und öffne LiChat noch einmal.</li></ol></details>
 <details><summary>Einen Fehler melden</summary><ol><li>Schreib auf, was du getan hast, was du erwartet hast und was stattdessen passiert ist.</li><li>Sieh nach, welche Version du hast: auf dem Handy ganz unten in den Einstellungen, auf Ubuntu im Menü ⋮ unter „Über LiChat“.</li><li>Öffne <a href="https://github.com/veritasX1/LiChat/issues">die Fehlerliste auf GitHub</a> und leg einen neuen Eintrag an. Dafür brauchst du dort ein Konto.</li><li>Häng nur Bildschirmfotos an, auf denen nichts Privates steht. Die Liste ist öffentlich.</li></ol></details></div></section>
 </article>
 </div>

@@ -265,7 +265,7 @@ fun TonLeiste(who: String, note: String, levels: List<Float>?, explain: Boolean,
                 .semantics { contentDescription = "Bild der Kamera" }) { picture() }
             Column(Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 4.dp)) {
                 BasicText(title, style = style(15f, 600, colors.accent))
-                warning?.let { BasicText(it, style = style(13f, 600, colors.red)) }
+                warning?.let { BasicText(it, style = style(13f, 600, colors.red), modifier = Modifier.saidAtOnce()) }
                 BasicText(note, style = style(15f, 400, colors.label), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 length?.let { BasicText(it, style = style(13f, 400, colors.secondary)) }
             }

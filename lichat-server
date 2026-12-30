@@ -63,7 +63,7 @@ USED_ONCE = {"key_packages", "ganze_pakete", "pins", "links", "betreiber_einladu
 # Every other table the server has. A new one must be put here or above: test_lichat_server.py compares with the server's own.
 KEPT = {"invites", "invite_used", "accounts", "devices", "ersatz", "last_resort", "ordnung", "geraeteliste", "zustellschluessel", "ganze_reserve", "andere_server",
         "anfrageschluessel", "anfragen_gesperrt", "anfragen", "angekommen", "fedi_personen", "fedi_geraete", "fedi_gesperrt", "fedi_kontakte",
-        "fedi_gesehen", "fedi_eigene", "betreiber", "einstellungen", "beitritte", "beitritte_offen"}
+        "fedi_gesehen", "fedi_eigene", "betreiber", "einstellungen", "beitritte", "beitritte_offen", "vergeben"}
 
 
 class Problem(Exception):
@@ -453,6 +453,7 @@ def with_what_still_counts(kept, now, target):
     – the order of group changes: a device that missed one since the backup would otherwise be allowed to make another in its place,
       and the group splits for good.
     – who runs the server and who may invite; and an invitation used or ended since does not count again.
+    – the names of deleted accounts: nobody gets one of them again.
     [now] unreadable or empty – that may be why somebody wants the backup – : as it was kept."""
     shutil.copyfile(kept, target)
     os.chmod(target, 0o600)
@@ -464,10 +465,10 @@ def with_what_still_counts(kept, now, target):
             people, devices = {row[0] for row in old.execute("SELECT username FROM accounts")}, dict(old.execute("SELECT id, token FROM devices").fetchall())
             invites = {row[0] for row in old.execute("SELECT code FROM invites")}
             decided = [(name, sql, old.execute(f"SELECT * FROM {name}").fetchall()) for name, sql in
-                       old.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('betreiber', 'einstellungen')").fetchall()]       # an older server has none
+                       old.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('betreiber', 'einstellungen', 'vergeben')").fetchall()]       # an older server has none
         finally:
             old.close()
-        if not devices:
+        if not devices and not any(name == "vergeben" and marks for name, _, marks in decided):          # nobody left because they deleted their accounts: that counts
             return kept, 0
         new.execute("PRAGMA foreign_keys=ON")
         new.execute("PRAGMA secure_delete=ON")

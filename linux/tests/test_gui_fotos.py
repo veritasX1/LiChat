@@ -448,6 +448,29 @@ def main():
     window.show_conversation()
     settle(0.5)
     assert window.get_focus() is window.input.view and place.get_value() > 300
+    # what is on it, in words (cc5b47c2): written on the sheet, sent along, read out and shown under the pointer on the other side too
+    window.set_staged([])
+    window.stage_paths([files[2]], cid=cid)
+    until(lambda: len(window.staged) == 1)
+    dialog = window.photo_options(0)
+    settle(0.4)
+    assert window.photo_words.get_mapped() and window.photo_words.get_max_length() == 1500
+    window.photo_words.set_text("Ein hoher blauer Turm")
+    settle(0.3)
+    shot(window, "f7b-beschreibung.png")
+    dialog.close()
+    until(lambda: window.staged[0].alt == "Ein hoher blauer Turm")
+    window.input.set_text("")
+    window.send()
+    until(lambda: (erika.chats[cid]["messages"][-1].get("anhang") or {}).get("beschreibung") and erika.chats[cid]["messages"][-1].get("status") == "gesendet")
+    told = erika.chats[cid]["messages"][-1]
+    max_.fetch()
+    assert max_.chats[cid]["messages"][-1]["anhang"]["beschreibung"] == "Ein hoher blauer Turm"
+    until(lambda: any(w.get_tooltip_text() == "Ein hoher blauer Turm" for w in walk(window.bubble_of[told["mid"]])) if told["mid"] in window.bubble_of else False)
+    window.open_attachment(told["anhang"])
+    until(lambda: window.viewer.picture.get_tooltip_text() == "Ein hoher blauer Turm")
+    window.viewer.close()
+    settle(0.3)
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
     window.stage_paths(files[:2])
     until(lambda: len(window.staged) == 2)

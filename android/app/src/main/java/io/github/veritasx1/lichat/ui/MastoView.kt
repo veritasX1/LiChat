@@ -334,20 +334,20 @@ fun MastoChat(masto: Masto, cid: String, version: Int, problem: String?, onBack:
             LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).onGloballyPositioned { staying.list = it.boundsInWindow() }, state = state, reverseLayout = true) {
                 item { Spacer(Modifier.height(6.dp)) }
                 if (list.isEmpty()) item { Small("Noch keine Nachrichten", Modifier.fillMaxWidth().padding(24.dp)) }
-                items(list.size, key = { list[list.size - 1 - it].optString("mid").ifEmpty { "n${list.size - 1 - it}" } }) { row -> Column {
+                items(list.size, key = { list[list.size - 1 - it].optString("mid").ifEmpty { "n${list.size - 1 - it}" } }) { row -> RowColumn {
                     val i = list.size - 1 - row
                     val m = list[i]; val before = list.getOrNull(i - 1)
                     val mid = m.optString("mid"); val at = m.optLong("at")
                     if (before == null || at - before.optLong("at") > 3600) BasicText(whenShort(at).let { day -> val time = SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(at * 1000)); if (day == time) "Heute $time" else "$day $time" },
                         style = style(11f, 600, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp))
-                    if (m.optBoolean("system")) { BasicText(m.optString("text"), style = style(12f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp)); return@Column }
+                    if (m.optBoolean("system")) { BasicText(m.optString("text"), style = style(12f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp)); return@RowColumn }
                     val mine = m.optString("from") == masto.username
                     if (!mine && people.size > 1 && before?.optString("from") != m.optString("from"))
                         BasicText(masto.display(m.optString("from")), style = style(11f, 400, colors.secondary), modifier = Modifier.padding(start = 12.dp, top = 6.dp))
                     if (m.optBoolean("zurueckgerufen")) {
                         BasicText(if (mine) "Du hast eine Nachricht gelöscht" else "Nachricht gelöscht", style = style(13f, 400, colors.secondary).copy(fontStyle = FontStyle.Italic, textAlign = if (mine) TextAlign.End else TextAlign.Start),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp))
-                        return@Column
+                        return@RowColumn
                     }
                     m.optJSONObject("antwort")?.let { quoted ->
                         val target = list.indexOfFirst { it.optString("mid") == quoted.optString("mid") }

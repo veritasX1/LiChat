@@ -29,6 +29,8 @@ import time
 import urllib.parse
 from collections import defaultdict
 
+from .store import OUTBOX_BYTES, OUTBOX_PACKETS
+
 VERSION = 1                       # of what servers say to each other
 MAX_ANSWER = 4 * 1024 * 1024
 MAX_SMALL = 4096                  # .well-known/lichat, /v1/server
@@ -42,6 +44,7 @@ FIRST, AGAIN, FIRST_EACH = 32, 8, 4     # deliveries at the same moment: what so
 PLACE_S = 24 * 3600               # how long a place is remembered
 SIGNED_S = 300                    # how old a signed request may be
 BATCH, BATCH_BYTES = 50, 2 * 1024 * 1024
+SHARE = 4                            # one person has a quarter of what may wait for a server
 FIRST_WAIT_S, LONGEST_WAIT_S = 15, 3600
 FULL_WAIT_S = 900                 # until the next look whether a full mailbox has room again
 DOUBTFUL = 3                      # packets one try may see refused on their own before it is taken for the server's trouble, not theirs
@@ -543,12 +546,31 @@ class Outbox:
         self.refused = {}            # address → {id of a packet: (how often refused, [taken] when it was last)}
         self.answers = {}            # mark of a packet → what became of it, for whoever still waits
         self.waiting = set()
+        self.from_whom = {}          # address → person → {mark: bytes}: only here in memory, on disk nobody can see who wrote to whom
         self.timer = None
         if self.store.outbox_addresses():
             self._keep_time()
 
-    def put(self, address, key, devices, blob):
+    def _share(self, address, person, size):
+        """Whether [person] may let one more packet wait for that server: a quarter of the room at most, or one fills it for everybody."""
+        with self.condition:
+            mine = dict(self.from_whom.get(address, {}).get(person, {}))
+        if len(mine) < OUTBOX_PACKETS // SHARE and sum(mine.values()) + size <= OUTBOX_BYTES // SHARE:
+            return True
+        there = self.store.outbox_marks(address)
+        with self.condition:
+            people = self.from_whom.get(address, {})
+            for name in list(people):
+                people[name] = {m: n for m, n in people[name].items() if m in there}
+                if not people[name]:
+                    del people[name]
+            mine = people.get(person, {})
+            return len(mine) < OUTBOX_PACKETS // SHARE and sum(mine.values()) + size <= OUTBOX_BYTES // SHARE
+
+    def put(self, address, key, devices, blob, person=None):
         """→ (the packet's mark, those of [devices] it is not kept for: too much is waiting already). No mark: for none of them."""
+        if person and not self._share(address, person, len(blob)):
+            return None, devices
         mark = secrets.token_hex(16)
         with self.condition:
             self.waiting.add(mark)
@@ -557,6 +579,8 @@ class Outbox:
             if len(over) == len(devices):
                 self.waiting.discard(mark)
                 return None, over
+            if person and len(behind) + len(over) < len(devices):
+                self.from_whom.setdefault(address, {}).setdefault(person, {})[mark] = len(blob)
             if len(behind) + len(over) == len(devices):
                 self.answers[mark] = None          # nothing of it goes now
             elif behind:
@@ -574,6 +598,10 @@ class Outbox:
         with self.condition:
             self.condition.wait_for(lambda: all(m in self.answers or m in unlikely for m in marks), timeout=seconds)
             found = {m: self.answers.pop(m) for m in marks if m in self.answers}
+            for people in self.from_whom.values():
+                for packets in people.values():
+                    for m in (m for m, answer in found.items() if answer is not None):         # None: it waits
+                        packets.pop(m, None)
             self.waiting -= set(marks)
             behind = {m: self.behind.pop(m, []) for m in marks}
         return {m: {**a, "full": sorted({*(a.get("full") or []), *behind[m]})} for m, a in found.items() if a is not None}

@@ -79,7 +79,7 @@ def main():
     settle(0.5)
     picture(host, "menue.png")
     labels = [w.get_label() for w in walk(host.row_menu) if isinstance(w, Gtk.Button)]
-    assert labels[-3:] == ["Kontakt akustisch teilen", "Kontakt teilen …", "Konversation löschen …"], labels
+    assert labels[-3:] == ["Kontakt akustisch teilen", "Kontakt teilen …", "Gespräch löschen …"], labels
     button(host.row_menu, "Kontakt akustisch teilen").emit("clicked")
     settle(1.5)
     assert len(played) == 1, "die Töne laufen gleich"

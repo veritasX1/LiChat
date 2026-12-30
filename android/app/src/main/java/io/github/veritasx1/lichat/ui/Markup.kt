@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -81,21 +82,33 @@ fun MarkupEditor(bytes: ByteArray, onCancel: () -> Unit, onDone: (ByteArray) -> 
         androidx.compose.runtime.LaunchedEffect(Unit) { onCancel() }       // not a picture LiChat can read
         return
     }
-    MarkupScreen(drawing, onCancel) { onDone(Pictures.encode(drawing.finished())) }
+    var working by remember(drawing) { mutableStateOf(false) }
+    if (working) androidx.compose.runtime.LaunchedEffect(drawing) {          // a large photo takes its time: the screen must not stand still for it (6a5c76fd)
+        val made = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Pictures.encode(drawing.finished()) }.getOrNull() }
+        if (made != null) onDone(made) else working = false
+    }
+    MarkupScreen(drawing, onCancel, working) { working = true }
 }
 
 @Composable
-fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, onDone: () -> Unit) {
+fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, working: Boolean = false, onDone: () -> Unit) {
     val colors = palette()
-    androidx.activity.compose.BackHandler { if (drawing.asking != null) drawing.asking = null else if (drawing.mark != null) drawing.letGo() else onCancel() }
+    // what was drawn goes only when somebody says so (464e5feb): a stroke that began at the edge is Android's „back“
+    val began = remember(drawing) { drawing.marks.toList() to drawing.picture }
+    var asked by remember(drawing) { mutableStateOf(false) }
+    val leave = { if (working) Unit else if (drawing.crop != null || drawing.picture !== began.second || drawing.marks.toList() != began.first) asked = true else onCancel() }
+    androidx.activity.compose.BackHandler { if (drawing.asking != null) drawing.asking = null else if (drawing.mark != null) drawing.letGo() else leave() }
     Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.systemBars)) {
         Row(Modifier.fillMaxWidth().height(barHeight(52.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { TextButton("Abbrechen", Color.White, onClick = onCancel) }
+            Box(Modifier.weight(1f)) { TextButton("Abbrechen", Color.White, onClick = leave) }
             IconButton(Glyph.Undo, "Rückgängig", if (drawing.canUndo) Color.White else Color(0x59FFFFFF)) { drawing.undo() }
             IconButton(Glyph.Redo, "Wiederholen", if (drawing.canRedo) Color.White else Color(0x59FFFFFF)) { drawing.redo() }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { TextButton("Fertig", colors.accentOnBlack, 600, onClick = onDone) }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                if (working) BasicText("Wird fertig …", style = style(17f, 400, Color(0xB3FFFFFF)), maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp))
+                else TextButton("Fertig", colors.accentOnBlack, 600, onClick = onDone)
+            }
         }
-        MarkupCanvas(drawing, Modifier.weight(1f).fillMaxWidth().clipToBounds())
+        MarkupCanvas(drawing, Modifier.weight(1f).fillMaxWidth().clipToBounds().systemGestureExclusion())
         // Rows that stay as high as they are, so the photo does not jump when something is chosen
         Row(Modifier.fillMaxWidth().height(44.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val mark = drawing.mark
@@ -161,6 +174,8 @@ fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, onDone: () -> Unit) {
             if (!drawing.film) Chip("Drehen", "Drehen", false) { drawing.turn() }
         }
     }
+    if (working) Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } })
+    if (asked) SureCard("Markierungen verwerfen?", "Was du auf ${if (drawing.film) "dem Clip" else "dem Foto"} gezeichnet oder geändert hast, geht verloren.", "Verwerfen", "Weiter bearbeiten", { asked = false }, colors.red) { asked = false; onCancel() }
     li.material.LiErscheinen(drawing.asking?.takeIf { it.tool == Tool.Text }, li.material.LiAuftrittArt.DIALOG) { ask ->
         val old = ask.mark?.let { drawing.marks.getOrNull(it) as? Mark.Label }?.text.orEmpty()
         var typed by remember(ask) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(old, androidx.compose.ui.text.TextRange(old.length))) }

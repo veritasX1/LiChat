@@ -19,7 +19,7 @@ from .photo_view import free_name, in_size, is_photo, texture_of  # noqa: E402
 BLOCKING = "Das gilt in deinem ganzen Mastodon-Konto, nicht nur in LiChat."
 ONLY_SENT = "Mastodon meldet nicht, ob eine Nachricht angekommen ist oder gelesen wurde. Deshalb steht hier nur „Gesendet“."
 KEPT_BACK = "Dein Server hat eine Nachricht nicht als private angenommen. LiChat sendet deshalb nichts mehr über ihn. Unter „Mastodon-Konto …“ kannst du das ändern."
-NOT_ALONE = ("win.koppler", "win.rundruf", "win.funkgeraet", "win.name", "win.geraete", "win.sicherung", "win.speicher", "win.bild", "win.lesebestaetigungen", "win.tippanzeige", "win.fotos_hoch", "win.linkvorschau")
+NOT_ALONE = ("win.koppler", "win.rundruf", "win.funkgeraet", "win.name", "win.geraete", "win.sicherung", "win.speicher", "win.bild", "win.lesebestaetigungen", "win.tippanzeige", "win.fotos_hoch", "win.linkvorschau", "win.kontoloeschen")
 
 
 class MastoListener:
@@ -478,7 +478,7 @@ class MastoUI:
 
     def masto_delete_chat(self, cid):
         masto = self.masto
-        self.masto_ask("Konversation löschen?", "LiChat blendet sie auf diesem Gerät aus. Bei deinem Anbieter und bei den anderen bleibt es bestehen.", "Löschen",
+        self.masto_ask("Gespräch löschen?", "LiChat blendet es auf diesem Gerät aus. Bei deinem Anbieter und bei den anderen bleibt es bestehen.", "Löschen",
                        lambda: self.worker.do(lambda: masto.delete_chat(cid), lambda *_: self.after_list_change(cid)), True)
 
 

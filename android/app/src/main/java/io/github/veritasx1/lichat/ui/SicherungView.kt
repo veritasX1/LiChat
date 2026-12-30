@@ -115,7 +115,7 @@ fun BackupRow(value: String, late: Boolean, onOpen: () -> Unit) = Section("SICHE
 fun BackupScreen(state: BackupState, onBack: () -> Unit, onCode: () -> Unit, onForget: () -> Unit, onFolder: () -> Unit, onNow: () -> Unit, onAttachments: (Boolean) -> Unit, onOff: () -> Unit,
                  onFile: () -> Unit, onAdd: (String) -> Unit) {
     val colors = palette()
-    if (state.code != null) return NewCode(state.code, onForget, onFolder)
+    if (state.code != null) return NewCode(state.code, androidx.compose.runtime.saveable.rememberSaveable(state.code) { java.security.SecureRandom().nextInt(5) }, onForget, onFolder)
     var ending by remember { mutableStateOf(false) }
     var typed by remember(state.file) { mutableStateOf("") }
     val busy = state.writing || state.adding
@@ -164,13 +164,13 @@ fun BackupScreen(state: BackupState, onBack: () -> Unit, onCode: () -> Unit, onF
     }
 }
 
-/** The code, once. Its last five digits are typed back before it goes on: then it stands somewhere. */
+/** The code, once. One group of it by chance and the last one are typed back before it goes on: then all of it stands somewhere (f7ee5e73). */
 @Composable
-private fun NewCode(code: String, onBack: () -> Unit, onFolder: () -> Unit) {
+internal fun NewCode(code: String, asked: Int, onBack: () -> Unit, onFolder: () -> Unit) {
     val colors = palette()
     BackHandler(onBack = onBack)
     var typed by remember(code) { mutableStateOf("") }
-    val right = typed == code.takeLast(5)
+    val wanted = code.chunked(5)[asked] + code.takeLast(5); val right = typed == wanted
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
         Title("Dein Code", "Sicherung", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -182,8 +182,8 @@ private fun NewCode(code: String, onBack: () -> Unit, onFolder: () -> Unit) {
                     for (group in row) BasicText(group, style = style(26f, 600, colors.label).copy(fontFeatureSettings = "tnum"))
                 }
             }
-            Section(null, footer = "Zur Kontrolle: Tipp die letzten fünf Ziffern von deinem Zettel ab.") { CodeField(typed, { typed = it }, "Letzte fünf Ziffern", 5) }
-            if (typed.length == 5 && !right) BasicText("Das stimmt nicht überein.", style = style(15f, 400, colors.red), modifier = Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            Section(null, footer = "Zur Kontrolle: Tipp die ${listOf("erste", "zweite", "dritte", "vierte", "fünfte")[asked]} und die letzte Fünfergruppe von deinem Zettel ab.") { CodeField(typed, { typed = it }, "Diese zehn Ziffern", 10) }
+            if (typed.length == 10 && !right) BasicText("Das stimmt nicht überein.", style = style(15f, 400, colors.red), modifier = Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite })
             Spacer(Modifier.height(10.dp))
             BigButton("Ordner wählen", enabled = right, onClick = onFolder)
         }

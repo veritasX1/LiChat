@@ -142,6 +142,10 @@ dazuschreiben, sie markieren (zeichnen, zuschneiden), als **Einmal-Ansicht** sch
 **verpixeln** (erst ein Tipp zeigt es). Mehrere Fotos auf einmal werden ein Album. Unter Ubuntu warten auch Videos dort: Du siehst ein Bild daraus und
 die Länge, kannst sie mit einem Klick ansehen, Text dazuschreiben oder sie wieder entfernen.
 
+**Mit einem Foto anfangen.** Trag unter „Neue Nachricht“ ein, an wen es gehen soll, und tippe auf „+“. LiChat beginnt das Gespräch, danach wählst du das Foto aus. Was du schon geschrieben hast, bleibt stehen.
+
+**Bildbeschreibung.** Tipp ein Foto über dem Eingabefeld an, dann kannst du in Worten sagen, was darauf ist. Das hilft Menschen, die es nicht sehen können: Ihr Vorleseprogramm liest den Text vor. Auch alle anderen im Gespräch können ihn lesen.
+
 **Aus anderen Apps (Android).** In der Galerie, im Browser oder nach einem Bildschirmfoto auf „Teilen“ und dann auf LiChat
 tippen und das Gespräch wählen. Fotos und Text liegen dann im Eingabefeld bereit, Videos und andere Dateien gehen sofort raus.
 
@@ -177,7 +181,7 @@ blättern, Esc oder die Leertaste schließt. Oben stehen Antworten, Weiterleiten
 wieder, Einmal-Bilder gehen nur auf dem Handy auf.
 
 **Ort, Kamera, Uhrzeit und Dateiname** gehen bei Fotos, Videos und Tondateien nicht mit. Bei der anderen Person heißen sie „Foto.jpg“, „Video.mp4“ oder
-„Aufnahme.m4a“. Kann LiChat etwas nicht sicher entfernen, fragt es dich vorher: „Trotzdem senden?“ Dokumente behalten ihren Namen, und LiChat ändert sie nicht.
+„Aufnahme.m4a“. Kann LiChat etwas nicht sicher entfernen, fragt es dich vorher: „Trotzdem senden?“ Dokumente ändert LiChat nicht. Ob sie mit ihrem Namen hinausgehen, fragt es dich beim ersten Mal, später stellst du es unter „Was andere sehen“ um.
 
 **Hochladen.** Ein Ring an der Blase zeigt, wie weit es ist. Ein Tipp darauf bricht ab. Klappt es nicht, steht
 „Nicht gesendet“ darunter. LiChat versucht es von selbst noch einmal, sobald die Verbindung wieder da ist.
@@ -270,11 +274,11 @@ an, gibt es beide nicht. Geht eine Antwort nicht hinaus, sagt LiChat es dir und 
 
 **Warum antwortet niemand?** Schau auf die Häkchen: ✓ heißt beim Server, ✓✓ heißt auf dem anderen Gerät angekommen. Ob jemand gelesen hat, siehst du nur, wenn ihr beide Lesebestätigungen eingeschaltet habt. „Zuletzt online“ gibt es nicht.
 
-**„Nicht gesendet“ steht unter meiner Nachricht.** Prüfe dein Internet und tippe dann auf die Nachricht. LiChat versucht es auch einen Tag lang von selbst. Steht über dem Eingabefeld eine Frage zu einem Gerät, beantworte sie zuerst.
+**„Nicht gesendet“ steht unter meiner Nachricht.** Prüfe dein Internet und tippe dann auf die Nachricht. LiChat versucht es auch einen Tag lang von selbst. Ist das Postfach der anderen Person voll, sagt LiChat das. Die Nachricht geht dann von selbst hinaus, sobald dort wieder Platz ist. Ausnahme: Ändert sich die Gruppe in dieser Zeit fünfmal oder öfter, zum Beispiel durch neue Personen oder Geräte, können bei dieser Person die ältesten Nachrichten fehlen. Bei dir steht trotzdem „Gesendet“. Steht über dem Eingabefeld eine Frage zu einem Gerät, beantworte sie zuerst.
 
 **Nachrichten kommen verspätet (Android).** Einstellungen → Verbindung → Akku-Einschränkung ausschalten.
 
-**Kann ich mein Konto löschen?** Zurzeit noch nicht.
+**Kann ich mein Konto löschen?** Ja: Einstellungen → ganz unten „Konto löschen …“. LiChat verlässt alle Gespräche, der Server löscht dein Konto, und auf diesem Gerät wird alles gelöscht. Zurückholen lässt es sich nicht, auch nicht mit einer Sicherung. Was du anderen geschickt hast, bleibt bei ihnen. Auf deinen weiteren Geräten bleibt der Verlauf, bis du LiChat dort entfernst. Deinen Benutzernamen bekommt niemand mehr, auch du nicht. Dein Server braucht dafür mindestens die Fassung 1.0.75.
 
 **Der Server ist nicht erreichbar.** Deine Gespräche kannst du weiter lesen. Nachrichten gehen hinaus, sobald er wieder da ist. Dauert es länger, frag die Person, die ihn betreibt.
 
@@ -371,6 +375,15 @@ Einstellungen → Darstellung (Ubuntu: Menü ⋮ → Darstellung).
 GNOME-Terminal Ptyxis dazu, mit Suche. Hat eine Palette nur eine Fassung, gilt sie in Hell und Dunkel. Die Wahl bleibt
 auf diesem Gerät, deine Gesprächspartner sehen ihre eigenen Farben.
 
+## Was andere sehen
+
+Manches lässt sich nicht verbergen, zum Beispiel der Bluetooth-Name deines Handys, wenn ihr ohne Internet schreibt. Welche Angaben das sind, steht auf einer eigenen Seite. Dort entscheidest du für jede Funktion einzeln.
+
+- **Android:** Einstellungen → „Was andere sehen“
+- **Ubuntu:** Menü oben links → „Was andere sehen …“
+
+Funktionen wie Bluetooth, Funk und Rundrufe sind ab Werk aus. Willst du eine zum ersten Mal benutzen, sagt LiChat vorher, was andere dabei erfahren. Erst wenn du sie einschaltest, geht etwas hinaus. Ausschalten kannst du sie auf der Seite jederzeit wieder.
+
 ## Geräte und Sicherheit
 
 **Weiteres Gerät.** Auf Android in den Einstellungen unter „Geräte“, unter Ubuntu im Menü unter „Meine Geräte …“: „Gerät hinzufügen“. Das neue Gerät zeigt einen QR-Code, das alte
@@ -386,8 +399,9 @@ bleibt deine Nachricht als „Nicht gesendet“ stehen:
 - **„Die Geräte von … sind andere als bisher“:** Oft hat die Person LiChat neu eingerichtet. Frag sie auf einem anderen Weg,
   zum Beispiel am Telefon, und tippe dann auf „Neu bestätigen“. Am sichersten scannst du ihren neuen Kontakt-Code. Danach
   schreibt ihr in einem neuen Gespräch weiter.
-- **Ein nicht bestätigtes Gerät ist im Gespräch:** Du kannst das Gerät oder die Person entfernen, die es mitgebracht hat.
-  „Trotzdem senden“ schickt deine Nachrichten auch an dieses Gerät. Mach das nur, wenn du sicher bist.
+- **Nicht bestätigte Geräte sind im Gespräch:** LiChat nennt sie alle. Du kannst sie oder die Person entfernen, die sie mitgebracht hat.
+  „Trotzdem senden“ schickt deine Nachrichten auch an die genannten Geräte. Mach das nur, wenn du sicher bist. Kommt später
+  eines dazu, fragt LiChat neu.
 
 Damit das wirkt, brauchen alle in einem Gespräch und der Server 1.0.45 oder neuer.
 

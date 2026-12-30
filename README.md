@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.74/LiChat-1.0.74.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.74<br>
-  <sub>SHA-256 6e3add9cbc51490013b751708c5e660b16f88eae062096b9ba9a101e37244502</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.74"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.74<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.0.75/LiChat-1.0.75.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.0.75<br>
+  <sub>SHA-256 ccbb7277cea330b15140bcdd999fc2316e9cc55dbee5ba31ccd53f7ac333210a</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.0.75"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.0.75<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -97,7 +97,7 @@ Alle Li-Apps folgen demselben Kompass:
 ## Bauen und testen
 
 Die Android-App braucht [LiMaterial](https://github.com/veritasX1/LiMaterial) als Nachbarordner (`../LiMaterial` neben diesem Repo).
-LiChat 1.0.74 ist mit dem Stand `834572c` gebaut.
+LiChat 1.0.75 ist mit dem Stand `834572c` gebaut.
 
 ```sh
 cd core && cargo test                                  # zwei Geräte, Gruppe, Schlüsselwechsel, Fälschungen

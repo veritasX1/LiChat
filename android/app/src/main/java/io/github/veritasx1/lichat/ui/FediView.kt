@@ -90,12 +90,12 @@ internal fun FediBubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modif
     val box = Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp)).background(if (mine) colors.mine else colors.theirs)
     val hint = m.optString("hinweis")
     val text = m.optString("text")
-    Column(modifier.then(interact), horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    RowColumn(modifier.then(interact), horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (hint.isNotEmpty()) Column(box.clickable(role = Role.Button, onClick = onShown).padding(horizontal = 12.dp, vertical = 7.dp)) {
             BasicText("Inhaltswarnung: $hint", style = style(17f, 400, ink))
             BasicText(if (shown) "Verbergen" else "Anzeigen", style = style(15f, 600, ink).copy(textDecoration = TextDecoration.Underline))
         }
-        if (hint.isNotEmpty() && !shown) return@Column
+        if (hint.isNotEmpty() && !shown) return@RowColumn
         if (text.isNotBlank()) BasicText(remember(text, ink, colors) { fediText(text, if (mine) ink else colors.accent) }, style = style(17f, 400, ink), maxLines = maxLines, overflow = TextOverflow.Ellipsis,
             modifier = box.padding(horizontal = 12.dp, vertical = 7.dp))
         if (m.optBoolean("gekuerzt")) BasicText("Gekürzt, die Nachricht war sehr lang.", style = style(12f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 12.dp))

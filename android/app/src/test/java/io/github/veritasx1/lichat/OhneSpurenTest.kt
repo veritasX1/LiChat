@@ -142,7 +142,7 @@ class OhneSpurenTest : WithServer() {
     @Test
     fun the_question() {
         var said = ""; compose.setContent { androidx.compose.runtime.CompositionLocalProvider(io.github.veritasx1.lichat.ui.LocalPalette provides io.github.veritasx1.lichat.ui.Palette(false)) {
-            io.github.veritasx1.lichat.ui.TrotzdemSenden("diesem Video", { said += "nein " }) { said += "ja" } } }
+            io.github.veritasx1.lichat.ui.TrotzdemSenden("diesem Video", "Kegeln", { said += "nein " }) { said += "ja" } } }
         System.getProperty("lichat.shots")?.let { com.github.takahirom.roborazzi.captureScreenRoboImage("$it/trotzdem.png") }
         for (label in listOf("Nicht senden", "Trotzdem senden")) compose.onNode(androidx.compose.ui.test.hasText(label)).performClick(); assertEquals("nein ja", said)
     }

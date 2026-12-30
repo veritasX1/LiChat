@@ -316,7 +316,7 @@ class Phone:
                     return False
                 packet = self._encrypted(cid, {"t": "anruf", **what})
                 self.save()
-            self._post(targets, b64(MLS + bytes(packet)))
+            self._post(targets, b64(MLS + bytes(packet)), kind="leise")
             return True
         except LiChatError:
             return False

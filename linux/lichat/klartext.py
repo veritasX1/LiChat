@@ -124,6 +124,15 @@ def _sweep(place, left_over):
             continue
 
 
+def forget():
+    """This LiChat's copies, now: the account is gone (konto.py)."""
+    with _lock:
+        for held, folder in _mine.values():
+            shutil.rmtree(folder, ignore_errors=True)
+            os.close(held)
+        _mine.clear()
+
+
 def tidy():
     """At the start: what an ended LiChat left behind. A second one that is running keeps its copies."""
     def old(entry):             # versions up to 1.0.56 hold no lock: one may still be running and using it

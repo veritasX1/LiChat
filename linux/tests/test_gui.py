@@ -118,7 +118,7 @@ def main():
     window.f_name.set_text("erika")
     window.sign_in()
     until(lambda: getattr(window, "list", None) is not None)
-    assert "Keine Konversation ausgewählt" in texts(window)
+    assert "Kein Gespräch ausgewählt" in texts(window)
     # First start: what „im Hintergrund“ means, once, with a way to switch it off (Michelle Z6/Z7).
     until(lambda: getattr(window, "explained", None) is not None)
     window.explained.emit("response", "an")
@@ -434,7 +434,7 @@ def main():
     assert bernd.title(group) == "Grillabend"
     window.fill_info(window.info)
     labels = " ".join(w.get_label() or "" for w in walk(window.info.get_popover()) if isinstance(w, (Gtk.Label, Gtk.Button, Gtk.CheckButton)))
-    assert "Unterhaltung verlassen" in labels and "Nur bei Erwähnung benachrichtigen" in labels, labels
+    assert "Gespräch verlassen" in labels and "Nur bei Erwähnung benachrichtigen" in labels, labels
     assert any(w.has_css_class("lichat-avatar") for w in walk(window.bubbles)), "Absenderbild in der Gruppe"
 
     # Take Erna out of the group (test plan S2): her side shows it, the input is gone.
@@ -445,7 +445,7 @@ def main():
     assert "erika" in [n.get("removed") for n in erna.fetch()]
     window.fill_info(window.info)
     assert "erna" not in texts(window.info.get_popover()), texts(window.info.get_popover())
-    until(lambda: "Du hast erna aus der Unterhaltung entfernt." in texts(window.bubbles))
+    until(lambda: "Du hast erna aus dem Gespräch entfernt." in texts(window.bubbles))
 
     # Mac points (Michelle 09.10.): pinned on top, filters, unread pill, per-chat receipts, delete + „Zuletzt gelöscht“,
     # shortcuts with Strg.

@@ -1,6 +1,6 @@
 # LiChat – Architektur
 
-Stand: Fassung 1.0.74, 29. Dezember 2026
+Stand: Fassung 1.0.75, 30. Dezember 2026
 
 ```
  Android-App (Kotlin)      Ubuntu-App (GTK4/Python)      lichat-cli (Team)

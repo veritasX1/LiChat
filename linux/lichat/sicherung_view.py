@@ -2,6 +2,7 @@
 a conversation that waits, and the question when another device came back. Beside it „Blockierte Personen“ (1f800b4f).
 The words are those of Android (ui/SicherungView.kt)."""
 
+import secrets
 import time
 from pathlib import Path
 
@@ -21,6 +22,7 @@ CODE = ("Schreib diese 30 Ziffern auf Papier und bewahre sie nicht bei der Siche
         "dir wiedergeben.")
 BACK = ("Du bekommst dein Konto mit dem Verlauf zurück. Danach nehmen dich deine Gesprächspartner wieder auf, sobald sie online sind. Bis dahin kannst du alles lesen, "
         "aber noch nicht schreiben.")
+WHICH = ("erste", "zweite", "dritte", "vierte", "fünfte")
 ANEW = "Das hilft, wenn dort ebenfalls niemand mehr im Gespräch ist, zum Beispiel weil LiChat neu eingerichtet wurde. Der Verlauf zieht mit um."
 LATE, OTHER = "lichat-sicherung", "lichat-wiederhergestellt"
 
@@ -85,6 +87,7 @@ class BackupUI:
     backup_part = 0.0                # how much of it is done
     backup_said = ("", False)        # what is said on the page, and whether it went wrong
     backup_new = backup_file = None  # (code, key, salt) while it is shown – kept nowhere; the file chosen to be read
+    backup_group_asked = 0           # which group is typed back beside the last one
     backup_typed = ""                # stays when the page is drawn anew, because the daily one has just ended
     backup_dialog = blocked_dialog = return_dialog = None
     backup_bars = ()
@@ -292,10 +295,11 @@ class BackupUI:
 
     def backup_begin(self):
         self.backup_new, self.backup_said, self.backup_typed = Account.new_backup_code(), ("", False), ""
+        self.backup_group_asked = secrets.randbelow(5)
         self.draw_backup()
 
     def code_page(self, page):
-        """The code, once. Its last five digits are typed back before it goes on: then it stands somewhere."""
+        """The code, once. One group of it by chance and the last one are typed back before it goes on: then all of it stands somewhere (f7ee5e73)."""
         code = self.backup_new[0]
         page.append(words(CODE))
         grid = Gtk.Grid(halign=Gtk.Align.CENTER, column_spacing=32, row_spacing=8, margin_top=6, margin_bottom=6)
@@ -304,7 +308,7 @@ class BackupUI:
             grid.attach(Gtk.Label(label=group, css_classes=["lichat-backup-code"]), number % 2, number // 2, 1, 1)
         grid.update_property([Gtk.AccessibleProperty.LABEL], ["Code: " + ", ".join(" ".join(g) for g in groups)])
         page.append(grid)
-        page.append(words("Zur Kontrolle: Tipp die letzten fünf Ziffern von deinem Zettel ab."))
+        page.append(words(f"Zur Kontrolle: Tipp die {WHICH[self.backup_group_asked]} und die letzte Fünfergruppe von deinem Zettel ab."))
         wrong = words("Das stimmt nicht überein.", "lichat-problem", visible=False, accessible_role=Gtk.AccessibleRole.STATUS)
         go = self.backup_go = Gtk.Button(label="Ordner wählen", css_classes=["pill", "suggested-action"], halign=Gtk.Align.CENTER, sensitive=False)
         go.connect("clicked", lambda *_: self.choose_backup_folder())
@@ -312,9 +316,11 @@ class BackupUI:
         def typed():
             text = digits(check.get_text())
             self.backup_typed = check.get_text()
-            go.set_sensitive(text == code[-5:])
-            wrong.set_visible(len(text) == 5 and text != code[-5:])
-        check = self.backup_check = code_entry("Letzte fünf Ziffern", 5, typed)
+            go.set_sensitive(text == wanted)
+            wrong.set_visible(len(text) == 10 and text != wanted)
+        at = 5 * self.backup_group_asked
+        wanted = code[at:at + 5] + code[-5:]
+        check = self.backup_check = code_entry("Diese zehn Ziffern", 10, typed)
         for child in (check, wrong, go):
             page.append(child)
         check.set_text(self.backup_typed)

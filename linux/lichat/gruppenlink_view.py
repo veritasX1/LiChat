@@ -188,9 +188,11 @@ class GroupLinkUI:
                 return
             who = account.display(link["name"])
             whole = account.full_name(link["name"])
+            inviter = who if who == whole else f"{who} ({whole})"
             ask = self.group_dialog = Adw.AlertDialog(
                 heading=f"In die Gruppe „{link['gruppe']}“?" if link["gruppe"] else "In diese Gruppe?",
-                body=f"Eingeladen hat {who if who == whole else f'{who} ({whole})'}. Mit deiner Bitte gehen dein Name und deine Adresse mit. In der Gruppe sehen dich dann alle, die dabei sind."
+                body=(f"Eingeladen hat {inviter}. " if link["geprueft"] else f"Als einladende Person steht {inviter} im Link. Das kann LiChat nicht prüfen. ")
+                     + "Mit deiner Bitte gehen dein Name und deine Adresse mit. In der Gruppe sehen dich dann alle, die dabei sind."
                      + ("\n\nDu hast schon gebeten und wartest auf Aufnahme." if link["wartet"] else ""))
             ask.add_response("nein", "Abbrechen")
             ask.add_response("ja", "Noch einmal bitten" if link["wartet"] else "Um Aufnahme bitten")

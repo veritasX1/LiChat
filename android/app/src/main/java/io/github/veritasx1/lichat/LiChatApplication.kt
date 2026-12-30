@@ -9,6 +9,7 @@ import java.io.File
 open class LiChatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        if (io.github.veritasx1.lichat.core.accountGone(Hub.folder(this))) getSystemService(android.app.ActivityManager::class.java).clearApplicationUserData()          // 0dfe02d9
         sweepPlain(this)
         runCatching { AnrufDienst.quiet(this) }
         io.github.veritasx1.lichat.ui.Font.files = assets

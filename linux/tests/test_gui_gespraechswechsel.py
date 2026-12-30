@@ -1,6 +1,7 @@
 """A window over the conversation with Erika is still open – the file chooser, a question, a menu – and a click on a notification opens the one
 with Paul. Whatever is chosen then belongs to Erika, and nothing may reach Paul (e4c3cca, found with Michelle). Invented people, a
 server in this process, only in an invisible session. Every way is tried, also after one failed."""
+import contextlib
 import gzip
 import io
 import json
@@ -54,6 +55,8 @@ def main():
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_port}"
     erika, paul, me = (Account.register(Path(SCRATCH) / name, url, server.store.create_invite(), name) for name in ("erika", "paul", "max"))
+    for name in ("nina", "otto", "paula"):
+        Account.register(Path(SCRATCH) / name, url, server.store.create_invite(), name)
     me.set_file_names(True)
     hers, his = erika.start(["max"]), paul.start(["max"])
     erika.send(hers, "Hallo Max")
@@ -123,13 +126,52 @@ def main():
         assert not win.staged and "wartet im Gespräch „erika“" in win.notice.get_label(), win.notice.get_label()
 
     def chooser_from_a_new_message():
-        """Nobody chosen yet: then it goes nowhere."""
+        """Nobody chosen yet: said before anything is chosen, and it goes nowhere."""
         win.start_composing()
+        with contextlib.suppress(KeyError):
+            chooser()
+            raise AssertionError("gefragt, obwohl niemand da ist")
+        assert not sent(hers) and "An wen?" in win.notice.get_label()
+
+    def begun(*people):
+        """The conversation with just these."""
+        return next((c for c, chat in me.chats.items() if set(chat["roster"]) == {"max", *people}), None)
+
+    def first_a_file():
+        """f7ee5e73: a file as the very first message; what was typed waits there, also when another conversation is open by then."""
+        win.start_composing()
+        win.to_entry.set_text("nina")
+        win.input.set_text("Schau mal")
+        answer = chooser()
+        answer(Chosen([note]), None)
+        until(lambda: begun("nina") and names(begun("nina")) == ["notiz.txt"])
+        assert win.current == begun("nina") and not win.composing and win.input.get_text() == "Schau mal"
+        win.start_composing()
+        win.to_entry.set_text("nina, erika")
         answer = chooser()
         to_paul()
-        answer(Chosen([note, photo]), None)
-        settle(0.5)
-        assert not sent(hers) and "Erst das Gespräch beginnen" in win.notice.get_label()
+        answer(Chosen([note]), None)
+        until(lambda: begun("nina", "erika") and names(begun("nina", "erika")) == ["notiz.txt"])
+        assert win.current == his and not sent(his)
+
+    def first_a_photo():
+        win.start_composing()
+        win.to_entry.set_text("otto")
+        chooser()(Chosen([photo]), None)
+        until(lambda: begun("otto") and win.current == begun("otto") and len(win.staged) == 1)
+        win.send()
+        until(lambda: kinds(begun("otto")) == ["bild"])
+
+    def first_a_sticker():
+        win.start_composing()
+        win.to_entry.set_text("otto@gibt.es.nicht")
+        sid = me.stickers.add_own(moving.read_bytes())
+        win.send_sticker(sid)
+        until(lambda: win.notice.get_visible() and not win.beginning)
+        assert win.composing and win.current is None          # nobody there: nothing went out, it can be put right
+        win.to_entry.set_text("paula")
+        win.send_sticker(sid)
+        until(lambda: begun("paula") and kinds(begun("paula")) == ["sticker"])
 
     def as_sticker():
         win.take_files([moving])
@@ -273,7 +315,7 @@ def main():
         dialog.force_close()
 
     failed, only = [], sys.argv[1:]            # names of ways: only those
-    for way in (file_chooser, photo_chooser, chooser_from_a_new_message, as_sticker, sticker_as_file, sticker_away_before_it_was_read, pasted_picture, pasted_files, dropped_then_away,
+    for way in (file_chooser, photo_chooser, chooser_from_a_new_message, first_a_file, first_a_photo, first_a_sticker, as_sticker, sticker_as_file, sticker_away_before_it_was_read, pasted_picture, pasted_files, dropped_then_away,
                 later, recording, marked_up, one_time, been_away_and_back, menus_close, poll, forwarded):
         if only and way.__name__ not in only:
             continue

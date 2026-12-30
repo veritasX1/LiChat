@@ -65,7 +65,8 @@ data class Join(val id: String, val chat: String, val name: String, val shown: S
 data class Joining(val id: String, val group: String, val from: String, val since: Long)
 
 /** What a link says before anybody asks. [chat]: I am in it already; [waiting]: I asked already. */
-class LookedAt(internal val said: JSONObject, val group: String, val name: String, val chat: String?, val waiting: Boolean)
+/** [checked]: the person it names is one whose code I have compared, and it names their keys. */
+class LookedAt(internal val said: JSONObject, val group: String, val name: String, val chat: String?, val waiting: Boolean, val checked: Boolean = false)
 
 class GroupLinks internal constructor(private val a: Account) {
     /** The mark of the requests waiting at my server, as it last said; and the one looked at, "": look again. */
@@ -346,8 +347,15 @@ class GroupLinks internal constructor(private val a: Account) {
         return synchronized(a.lock) {
             val id = link.getString("id")
             val mine = a.profiles.optJSONObject("beitreten")?.optJSONObject(id)
-            LookedAt(link, link.getString("gruppe"), name, openChats().firstOrNull { short(it) == id }, mine != null && mine.optBoolean("gesendet") && mine.getString("key") == link.getString("key"))
+            LookedAt(link, link.getString("gruppe"), name, openChats().firstOrNull { short(it) == id }, mine != null && mine.optBoolean("gesendet") && mine.getString("key") == link.getString("key"),
+                namesAChecked(link, name))
         }
+    }
+
+    internal fun namesAChecked(link: JSONObject, name: String): Boolean {
+        if (a.profiles.optJSONObject("kontakte")?.optJSONObject(name)?.optBoolean("verifiziert") != true || a.lists.differs(name)) return false
+        val known = a.lists.known(name)?.account?.hex()?.take(32); val konto = link.optString("konto")
+        return if (known != null && konto.isNotEmpty()) known == konto else Account.fingerprint(a.knownKeys(name).map { it.unhex() }) == link.optString("fp")
     }
 
     /** Whether I asked by this link and have no answer yet. Asks nobody. */

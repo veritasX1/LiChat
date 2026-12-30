@@ -11,6 +11,7 @@ them once fetched. Endpoints (all JSON, blobs base64):
                                     entry stands there already. The server only keeps the order – the apps check who signed.
     POST   /v1/devices              {identity} another own device             -> {device, token}
     DELETE /v1/devices/me           sign this device out, mailbox goes too
+    POST   /v1/konto/loeschen       {name}: my account with all devices and everything of it, for good; the name stays taken
     POST   /v1/devices/me/token     a new token for this device -> {token}; the old one is void once the new one was used
     POST   /v1/key-packages         {key_packages: [b64, …], ersetzen?: true – instead of those still there} -> {count}
     POST   /v1/key-packages/<name>  claim one package per device of <name> ({device}: only that one) -> {key_packages: [...]}  (10/h per claimer)
@@ -347,6 +348,7 @@ class App:
             ("POST", r"/v1/geraeteliste", self.device_list_next, True),
             ("POST", r"/v1/devices", self.new_device, True),
             ("DELETE", r"/v1/devices/me", self.remove_me, True),
+            ("POST", r"/v1/konto/loeschen", self.remove_account, True),
             ("POST", r"/v1/devices/me/token", lambda env, body, me: {"token": self.store.renew_token(me[0])}, True),
             ("GET", r"/v1/devices", lambda env, body, me: {"devices": self.store.own_devices(me[1])}, True),
             ("DELETE", r"/v1/devices/(?P<device>[0-9a-f]{16})", self.remove_own_device, True),
@@ -683,6 +685,17 @@ class App:
         self.store.remove_device(me[0])
         if self.bridge:
             self.bridge.device_gone(me[1])
+        return {"ok": True}
+
+    def remove_account(self, environ, body, me):
+        """For good, for all devices. The name says it once more: an app that asks by mistake has not got it there."""
+        if body.get("name") != me[1]:
+            raise HttpError(400, "Name fehlt")
+        if self.bridge:
+            self.bridge.leave(me[1])           # while it is known whose profile it is
+        else:
+            fediverse.forget_profile(self.store, me[1])
+        self.store.remove_account(me[1])
         return {"ok": True}
 
     def upload_key_packages(self, environ, body, me):
@@ -1093,7 +1106,7 @@ class App:
             if part["adresse"] not in new and not self.store.other_server(part["adresse"]):
                 # Never heard of: whoever writes with somebody has asked there before. A few all the same – not any number of them.
                 new[part["adresse"]] = self.new_addresses.hit(person)
-            mark, over = self.others.outbox.put(part["adresse"], part["schluessel"], devices, blob) if new.get(part["adresse"], True) else (None, devices)
+            mark, over = self.others.outbox.put(part["adresse"], part["schluessel"], devices, blob, person) if new.get(part["adresse"], True) else (None, devices)
             if mark:
                 marks[mark] = (part["adresse"], devices)
             answer["full"] = answer["full"] + [f"{d}@{part['adresse']}" for d in over]

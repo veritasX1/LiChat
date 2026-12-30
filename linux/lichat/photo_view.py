@@ -18,9 +18,9 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
-from . import bilder, film, klartext, oeffnen, schriften, textur  # noqa: E402
+from . import bilder, film, fremdtext, klartext, oeffnen, schriften, textur  # noqa: E402
 from .konten import is_masto  # noqa: E402
-from .account import ALBUM_MAX, ATTACHMENT_MAX, PLAIN, CannotClean, LiChatError, NotClean, unb64  # noqa: E402
+from .account import ALBUM_MAX, ATTACHMENT_MAX, PLAIN, CannotClean, LiChatError, NotClean, really, unb64  # noqa: E402
 
 THUMB = 72
 SMALL_PX = 640          # what the input and the options show – the photo itself is never decoded in the window's thread
@@ -48,7 +48,7 @@ class Staged:
     secret: bool = False
     marked: bool = False
     as_file: bool = False       # at full size („Dateien“)
-    alt: str = ""               # what is on it, in words – only over Mastodon
+    alt: str = ""               # what is on it, in words (cc5b47c2)
     path: str = ""
     seconds: float = 0.0
     small: bytes = field(default=b"", repr=False, compare=False)       # a small JPEG to show, made beside the window
@@ -140,9 +140,11 @@ class PhotoUI:
             found, problem, unclean = [], None, []
             for path in paths:
                 try:
-                    if film.is_video(path):
+                    with open(path, "rb") as given:                    # by what is in it: a film may be called „urlaub.jpg“
+                        mime = really(given.read(16), mimetypes.guess_type(path.name)[0] or "")
+                    if mime.startswith("video/"):
                         account.check_size(path.stat().st_size)
-                        found.append(Staged(b"", path.name, mimetypes.guess_type(path.name)[0], path=str(path)).ready())
+                        found.append(Staged(b"", path.name, mime, path=str(path)).ready())
                         continue
                     if path.stat().st_size > ATTACHMENT_MAX:
                         raise LiChatError("Anhang zu groß (höchstens 100 MB)")
@@ -164,8 +166,10 @@ class PhotoUI:
         """[read] works beside the window (a large HEIC takes a moment); the photos land where they were meant to. [cid]: whatever
         opened a dialog says for which conversation – „Antworten“ in a notification may have opened another one meanwhile (f134)."""
         if cid is None:
-            if self.current is None or self.composing:
-                self.show_notice("Erst das Gespräch beginnen, dann den Anhang schicken.")
+            if self.composing:
+                self.begin_with(lambda new: self.stage_after(read, new))
+                return
+            if self.current is None:
                 return
             cid = self.current
         if cid == self.current:
@@ -194,7 +198,7 @@ class PhotoUI:
             if error or problem:
                 self.show_notice(error or problem)
             self.ask_unclean([(PLAIN["image"][0], lambda p=path: self.send_as_it_is(cid, p, p.name, mimetypes.guess_type(p.name)[0] or "image/jpeg"))
-                              for path in (unclean[0] if unclean else [])])
+                              for path in (unclean[0] if unclean else [])], cid)
         from .app import Worker
         Worker.wait(read, done)
 
@@ -294,7 +298,7 @@ class PhotoUI:
 
         def take_over():
             """The switches into the waiting photo – once, also when „Markieren“ closes the sheet."""
-            chosen = replace(now[0], alt=words.get_text().strip()) if over_there else replace(now[0], once=once.get_active(), secret=secret.get_active())
+            chosen = replace(now[0], alt=words.get_text().strip()) if over_there else replace(now[0], alt=words.get_text().strip(), once=once.get_active(), secret=secret.get_active())
             if chosen != now[0]:
                 self.swap_staged(now[0], chosen, cid)
                 now[0] = chosen
@@ -306,12 +310,11 @@ class PhotoUI:
         once = Adw.SwitchRow(title="Einmal-Ansicht", subtitle="Nach dem Ansehen weg", active=item.once)
         secret = Adw.SwitchRow(title="Verpixeln", subtitle="Erst ein Tippen zeigt es", active=item.secret)
         over_there = is_masto(cid)
-        words = Adw.EntryRow(title="Bildbeschreibung", text=item.alt, max_length=self.masto.most_words if over_there else 0)
-        for row in (words,) if over_there else (once, secret):
+        words = Adw.EntryRow(title="Bildbeschreibung", text=item.alt, max_length=self.masto.most_words if over_there else fremdtext.WORDS_MAX)
+        for row in (words,) if over_there else (once, secret, words):
             rows.append(row)
         options.append(rows)
-        if over_there:
-            options.append(Gtk.Label(label="Sie hilft Menschen, die das Bild nicht sehen können.", wrap=True, xalign=0, css_classes=["lichat-subtitle"]))
+        options.append(Gtk.Label(label="Die Bildbeschreibung hilft Menschen, die das Bild nicht sehen können.", wrap=True, xalign=0, css_classes=["lichat-subtitle"]))
         self.photo_words = words
         dialog.set_extra_child(options)
         dialog.add_response("fertig", "Fertig")
@@ -381,7 +384,7 @@ class PhotoUI:
                     laid.append(account.send_attachment(
                         cid, item.data, item.name, item.mime, "datei" if item.as_file and ordinary else "bild", once=item.once, secret=item.secret,
                         album=part(number) if part and ordinary else None, defer=True, caption=last,
-                        changed=self.upload_moved, high=self.settings["fotos_hoch"], **({} if laid else answer)))
+                        changed=self.upload_moved, high=self.settings["fotos_hoch"], words=item.alt, **({} if laid else answer)))
                 except NotClean as question:            # asked about below: the others still go
                     given = Path(item.path) if item.path else item.data
                     unclean.append((question.thing, lambda g=given, i=item, c=last, a={} if laid else answer: self.send_as_it_is(cid, g, i.name, i.mime, c, a)))
@@ -399,17 +402,18 @@ class PhotoUI:
         def done(result, error):
             unclean, problem = result or ([], None)
             self.show_notice(error or problem)
-            self.ask_unclean(unclean)
+            self.ask_unclean(unclean, cid)
             self.fill_list()
             self.show_conversation()
         self.beside(sum(Path(i.path).stat().st_size for i in items if i.path and Path(i.path).is_file())).do(job, done)
 
-    def ask_unclean(self, waiting):
-        """[(„diesem Video“, what sends it)], one question after the other. Until the answer nothing left, and the conversation shows nothing."""
+    def ask_unclean(self, waiting, cid):
+        """[(„diesem Video“, what sends it)], one question after the other, with whom it would go to. Until the answer nothing left, and the conversation shows nothing."""
         if not waiting:
             return
         (thing, send), *others = waiting
-        dialog = Adw.AlertDialog(heading="Trotzdem senden?", body=str(NotClean(thing)))
+        to = self.account.title(cid) if cid in self.account.chats else ""
+        dialog = Adw.AlertDialog(heading=f"Trotzdem an „{to}“ senden?" if to else "Trotzdem senden?", body=str(NotClean(thing)))
         dialog.add_response("senden", "Trotzdem senden")
         dialog.add_response("nicht", "Nicht senden")
         dialog.set_response_appearance("nicht", Adw.ResponseAppearance.SUGGESTED)
@@ -419,7 +423,7 @@ class PhotoUI:
         def answered(_d, answer):
             if answer == "senden":
                 send()
-            self.ask_unclean(others)
+            self.ask_unclean(others, cid)
         dialog.connect("response", answered)
         dialog.present(self)
 
@@ -677,7 +681,8 @@ class PhotoViewer(Adw.Window):
         self.buttons["sichern"].set_sensitive(kept)
         self.buttons["kopieren"].set_sensitive(kept)
         self.picture.reset()
-        self.picture.update_property([Gtk.AccessibleProperty.LABEL], [f"Foto von {self.title_line.get_title()}"])
+        self.picture.update_property([Gtk.AccessibleProperty.LABEL], [f"Foto von {self.title_line.get_title()}" + (f": {info['beschreibung']}" if info.get("beschreibung") else "")])
+        self.picture.set_tooltip_text(info.get("beschreibung"))
         try:
             self.picture.set_paintable(textur.texture(unb64(info["vorschau"])))
         except (KeyError, ValueError, GLib.Error):

@@ -1,6 +1,6 @@
 # Transparenzbericht LiChat 1.0
 
-Stand: 29. Dezember 2026 (Android, Ubuntu und Server 1.0.74) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
+Stand: 30. Dezember 2026 (Android, Ubuntu und Server 1.0.75) · geprüft von Michelle (Test) · Quelltext: github.com/veritasX1/LiChat
 
 Was macht LiChat auf deinem Gerät, was landet auf dem Server, und mit wem verbindet sich die App? Das steht hier, und du kannst es im Quelltext nachprüfen. Als Maßstab dient unser Wertekompass. An erster Stelle kommt dort die Privatsphäre, danach die Kontrolle durch dich. Einfach soll es außerdem sein, und kosten wird LiChat nie etwas.
 
@@ -167,7 +167,7 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 | Kontakt-PIN, Kopplungscode | 10 Minuten |
 | Anmeldeschlüssel der Geräte | nur als Prüfsumme |
 
-„Solange das Konto besteht“ heißt zurzeit: auf Dauer. Selbst löschen kannst du dein Konto noch nicht, das ist geplant.
+„Solange das Konto besteht“ heißt: bis du es löschst (Einstellungen → „Konto löschen …“, ab 1.0.75). Dann löscht der Server alles aus dieser Liste, was zu deinem Konto gehört, auch was für deine Geräte noch bereitliegt. Übrig bleibt eine Prüfsumme deines Benutzernamens, damit ihn niemand neu bekommt und für dich gehalten wird. Wer die Datenbank hat und einen Namen vermutet, kann damit prüfen, ob es ihn gab. Nachrichten, die du schon verschickt hast und die noch auf andere warten, werden ihnen zugestellt. Andere Server erfahren von der Löschung nur, dass du die gemeinsamen Gespräche verlassen hast. In Sicherungen, die der Betreiber vorher gemacht hat, steht dein Konto weiter.
 
 **Eigenes Mastodon-Konto** (seit 1.0.64, nur wenn du dich damit anmeldest): LiChat zeigt dann deine privaten Nachrichten von Mastodon und schickt welche in deinem Namen. **Auch sie sind nicht Ende-zu-Ende verschlüsselt, dein Mastodon-Server und der andere können sie lesen.** Dein LiChat-Server ist daran nicht beteiligt.
 
@@ -199,7 +199,7 @@ Zwei Grenzen gibt es bei der Geräteliste: Hat jemand noch eine ältere Fassung,
 ## Was wir noch verbessern wollen
 
 - Die Anmeldung am Server nutzt einen geheimen Geräteschlüssel (Bearer-Token über HTTPS). Geplant ist, dass jedes Gerät seine Anfragen zusätzlich selbst signiert.
-- Der Server kann sehen, welche Pakete zur selben Unterhaltung gehören (die MLS-Gruppenkennung ist ein zufälliger Wert, aber sie wiederholt sich).
+- Der Server kann sehen, welche Pakete zum selben Gespräch gehören (die MLS-Gruppenkennung ist ein zufälliger Wert, aber sie wiederholt sich).
 - Neue Gruppenmitglieder und neue Geräte sehen ältere Nachrichten nicht (außer der einmaligen Übertragung beim Koppeln). Das ist so gewollt, kann aber überraschen.
 
 Fragen oder Fehler? Schreib uns über die Hilfeseite.

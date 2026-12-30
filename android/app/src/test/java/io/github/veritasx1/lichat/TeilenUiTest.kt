@@ -223,6 +223,22 @@ httpd.serve_forever()
         assertEquals(0, photos()); assertEquals(0, max.draftPhotos(other).size)
     }
 
+    /** 6a5c76fd: „Fertig“ of the editor leads into the conversation, there is no second one below it – and what was switched on the sheet before stays. */
+    @Test
+    fun markedUpGoesBackToTheConversation() {
+        open(share(1)); choose()
+        until("im Entwurf") { max.draftPhotos(cid).size == 1 }
+        compose.onAllNodesWithContentDescription("Foto 1 – Optionen")[0].performClick()
+        until("die Optionen") { texts("Markieren") == 1 }
+        compose.onAllNodesWithText("Einmal-Ansicht")[0].performClick(); compose.waitForIdle()
+        compose.onAllNodesWithText("Markieren")[0].performClick()
+        until("der Editor") { texts("Markieren") == 0 && texts("Fertig") == 1 }
+        compose.onAllNodesWithText("Fertig")[0].performClick()
+        until("markiert") { max.draftPhotos(cid).singleOrNull()?.markedUp == true }
+        until("im Gespräch") { texts("Fertig") == 0 }
+        assertEquals(0, texts("Einmal-Ansicht")); assertTrue("still to be seen once", max.draftPhotos(cid).single().once)
+    }
+
     /** f076, the whole way: ⊕, „Umfrage“, given up, once more, sent and chosen. */
     @Test
     fun aPollFromThePlusMenu() {

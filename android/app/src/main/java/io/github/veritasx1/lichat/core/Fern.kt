@@ -5,7 +5,9 @@ import org.json.JSONException
 import org.json.JSONObject
 import uniffi.lichat_core.AskedPackage
 import uniffi.lichat_core.Started
+import uniffi.lichat_core.about
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicBoolean
 
 /*
  * People on other servers, „max@b.example“ (8cfc426b, docs/SERVERVERBUND.md, step 4). The twin of linux/lichat/fern.py.
@@ -27,7 +29,24 @@ private const val ONE_DAY_MS = 24 * 3600_000L
 private const val GIVE_UP_S = 30 * 24 * 3600L        // the server keeps it no longer
 private val KEY = Regex("[0-9a-f]{64}")
 private val ADDRESS = Regex("[a-z0-9-]{1,63}(\\.[a-z0-9-]{1,63})+(:[0-9]{1,5})?")
-private const val MOST_KEPT = 1000                   // packets for people whose delivery key has not come yet
+/** For tests: "5" (packets) or "5,20000" (packets, bytes). */
+internal fun most(text: String): Pair<Int, Int> = text.split(',').map { it.toIntOrNull()?.takeIf { n -> n > 0 } }.let { (it[0] ?: 1000) to (it.getOrNull(1) ?: (12 shl 20)) }
+/** Packets that wait here: no delivery key yet, or no room in the mailbox. What does not fit is never dropped in silence (ba381c32): a message
+ *  is „Nicht gesendet“ and goes out later, anything else is said in the chat (it may use twice as much), a change of keys always fits.
+ *  To try it on a phone (debug builds only, then start the app anew): adb shell setprop debug.lichat.warteschlange 5 */
+@Volatile internal var mostKept: Pair<Int, Int> = most(if (!io.github.veritasx1.lichat.BuildConfig.DEBUG) "" else
+    runCatching { Runtime.getRuntime().exec(arrayOf("getprop", "debug.lichat.warteschlange")).inputStream.bufferedReader().readText().trim() }.getOrDefault(""))
+/** The core reads at most 1000 packets of one sender that lie behind a gap. Before that new keys are made, they count from the start. */
+@Volatile internal var mostMissed = 800
+internal fun fullBox(name: String) = "Das Postfach von $name ist voll. Die Nachricht geht hinaus, sobald dort wieder Platz ist."
+internal fun goneFrom(name: String) = "$name ist nicht mehr in diesem Gespräch. Die Nachricht ist dort nicht angekommen."
+internal fun fullNote(name: String) = "Das Postfach von $name ist voll. Was du hier änderst, kommt dort gerade nicht an."
+
+/** Somebody has it on none of their devices; the others got it. */
+internal class NoRoom(text: String) : LiChatException(text)
+
+/** What happens to a packet that no longer fits: a message is marked, for something quiet (a receipt, „tippt“) no word is said, what must be is kept. */
+internal enum class Kind { Message, Quiet, Must, Other }
 internal fun notReady(name: String) = "$name braucht erst ein neueres LiChat und muss es einmal öffnen. Danach geht es in einer Gruppe mit Personen auf anderen Servern."
 /** Not all of their devices: one forgotten in a drawer would close the group for good – whoever it belongs to can take it out. */
 internal fun oneNotReady(name: String?) = if (name == null) "Ein anderes Gerät von dir hat noch kein neueres LiChat. Öffne LiChat dort einmal, oder nimm es unter Einstellungen › Geräte heraus."
@@ -80,7 +99,7 @@ class Elsewhere internal constructor(private val a: Account) {
         return "/v1/fern/anhaenge/$id$end?adresse=${URLEncoder.encode(place, "UTF-8")}"
     }
 
-    /** Whether one of my messages still waits for another server. */
+    /** Whether one of my messages still waits for another server, or for room in a mailbox. */
     internal fun waits(message: JSONObject) = message.has("fern_wartet")
 
     // ------------------------------------------------------------------------------------------ asking and sending
@@ -154,45 +173,236 @@ class Elsewhere internal constructor(private val a: Account) {
     }
 
     private val sending = Any()
+    /** {device: (when to try again, the pause)}: mailboxes without room. */
+    internal val full = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+    /** Since when, how many packets from the queue. */
+    @Volatile internal var keptSent = 0L to 0
 
-    /** Packets that waited for a delivery key, in order, as far as there is one now. */
-    private fun sendKept() = synchronized(sending) {
-        val limit = System.currentTimeMillis() / 1000 - GIVE_UP_S
-        val entries = synchronized(a.lock) { a.profiles.optJSONArray("ohne_schluessel")?.let { l -> (0 until l.length()).map { l.getJSONObject(it) } } }.orEmpty()
-        for (entry in entries) {
-            if (synchronized(a.lock) { a.profiles.optJSONArray("ohne_schluessel")?.let { l -> (0 until l.length()).none { l.opt(it) === entry } } != false }) continue       // taken back meanwhile
-            val (parts, noKey, _) = parts(splitFar(a.strings(entry.getJSONArray("to"))).second)
-            val old = entry.getLong("seit") <= limit
-            if (parts.length() == 0 && !old) continue
-            if (parts.length() > 0 && entry.has("status")) synchronized(a.lock) { entry.put("teil", true); a.save() }       // some of their devices may have it from here on
-            if (parts.length() > 0) try { a.server.call("POST", "/v1/messages", JSONObject().put("to", JSONArray()).put("blob", entry.getString("blob")).put("fern", parts)) }
-                catch (e: LiChatException) { if (!refused(e)) return }          // with the next one, in the same order
-            synchronized(a.lock) {
-                entry.put("to", JSONArray(noKey))
-                if (noKey.isEmpty() || old) a.profiles.getJSONArray("ohne_schluessel").let { l -> (0 until l.length()).firstOrNull { l.opt(it) === entry }?.let { l.remove(it) } }
-                a.save()
+    private fun kept() = synchronized(a.lock) { a.profiles.optJSONArray("ohne_schluessel")?.let { l -> (0 until l.length()).map { l.getJSONObject(it) } } }.orEmpty()
+
+    /** Packets that waited for a delivery key or for room, in order for each device. A device that still cannot get the oldest gets none of
+     *  the later ones either: without a change of keys in between it could not read them. */
+    internal fun sendKept(): Unit = synchronized(sending) {
+        val entries = kept().ifEmpty { return }
+        val now = System.currentTimeMillis() / 1000; val limit = now - GIVE_UP_S
+        val blocked = full.filterValues { it.first > now }.keys.toMutableSet()
+        var givenUp = false; var touched = false
+        try {
+            for (entry in entries) {
+                if (synchronized(a.lock) { a.profiles.optJSONArray("ohne_schluessel")?.let { l -> (0 until l.length()).none { l.opt(it) === entry } } != false }) continue       // taken back meanwhile
+                val (here, there) = splitFar(a.strings(entry.getJSONArray("to")))
+                val (behind, first) = here.partition { it in blocked }
+                val (parts, noKey, _) = parts(there, blocked)
+                var still = noKey + behind
+                val old = entry.getLong("seit") <= limit
+                if (first.isEmpty() && parts.length() == 0 && !old) { blocked += still; continue }
+                if (first.isNotEmpty() || parts.length() > 0) {
+                    if (!keptTurn(now)) return
+                    if (entry.has("status")) synchronized(a.lock) { entry.put("teil", true); a.save() }       // some of their devices may have it from here on
+                    try {
+                        val body = JSONObject().put("to", JSONArray(first)).put("blob", entry.getString("blob"))
+                        still = still + noRoom(a.server.call("POST", "/v1/messages", if (parts.length() > 0) body.put("fern", parts) else body), first, parts)
+                    } catch (e: LiChatException) { if (!refused(e)) return }          // with the next one, in the same order
+                }
+                blocked += still; touched = true
+                synchronized(a.lock) {
+                    entry.put("to", JSONArray(still))
+                    if (still.isEmpty() || old) a.profiles.getJSONArray("ohne_schluessel").let { l -> (0 until l.length()).firstOrNull { l.opt(it) === entry }?.let { l.remove(it) } }
+                }
+                if (old && still.isNotEmpty()) givenUp = true
             }
+        } finally { if (touched) synchronized(a.lock) { a.save() } }
+        if (givenUp) giveUp()
+    }
+
+    /** My server takes 300 packets in ten minutes from me: a third stays free for what is written now. */
+    private fun keptTurn(now: Long): Boolean {
+        val (begun, count) = keptSent.let { if (now - it.first > 600) now to 0 else it }
+        keptSent = begun to count + 1
+        return count < 200
+    }
+
+    /** Which of the devices just written to have a full mailbox: asked again after a minute, later every quarter of an hour. */
+    private fun noRoom(answer: JSONObject, here: List<String>, parts: JSONArray): List<String> {
+        val none = a.strings(answer.optJSONArray("full")).distinct().sorted()
+        val away = (0 until parts.length()).flatMap { i -> parts.getJSONObject(i).let { p -> a.strings(p.getJSONArray("to")).map { "$it@${p.getString("adresse")}" } } }
+        for (device in here + away) {
+            if (device !in none) { full.remove(device); continue }
+            val pause = minOf(2 * (full[device]?.second ?: 30L), 900L)
+            full[device] = System.currentTimeMillis() / 1000 + pause to pause
         }
+        return none
     }
 
     /** A packet to these devices, wherever they are → the server's answer; "wartet" [address]: not there yet, my server keeps trying;
-     *  "abgelehnt" [device]: their server does not take it from me. */
-    internal fun post(to: List<String>, blob: String, status: String? = null): JSONObject {
+     *  "abgelehnt" [device]: their server does not take it from me; "aufgehoben" [device]: no room there right now, it waits here;
+     *  "kein_platz" [device]: not here either, they do not get it. */
+    internal fun post(to: List<String>, blob: String, status: String? = null, kind: Kind = Kind.Other): JSONObject {
+        sendKept()              // what waited goes first
         val (here, there) = splitFar(to)
-        val body = JSONObject().put("to", JSONArray(here)).put("blob", blob)
-        if (there.isEmpty()) return a.server.call("POST", "/v1/messages", body)
-        sendKept()              // what waited for a key goes first
-        val waiting = synchronized(a.lock) { a.profiles.optJSONArray("ohne_schluessel")?.let { l -> (0 until l.length()).flatMap { a.strings(l.getJSONObject(it).optJSONArray("to")) } } }.orEmpty().toSet()
-        val (parts, noKey, nobody) = parts(there, waiting)
-        val answer = if (here.isEmpty() && parts.length() == 0) JSONObject() else a.server.call("POST", "/v1/messages", body.put("fern", parts))
-        if (noKey.isNotEmpty()) synchronized(a.lock) {
+        val waiting = kept().flatMap { a.strings(it.optJSONArray("to")) }.toSet()
+        val (behind, first) = here.partition { it in waiting }
+        var (parts, noKey, nobody) = if (there.isEmpty()) Triple(JSONArray(), emptyList<String>(), emptyList<String>()) else parts(there, waiting)
+        val body = JSONObject().put("to", JSONArray(first)).put("blob", blob)
+        val answer = if (first.isEmpty() && parts.length() == 0) JSONObject() else a.server.call("POST", "/v1/messages", if (there.isEmpty()) body else body.put("fern", parts))
+        var held = behind + noRoom(answer, first, parts)
+        var leftOut = emptyList<String>()
+        if (noKey.isNotEmpty() || held.isNotEmpty()) synchronized(a.lock) {
+            val (cid, change) = aboutPacket(blob)
+            if (kind != Kind.Must && !change && !fits(blob.length, if (kind == Kind.Other) 2 else 1)) {
+                leftOut = (noKey + held).sorted(); noKey = emptyList(); held = emptyList()
+                countMissed(cid, leftOut)
+                if (kind == Kind.Other) sayFull(cid, leftOut)
+                a.save()
+            } else if (kind == Kind.Other) cid?.let { a.chats.optJSONObject(it) }?.remove("voll_gesagt")
+        }
+        if (noKey.isNotEmpty() || held.isNotEmpty()) synchronized(a.lock) {
             val kept = a.profiles.optJSONArray("ohne_schluessel") ?: JSONArray().also { a.profiles.put("ohne_schluessel", it) }
-            kept.put(JSONObject().put("to", JSONArray(noKey)).put("blob", blob).put("seit", System.currentTimeMillis() / 1000).apply { status?.let { put("status", it).put("teil", parts.length() > 0) } })
-            while (kept.length() > MOST_KEPT) kept.remove(0)
+            val partly = parts.length() > 0 || first.any { it !in held }
+            kept.put(JSONObject().put("to", JSONArray(noKey + held)).put("blob", blob).put("seit", System.currentTimeMillis() / 1000).apply { status?.let { put("status", it).put("teil", partly) } })
             a.save()
         }
-        return answer.put("abgelehnt", JSONArray(a.strings(answer.optJSONArray("abgelehnt")) + nobody))
-            .put("wartet", JSONArray((a.strings(answer.optJSONArray("wartet")) + noKey.map { it.substringAfter('@') }).distinct().sorted()))
+        return answer.put("abgelehnt", JSONArray(a.strings(answer.optJSONArray("abgelehnt")) + nobody)).put("aufgehoben", JSONArray(held)).put("kein_platz", JSONArray(leftOut))
+            .put("wartet", JSONArray((a.strings(answer.optJSONArray("wartet")) + (noKey + held).filter(::far).map { it.substringAfter('@') }).distinct().sorted()))
+    }
+
+    // ------------------------------------------------------------------------------------------ more than fits here (ba381c32)
+    // A message that did not fit: message["kein_platz"] = {"an": [devices without it], "ganz": [people who have it on none], "da": somebody has it}; its place in
+    // the order is in profiles["nicht_gepasst"] = [[cid, mid]]. It is written once more for those devices only – the others have it.
+
+    private fun fits(size: Int, much: Int = 1): Boolean {
+        val kept = kept()
+        return kept.isEmpty() || kept.size < mostKept.first.toLong() * much && kept.sumOf { it.getString("blob").length.toLong() } + size <= mostKept.second.toLong() * much
+    }
+
+    private fun behind() = kept().flatMap { a.strings(it.optJSONArray("to")) }.toSet()
+
+    /** Nothing would get to anybody there: their packets wait here, and no more fit. */
+    internal fun shut(cid: String): Boolean = synchronized(a.lock) {
+        val behind = behind()
+        behind.isNotEmpty() && behind.containsAll(a.targets(cid)) && !fits(2000)
+    }
+
+    /** → its conversation, and whether nothing after it can be read without it. */
+    internal fun aboutPacket(blob: String): Pair<String?, Boolean> {
+        val packet = unb64(blob)
+        if (packet.firstOrNull() == 'W'.code.toByte()) return null to true
+        return try { about(packet.copyOfRange(1, packet.size)).let { it.conversation.hex() to it.change } } catch (e: Exception) { null to false }
+    }
+
+    /** These devices do not get a packet of mine (under the lock): counted until the keys change, see [closeGaps]. */
+    internal fun countMissed(cid: String?, devices: Collection<String>) {
+        val chat = cid?.let { a.chats.optJSONObject(it) } ?: return
+        if (devices.isEmpty()) return
+        val gaps = chat.optJSONObject("luecken") ?: JSONObject().also { chat.put("luecken", it) }
+        for (device in devices) gaps.put(device, gaps.optInt(device) + 1)
+    }
+
+    /** New keys before somebody missed so much that they could not read what comes after it. */
+    internal fun closeGaps(only: String? = null) {
+        val due = synchronized(a.lock) { (only?.let { listOf(it) } ?: names(a.chats)).filter { cid ->
+            val gaps = a.chat(cid).optJSONObject("luecken")
+            gaps != null && names(gaps).any { gaps.optInt(it) >= mostMissed } && a.chat(cid).optString("removed").isEmpty() && a.turnOf(cid) != null
+        } }
+        for (cid in due) try { a.change(cid) { Account.Plan(a.device.updateKeys(cid.unhex()), a.targets(cid), a.rosterCopy(cid)) } } catch (_: LiChatException) { }      // with the next fetch
+    }
+
+    /** A reaction, a new name … does not get there: one grey line, once until something fits again. Under the lock. */
+    private fun sayFull(cid: String?, devices: List<String>) {
+        val chat = cid?.let { a.chats.optJSONObject(it) } ?: return
+        if (chat.optBoolean("intern")) return
+        val said = a.strings(chat.optJSONArray("voll_gesagt"))
+        val new = (devices.mapNotNull { whose(it) }.toSet() - a.username - said.toSet()).sorted()
+        for (name in new) {
+            val text = fullNote(a.display(name))
+            a.system(chat, text)
+            a.aside.add(News(cid, News.Kind.System, text = text, received = System.currentTimeMillis() / 1000.0))
+        }
+        chat.put("voll_gesagt", JSONArray(said + new))
+    }
+
+    private fun waitingPlaces(): List<Pair<String, String>> = a.profiles.optJSONArray("nicht_gepasst")?.let { l -> (0 until l.length()).map { l.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } } }.orEmpty()
+    private fun keepPlaces(places: List<Pair<String, String>>) { a.profiles.put("nicht_gepasst", JSONArray(places.map { JSONArray(listOf(it.first, it.second)) })) }
+
+    /** Its place in the order: where it has been, or last. Under the lock. */
+    internal fun place(cid: String, mid: String) { waitingPlaces().let { if (cid to mid !in it) keepPlaces(it + (cid to mid)) } }
+
+    /** The devices that lack it, as things are now: somebody without it may have other devices meanwhile. */
+    private fun stillWithout(cid: String, message: JSONObject): Set<String> {
+        val lacks = message.optJSONObject("kein_platz") ?: return emptySet()
+        val roster = a.chat(cid).getJSONObject("roster")
+        return (a.strings(lacks.optJSONArray("an")) + a.strings(lacks.optJSONArray("ganz")).flatMap { a.strings(roster.optJSONArray(it)) }).toSet() intersect a.targets(cid).toSet()
+    }
+
+    private fun messagesOf(cid: String): Map<String, JSONObject> = a.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) }.filter { it.has("mid") }.associateBy { it.getString("mid") } }
+
+    /** Devices that still lack an older message here: a newer one goes behind it. Under the lock. */
+    internal fun without(cid: String): Set<String> {
+        val waiting = waitingPlaces().filter { it.first == cid }.ifEmpty { return emptySet() }
+        val messages = messagesOf(cid)
+        return waiting.mapNotNull { messages[it.second] }.filter { a.mayLeave(cid, it) }.flatMap { stillWithout(cid, it) }.toSet()
+    }
+
+    /** Notes who did not get it → the people who have it on none of their devices. Under the lock. */
+    internal fun notFitted(cid: String, message: JSONObject, refused: Set<String>, unknown: Set<String>, again: Boolean): List<String> {
+        val mid = message.getString("mid")
+        val lacked = message.remove("kein_platz") as? JSONObject
+        val before = a.strings(lacked?.optJSONArray("ganz"))
+        if (refused.isEmpty()) { waitingPlaces().let { if (cid to mid in it) keepPlaces(it - (cid to mid)) }; return emptyList() }
+        val roster = a.chat(cid).getJSONObject("roster")
+        val nowhere = names(roster).filter { name -> a.strings(roster.optJSONArray(name)).let { d -> name != a.username && d.any { it in refused } && d.all { it in refused || it in unknown } } && (!again || name in before) }.sorted()
+        val there = lacked?.optBoolean("da") == true || names(roster).any { name -> name != a.username && name !in nowhere && a.strings(roster.optJSONArray(name)).any { it !in unknown } }
+        message.put("kein_platz", JSONObject().put("an", JSONArray(refused.sorted())).put("ganz", JSONArray(nowhere)).put("da", there))
+        place(cid, mid)
+        return nowhere
+    }
+
+    /** Tapped: then the server is asked, too, whatever the pause. */
+    internal fun askAnew(cid: String, message: JSONObject) = synchronized(a.lock) { for (device in stillWithout(cid, message)) full.computeIfPresent(device) { _, was -> 0L to was.second } }
+
+    internal fun fullText(names: List<String>) = fullBox(names.joinToString(", ") { a.display(it) })
+
+    private val refusedTurn = AtomicBoolean()
+
+    /** What did not fit, the oldest first: a device that still has no room for it gets none of the later ones in that chat either.
+     *  [mid]: tapped – also after thirty days. */
+    internal fun sendRefused(only: String? = null, mid: String? = null) {
+        val places = synchronized(a.lock) { waitingPlaces().filter { only == null || it.first == only } }
+        if (places.isEmpty() || !refusedTurn.compareAndSet(false, true)) return
+        try {
+            val now = System.currentTimeMillis() / 1000
+            val shut = mutableMapOf<String, MutableSet<String>>(); val known = mutableMapOf<String, Map<String, JSONObject>>()
+            for (place in places) {
+                val (cid, m) = place
+                val closed = shut.getOrPut(cid) { mutableSetOf() }
+                val (message, ready, missing) = synchronized(a.lock) {
+                    fun gone() { keepPlaces(waitingPlaces() - place); a.save() }
+                    val chat = a.chats.optJSONObject(cid)
+                    if (chat == null || chat.optString("removed").isNotEmpty()) { gone(); return@synchronized null }
+                    val message = known.getOrPut(cid) { messagesOf(cid) }[m]
+                    val leaves = a.mayLeave(cid, message)
+                    val missing = if (message != null && leaves) stillWithout(cid, message) else emptySet()
+                    if (message == null || missing.isEmpty() || m != mid && message.optLong("at") < now - GIVE_UP_S) {
+                        if (message != null && missing.isEmpty()) {          // whoever lacked it is not here any more
+                            val failed = message.optString("status") == "fehler"
+                            if (!leaves || !failed || message.optJSONObject("kein_platz")?.optBoolean("da") == true) { message.remove("kein_platz"); if (failed && leaves) message.put("status", "gesendet") }
+                        } else if (message != null && message.optString("status") != "fehler") message.remove("kein_platz")      // a device nobody has used for thirty days; the person has it
+                        gone(); return@synchronized null
+                    }
+                    val behind = behind()
+                    var ready = missing - closed
+                    val atOnce = ready.filter { it !in behind && (full[it]?.first ?: 0) <= now }.toSet()
+                    if (!fits(a.againContent(message).toString().toByteArray().size * 3 / 2 + 2000)) ready = atOnce
+                    if (ready.isEmpty()) { closed += missing; return@synchronized null }
+                    if (atOnce.isNotEmpty() && !keptTurn(now)) return
+                    Triple(message, ready, missing)
+                } ?: continue
+                try {
+                    a.deliver(cid, message, a.againContent(message), ready to missing - ready)
+                } catch (_: NoRoom) { } catch (_: LiChatException) { closed += missing }
+                closed += synchronized(a.lock) { a.strings(message.optJSONObject("kein_platz")?.optJSONArray("an")) }
+            }
+        } finally { refusedTurn.set(false) }
     }
 
     /** Somebody in a group does not get it although the others do: one grey line, once. */
@@ -367,13 +577,15 @@ class Elsewhere internal constructor(private val a: Account) {
 
     // ------------------------------------------------------------------------------------------ delivery keys
 
-    /** After each fetch, once my server is connected with others. */
+    /** After each fetch; most of it once my server is connected with others. */
     internal fun keep() {
-        if (!connected || a.addresses.older) return
+        if (!connected || a.addresses.older) { sendKept(); sendRefused(); closeGaps(); return }          // a mailbox may have been full
         keepMyKey()
         tellMyKey()
         passOnKeys()
         sendKept()
+        sendRefused()
+        closeGaps()
         giveUp()
         a.requests.keep()
     }

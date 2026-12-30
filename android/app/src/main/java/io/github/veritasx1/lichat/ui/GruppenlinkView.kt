@@ -169,7 +169,8 @@ internal fun GroupCard(name: String, mine: Boolean, modifier: Modifier, asked: B
 fun JoinCard(link: LookedAt, who: String, whole: String, onNo: () -> Unit, onYes: () -> Unit) {
     val colors = palette()
     TonCard(if (link.group.isEmpty()) "In diese Gruppe?" else "In die Gruppe „${link.group}“?", onNo) {
-        BasicText("Eingeladen hat ${if (who == whole) who else "$who ($whole)"}.", style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+        val inviter = if (who == whole) who else "$who ($whole)"
+        BasicText(if (link.checked) "Eingeladen hat $inviter." else "Als einladende Person steht $inviter im Link. Das kann LiChat nicht prüfen.", style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
         BasicText("Mit deiner Bitte gehen dein Name und deine Adresse mit. In der Gruppe sehen dich dann alle, die dabei sind.",
             style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(vertical = 8.dp))
         if (link.waiting) BasicText("Du hast schon gebeten und wartest auf Aufnahme.", style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))

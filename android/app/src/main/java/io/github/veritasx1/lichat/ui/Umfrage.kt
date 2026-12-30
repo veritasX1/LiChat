@@ -171,7 +171,7 @@ fun PollCreator(onCancel: () -> Unit, onSend: (question: String, answers: List<S
                 }
             }
         }
-        if (twice) BasicText("Zwei Antworten sind gleich.", style = style(13f, 400, colors.red), modifier = Modifier.padding(start = 14.dp, top = 6.dp))
+        if (twice) BasicText("Zwei Antworten sind gleich.", style = style(13f, 400, colors.red), modifier = Modifier.padding(start = 14.dp, top = 6.dp).saidAtOnce())
         Spacer(Modifier.height(20.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.cell)) { SwitchRow("Mehrere Antworten möglich", several) { several = it } }
         BasicText("Alle in diesem Gespräch sehen, wer was gewählt hat.", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 16.dp))

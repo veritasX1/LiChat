@@ -318,7 +318,7 @@ httpd.serve_forever()
         compose.onNodeWithContentDescription("Plakat").performScrollTo().performClick(); compose.onNodeWithContentDescription("Fläche").performScrollTo().performClick()
         shot("status-7-texte"); compose.onNodeWithText("Fertig").performClick(); compose.waitForIdle(); shot("status-7-texte-fertig")
         compose.onNodeWithText("Text und mehr …").performClick(); compose.waitForIdle()
-        compose.onNodeWithContentDescription("Rückgängig").performClick(); compose.onAllNodesWithText("Abbrechen").onLast().performClick(); compose.waitForIdle()          // given up: it stays as it was
+        compose.onNodeWithContentDescription("Rückgängig").performClick(); compose.onAllNodesWithText("Abbrechen").onLast().performClick(); until { there("Verwerfen") }; compose.onNodeWithText("Verwerfen").performClick(); compose.waitForIdle()          // given up: it stays as it was
         compose.onNodeWithText("Teilen").performClick(); until { closed }
         val sent = erika.status.open(erika.username, erika.status.mine()[0].id).data
         val b = android.graphics.BitmapFactory.decodeByteArray(sent, 0, sent.size)

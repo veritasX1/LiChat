@@ -28,11 +28,11 @@ private const val LATER_MS = 10 * 60_000L
 
 internal fun leftOut(name: String) = "Ein Gerät von $name ist nicht bestätigt und wurde nicht aufgenommen. Frag $name, ob ein neues Gerät dazugekommen ist."
 internal fun takenOut(by: String, name: String) = "Über $by kam ein Gerät unter dem Namen von $name in die Gruppe. $name hat es nicht bestätigt, LiChat hat es entfernt."
-internal fun insideText(name: String) = "In dieser Unterhaltung ist ein Gerät unter dem Namen von $name, das $name nicht bestätigt hat. LiChat sendet hier nichts, " +
+internal fun insideText(name: String) = "In diesem Gespräch ist ein Gerät unter dem Namen von $name, das $name nicht bestätigt hat. LiChat sendet hier nichts, " +
     "bis du entscheidest oder das Gerät weg ist."
 internal fun othersText(name: String) = "Die Geräte von $name sind andere als bisher. Vielleicht hat $name LiChat neu eingerichtet. Neue Geräte kommen erst dazu, " +
     "wenn du $name neu bestätigst."
-internal fun aloneText(name: String) = "Diese Unterhaltung gehört zu einem Gerät, das $name nicht bestätigt hat. LiChat sendet hier nichts. Schreib $name in einer neuen Unterhaltung."
+internal fun aloneText(name: String) = "Dieses Gespräch gehört zu einem Gerät, das $name nicht bestätigt hat. LiChat sendet hier nichts. Schreib $name in einem neuen Gespräch."
 internal fun wrongNumbers(name: String) = "Die Geräteliste von $name passte nicht zur Gruppe. LiChat hat sie berichtigt."
 internal fun goneText(name: String) = "Ein Gerät unter dem Namen von $name war nicht bestätigt. Du hast es entfernt."
 private const val MINE = "Auf dem Server steht eine Geräteliste für dein Konto, die nicht von deinen Geräten stammt. LiChat benutzt sie nicht."
@@ -51,7 +51,7 @@ private fun named(entry: ByteArray): Set<String> {
 class DeviceLists internal constructor(private val a: Account) {
     /** What the person has to decide in a conversation. [others]: [name]'s devices are not the known ones; else a device nobody
      *  confirmed is in it, brought by [by] (null: it was there before me); [alone]: a conversation of just two without any confirmed device of the other person. */
-    data class Question(val others: Boolean, val name: String, val by: String?, val text: String, val alone: Boolean = false)
+    data class Question(val others: Boolean, val name: String, val by: String?, val text: String, val alone: Boolean = false, val devices: List<Held> = emptyList())
 
     private enum class Verdict { Fine, Contradiction, Unvouched, Divided }
     /** [first]: keys seen for the first time now, of people without a known list. */
@@ -512,7 +512,7 @@ class DeviceLists internal constructor(private val a: Account) {
             catch (e: LiChatException) { continue }        // no answer about this one: asked again with the next fetch, the others are said
             synchronized(a.lock) {
                 if (known(user)?.devices.orEmpty().any { b64(it) == key } && cid in a.visibleChats() && a.chat(cid).optString("removed").isEmpty())
-                    say(cid, "${a.display(by)} hat ein Gerät von ${if (user == a.username) "dir" else a.display(user)} aus der Unterhaltung entfernt.")
+                    say(cid, "${a.display(by)} hat ein Gerät von ${if (user == a.username) "dir" else a.display(user)} aus dem Gespräch entfernt.")
                 val left = a.profiles.optJSONArray("geraete_weg") ?: JSONArray()
                 a.profiles.put("geraete_weg", JSONArray((0 until left.length()).map { left.getJSONArray(it) }.filter { a.strings(it) != a.strings(entry) }))
                 a.save()
@@ -760,14 +760,18 @@ class DeviceLists internal constructor(private val a: Account) {
         a.aside.add(News(cid, News.Kind.System, text = text, received = System.currentTimeMillis() / 1000.0))
     }
 
-    /** Nothing is sent here until the person decides: (name, brought by) – remove „by“ from the group, or sendAnyway(). */
-    internal fun held(cid: String): Pair<String, String?>? = synchronized(a.lock) {
-        strangersIn(a.chat(cid)).values.firstOrNull { it.getString("art") == "angehalten" }?.let { f -> f.getString("name") to f.optString("von").takeIf { !f.isNull("von") && !f.optBoolean("streit") } }
+    /** Nothing is sent here until the person decides about all of these: remove who brought them from the group, or sendAnyway(). */
+    internal fun allHeld(cid: String): List<Held> = synchronized(a.lock) {
+        strangersIn(a.chat(cid)).filterValues { it.getString("art") == "angehalten" }
+            .map { (key, f) -> Held(key, f.getString("name"), f.optString("von").takeIf { !f.isNull("von") && !f.optBoolean("streit") }) }
     }
 
-    private fun textOf(held: Pair<String, String?>, cid: String) = a.display(held.first).let { name ->
-        held.second?.let { heldText(a.display(it), name) } ?: if (leftBehind(cid)) aloneText(name) else insideText(name)
-    }
+    /** The first of them: (name, brought by). */
+    internal fun held(cid: String): Pair<String, String?>? = allHeld(cid).firstOrNull()?.let { it.name to it.by }
+
+    internal fun shown(held: List<Held>) = held.map { Held(it.key, a.display(it.name), it.by?.let(a::display)) }
+
+    private fun textOf(held: List<Held>, cid: String) = HeldWords.bar(shown(held), leftBehind(cid))
 
     /** A conversation of just two without any confirmed device of the other person (they set LiChat up anew, or it never was them):
      *  writing to them goes on in a new one. */
@@ -791,11 +795,12 @@ class DeviceLists internal constructor(private val a: Account) {
     fun question(cid: String): Question? = synchronized(a.lock) {
         val chat = a.chats.optJSONObject(cid)?.takeIf { it.optString("removed").isEmpty() && !it.optBoolean("intern") } ?: return null
         chat.getJSONObject("roster").keys().asSequence().sorted().firstOrNull { differs(it) }?.let { return Question(true, it, null, othersText(a.display(it))) }
-        held(cid)?.let { Question(false, it.first, it.second, textOf(it, cid), leftBehind(cid)) }
+        allHeld(cid).takeIf { it.isNotEmpty() }?.let { Question(false, it[0].name, it[0].by, textOf(it, cid), leftBehind(cid), it) }
     }
 
-    fun sendAnyway(cid: String) = synchronized(a.lock) {
-        strangersIn(a.chat(cid)).values.filter { it.getString("art") == "angehalten" }.forEach { it.put("art", "wartet").put("ich", true) }          // my word, not LiChat's: it stays so
+    /** [devices]: exactly those the person was asked about (Held.key). One that came in meanwhile is asked about anew. */
+    fun sendAnyway(cid: String, devices: Collection<String>) = synchronized(a.lock) {
+        strangersIn(a.chat(cid)).filterKeys { it in devices }.values.filter { it.getString("art") == "angehalten" }.forEach { it.put("art", "wartet").put("ich", true) }          // my word, not LiChat's: it stays so
         a.save()
     }
 
@@ -813,6 +818,6 @@ class DeviceLists internal constructor(private val a: Account) {
         if (doubtful) settleDoubts()
         if (unasked(cid)) askAgain(cid)
         if (synchronized(a.lock) { strangersIn(a.chat(cid)).values.any { it.getString("art") == "neu" } }) lookAfter(cid)
-        held(cid)?.let { throw LiChatException(textOf(it, cid)) }
+        allHeld(cid).takeIf { it.isNotEmpty() }?.let { throw LiChatException(textOf(it, cid)) }
     }
 }

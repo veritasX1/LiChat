@@ -48,7 +48,7 @@ class MastoUiTest {
     private fun browser(): Uri { try { compose.waitUntil(15_000) { compose.waitForIdle(); Shadows.shadowOf(app).peekNextStartedActivity() != null } } catch (e: Throwable) { shot("KEIN-BROWSER"); throw AssertionError("kein Browser: " + p.run("out = str(p.asked)") + " " + Masto.pending(app.filesDir, KeyVault.Plain)?.url, e) }; return Shadows.shadowOf(app).nextStartedActivity.data!! }
     private fun back(asked: Uri, answer: String = "code=gut") { p.run("p.challenge = '${asked.getQueryParameter("code_challenge")}'")
         incoming.value = Intent(Intent.ACTION_VIEW, Uri.parse("lichat://mastodon?$answer&state=${asked.getQueryParameter("state")}")) }
-    private fun signIn() { tap("Ich habe ein Mastodon-Konto"); until("Dein Mastodon-Konto"); compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); tap("Im Browser anmelden"); back(browser()); until("Noch keine Unterhaltungen") }
+    private fun signIn() { tap("Ich habe ein Mastodon-Konto"); until("Dein Mastodon-Konto"); compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); tap("Im Browser anmelden"); back(browser()); until("Noch keine Gespräche") }
     private fun looks() { compose.runOnIdle { Hub.masto!!.let { m -> Thread { m.fetch() }.apply { start(); join() } } } }
 
     @Test
@@ -65,7 +65,7 @@ class MastoUiTest {
         val asked = browser(); assertEquals("/oauth/authorize", asked.path)
         back(asked, "error=access_denied"); until("den Zugriff nicht erlaubt"); compose.onNodeWithText("@erika@m.example").assertExists(); shot("4-abgelehnt")
         tap("Im Browser anmelden"); back(browser())
-        until("Noch keine Unterhaltungen"); looks(); until("kommst du am Samstag"); shot("5-liste")
+        until("Noch keine Gespräche"); looks(); until("kommst du am Samstag"); shot("5-liste")
         tap("Max Mustermann"); until("max@b.example"); compose.onNodeWithText(OPEN_LINE).assertIsDisplayed()
         compose.waitUntil(15_000) { compose.waitForIdle(); Hub.masto!!.let { m -> m.unread(m.visible[0]) } == 0 }
 
@@ -208,6 +208,6 @@ class MastoUiTest {
         p.write("22", "1", "Hallo Erika, kommst du am Samstag?", "t1")
         show(); until("Willkommen"); shot("gross-1-start"); compose.onNodeWithText("Ich habe ein Mastodon-Konto").performScrollTo(); tap("Ich habe ein Mastodon-Konto"); shot("gross-2-anmelden")
         compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); compose.onNodeWithText("Im Browser anmelden").performScrollTo(); tap("Im Browser anmelden"); back(browser())
-        until("Noch keine Unterhaltungen"); looks(); until("Max Mustermann"); shot("gross-3-liste"); tap("Max Mustermann"); until("max@b.example"); shot("gross-4-gespraech")
+        until("Noch keine Gespräche"); looks(); until("Max Mustermann"); shot("gross-3-liste"); tap("Max Mustermann"); until("max@b.example"); shot("gross-4-gespraech")
     }
 }

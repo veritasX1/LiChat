@@ -30,7 +30,7 @@ class Media(private val context: Context) {
     /** A picked photo, video or file → prepared and sent. Photos without EXIF and smaller; [asFile]: unchanged as a file.
      *  What cannot be cleaned throws [NotClean]; [anyway]: the person wants it to go as it is. */
     fun send(account: Account, cid: String, uri: Uri, asFile: Boolean, once: Boolean = false, secret: Boolean = false, caption: String = "",
-             album: org.json.JSONObject? = null, defer: Boolean = false, anyway: Boolean = false): org.json.JSONObject {
+             album: org.json.JSONObject? = null, defer: Boolean = false, anyway: Boolean = false, words: String = ""): org.json.JSONObject {
         val resolver = context.contentResolver
         val mime = typeOf(uri) ?: throw LiChatException("Datei nicht lesbar")
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -38,7 +38,7 @@ class Media(private val context: Context) {
         } ?: "Datei"
         if (!mime.startsWith("image/")) return sendBig(account, cid, uri, name, mime, asFile, anyway)
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw LiChatException("Datei nicht lesbar")
-        return send(account, cid, bytes, name, mime, asFile, once, secret, caption, album, defer, anyway)
+        return send(account, cid, bytes, name, mime, asFile, once, secret, caption, album, defer, anyway, words)
     }
 
     /** Videos, recordings and files of any kind: through files, never as a whole in memory (52726d8e, a7f06566: up to what my server takes).
@@ -93,7 +93,7 @@ class Media(private val context: Context) {
 
     /** The same from bytes already read – a photo kept in the draft (f0-04) has no picker link any more after a restart. */
     fun send(account: Account, cid: String, bytes: ByteArray, name: String, said: String, asFile: Boolean, once: Boolean = false,
-             secret: Boolean = false, caption: String = "", album: org.json.JSONObject? = null, defer: Boolean = false, anyway: Boolean = false): org.json.JSONObject {
+             secret: Boolean = false, caption: String = "", album: org.json.JSONObject? = null, defer: Boolean = false, anyway: Boolean = false, words: String = ""): org.json.JSONObject {
         val mime = io.github.veritasx1.lichat.core.Anhangart.really(said, bytes.copyOf(minOf(bytes.size, io.github.veritasx1.lichat.core.Anhangart.HEAD)))
         // A one-time or secret picture is never a file: without the picture itself it stays here.
         fun asItIs(why: NotClean): org.json.JSONObject {
@@ -106,12 +106,12 @@ class Media(private val context: Context) {
                 // A GIF stays a GIF – animated, looping (Michelle 999f37be): only comments, XMP and other extra blocks go.
                 val gif = try { io.github.veritasx1.lichat.core.Gif.withoutMetadata(bytes) } catch (_: Exception) { return asItIs(NotClean(PHOTO)) }
                 account.sendAttachment(cid, gif, name.substringBeforeLast('.') + ".gif", "image/gif", "bild", preview = Pictures.photo(gif).second, once = once, secret = secret, caption = caption,
-                    album = album, defer = defer)
+                    album = album, defer = defer, words = words)
             }
             !asFile && mime.startsWith("image/") -> {
                 val (jpeg, preview) = try { Pictures.photo(bytes, hoch = io.github.veritasx1.lichat.Settings.highQuality(context)) } catch (_: Exception) { return asItIs(NotClean(PHOTO)) }
                 account.sendAttachment(cid, jpeg, name.substringBeforeLast('.') + ".jpg", "image/jpeg", "bild", preview = preview, once = once, secret = secret, caption = caption,
-                    album = album, defer = defer)
+                    album = album, defer = defer, words = words)
             }
             !asFile && mime.startsWith("video/") -> {
                 // Without the container's metadata (Michelle: an MP4 carries the place ©xyz and the recording time).
@@ -129,7 +129,7 @@ class Media(private val context: Context) {
                 // Full size, only without EXIF – and shown as a picture with its preview, like on the iPhone (Michelle).
                 val full = try { Pictures.withoutMetadata(bytes) } catch (_: Exception) { return asItIs(NotClean(PHOTO)) }
                 account.sendAttachment(cid, full, name.substringBeforeLast('.') + ".jpg", "image/jpeg", "bild", preview = Pictures.photo(full).second,
-                    caption = caption, album = album, defer = defer)
+                    caption = caption, album = album, defer = defer, words = words)
             }
             asFile && mime.startsWith("video/") -> account.sendAttachment(cid,
                 clean(bytes, "mp4") ?: return asItIs(NotClean(FILM)),

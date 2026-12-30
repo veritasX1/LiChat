@@ -2,6 +2,7 @@
 """lichat-server (Teil C, eigener Server): checks, backups, putting back, status. No root, no Docker, only 127.0.0.1 and folders of its own.
 The last test runs the real server with invented people; it needs the core (linux/lichat/lichat_core.abi3.so) and is skipped without."""
 
+import collections
 import contextlib
 import datetime
 import importlib.machinery
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "server"), str(ROOT / "linux")]
 sys.dont_write_bytecode = True
 from lichat_server.app import create_app  # noqa: E402
+from lichat_server.store import Store  # noqa: E402
 
 loader = importlib.machinery.SourceFileLoader("lichat_server_cli", str(ROOT / "lichat-server"))
 cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("lichat_server_cli", loader))
@@ -53,6 +55,9 @@ class Pretend(cli.Runtime):
     def answers(self): return self.good.pop(0) if self.good else True
 
 
+DiskSpace = collections.namedtuple("DiskSpace", "total used free")
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp())
@@ -78,7 +83,8 @@ class Base(unittest.TestCase):
     def run_main(self, *argv, typed=(), passwords=(), runtime=None, root=True):
         out = io.StringIO()
         with mock.patch("builtins.input", side_effect=[*typed, EOFError]), mock.patch("getpass.getpass", side_effect=passwords), \
-                mock.patch.object(cli.time, "time", self.clock), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                mock.patch.object(cli.time, "time", self.clock), \
+                mock.patch.object(cli.shutil, "disk_usage", lambda _: DiskSpace(100 * 10**9, 50 * 10**9, 50 * 10**9)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = cli.main(list(argv), self.home, runtime or Pretend(), root)
         return code, out.getvalue()
 
@@ -146,6 +152,23 @@ class Backing(Base):
         shutil.copyfile(target, self.home / "daten2" / "lichat.db")
         create_app(self.home / "daten2")                         # the server itself makes what is missing
         self.assertEqual(tell(self.home / "daten2" / "lichat.db", "SELECT wert FROM einstellungen"), ["alle"])
+
+    def test_a_deleted_account_stays_deleted_after_going_back(self):
+        """Neither the account nor its name comes back with an older backup – also when nobody else is left on the server."""
+        tell = lambda path, what: [row[0] for row in self.sql(what, path=path)]
+        self.sql("INSERT INTO accounts VALUES ('max', 1)", "INSERT INTO devices (id, username, token, identity, created) VALUES ('d2', 'max', 't2', 'i', 1)")
+        kept, now, target = self.backups.make().folder / "lichat.db", self.data / "lichat.db", self.home / "neu.db"
+        for name, left in (("max", ["erika"]), ("erika", [])):
+            Store(self.data).remove_account(name)
+            self.assertEqual(cli.with_what_still_counts(kept, now, target)[0], target)
+            self.assertEqual(tell(target, "SELECT username FROM accounts"), left)
+            folder = self.home / f"ohne-{name}"
+            folder.mkdir()
+            shutil.copyfile(target, folder / "lichat.db")
+            self.assertEqual(Store(folder).free_names(["erika", "max", "moritz"]), ["moritz"])
+        self.sql("DROP TABLE vergeben", path=kept)               # a backup from before there was such a thing
+        self.assertEqual(cli.with_what_still_counts(kept, now, target)[0], target)
+        self.assertEqual(len(tell(target, "SELECT pruefsumme FROM vergeben")), 2)
 
     def test_daily_holds_nothing_waiting(self):
         done = self.backups.make()
@@ -418,12 +441,14 @@ class Installing(Base):
         super().setUp()
         self.new = self.home / "neu"                # what will be /srv/lichat
         self.computer = FakeComputer(self.home / "rechner")
-        self.lookups = {"checks": GOOD, "reach": (True, 89), "relay": True, "free": True, "here": True}
+        self.lookups = {"checks": GOOD, "reach": (True, 89), "relay": True, "free": True, "here": True,
+                        "disk": DiskSpace(100 * 10**9, 50 * 10**9, 50 * 10**9)}          # not the disk of whoever runs the tests (be68d914)
 
     def go(self, *argv, typed=(), passwords=()):
         out, runtime = io.StringIO(), FakeRuntime(self.new, self.computer)
         with mock.patch("builtins.input", side_effect=[*typed, EOFError, EOFError]), mock.patch("getpass.getpass", side_effect=passwords), mock.patch.object(cli, "CERTIFICATE_WAIT", -1), \
                 mock.patch.object(cli.time, "sleep"), mock.patch.object(cli.os, "chown", create=True), \
+                mock.patch.object(cli.shutil, "disk_usage", side_effect=lambda _: self.lookups["disk"]), \
                 mock.patch.object(cli, "ready_for", side_effect=lambda *a, **k: self.lookups["checks"]), mock.patch.object(cli, "reach", side_effect=lambda *a, **k: self.lookups["reach"]), \
                 mock.patch.object(cli, "relay_reached", side_effect=lambda *a: self.lookups["relay"]), mock.patch.object(cli, "relay_answers", side_effect=lambda *a: self.lookups["here"]), \
                 mock.patch.object(cli, "relay_port_free", side_effect=lambda: self.lookups["free"]), \
@@ -436,6 +461,14 @@ class Installing(Base):
         self.assertEqual(code, 0, said)
         shutil.copytree(self.data, self.new / "daten", dirs_exist_ok=True)
         return said
+
+    def test_no_update_without_room(self):
+        self.installed()
+        self.computer.tags += ["v1.0.60"]
+        self.lookups["disk"] = DiskSpace(100 * 10**9, 99 * 10**9, 10**9)
+        code, said = self.go("aktualisieren", typed=("j",))
+        self.assertEqual(code, 1)
+        self.assertIn("müssen 2 GB frei sein", said)
 
     def test_setup(self):
         said = self.installed()
