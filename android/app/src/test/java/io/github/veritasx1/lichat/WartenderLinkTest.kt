@@ -102,6 +102,6 @@ class WartenderLinkTest : WithServer() {
         val folder = File(root, "wartet"); val links = WaitingLink(folder); val lena = "lichat://kontakt?server=https%3A%2F%2Fa.example&name=lena&fp=00"
         assertNull(links.kept()); links.keep(" $lena\n"); assertEquals(lena, links.kept()); assertEquals("Kontakt „lena“", WaitingLink.named(lena)!!.title)
         assertNull(WaitingLink(folder).kept(System.currentTimeMillis() + WaitingLink.KEEP_MS + 5000)); assertNull(links.kept())
-        links.keep("Hallo"); assertNull(links.kept()); assertTrue(WaitingLink.broken("lichat://kontakt?x=1")); assertFalse(WaitingLink.broken("lichat://einladung?x=1")); assertFalse(WaitingLink.broken(lena))
+        links.keep("Hallo"); assertNull(links.kept()); assertTrue(WaitingLink.broken("lichat://kontakt?x=1")); assertTrue(WaitingLink.broken("lichat://einladung?x=1")); assertFalse(WaitingLink.broken(lena))
     }
 }

@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.1/LiChat-1.1.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.1<br>
-  <sub>SHA-256 1b6129a3c5ff0f5d0abdaf6411c89ba739862190106c21481f75db64cc9ce0e1</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.1"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.1<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.4/LiChat-1.4.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.4<br>
+  <sub>SHA-256 3ae69864c2724ca31be8183b1d20779f125056c076b77114dae337aee454a50e</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.4"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.4<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -35,7 +35,7 @@
 
 ## Was LiChat kann
 
-LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: Der Server gehört dir, und er kann nicht mitlesen.
+LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: Der Server gehört dir, und er bekommt Nachrichten nur verschlüsselt.
 
 - **Schreiben wie gewohnt:** fett, kursiv, durchgestrichen, Code, Zitate und Listen. Unsichtbare Tinte für Spoiler, Effekte wie Konfetti oder Feuerwerk, lautlos oder später senden.
 - **Fotos wie in iOS Nachrichten:** Alben, Bildansicht mit Zoom und Wischen, Teilen und Sichern. Wahlweise in hoher Qualität bis 4096 Pixel. Ort und Kameradaten werden vor dem Senden entfernt, sonst fragt LiChat vorher.
@@ -97,7 +97,7 @@ Alle Li-Apps folgen demselben Kompass:
 ## Bauen und testen
 
 Die Android-App braucht [LiMaterial](https://github.com/veritasX1/LiMaterial) als Nachbarordner (`../LiMaterial` neben diesem Repo).
-LiChat 1.1 ist mit dem Stand `834572c` gebaut.
+LiChat 1.4 ist mit dem Stand `460e84e` gebaut.
 
 ```sh
 cd core && cargo test                                  # zwei Geräte, Gruppe, Schlüsselwechsel, Fälschungen

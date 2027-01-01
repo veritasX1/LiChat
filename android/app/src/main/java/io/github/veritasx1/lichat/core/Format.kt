@@ -37,11 +37,24 @@ private class Ch(val cp: Int, val kinds: MutableSet<String> = mutableSetOf(), va
 /** Around a sign: the start or end, a space or punctuation – never a letter or digit (snake_case stays as it is). */
 private fun free(cp: Int?) = cp == null || !Character.isLetterOrDigit(cp)
 
+private val LINE_SIGNS = listOf("> ", "- ", "* ", "• ")
+private val lately = object : LinkedHashMap<String, Pair<String, List<FormatSpan>>>(8, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, List<FormatSpan>>>) = size > 8
+}
+
+/** As on Ubuntu: without any sign the text comes back as it is at once; what was worked out for a very long one is kept (198a12be). */
 fun formatted(text: String): Pair<String, List<FormatSpan>> {
+    if (text.none { it in "*_~|`[" } && text.lineSequence().none { line -> LINE_SIGNS.any(line::startsWith) }) return text to emptyList()
+    if (text.length <= Langtext.SHOWN) return format(text)
+    synchronized(lately) { lately[text] }?.let { return it }
+    return format(text).also { synchronized(lately) { lately[text] = it } }
+}
+
+private fun format(text: String): Pair<String, List<FormatSpan>> {
     var chars = text.codePoints().toArray().map { Ch(it) }.toMutableList()
     fun joined() = buildString { chars.forEach { appendCodePoint(it.cp) } }
     // regex ranges are UTF-16 – here everything counts in code points like Python
-    fun cpIndex(s: String, utf16: Int) = s.codePointCount(0, utf16)
+    fun cpIndex(s: String, utf16: Int) = if (s.length == chars.size) utf16 else s.codePointCount(0, utf16)          // without emoji both count alike
 
     fun code(pattern: Regex) {
         val s = joined()

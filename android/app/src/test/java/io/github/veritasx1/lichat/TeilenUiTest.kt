@@ -9,6 +9,8 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import io.github.veritasx1.lichat.core.Account
@@ -127,6 +129,7 @@ httpd.serve_forever()
         until("Senden an") { texts("Senden an") == 1 }
         val rows = compose.onAllNodesWithText("erika")
         rows[rows.fetchSemanticsNodes().size - 1].performClick()              // the sheet lies over the list
+        until("der letzte Schritt") { texts("Weiter") == 1 }; assertEquals(1, texts("Senden an")); compose.onNodeWithText("Weiter").performClick()
         until("das Gespräch") { texts("Senden an") == 0 }
     }
 
@@ -189,7 +192,12 @@ httpd.serve_forever()
         val file = asked()
         show(other)
         shadow.receiveResult(file, android.app.Activity.RESULT_OK, Intent().setData(Uri.parse("content://org.example.galerie/brief")))
-        until("die Frage nach dem Namen") { texts("Ohne Dateinamen") == 1 }; assertEquals(0, files(cid)); compose.onAllNodesWithText("Ohne Dateinamen")[0].performClick()
+        // b29a8fec: it waits in Erika's conversation until ↑, and again when the question about its name is put away
+        until("die Datei wartet") { Hub.waiting[cid]?.size == 1 }; assertEquals(null, Hub.waiting[other]); assertEquals(0, photos())
+        show(cid); until("die Datei im Eingabefeld") { photos() == 1 }; assertEquals(0, files(cid))
+        fun up() { compose.onNodeWithContentDescription("Senden").performClick(); until("die Frage nach dem Namen") { texts("Ohne Dateinamen") == 1 } }
+        up(); assertEquals(0, photos()); compose.onNodeWithText("Abbrechen").performClick(); until("die Datei wieder da") { photos() == 1 }
+        up(); assertEquals(0, files(cid)); compose.onAllNodesWithText("Ohne Dateinamen")[0].performClick()
         until("die Datei bei Erika") { files(cid) == 1 }
         assertEquals(0, files(other))
 

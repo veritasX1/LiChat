@@ -4,7 +4,7 @@ import org.json.JSONObject
 import java.io.File
 
 private const val WAY = "/v1/konto/loeschen"
-private const val MARK = "konto-loeschen"          // „begonnen“: the server was asked for it; „fertig“: it is gone there, now everything here
+internal const val MARK = "konto-loeschen"          // „begonnen“: the server was asked for it; „fertig“: it is gone there, now everything here
 
 private const val STILL_THERE = "Keine Verbindung zum Server. Dein Konto besteht noch. Versuch es später noch einmal."
 private const val PARTLY = "Keine Verbindung zum Server. Dein Konto besteht noch, aber Gespräche hat LiChat schon verlassen. Versuch es später noch einmal."
@@ -36,7 +36,7 @@ fun Account.deleteForGood() {
 private fun Account.goodbye(mark: File) {
     if (asks()) {
         val mine = synchronized(lock) {
-            chats.keys().asSequence().toList().filter { !fedi.isFedi(it) && chat(it).optString("removed").isEmpty() && !chat(it).optBoolean("intern") && members(it).any { name -> name != username } }
+            chats.keys().asSequence().toList().filter { !fedi.isFedi(it) && chat(it).optString("removed").isEmpty() && !chat(it).optBoolean("intern") && it != NOTES && members(it).any { name -> name != username } }
         }
         for (cid in mine) try { leave(cid) } catch (e: LiChatException) {
             if (e.status == 429) throw e          // too much at once: the next time goes on where this one stopped

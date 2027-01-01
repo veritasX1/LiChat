@@ -38,6 +38,7 @@ object Ton {
         return runCatching { tonSenden(packet!!) }.getOrElse { throw LiChatException("Das lässt sich nicht als Ton senden") }
     }
 
+    /** Its [Heard.kind] is empty if server or code are none (1ede65eb): what is heard is shown, so nothing of it is passed on. */
     fun heard(found: TonLink): Heard {
         val server = URLEncoder.encode(found.server, "UTF-8")
         val code = found.text.chunked(4).joinToString("-")          // as people read it
@@ -46,7 +47,7 @@ object Ton {
                 "lichat://kontakt?server=$server&name=${found.text}&fp=${found.fp.joinToString("") { "%02x".format(it) }}")
             INVITATION -> Heard("einladung", found.server, code, "lichat://einladung?server=$server&code=$code")
             else -> Heard("koppeln", found.server, code, "lichat://koppeln?server=$server&code=$code")
-        }
+        }.takeIf { Account.parseInviteUri(it.link) != null || Account.parseLinkUri(it.link) != null || Account.parseContactUri(it.link) != null } ?: Heard("", "", "", "")
     }
 }
 

@@ -1,0 +1,90 @@
+[
+ {
+  "datei": "einfach.mp3",
+  "endung": "mp3",
+  "art": "audio/mpeg",
+  "sauber": "2aca85f1064d8486cbd759041d8e8743c2916bffe712dbe9f2170e032cd4622c"
+ },
+ {
+  "datei": "einfach.vbr.mp3",
+  "endung": "mp3",
+  "art": "audio/mpeg",
+  "sauber": "18f546ca6508c21831f886091575f56d3b973f6ab0fd1981f8811ac724f8e87d"
+ },
+ {
+  "datei": "einfach.mono22.mp3",
+  "endung": "mp3",
+  "art": "audio/mpeg",
+  "sauber": "bc855de541caaafeb97834908203bc3990b41abbbd4edf7ec7a696f7ee8bc009"
+ },
+ {
+  "datei": "einfach.wav",
+  "endung": "wav",
+  "art": "audio/x-wav",
+  "sauber": "c502cf8000197b4113ba08e7dc75cf1a2375ed0f4063d3394a0e9bc10cbc8685"
+ },
+ {
+  "datei": "einfach.ulaw.wav",
+  "endung": "wav",
+  "art": "audio/x-wav",
+  "sauber": "36d4ea3d73475b764c8485e139a466b725ff59e14037c4fd9e51b515f0a57e72"
+ },
+ {
+  "datei": "einfach.ogg",
+  "endung": "ogg",
+  "art": "audio/ogg",
+  "sauber": "c7f02f98b54983eeb8a50e285de6f0b9669afde37f4622c64e4bac463bdfe537"
+ },
+ {
+  "datei": "einfach.opus",
+  "endung": "opus",
+  "art": "audio/ogg",
+  "sauber": "72eaccb83c82125571bc9ee4de5cc1b5a8ec11c857ba68392366a98cac8a62d2"
+ },
+ {
+  "datei": "zwei.mp3",
+  "endung": "mp3",
+  "art": "audio/mpeg",
+  "sauber": "f22931dccce17a988dda278d5ca8cc3f9665602bb7251551ee029de40537cef2"
+ },
+ {
+  "datei": "zwei.ogg",
+  "endung": "ogg",
+  "art": "audio/ogg",
+  "sauber": "8eb7022018df339da6d09e41202f918f5e6524d22fdb72c5f28347c32f46e4c1"
+ },
+ {
+  "datei": "zwei.opus",
+  "endung": "opus",
+  "art": "audio/ogg",
+  "sauber": "98c8d1ff9cb716886afec598efae142e16d7916c0f8f85d4ff38414cc44424bb"
+ },
+ {
+  "datei": "dahinter.mp3",
+  "endung": "mp3",
+  "art": "audio/mpeg",
+  "sauber": "2aca85f1064d8486cbd759041d8e8743c2916bffe712dbe9f2170e032cd4622c"
+ },
+ {
+  "datei": "davor.mp3",
+  "endung": "mp3",
+  "art": "audio/mpeg",
+  "sauber": "bc855de541caaafeb97834908203bc3990b41abbbd4edf7ec7a696f7ee8bc009"
+ },
+ {
+  "datei": "dahinter.wav",
+  "endung": "wav",
+  "art": "audio/x-wav",
+  "sauber": "c502cf8000197b4113ba08e7dc75cf1a2375ed0f4063d3394a0e9bc10cbc8685"
+ },
+ {
+  "datei": "beschaedigt.ogg",
+  "sauber": null
+ },
+ {
+  "datei": "abgeschnitten.wav",
+  "endung": "wav",
+  "art": "audio/x-wav",
+  "sauber": "c502cf8000197b4113ba08e7dc75cf1a2375ed0f4063d3394a0e9bc10cbc8685"
+ }
+]

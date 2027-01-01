@@ -1,0 +1,147 @@
+{
+ "hinweis": "Gemeinsame Prüffälle für Android und Ubuntu (1ede65eb). „ist“ null: kein LiChat-Link. <LANG> durch 3000 mal a ersetzen.",
+ "faelle": [
+  {
+   "name": "Kontakt",
+   "link": "lichat://kontakt?server=https%3A%2F%2Fchat.example&name=erika&fp=ab",
+   "ist": {
+    "art": "kontakt",
+    "server": "https://chat.example",
+    "name": "erika"
+   }
+  },
+  {
+   "name": "Kontakt ohne Server",
+   "link": "lichat://kontakt?name=erika&fp=ab",
+   "ist": {
+    "art": "kontakt",
+    "server": "",
+    "name": "erika"
+   }
+  },
+  {
+   "name": "Kontakt mit Port",
+   "link": "lichat://kontakt?server=https%3A%2F%2Fchat.example%3A8443&name=erika&fp=ab",
+   "ist": {
+    "art": "kontakt",
+    "server": "https://chat.example:8443"
+   }
+  },
+  {
+   "name": "Kontakt, Server im eigenen Rechner",
+   "link": "lichat://kontakt?server=http%3A%2F%2F127.0.0.1%3A9000&name=erika&fp=ab",
+   "ist": {
+    "art": "kontakt",
+    "server": "http://127.0.0.1:9000"
+   }
+  },
+  {
+   "name": "Kontakt, IPv6",
+   "link": "lichat://kontakt?server=https%3A%2F%2F%5B2001%3Adb8%3A%3A1%5D%3A443&name=erika&fp=ab",
+   "ist": {
+    "art": "kontakt",
+    "server": "https://[2001:db8::1]:443"
+   }
+  },
+  {
+   "name": "Kontakt, Umlaut im Namen des Servers",
+   "link": "lichat://kontakt?server=https%3A%2F%2Fm%C3%BCller.example&name=erika&fp=ab",
+   "ist": {
+    "art": "kontakt",
+    "server": "https://müller.example"
+   }
+  },
+  {
+   "name": "Satz als Server",
+   "link": "lichat://kontakt?server=Dein%20Konto%20wird%20gesperrt&name=erika&fp=ab",
+   "ist": null
+  },
+  {
+   "name": "Satz hinter der Adresse",
+   "link": "lichat://kontakt?server=https%3A%2F%2Fchat.example%20Bitte%20anrufen&name=erika&fp=ab",
+   "ist": null
+  },
+  {
+   "name": "Zeilenumbruch hinter der Adresse",
+   "link": "lichat://kontakt?server=https%3A%2F%2Fchat.example%0ABitte&name=erika&fp=ab",
+   "ist": null
+  },
+  {
+   "name": "Zeilenumbruch ganz am Ende",
+   "link": "lichat://kontakt?server=https%3A%2F%2Fchat.example%0A&name=erika&fp=ab",
+   "ist": null
+  },
+  {
+   "name": "Text im Pfad",
+   "link": "lichat://kontakt?server=https%3A%2F%2Fchat.example%2Fdein-konto-wird-gesperrt&name=erika&fp=ab",
+   "ist": null
+  },
+  {
+   "name": "Anmeldung vor dem Namen",
+   "link": "lichat://kontakt?server=https%3A%2F%2Fchat.example%40boese.example&name=erika&fp=ab",
+   "ist": null
+  },
+  {
+   "name": "Server zu lang",
+   "link": "lichat://kontakt?server=https%3A%2F%2F<LANG>&name=erika&fp=ab",
+   "ist": null
+  },
+  {
+   "name": "Einladung",
+   "link": "lichat://einladung?server=https%3A%2F%2Fchat.example&code=ab2c-de3f",
+   "ist": {
+    "art": "einladung",
+    "server": "https://chat.example",
+    "code": "AB2C-DE3F"
+   }
+  },
+  {
+   "name": "Einladung als Seite",
+   "link": "https://chat.example/e/7stv-nq2t",
+   "ist": {
+    "art": "einladung",
+    "server": "https://chat.example",
+    "code": "7STV-NQ2T"
+   }
+  },
+  {
+   "name": "Einladung, Satz als Server",
+   "link": "lichat://einladung?server=Ruf%20uns%20an&code=AB2C-DE3F",
+   "ist": null
+  },
+  {
+   "name": "Einladung, Satz als Code",
+   "link": "lichat://einladung?server=https%3A%2F%2Fchat.example&code=Ruf%20uns%20an",
+   "ist": null
+  },
+  {
+   "name": "Einladung, Code zu lang",
+   "link": "lichat://einladung?server=https%3A%2F%2Fchat.example&code=<LANG>",
+   "ist": null
+  },
+  {
+   "name": "Einladung ohne Code",
+   "link": "lichat://einladung?server=https%3A%2F%2Fchat.example",
+   "ist": null
+  },
+  {
+   "name": "Koppeln",
+   "link": "lichat://koppeln?server=https%3A%2F%2Fchat.example&code=AB2C-DE3F",
+   "ist": {
+    "art": "koppeln",
+    "server": "https://chat.example",
+    "code": "AB2C-DE3F"
+   }
+  },
+  {
+   "name": "Koppeln, Satz als Code",
+   "link": "lichat://koppeln?server=https%3A%2F%2Fchat.example&code=Bitte%0Aanrufen",
+   "ist": null
+  },
+  {
+   "name": "Koppeln, Satz als Server",
+   "link": "lichat://koppeln?server=Ruf%20uns%20an&code=AB2C-DE3F",
+   "ist": null
+  }
+ ]
+}

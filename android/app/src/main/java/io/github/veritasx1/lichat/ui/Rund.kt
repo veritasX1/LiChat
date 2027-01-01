@@ -139,7 +139,7 @@ internal fun Ring(share: Float, color: Color, modifier: Modifier) = Canvas(modif
 fun RoundCard(stage: RoundStage, seconds: Double, failed: String?, canTurn: Boolean, playing: Boolean, onRecord: () -> Unit, onStop: () -> Unit, onTurn: () -> Unit, onPlay: () -> Unit,
               onAgain: () -> Unit, onSend: () -> Unit, onClose: () -> Unit, picture: @Composable () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize().background(Color.Black).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+    Column(Modifier.wholeScreen("Videonachricht").background(Color.Black).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
         .windowInsetsPadding(WindowInsets.systemBars), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().heightIn(min = barHeight(52.dp))) {
             BasicText("Videonachricht", style = style(17f, 600, INK), modifier = Modifier.align(Alignment.Center))

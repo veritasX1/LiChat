@@ -127,9 +127,6 @@ object Umfrage {
         return true
     }
 
-    /** My vote could not be sent: gone again. */
-    fun takeBack(message: JSONObject, name: String, at: Long) = keep(message, name, votesOf(message, name).filter { it.at != at })
-
     fun ended(message: JSONObject) = message.optJSONObject("umfrage_ende") != null
 
     private fun latest(message: JSONObject) = names(message.optJSONObject("stimmen")).mapNotNull { name -> votesOf(message, name).lastOrNull()?.takeIf { it.choice.isNotEmpty() }?.let { name to it } }
@@ -175,37 +172,38 @@ fun Account.canVote(cid: String, message: JSONObject) = Umfrage.of(message) != n
 
 fun Account.canEndPoll(cid: String, message: JSONObject) = message.optString("from") == username && canVote(cid, message)
 
-/** My choice (none takes it back). It shows at once; if it cannot be sent it is taken back, or I would see another result than the others. */
+/** My choice (none takes it back). It shows at once and is written down: without a way to the others it goes out later (Nachtraege.kt). */
 fun Account.vote(cid: String, mid: String, choice: List<Int>) {
-    val data = synchronized(lock) {
+    synchronized(lock) {
         val message = findMessage(cid, mid) ?: throw LiChatException("Nachricht nicht gefunden")
         if (!canVote(cid, message)) throw LiChatException("Hier lässt sich nicht mehr abstimmen")
-        val data = JSONObject().put("t", "stimme").put("mid", mid).put("wahl", JSONArray(choice)).put("at", Umfrage.nextVote(message, username, System.currentTimeMillis() / 1000))
+        val data = JSONObject().put("t", VOTE).put("mid", mid).put("wahl", JSONArray(choice)).put("at", Umfrage.nextVote(message, username, System.currentTimeMillis() / 1000))
         if (!Umfrage.heard(message, username, data)) throw LiChatException("Diese Auswahl geht hier nicht")
-        data
+        amendments.note(cid, data); save()
     }
-    onChange()
-    try { groupMessage(cid, data, null) }
-    catch (e: Exception) {
-        synchronized(lock) { findMessage(cid, mid)?.takeIf { Umfrage.of(it) != null }?.let { Umfrage.takeBack(it, username, data.getLong("at")) }; save() }
-        throw LiChatException("Deine Stimme ging nicht hinaus. Versuch es noch einmal.")
-    }
+    sayPoll(cid, mid)
 }
 
-/** My poll is over, for everybody and for good. */
+/** My poll is over, for everybody and for good – with the votes that are here now. */
 fun Account.endPoll(cid: String, mid: String) {
-    val end = synchronized(lock) {
+    synchronized(lock) {
         val message = findMessage(cid, mid) ?: throw LiChatException("Nachricht nicht gefunden")
         if (!canEndPoll(cid, message)) throw LiChatException("Diese Umfrage lässt sich nicht beenden")
-        Umfrage.end(message, System.currentTimeMillis() / 1000).also { Umfrage.heard(message, username, it) }
+        val end = Umfrage.end(message, System.currentTimeMillis() / 1000)
+        Umfrage.heard(message, username, end); amendments.note(cid, end); save()
     }
-    onChange()
-    try { groupMessage(cid, end, null) }
-    catch (e: Exception) {
-        synchronized(lock) { findMessage(cid, mid)?.let { m -> if (m.optJSONObject("umfrage_ende")?.optString("id") == end.getString("id")) m.remove("umfrage_ende") }; save() }
-        throw LiChatException("Die Umfrage ist nicht beendet, LiChat erreicht gerade niemanden. Versuch es noch einmal.")
-    }
+    sayPoll(cid, mid)
 }
+
+private fun Account.sayPoll(cid: String, mid: String) {
+    amendments.polls.add(mid)
+    try { amend(cid) } finally { amendments.polls.remove(mid) }
+}
+
+/** What of mine about this poll the others do not have yet, in words – once a try did not get through, not while it is just going out. */
+fun Account.pollUntold(cid: String, message: JSONObject): String? =
+    if (message.optString("mid") in amendments.polls) null
+    else if (notWithThem(cid, message, POLL_OVER)) "Das Ende ist noch nicht bei den anderen." else if (notWithThem(cid, message, VOTE)) "Deine Stimme ist noch nicht bei den anderen." else null
 
 private const val EARLY = 200
 

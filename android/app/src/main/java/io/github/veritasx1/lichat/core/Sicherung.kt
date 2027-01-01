@@ -52,7 +52,7 @@ internal const val I_CAME_BACK = "Du hast LiChat aus einer Sicherung wiederherge
 /** Of a chat, beside what a linked device gets. */
 private val CHAT_KEYS = listOf("title", "bild", "stumm", "angeheftet", "gelesen_mid", "archiviert", "ton", "lesebestaetigungen", "removed", "geloescht", "ordnung", "draussen")
 /** Of the profile: what belongs to this device alone, and in a backup it does not. */
-private val OWN_AGAIN = listOf("listen", "liste", "geraetename", "zustellung", "zustellschluessel")
+private val OWN_AGAIN = listOf("listen", "liste", "geraetename", "zustellung", "zustellschluessel", "zustellung_gehoert")
 
 /** Only the history can be had from this file. */
 class BackupUsed : LiChatException(USED_TEXT)
@@ -89,8 +89,8 @@ internal fun merged(old: List<JSONObject>, new: List<JSONObject>): JSONArray {
     return JSONArray(all.sortedBy { it.first }.map { it.second })         // stable
 }
 
-private fun attachmentIds(chats: JSONObject): Set<String> =
-    chats.keyList().flatMap { chats.optJSONObject(it)?.optJSONArray("messages").all() }.mapNotNull { it.optJSONObject("anhang")?.opt("id") as? String }.toSet()
+private fun attachmentIds(history: JSONObject): Set<String> = history.getJSONObject("chats").let { chats ->
+    chats.keyList().flatMap { chats.optJSONObject(it)?.optJSONArray("messages").all() } + history.optJSONObject("notizen")?.optJSONArray("messages").all() }.mapNotNull { it.optJSONObject("anhang")?.opt("id") as? String }.toSet()
 
 private fun roomFor(folder: File, size: Long) {
     if (generateSequence(folder) { it.parentFile }.first { it.exists() }.usableSpace.let { it in 1 until size + SPARE }) throw LiChatException("Dafür ist nicht genug Platz frei")
@@ -178,8 +178,10 @@ class Backups internal constructor(private val a: Account) {
                     // f145: nothing that vanishes, not even quoted
                     if (it.optJSONObject("antwort")?.optBoolean("verschwindet") != true) it else JSONObject(it.toString()).apply { getJSONObject("antwort").put("text", "") } })))
         }
+        archive.put("notizen", a.notes.all(backup = true))
         val profile = archive.getJSONObject("profile")
         for (k in OWN_AGAIN) if (a.profiles.has(k) && !a.profiles.isNull(k)) profile.put(k, a.profiles.get(k))
+        a.amendments.toKeep(chats).let { if (it.isNotEmpty()) profile.put(Amendments.KEY, JSONArray(it)) }
         return archive
     }
 
@@ -206,7 +208,7 @@ class Backups internal constructor(private val a: Account) {
                 konto = JSONObject().put("server", a.info.getString("server")).put("name", a.username).put("geraet", a.deviceId).put("zugang", a.server.token)
                     .put("seit", System.currentTimeMillis() / 1000).put("schluessel", b64(sealing)).put("identitaet", b64(a.device.saveBare(sealing)))
                 val history = history()
-                ids = attachmentIds(history.getJSONObject("chats"))
+                ids = attachmentIds(history)
                 told = history.toString()
                 index = JSONObject(a.stickers.index().toString())
             }
@@ -381,6 +383,7 @@ class Backups internal constructor(private val a: Account) {
     private fun moveHistory(cid: String, new: String) {
         moved[cid] = new
         val old = a.chats.remove(cid) as? JSONObject ?: return
+        a.amendments.moved(cid, new)
         val chat = a.chat(new)
         chat.put("messages", merged(old.optJSONArray("messages").all(), chat.optJSONArray("messages").all()))
         for (k in CHAT_KEYS) if (k !in setOf("removed", "geloescht", "ordnung") && old.has(k) && !old.isNull(k) && (!chat.has(k) || chat.isNull(k) || chat.opt(k) == "")) chat.put(k, old.get(k))
@@ -468,7 +471,7 @@ class Backups internal constructor(private val a: Account) {
         a.syncOwnDevices()
         val device = a.directory(a.username).entries.firstOrNull { it.value.contentEquals(new) }?.key
         a.ownGroup()
-        device?.let { a.sendHistory(it) }
+        device?.let { a.giveHistory(it) }
         synchronized(a.lock) {
             val said = a.strings(a.profiles.optJSONArray("zurueck_gesagt"))
             if (b64(new) !in said) {             // it asks again every week while somebody has not taken it in: told once
@@ -504,20 +507,23 @@ class Backups internal constructor(private val a: Account) {
         opened.konto.getString("name").let { if (it != a.username) throw LiChatException("Die Sicherung gehört zu einem anderen Konto ($it)") }
         roomFor(a.folder, opened.size)
         val chats = opened.history.getJSONObject("chats")
-        opened.attachments(File(a.folder, "anhaenge"), attachmentIds(chats), progress)
+        opened.attachments(File(a.folder, "anhaenge"), attachmentIds(opened.history), progress)
         var count = 0
         synchronized(a.lock) {
             for (cid in chats.keyList()) {
                 val chat = chats.optJSONObject(cid) ?: continue
                 val people = chat.optJSONArray("personen").names()
+                val known = a.chats.has(cid)
                 val here = if (a.chats.has(cid)) cid else a.visibleChats().firstOrNull { c -> people.size == 1 && chat.optString("title").isEmpty() && a.personOf(c) == people[0] } ?: cid.also {
                     a.chats.put(cid, JSONObject().put("title", "").apply { for (k in CHAT_KEYS) if (chat.has(k) && !chat.isNull(k)) put(k, chat.get(k)) }
                         .put("roster", JSONObject().apply { people.forEach { put(it, JSONArray()) } }).put("messages", JSONArray())
                         .apply { if (!has("removed")) put("wartet", JSONArray(people)) })
                 }
-                a.readSoFar(a.chat(here), chat.optJSONArray("messages") ?: JSONArray())
+                // „… nicht bestätigt“ is what each device says for itself, by its own clock: this one has said it, or has no reason to (3e347a73)
+                val came = chat.optJSONArray("messages").all().filter { !known || !it.optBoolean("frage") }
+                a.readSoFar(a.chat(here), JSONArray(came))
                 val before = a.chat(here).getJSONArray("messages")
-                val all = merged(chat.optJSONArray("messages").all(), before.all())
+                val all = merged(came, before.all())
                 count += all.length() - before.length()
                 a.chat(here).put("messages", all)
             }
@@ -525,6 +531,7 @@ class Backups internal constructor(private val a: Account) {
                 val mine = a.profiles.optJSONObject("people") ?: JSONObject().also { a.profiles.put("people", it) }
                 for (name in pictures.keyList()) if (!mine.has(name)) mine.put(name, pictures.get(name))
             }
+            count += a.notes.takeBackup(opened.history.optJSONObject("notizen"))
             a.putRight()
             a.save()
         }
@@ -563,7 +570,7 @@ class Backups internal constructor(private val a: Account) {
                     chat.put("messages", JSONArray(chat.optJSONArray("messages").all()))
                     if (chat.optString("removed").isEmpty()) chat.put("wartet", JSONArray(people))
                 }
-                opened.attachments(File(folder, "anhaenge"), attachmentIds(chats), progress)
+                opened.attachments(File(folder, "anhaenge"), attachmentIds(opened.history), progress)
                 val key = newKey()
                 Device(name).use { device ->
                     home?.let { device.setHome(it) }
@@ -579,6 +586,7 @@ class Backups internal constructor(private val a: Account) {
                 val account = Account(folder, key)
                 opened.stickers(account.stickers)
                 account.fedi.takeHistory(opened.history.optJSONArray("fediverse"))
+                account.notes.takeBackup(opened.history.optJSONObject("notizen"))
                 account.save()
                 try { account.backups.keepComingBack() } catch (_: LiChatException) { }           // it goes on with the next fetch
                 return account

@@ -46,7 +46,7 @@ from main import choose  # noqa: E402 – the newest version beside this one (04
 
 sys.path.insert(0, str(choose()))
 
-from lichat.account import TYPING_EVERY, Account, LiChatError, default_folder, short  # noqa: E402
+from lichat.account import TYPING_EVERY, UNREACHABLE, Account, LiChatError, default_folder, short  # noqa: E402
 from lichat.fedi import ONLY_LICHAT, REASONS, is_fedi_id  # noqa: E402
 
 
@@ -207,7 +207,7 @@ def run(argv, opened):
             except LiChatError as error:
                 # Server restarting (502), down (5xx) or no network: „warten“ keeps listening (Michelle – else an instance
                 # is deaf after every restart), with a growing pause; „abholen“ says it and ends.
-                if command == "abholen" or not (str(error).startswith("Server nicht erreichbar") or "(5" in str(error)):
+                if command == "abholen" or not (error.status >= 500 or str(error) in UNREACHABLE):
                     raise
                 print(f"({error} – neuer Versuch in {pause} s)", file=sys.stderr, flush=True)
                 time.sleep(pause)

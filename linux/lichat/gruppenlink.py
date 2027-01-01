@@ -15,7 +15,7 @@ import re
 import secrets
 import time
 
-from .account import LiChatError, b64, lichat_core, unb64
+from .account import LiChatError, b64, lichat_core, refused, unb64
 from .fern import KEY, ONE_DAY, far
 
 VERSION = 1
@@ -153,13 +153,40 @@ class GroupLinks:
             gone = (self.profiles.get("gruppenlinks") or {}).pop(cid, None)
             waiting = [j for j in self.profiles.get("beitritte") or [] if j["chat"] == cid]
             self.profiles["beitritte"] = [j for j in self.profiles.get("beitritte") or [] if j["chat"] != cid]
+            # Written down with it: my other devices would go on letting people in, should it break off now.
+            self.profiles["beitritte_weg"] = [*(self.profiles.get("beitritte_weg") or []), *(j["id"] for j in waiting)]
+            if gone:
+                self._say_later({"t": "gruppenlink", "gruppe": cid, "weg": True, "seit": gone["seit"]})
             self.save()
-        if gone:
-            self._tell_own_devices({"t": "gruppenlink", "gruppe": cid, "weg": True, "seit": gone["seit"]})
-        for join in waiting:
-            self._answer_join(join["id"])
+        for step in (self._tell_waiting, self._owed_link_ends):
+            try:
+                step()
+            except LiChatError:
+                pass                 # with the next fetch
+
+    def _owed_link_ends(self):
+        """After a link was taken back: who waited there is taken off the server, and without any link nobody can ask any more."""
+        if "beitritte_weg" not in self.profiles:
+            return
+        for request in list(self.profiles["beitritte_weg"]):
+            try:
+                self._answer_join(request)
+            except LiChatError as error:
+                if not refused(error):
+                    raise
+            with self.lock:
+                self.profiles["beitritte_weg"] = [r for r in self.profiles["beitritte_weg"] if r != request]
+                self.save()
         if not self._links():
-            self.server.call("PUT", "/v1/beitritte", {"offen": False})
+            try:
+                self.server.call("PUT", "/v1/beitritte", {"offen": False})
+            except LiChatError as error:
+                if not refused(error):
+                    raise
+        with self.lock:
+            if not self.profiles.get("beitritte_weg"):
+                self.profiles.pop("beitritte_weg", None)
+                self.save()
 
     def _tell_links(self):
         """To my other devices, once, and again when one is new. With it who was taken out: a new device was not there then."""

@@ -510,7 +510,7 @@ def main():
         shot(window, f"s15-webm-tgs{dark}.png")
 
     # 5. Settings: „Eigene Sticker behalten“ – 1 Tag … Immer, written to the store
-    model = window.menu_button.get_menu_model()
+    model = window.main_menu
     titles = [model.get_item_attribute_value(i, "label", None).get_string() for i in range(model.get_n_items())]
     assert "Eigene Sticker behalten" in titles, titles
     window.activate_action("win.behalten", GLib.Variant.new_string("tag"))

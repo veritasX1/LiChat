@@ -1,0 +1,333 @@
+{
+ "hinweis": "Zu alt angekommene Pakete neu anfordern (037e41d5). „antworten“: wann der Absender noch einmal schreibt; Buchstaben stehen für die Kürzel der Geräteschlüssel. „restzeit“: Frist, gesendet, jetzt → was die nachgereichte Nachricht noch hat, null: sie geht nicht hinaus. „abdruck“: Bytes des Pakets samt Kennbyte in Base64 → SHA-256, die ersten 32 Hexzeichen. „gemerkt_quittungen“: Bestätigungen zählen getrennt, sonst verdrängen sie Nachrichten.",
+ "arten": [
+  "text",
+  "anhang",
+  "bearbeiten",
+  "zurueckrufen",
+  "stimme",
+  "reaktion",
+  "umfrage_ende",
+  "anheften",
+  "titel",
+  "gruppenbild",
+  "verschwinden",
+  "quittung",
+  "profile",
+  "name"
+ ],
+ "worte": [
+  "text",
+  "anhang",
+  "bearbeiten"
+ ],
+ "je_paket": 50,
+ "je_stunde": 100,
+ "gemerkt": 300,
+ "gemerkt_quittungen": 300,
+ "tage": 7,
+ "antworten": [
+  {
+   "name": "damals dabei, heute dabei",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m"
+   ],
+   "schon": [],
+   "alter": 60,
+   "worte": true,
+   "hatte": false,
+   "antwort": true
+  },
+  {
+   "name": "damals nicht dabei",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m"
+   ],
+   "schon": [],
+   "alter": 60,
+   "worte": true,
+   "hatte": false,
+   "antwort": false
+  },
+  {
+   "name": "nicht mehr dabei",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e"
+   ],
+   "schon": [],
+   "alter": 60,
+   "worte": true,
+   "hatte": false,
+   "antwort": false
+  },
+  {
+   "name": "jemand ist dazugekommen",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m",
+    "l"
+   ],
+   "schon": [],
+   "alter": 60,
+   "worte": true,
+   "hatte": false,
+   "antwort": false
+  },
+  {
+   "name": "dazugekommen, auch ohne Worte",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m",
+    "l"
+   ],
+   "schon": [],
+   "alter": 60,
+   "worte": false,
+   "hatte": false,
+   "antwort": false
+  },
+  {
+   "name": "jemand ist gegangen",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "m"
+   ],
+   "schon": [],
+   "alter": 60,
+   "worte": true,
+   "hatte": false,
+   "antwort": true
+  },
+  {
+   "name": "schon einmal geantwortet",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m"
+   ],
+   "schon": [
+    "m"
+   ],
+   "alter": 60,
+   "worte": true,
+   "hatte": false,
+   "antwort": false
+  },
+  {
+   "name": "jemand anderem schon geantwortet",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m"
+   ],
+   "schon": [
+    "e"
+   ],
+   "alter": 60,
+   "worte": true,
+   "hatte": false,
+   "antwort": true
+  },
+  {
+   "name": "schon zugestellt",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m"
+   ],
+   "schon": [],
+   "alter": 60,
+   "worte": true,
+   "hatte": true,
+   "antwort": false
+  },
+  {
+   "name": "Rückruf zu etwas Zugestelltem",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m"
+   ],
+   "schon": [],
+   "alter": 60,
+   "worte": false,
+   "hatte": true,
+   "antwort": true
+  },
+  {
+   "name": "genau sieben Tage",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m"
+   ],
+   "schon": [],
+   "alter": 604800,
+   "worte": true,
+   "hatte": false,
+   "antwort": true
+  },
+  {
+   "name": "älter als sieben Tage",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m"
+   ],
+   "schon": [],
+   "alter": 604801,
+   "worte": true,
+   "hatte": false,
+   "antwort": false
+  },
+  {
+   "name": "Uhr zurückgestellt",
+   "fragt": "m",
+   "damals": [
+    "o",
+    "e",
+    "m"
+   ],
+   "heute": [
+    "o",
+    "e",
+    "m"
+   ],
+   "schon": [],
+   "alter": -1,
+   "worte": true,
+   "hatte": false,
+   "antwort": false
+  }
+ ],
+ "restzeit": [
+  [
+   3600,
+   1000,
+   1000,
+   3600
+  ],
+  [
+   3600,
+   1000,
+   2000,
+   2600
+  ],
+  [
+   3600,
+   1000,
+   4540,
+   60
+  ],
+  [
+   3600,
+   1000,
+   4541,
+   null
+  ],
+  [
+   3600,
+   1000,
+   9000,
+   null
+  ],
+  [
+   3600,
+   2000,
+   1000,
+   3600
+  ]
+ ],
+ "abdruck": [
+  [
+   "",
+   "e3b0c44298fc1c149afbf4c8996fb924"
+  ],
+  [
+   "AWFiYw==",
+   "1e18834c426d00e57788444cb3ccd62c"
+  ],
+  [
+   "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/w==",
+   "40aff2e9d2d8922e47afd4648e696749"
+  ]
+ ]
+}

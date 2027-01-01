@@ -201,6 +201,9 @@ def main():
     erika.set_file_names(True)          # what is asked before the first document: test_gui_sehen.py
     (Path(SCRATCH) / "Einkauf.txt").write_text("Kohle, Würstchen")
     window.send_attachment(Path(SCRATCH) / "Einkauf.txt")
+    until(lambda: window.staged)              # it waits like a photo (b29a8fec)
+    assert window.input.placeholder.get_label() == "Text zur Datei"
+    window.send()
     until(lambda: sum(1 for m in erika.chats[cid]["messages"] if m.get("anhang")) == 2)
     got = [n for n in bernd.fetch() if n.get("anhang")]
     assert got and bernd.open_attachment(got[-1]["anhang"]) == "Kohle, Würstchen".encode()
@@ -502,6 +505,7 @@ def main():
     until(lambda: second.link_code.get_visible())
     shot(second, "08-koppeln.png")
     window.show_devices()
+    assert f"Dein Server: {url}" in texts(window.devices_dialog)          # 86741e56
     settle(0.3)
     dialog_entries = [w for w in walk(window.devices_dialog) if isinstance(w, Gtk.Entry)]
     dialog_entries[0].set_text(second.link_code.get_label())

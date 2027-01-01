@@ -179,6 +179,21 @@ class SicherungTest : WithServer() {
         assertEquals(setOf(b64(laptop.device.identityKey())), keys(erika, cid, "max"))
     }
 
+    /** a7b6ed98: the history does not go out at first – that a device came back is said all the same, and the history follows. */
+    @Test
+    fun it_is_said_although_the_history_waits() {
+        val (cid, people) = group("erika", "max"); val (erika, max) = people
+        val laptop = link(max, "laptop"); round(erika, max, laptop); max.send(cid, "vorher"); round(erika, laptop, max)
+        val source = saveOf(max); erika.send(cid, "dazwischen"); round(laptop, erika)
+        val new = back(source); serverSide("broken.__setitem__(0, '/v1/anhaenge')")
+        val news = round(laptop, new, erika, laptop, new)
+        assertEquals("the upload failed", "None", serverSide("broken[0]"))
+        assertTrue(news.getValue(laptop).any { it.kind == News.Kind.CameBack && it.text == new.deviceId }); assertEquals(new.deviceId, laptop.backups.otherCameBack?.second)
+        assertFalse("not there yet", "dazwischen" in texts(new, cid))
+        laptop.profiles.getJSONObject("verlauf_schuldig").let { all -> all.keys().asSequence().toList().forEach { all.put(it, 0L) } }
+        round(laptop, new, laptop, new); assertEquals(listOf("vorher", "dazwischen"), texts(new, cid)); assertFalse(laptop.profiles.has("verlauf_schuldig"))
+    }
+
     /** Just linked its list is not known to it: with a backup from then nobody could come back. */
     @Test
     fun just_linked_and_not_in_yet() {
@@ -348,5 +363,19 @@ class SicherungTest : WithServer() {
         assertEquals(listOf("eins", "zwei", "drei"), texts(max, cid))
         assertEquals(0, max.backups.addHistory(source, code.code))
         assertTrue(fails { erika.backups.addHistory(source, code.code) }.message!!.contains("anderen Konto"))
+    }
+
+    /** 3e347a73: „… nicht bestätigt“ is what each device writes for itself, by its own clock. It neither comes a second time nor counts, nor lifts the conversation. */
+    @Test
+    fun the_word_about_a_device_does_not_come_twice() {
+        val (cid, people) = group("erika", "max"); val max = people[1]
+        max.send(cid, "eins"); round(people[0], max)
+        fun told(at: Long) = JSONObject().put("system", true).put("frage", true).put("at", at).put("text", io.github.veritasx1.lichat.core.aloneText("Erika Mustermann"))
+        val before = messages(max, cid); val now = before.last().getLong("at")
+        max.chat(cid).put("messages", merged(emptyList(), before + told(now + 90))); val source = saveOf(max)
+        max.chat(cid).put("messages", merged(emptyList(), before + told(now + 30)))
+        assertEquals(0, max.backups.addHistory(source, code.code)); assertEquals(before.size + 1, messages(max, cid).size); assertEquals(now + 30, messages(max, cid).last().getLong("at"))
+        max.chat(cid).put("messages", merged(emptyList(), before))
+        assertEquals("no reason to say it here", 0, max.backups.addHistory(source, code.code)); assertEquals(before.size, messages(max, cid).size)
     }
 }

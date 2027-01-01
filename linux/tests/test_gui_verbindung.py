@@ -39,6 +39,46 @@ assert len(tries) >= 8, "looked at: every second (here), not after 16"
 listener.running = False
 
 
+class Out:
+    """81ffc9ff: the server says 401 once, then all is well; or again and again, and 429 when it was asked too often."""
+    standing = None
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), 0
+
+    def fetch(self, wait, tell=None):
+        self.asked += 1
+        status = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if status:
+            raise app.LiChatError({401: "Server: nicht angemeldet (401)", 429: "Server: zu viele Versuche (429)"}[status], status=status)
+        time.sleep(min(wait, 1))
+        return []
+
+    def resend_failed(self):
+        return 0
+
+
+once, said, good = Out(401, 0), [], []
+listener = app.Listener(once, good.append, said.append, seen=lambda: True)
+time.sleep(2.5)
+assert not said and good and once.asked > 2, "a single 401 says nothing and slows nothing down"
+listener.running = False
+gone, said, good = Out(401, 401, 429, 429, 0), [], []
+listener = app.Listener(gone, good.append, said.append, seen=lambda: True)
+time.sleep(4)
+assert gone.asked == 2 and said == [app.fehlertext.SIGNED_OUT], (gone.asked, said)
+for _ in range(2):
+    listener.soon()
+    time.sleep(0.3)
+assert gone.asked == 4 and set(said) == {app.fehlertext.SIGNED_OUT}, "429 does not take its place"
+assert not good
+listener.soon()
+time.sleep(0.5)
+assert good and listener.connected, "back again"
+listener.running = False
+assert app.Listener.OUT_PAUSE == 900 and "401" not in app.plainly(app.LiChatError("Server: nicht angemeldet (401)", status=401))
+
+
 class Quiet:
     """A server that answers – and nobody writes."""
     standing, waits, sent, down = None, [], [], False

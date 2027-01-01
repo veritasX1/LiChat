@@ -743,5 +743,19 @@ class Together(unittest.TestCase):
         self.assertIn("mastodon.social", Masto.servers())
 
 
+class Mastodon_alone(unittest.TestCase):
+    def test_the_lock_without_a_lichat_account(self):
+        """Taken and given back again and again: what was done under it is done, no error comes after it."""
+        from lichat.konten import Alone
+        with tempfile.TemporaryDirectory() as folder:
+            alone = Alone(folder)
+            for _ in range(2):
+                with alone.lock:
+                    done = True
+                self.assertTrue(done)
+            alone.send_due()
+            self.assertFalse((Path(folder) / "account.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

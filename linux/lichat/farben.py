@@ -15,18 +15,18 @@ HERE = Path(__file__).resolve().parent
 WHITE, BLACK = (255, 255, 255), (0, 0, 0)
 BLUE = {"hell": (0, 122, 255), "dunkel": (10, 132, 255)}
 
-# Blau, exactly as in 1.0.18 – also where light and dark share a value
+# Blau as in 1.0.18, but light: quieter text and red a little darker than on the iPhone, small letters want 4.5 (Olaf 31.12., f94a5d02)
 BLAU = {
     "lc_ground": ("#ffffff", "#1e1e1e"), "lc_side": ("#f2f2f4", "#2a2a2c"), "lc_text": ("#1d1d1f", "#f5f5f7"),
     "lc_mine": ("#0a7aff",) * 2, "lc_on_mine": ("#ffffff",) * 2, "lc_on_mine_quiet": ("rgba(255, 255, 255, 0.85)",) * 2,
     "lc_theirs": ("#e9e9eb", "#3b3b3d"), "lc_on_theirs": ("#000000", "#ffffff"), "lc_suggestion": ("#e9e9eb",) * 2,
     "lc_accent": ("#007aff",) * 2, "lc_action": ("#007aff", "#0a84ff"), "lc_pill": ("#007aff",) * 2, "lc_read": ("#007aff", "#0a84ff"),
     "lc_pinned": ("#0a7aff",) * 2, "lc_unread": ("#0a7aff",) * 2,
-    "lc_quiet": ("rgba(60, 60, 67, 0.6)", "rgba(235, 235, 245, 0.6)"), "lc_quiet_always": ("rgba(60, 60, 67, 0.6)",) * 2,
-    "lc_grey": ("#8e8e93",) * 2, "lc_tool": ("#6e6e73", "#aeaeb2"), "lc_pin_name": ("#3c3c43", "#ebebf5"),
-    "lc_empty": ("rgba(60, 60, 67, 0.45)", "rgba(235, 235, 245, 0.45)"),
+    "lc_quiet": ("#6d6d72", "rgba(235, 235, 245, 0.6)"), "lc_quiet_always": ("#6d6d72", "rgba(235, 235, 245, 0.6)"),
+    "lc_grey": ("#6d6d72", "#8e8e93"), "lc_tool": ("#6e6e73", "#aeaeb2"), "lc_pin_name": ("#3c3c43", "#ebebf5"),
+    "lc_empty": ("#6d6d72", "rgba(235, 235, 245, 0.45)"),
     "lc_placeholder": ("rgba(60, 60, 67, 0.3)", "rgba(235, 235, 245, 0.3)"),
-    "lc_field": ("#ffffff", "#1e1e1e"), "lc_raised": ("#ffffff", "#2c2c2e"), "lc_red": ("#ff3b30",) * 2,
+    "lc_field": ("#ffffff", "#1e1e1e"), "lc_raised": ("#ffffff", "#2c2c2e"), "lc_red": ("#d70015", "#ff3b30"),
 }
 
 
@@ -107,11 +107,11 @@ def tones(key, dark):
     grounds = solid + [mixed(g, (120, 120, 128), 0.14) for g in solid[:3]]     # search field, hovered rows
     text = readable(rgb(values["text"]), grounds)
     quiet = quieter(text, ground, grounds)
-    red = (255, 59, 48)
+    red = rgb(BLAU["lc_red"][dark])
     return {"dark": dark, "ground": ground, "side": side, "dialog": dialog, "theirs": theirs, "text": text, "quiet": quiet,
             "mine": mine, "on_mine": rgb(values["eigentext"]), "accent": accent, "grounds": grounds,
             "read": BLUE["dunkel" if dark else "hell"] if max(accent) - min(accent) < 41 else accent,     # grey would look like „zugestellt“
-            "red": readable(red, solid) if is_foreign(combination) else red}
+            "red": readable((255, 59, 48), solid) if is_foreign(combination) else red}
 
 
 def distance(a, b):

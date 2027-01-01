@@ -34,14 +34,14 @@ internal fun digestOf(text: String?): String = MessageDigest.getInstance("SHA-25
 
 internal class Renewal(private val a: Account) {
     /** What is in a packet and how often what waits in its conversation had been written again when it was made. */
-    internal class Made(val cid: String, val content: JSONObject, val turn: Int)
+    internal class Made(val cid: String, val content: JSONObject, val turn: Int, val keys: List<String>)
 
     private val made = LinkedHashMap<String, Made>()          // digest of the packet → until it is on its way (Elsewhere.post)
     private val turns = mutableMapOf<String, Int>()
 
     /** Under the lock. */
     internal fun keep(cid: String, content: JSONObject, blob: String) {
-        made[digestOf(blob)] = Made(cid, content, turns[cid] ?: 0)
+        made[digestOf(blob)] = Made(cid, content, turns[cid] ?: 0, if (content.optString("t") in Again.KINDS) a.again.keys(cid) else emptyList())
         while (made.size > MOST_MADE) made.remove(made.keys.first())
     }
 
@@ -83,7 +83,7 @@ internal class Renewal(private val a: Account) {
     }
 
     /** What the packet has to say today; null: nothing any more. [later]: what waits behind it in that conversation. Under the lock. */
-    private fun onceMore(entry: JSONObject, later: List<JSONObject>): JSONObject? {
+    internal fun onceMore(entry: JSONObject, later: List<JSONObject>): JSONObject? {
         val cid = entry.getString("chat"); val kind = entry.getString("was"); val mid = entry.optString("mid")
         entry.optJSONObject("inhalt")?.let { return if (kind == "quittung" && it.optString("art") == "gelesen" && !a.receiptsFor(cid)) null else it }
         if (kind in PASSING) return null
@@ -174,7 +174,7 @@ internal class Renewal(private val a: Account) {
         if (to.isEmpty()) { entry.put("to", JSONArray()); return }
         before()
         val blob = b64(byteArrayOf(MLS) + a.encrypted(cid, content!!))
-        take(blob)
+        a.again.sent(blob, take(blob))
         a.fern.countMissed(cid, now - to.toSet())
         entry.put("to", JSONArray(to)).put("blob", blob).put("epoche", epoch).remove("neu")
     }

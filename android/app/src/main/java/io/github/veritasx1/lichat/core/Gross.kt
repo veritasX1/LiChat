@@ -35,6 +35,8 @@ object Awake { @Volatile var hold: () -> () -> Unit = { {} } }
  * /v1/anhaenge/<id>/teil. The id stands in the message as „hoch“ until all of it is there. An older server gets it in one go. Down: into
  * „<id>.teil“, and the rest with Range.
  */
+class TooLarge(message: String) : LiChatException(message)
+
 class Large(private val a: Account) {
     /** Between two tries while the connection is gone, in seconds; then „Nicht gesendet“. */
     internal var again = longArrayOf(1, 2, 4, 8, 15, 30)
@@ -73,7 +75,7 @@ class Large(private val a: Account) {
     fun check(size: Long, copies: Int = 1) {
         if (size <= LARGE) return
         val most = limits().first
-        if (size + 28 > most) throw LiChatException(tooLarge(most))
+        if (size + 28 > most) throw TooLarge(tooLarge(most))
         if (a.folder.usableSpace < size * copies + SPARE) throw LiChatException(NO_ROOM)
     }
 
@@ -88,7 +90,7 @@ class Large(private val a: Account) {
     internal fun send(message: JSONObject, file: File, people: Int, step: (Long, Long) -> Unit, stopped: () -> Boolean): String {
         val size = file.length()
         val (limit, piece) = if (size > LARGE) limits() else ONE_GO + 28 to null
-        if (size > limit) throw LiChatException(tooLarge(limit))
+        if (size > limit) throw TooLarge(tooLarge(limit))
         if (piece == null || size <= piece) return JSONObject(String(a.server.upload("/v1/anhaenge" + (if (people > 0) "?einmal=$people" else ""), file, step, stopped))).getString("id")
         val awake = Awake.hold()
         try {
@@ -139,6 +141,7 @@ class Large(private val a: Account) {
 
     /** The sealed file, fetched if it is not here yet. Only what matches the sender's SHA-256 is kept. */
     internal fun sealed(info: JSONObject, progress: (Float) -> Unit = {}, stopped: () -> Boolean = { false }): File {
+        if (info.optBoolean("fehlt")) a.notes.missing(info)?.let { throw LiChatException(it) }
         val id = info.getString("id")
         val whole = File(File(a.folder, "anhaenge").apply { mkdirs() }, id)
         if (whole.exists()) return whole
@@ -153,7 +156,7 @@ class Large(private val a: Account) {
                     val before = part.length()
                     try { a.server.fetch(a.fern.keptAt(info), part, most, { had, all -> progress(had.toFloat() / all) }, stopped); break }
                     catch (e: LiChatException) {
-                        if (e.status in setOf(404, 410)) part.delete()
+                        if (e.status in setOf(404, 410)) { part.delete(); a.notes.missing(info)?.let { throw LiChatException(it) } }
                         val now = part.length()
                         if (now > before) tries = 0
                         // Nothing of it is here yet: said at once. No room or more than announced: waiting changes nothing.

@@ -15,6 +15,7 @@ import urllib.parse
 
 from .account import UNREACHABLE, LiChatError, b64, lichat_core, refused, unb64      # account.py has them ready when it imports this
 from .fern import far, odd, understood
+from .status import running          # goes on while the computer sleeps
 
 TOLD = 100          # entries that go along in a conversation – more is asked from the server
 AGAIN_S = 24 * 3600
@@ -27,11 +28,27 @@ INSIDE = ("In diesem Gespräch ist ein Gerät unter dem Namen von {name}, das {n
 OTHERS = ("Die Geräte von {name} sind andere als bisher. Vielleicht hat {name} LiChat neu eingerichtet. Neue Geräte kommen erst dazu, "
           "wenn du {name} neu bestätigst.")
 MINE = "Auf dem Server steht eine Geräteliste für dein Konto, die nicht von deinen Geräten stammt. LiChat benutzt sie nicht."
+UNCONFIRMED = ("Bei deinem Konto ist ein Gerät angemeldet, das nicht bestätigt ist. LiChat gleicht nichts mehr mit ihm ab. "
+               "Ist es deins, melde es unter „Meine Geräte“ ab und kopple es neu. Kennst du es nicht, melde es ab.")
+CAME_BACK = ("Ein Gerät, das du abgemeldet hattest, galt zeitweise wieder als deins. LiChat hat es entfernt. "
+             "Möglicherweise konnte es in dieser Zeit neue Nachrichten lesen. Aktualisiere LiChat auf allen deinen Geräten.")
+LINK_OVER = "Dein Link in diese Gruppe gilt nicht mehr. Erstelle einen neuen, wenn du ihn noch brauchst."
 ALONE = "Dieses Gespräch gehört zu einem Gerät, das {name} nicht bestätigt hat. LiChat sendet hier nichts. Schreib {name} in einem neuen Gespräch."
 WRONG_NUMBERS = "Die Geräteliste von {name} passte nicht zur Gruppe. LiChat hat sie berichtigt."
 GONE = "Ein Gerät unter dem Namen von {name} war nicht bestätigt. Du hast es entfernt."
+LEFT = "Ein Gerät unter dem Namen von {name} war nicht bestätigt. Es ist nicht mehr in diesem Gespräch."          # by itself, or by somebody else
 HELD = ("Über {by} kam wieder ein nicht bestätigtes Gerät unter dem Namen von {name} in die Gruppe. LiChat sendet hier nichts, "
         "bis du entscheidest.")
+
+
+def about(text, name, by="", me=False):
+    """One of the sentences above. [me]: the device goes by my own name – then it speaks to me, not about me."""
+    if me:
+        text = INSIDE if text == ALONE else text
+        for hers, mine in (("unter dem Namen von {name}", "unter deinem Namen"), ("das {name} nicht bestätigt hat", "das du nicht bestätigt hast"),
+                           ("{name} hat es nicht bestätigt", "Du hast es nicht bestätigt")):
+            text = text.replace(hers, mine)
+    return text.format(name=name, by=by)
 
 
 def listed(parts):
@@ -49,11 +66,11 @@ def under(names):
     return f"unter dem Namen von {each[0][0]}" if len(each) == 1 else listed([f"{n} unter dem Namen von {name}" for name, n in each])
 
 
-def bar_text(names, by, alone):
+def bar_text(names, by, alone, me=(False,)):
     """What is said about the devices held here: every name, how many, and who let them in as far as that is known (None: it is not). The words are the
-    same on Android, shared/geraetefrage/faelle.json holds the two together."""
+    same on Android, shared/geraetefrage/faelle.json holds the two together. [me]: which of them go by my own name."""
     if len(names) == 1:
-        return (HELD if by[0] else ALONE if alone else INSIDE).format(by=by[0], name=names[0])
+        return about(HELD if by[0] else ALONE if alone else INSIDE, names[0], by[0], me[0])
     count, people = len(names), counted([b for b in by if b])
     if alone and not people and len(set(names)) == 1:
         return f"Dieses Gespräch gehört zu {count} Geräten, die {names[0]} nicht bestätigt hat. LiChat sendet hier nichts. Schreib {names[0]} in einem neuen Gespräch."
@@ -81,6 +98,9 @@ def anyway_text(names):
     read = (f"Diese {len(names)} Geräte {under(names)} lesen dann alles mit, was du hier schreibst." if len(set(names)) == 1 else
             f"Diese {len(names)} Geräte lesen dann alles mit, was du hier schreibst: {under(names)}.")
     return f"{read} Frag {people} vorher selbst, zum Beispiel am Telefon, ob sie dazugehören."
+
+
+OFF_AGAIN = 2          # how often a device that was put back is taken off my list again
 
 
 def named(entry):
@@ -281,6 +301,8 @@ class DeviceLists:
             raise LiChatError(f"Der Code passt nicht zu den Geräten von {self.display(name)} – nichts geändert")
         with self.lock:
             (self.profiles.get("listen") or {}).pop(name, None)
+            if not account:
+                self.not_checked(name)          # my word after a call lets me write again, it compares no keys (3f182326)
             self._learn(name, entries, [])
             (self.profiles.get("listen_streit") or {}).pop(name, None)
             self.__dict__.setdefault("_behind", set()).discard(name)
@@ -341,11 +363,11 @@ class DeviceLists:
             for name in sorted(chat["roster"]):
                 place = name.rpartition("@")[2] if far(name) else name
                 if self._numbers(cid, name) is None:
-                    if time.monotonic() < self._lists_pause.get(place, 0):
+                    if running() < self._lists_pause.get(place, 0):
                         missing = True
                         continue
                     if not self._softly(lambda n=name: self._numbers(cid, n, ask=True)):
-                        self._lists_pause[place] = time.monotonic() + LIST_PAUSE_S
+                        self._lists_pause[place] = running() + LIST_PAUSE_S
                         missing = True
                         continue
                 with self.lock:
@@ -372,8 +394,12 @@ class DeviceLists:
         with self.lock:
             seen = self.profiles.setdefault("kennungen", {}).setdefault(self.username, {})
             seen.update({d: b64(k) for d, k in listed.items()})        # whose number it was, for when it is gone
+            warned = self.profiles.get("geraete_unbestaetigt_offen")
+            if warned and set(warned) - {b64(k) for k in there}:          # signed out: nothing to say any more
+                self.profiles["geraete_unbestaetigt_offen"] = [k for k in warned if unb64(k) in there]
+                self.save()
             before = self.profiles.get("geraete_fehlen") or {}
-            now = {b64(k): before.get(b64(k)) or {"seit": int(time.time())} for k in map(bytes, known[4] if known else []) if k not in there}
+            now = {b64(k): before.get(b64(k)) or {"seit": int(time.time())} for k in map(bytes, known[4] if known else []) if k not in there and k not in self._taken_off()}
             if now != before:
                 self.profiles["geraete_fehlen"] = now
                 if set(now) - set(before):
@@ -439,8 +465,11 @@ class DeviceLists:
             there = {key for device, key in listed.items() if device != without}
             # The server leaving one out takes nobody off: that says one of my devices.
             wanted = (before - {listed.get(without), *gone}) | (there & self._my_keys()) | {own}
+            # put back by an older LiChat: off again, but not for ever while the server names it – it would do the same. It is not mine all the same.
+            wanted -= {k for k, often in self._taken_off().items() if often < OFF_AGAIN or k not in there}
             if known and wanted == before:
                 self.profiles.pop("liste_fremd", None)
+                self._only_listed()
                 return True
             entry = self.device.sign_devices(known, sorted(wanted))
             try:
@@ -455,9 +484,40 @@ class DeviceLists:
                 gone = {b64(k) for k in before - wanted}
                 if "geraete_ok" in self.profiles:
                     self.profiles["geraete_ok"] = [k for k in self.profiles["geraete_ok"] if k not in gone]
+                self._only_listed()
                 self.save()
             return True
         return False
+
+    def _taken_off(self):
+        """{key: how often} of those one of my devices took off my list: never mine again, whatever was confirmed here, whatever the server
+        still names and whoever puts it back (an older LiChat does, for one it linked itself). A device linked or come back has always a new key."""
+        entries = self.profiles.get("liste") or []
+        mark = (len(entries), entries[-1] if entries else "")
+        if mark != self._off[0]:
+            off, again, before, own = {}, set(), set(), bytes(self.device.identity_key())
+            for entry in entries:
+                now = named(unb64(entry))
+                if own in now:
+                    again |= now & off.keys()
+                for key in before - now:
+                    off[key] = off.get(key, 0) + 1
+                before = now
+            off.pop(own, None)
+            self._off, self._came_back = (mark, off), {b64(k) for k in again - {own}}
+        return self._off[1]
+
+    def _only_listed(self):
+        """My list is complete: a device another one of mine signed out is not mine any more, whatever was confirmed here once. Except the
+        one being linked right now."""
+        with self.lock:
+            known, kept = self._known_list(self.username), self.profiles.get("geraete_ok")
+            if not known or kept is None:
+                return
+            listed = {b64(d) for d in known[4]} | {b64(self.device.identity_key()), self._linking}
+            if set(kept) - listed:
+                self.profiles["geraete_ok"] = [k for k in kept if k in listed]
+                self.save()
 
     def _my_list(self):
         if self.own_list():
@@ -467,7 +527,7 @@ class DeviceLists:
         if not self.profiles.get("liste_fremd"):
             with self.lock:
                 self.profiles["liste_fremd"] = int(time.time())
-                self._aside.append({"chat": None, "problem": MINE})
+                self._aside.append({"chat": None, "problem": MINE, "geraete_hinweis": True})
                 self.save()
         return False
 
@@ -477,12 +537,17 @@ class DeviceLists:
             with self.lock:
                 self._lists_due |= {name for cid, chat in self.visible_chats().items() if not chat.get("removed") for name in chat["roster"]} | {self.username}
             self._list_asked = time.time()
+        if not self._known_list(self.username) and "geraete_ok" in self.profiles:
+            keys = self._my_keys()          # just linked: with my devices' own group there is somebody to vouch for it, so once more (807d3617)
+            if keys != self._list_keys:
+                self._list_keys = keys
+                self._lists_due.add(self.username)
         for name in sorted(self._lists_due | set(self.profiles.get("listen_fragen") or []), key=lambda n: (n != self.username, n)):
             place = name.rpartition("@")[2] if far(name) else name            # one server that is off costs one try, not one for everybody there
-            if time.monotonic() < self._lists_pause.get(place, 0):
+            if running() < self._lists_pause.get(place, 0):
                 continue
             if not self._softly(self._my_list if name == self.username else lambda n=name: self._refresh_list(n)):
-                self._lists_pause[place] = time.monotonic() + LIST_PAUSE_S
+                self._lists_pause[place] = running() + LIST_PAUSE_S
                 continue
             self._lists_due.discard(name)
             with self.lock:
@@ -552,6 +617,252 @@ class DeviceLists:
                 # An unconfirmed list counts for its own conversation only; the server is asked for the one that counts.
                 self.profiles["listen_fragen"].append(sender)
 
+    # ------------------------------------------------------------------------------------------ my devices' own group
+
+    def _not_listed_yet(self):
+        """Linked, and not on my list yet: only the group I was taken into can say who my other devices are."""
+        known = self._known_list(self.username)
+        return bool(self.profiles.get("gekoppelt") or self.profiles.get("rueckkehr")) and not (known and bytes(self.device.identity_key()) in {bytes(k) for k in known[4]})
+
+    def _just_linked(self):
+        """… and none of them is known here: the one moment in which that group is taken as it is."""
+        return self._not_listed_yet() and not self._my_keys() - {bytes(self.device.identity_key())}
+
+    def _vouched(self, cid, before, by_key):
+        """A device of mine took others into my devices' group, and there was nobody else in it: its word, signed with that change. So one
+        linked by a LiChat without lists stays; the list follows (own_list). Noted only: it counts once my list was asked (_word_counts)."""
+        chat = self.chats[cid]
+        now = {bytes(k) for _, k in self.device.identities(bytes.fromhex(cid))} if cid in self._groups() else set()
+        mine, known = self._my_keys(), {unb64(k) for k in chat.get("eigen") or []}
+        if not self._only_my_name(cid) or by_key not in mine | known or before - mine - known:
+            return
+        if by_key in mine and now - before - mine:
+            self.profiles["geraete_durch"] = {**(self.profiles.get("geraete_durch") or {}), **{b64(k): b64(by_key) for k in now - before - mine}}
+
+    def _word_counts(self, there):
+        """[there]: the keys the server's directory names. With my list as it is now: whom the devices in _vouched may bring (under the lock)."""
+        waiting, mine = self.profiles.pop("geraete_durch", None) or {}, self._my_keys()
+        new = {k for k, by in waiting.items() if unb64(k) in there and unb64(by) in mine}
+        if new:
+            self.profiles["geraete_ok"] = sorted({*self._confirmed_keys(), *new})
+            self._lists_due.add(self.username)
+
+    def _tell_unconfirmed(self, keys):
+        """[keys] are signed in under my account and nobody confirmed them: perhaps mine from long ago, perhaps not. Once each, never without
+        a word (under the lock)."""
+        said = self.profiles.get("geraete_unbestaetigt") or []
+        new = sorted({b64(k) for k in keys} - set(said))
+        if new:
+            self.profiles["geraete_unbestaetigt"] = [*said, *new][-100:]
+            self.profiles["geraete_unbestaetigt_offen"] = [*(self.profiles.get("geraete_unbestaetigt_offen") or []), *new][-100:]
+            self._aside.append({"chat": None, "problem": UNCONFIRMED, "geraete_hinweis": True})
+
+    def device_warnings(self):
+        """What has to be said about my own devices until somebody has read it, or the reason is gone: UNCONFIRMED, MINE, CAME_BACK."""
+        with self.lock:
+            open_ = {unb64(k) for k in self.profiles.get("geraete_unbestaetigt_offen") or []}
+            fremd = self.profiles.get("liste_fremd")
+            return ([UNCONFIRMED] if open_ and open_ - self._my_keys() else []) + (
+                [MINE] if fremd and self.profiles.get("liste_fremd_gelesen") != fremd else []) + (
+                [CAME_BACK] if self._taken_off() and self._came_back - set(self.profiles.get("geraete_zurueck_gesehen") or []) else [])
+
+    def device_warning_read(self, text):
+        with self.lock:
+            if text == MINE:
+                self.profiles["liste_fremd_gelesen"] = self.profiles.get("liste_fremd")
+            elif text == CAME_BACK:
+                self.profiles["geraete_zurueck_gesehen"] = sorted(self._came_back)
+            else:
+                self.profiles.pop("geraete_unbestaetigt_offen", None)
+            self.save()
+
+    def _confirmed_number(self, key):
+        """Whether the device with this key is one of mine – or it cannot be said: this one is not on my list itself (yet)."""
+        known, own = self._known_list(self.username), bytes(self.device.identity_key())
+        return not known or own not in {bytes(k) for k in known[4]} or key in self._my_keys() | {own}
+
+    def _once_with_me(self):
+        """The keys of all devices that stood on my signed list together with this one. (One signed out before that is as strange as any.)"""
+        own, entries = bytes(self.device.identity_key()), [{bytes(k) for k in named(unb64(e))} for e in self.profiles.get("liste") or []]
+        return set().union(*(keys for keys in entries if own in keys))
+
+    def _only_my_name(self, cid):
+        return {user for user, _ in self.device.identities(bytes.fromhex(cid))} == {self.username}
+
+    def _not_mine_in(self, cid):
+        """(user, key) in there that are not my confirmed devices (under the lock)."""
+        if cid not in self._groups():
+            return []
+        mine = self._my_keys() | {bytes(self.device.identity_key())}
+        return [(user, bytes(k)) for user, k in self.device.identities(bytes.fromhex(cid)) if user != self.username or bytes(k) not in mine]
+
+    def _judge_own(self, cid, joined=False):
+        """Whether this is my devices' own group (under the lock). A name is not enough: every device in it has to be confirmed. True; False:
+        it is not, or not yet (then _clear_own); None: nobody could be asked, so its packets wait."""
+        chat = self.chats[cid]
+        joined, there = joined or bool(chat.get("eigen_offen")), set()
+        if joined and self._not_listed_yet():
+            chat["eigen_frisch"] = True            # (own_list may change that while the rest is still open)
+        if self._not_mine_in(cid) and self._only_my_name(cid):
+            try:
+                self.own_list()                    # it may just have grown
+                there = set(self.directory(self.username).values())
+                self._word_counts(there)
+                if self._just_linked():       # the one I was linked at may be signed out already: it is not in there any more
+                    chat["verbuergt"] = sorted(b64(k) for k in {bytes(k) for _, k in self.device.identities(bytes.fromhex(cid))} & there)
+                    self.own_list()                # with them it can be checked
+            except LiChatError:
+                chat["eigen_offen"] = True
+                self._own_later[cid] = time.monotonic() + 30
+                return None
+        chat.pop("eigen_offen", None)
+        fresh = chat.pop("eigen_frisch", False)
+        strange = self._not_mine_in(cid)
+        if not strange:
+            self._remember_own(cid)
+            return True
+        own, keys = bytes(self.device.identity_key()), {k for _, k in strange}
+        others = {bytes(k) for _, k in self.device.identities(bytes.fromhex(cid))} - {own}
+        by = unb64(chat.get("ordnung_offen") or "") if joined else b""              # who took me in (fern.py)
+        if fresh and by in keys and by in self._once_with_me():
+            # The one I was linked at, signed out before I looked: the group stays, and here its word still counts. It is taken out first.
+            chat["eigen"] = sorted(b64(k) for k in others - keys | {own, by})
+            return False
+        self._tell_unconfirmed(keys & there)          # also when the group is forgotten: the device is still signed in
+        # A conversation of mine that everybody else has left holds only my devices, too: it is never forgotten.
+        if chat.get("intern") and (not self._only_my_name(cid) or not others - keys) \
+                or joined and self._only_me_so_far(chat) and (not others - keys or by in keys):
+            self._forget_own(cid)
+        return False
+
+    def _remember_own(self, cid):
+        now = sorted(b64(k) for _, k in self.device.identities(bytes.fromhex(cid)))
+        if self.chats[cid].get("eigen") != now:
+            self.chats[cid]["eigen"] = now
+            return True
+        return False
+
+    def _said_by_mine(self, cid, key):
+        """Whether a packet about my own devices is from one of them, in a group of nobody else's (under the lock)."""
+        if not self._only_my_name(cid):
+            return False
+        # What one of mine wrote before it was signed out still counts, in this group only: my list may say already that it is gone.
+        mine = lambda: self._my_keys() | {unb64(k) for k in self.chats[cid].get("eigen") or []}
+        if key not in mine():
+            self._judge_own(cid)
+        chat = self.chats[cid]
+        if not chat.get("removed") and key not in mine() and not chat["messages"] and mine() & {
+                bytes(k) for _, k in self.device.identities(bytes.fromhex(cid))} - {bytes(self.device.identity_key())}:
+            chat["intern"] = True              # mine are in it: not shown, and that one is taken out (_clear_own); what it says does not count
+        return not chat.get("removed") and key in mine()
+
+    def _forget_own(self, cid):
+        """It is not my devices' group: nothing in it counts, nothing goes there. What went there already is made anew (_clear_own)."""
+        told = self.chats[cid]
+        if told.get("intern"):
+            again = self.profiles.setdefault("eigen_neu", {"links": []})
+            again["links"] = sorted({*again["links"], *(told.get("links_gesagt") or {})})
+            for name, mark in (("zustellung", "zustellung_gesagt"), ("anfrage", "anfrage_gesagt")):
+                again[name] = again.get(name) or mark in told
+        self.chats[cid] = {"title": "", "roster": {}, "messages": [], "intern": True, "removed": self.username, "vergessen": True}
+        self.profiles["verfrueht"] = [e for e in self.profiles.get("verfrueht") or [] if e["chat"] != cid]
+        (self.profiles.get("aenderungen") or {}).pop(cid, None)
+        self.save()
+
+    def _own_numbers(self):
+        """Who gets what is said in my devices' group follows from the keys in it, not from what one of them said last: that may have been
+        before another one came or went. The directory is asked for a key nobody knows the number of – not with every fetch."""
+        me = self.username
+        for cid in self.own_groups() + self._own_unclear():
+            with self.lock:
+                if cid not in self._groups():
+                    continue
+                right, keys = self._numbers(cid, me), {b64(k) for k in self.device.device_keys(bytes.fromhex(cid), me)}
+            if right is None:
+                before, until = self._own_asked.get(cid, (None, 0))
+                if before != keys or time.monotonic() > until:
+                    self._numbers(cid, me, ask=True)
+                    self._own_asked[cid] = keys, time.monotonic() + 600
+            with self.lock:
+                seen = self.profiles["kennungen"].get(me) or {}
+                right = sorted(d for d, k in seen.items() if k in keys)
+                if right and set(right) != set(self.chats[cid]["roster"].get(me) or []):
+                    self.chats[cid]["roster"] = {me: right}
+                    self.save()
+
+    def _clear_own(self):
+        """After each fetch: groups that wait for an answer, and devices that have no business in mine."""
+        with self.lock:
+            for cid, chat in list(self.chats.items()):
+                if chat.get("eigen_offen"):
+                    self._aside += self._own_settled(cid)
+                    self.save()
+            if any([self._remember_own(cid) for cid in self.own_groups() if cid in self._groups()]):
+                self.save()
+            unclear = self._own_unclear()
+        self._own_numbers()
+        for cid in unclear:
+            with self.lock:
+                if self._judge_own(cid) is not False or self.chats[cid].get("removed"):
+                    continue
+            self._softly(lambda c=cid: self._take_out_strange(c))
+        if unclear:
+            self._own_numbers()
+
+    def _take_out_strange(self, cid):
+        from .account import ONLY_ADMINS, LiChatError
+        try:
+            self._sync_one(cid, self.directory(self.username), self._my_keys())
+        except LiChatError as error:
+            if str(error) != ONLY_ADMINS:
+                raise
+            with self.lock:
+                self._forget_own(cid)
+
+    def _renew_told(self):
+        """What had been told to a group that was not mine after all (_forget_own) is made anew."""
+        again = self.profiles.get("eigen_neu")
+        if not again:
+            return
+        with self.lock:
+            if again.get("zustellung"):
+                self.new_delivery_key()
+            if again.get("anfrage"):
+                self.profiles.pop("anfrage_neu", None)
+                self.profiles["anfrage_warten"] = 1           # long enough ago: a new one at once
+            again.update(zustellung=False, anfrage=False)
+            self.save()
+        for cid in [c for c in again["links"] if c in (self.profiles.get("gruppenlinks") or {})]:
+            with self.lock:
+                if cid in self.chats:
+                    self._aside.append({"chat": cid, "system": self._system(self.chats[cid], LINK_OVER)["text"]})
+            self._softly(lambda c=cid: self.drop_group_link(c))
+        with self.lock:
+            self.profiles.pop("eigen_neu", None)
+            self.save()
+
+    def _tell_waiting(self):
+        """What my devices could not be told while their group was not settled: one by one, each kept until it is out."""
+        from .account import LiChatError, refused
+        if not self._own_telling.acquire(blocking=False):
+            return
+        try:
+            while self.profiles.get("eigen_wartet") and not self._own_unclear():
+                payload = self.profiles["eigen_wartet"][0]
+                try:
+                    self._to_own_groups(payload)
+                except LiChatError as error:
+                    if not refused(error):
+                        raise
+                with self.lock:
+                    rest = self.profiles.get("eigen_wartet") or []
+                    self.profiles["eigen_wartet"] = rest[1:] if rest and rest[0] == payload else rest
+                    if not self.profiles["eigen_wartet"]:
+                        self.profiles.pop("eigen_wartet")
+                    self.save()
+        finally:
+            self._own_telling.release()
+
     # ------------------------------------------------------------------------------------------ devices nobody confirmed
 
     def _strangers(self, cid):
@@ -568,7 +879,10 @@ class DeviceLists:
         """After a change ([by], from the device [by_key]; [before]: the keys that were in the group) or on joining (nobody
         named): who came in that is not confirmed. Their list is asked anew first – it may just have grown. Under the lock."""
         chat = self.chats[cid]
-        if chat.get("intern"):
+        if chat.get("intern") or by is None and not chat["roster"] and not chat["messages"] and self._only_my_name(cid):
+            if by is not None:
+                self._vouched(cid, set(before), by_key)
+            self._judge_own(cid, joined=by is None)
             return
         came = {(user, bytes(key)) for user, key in self.device.identities(bytes.fromhex(cid)) if bytes(key) not in before}
         first = self._doubt(cid, came, before, by, by_key)
@@ -700,12 +1014,12 @@ class DeviceLists:
                 if here and raw in (self._allowed(name) or {raw}) and not wrong:
                     chat["fremd"].pop(key)
                     continue
-                shown = {"by": self.display(by) if by else "", "name": self.display(name)}
+                shown = {"by": self.display(by) if by else "", "name": self.display(name), "me": name == self.username}
                 out = stranger.get("raus")            # take_out(): the person says so
                 if here and by is None and not out:
                     # was there before me: who brought it, and why, I cannot know – so it stays, but nothing goes to it
                     stranger["art"] = "angehalten"
-                    self._say(cid, (ALONE if self._left_behind(cid) else INSIDE).format(**shown), ask=True)
+                    self._say(cid, about(ALONE if self._left_behind(cid) else INSIDE, **shown), ask=True)
                     continue
                 # Unsure of the list: it may be theirs. I send nothing; whoever has the list takes it out, if it is not.
                 if name != self.username and (wrong or self._unsure(name)) and (not out or self.differs(name)):
@@ -713,7 +1027,7 @@ class DeviceLists:
                         said = any(f["name"] == name and f["art"] == "angehalten" for f in chat["fremd"].values())
                         stranger.update(art="angehalten", streit=True)
                         if not said:
-                            self._say(cid, INSIDE.format(**shown), ask=True)
+                            self._say(cid, about(INSIDE, **shown), ask=True)
                         continue
                     if stranger.get("offen"):
                         chat["fremd"].pop(key)       # signed out by that person, for all I know
@@ -721,7 +1035,7 @@ class DeviceLists:
                 once = chat.setdefault("entfernt", [])
                 if here and not out and any(key == k or by == b for k, b, _ in once):
                     stranger["art"] = "angehalten"
-                    self._say(cid, HELD.format(**shown), ask=True, angehalten=by)
+                    self._say(cid, about(HELD, **shown), ask=True, angehalten=by)
                     continue
                 if here:
                     listed = self.directory(name)
@@ -741,7 +1055,7 @@ class DeviceLists:
                     chat = self.chats[cid]
                 chat["entfernt"] = [*(chat.get("entfernt") or []), [key, by, name]][-100:]
                 (chat.get("fremd") or {}).pop(key, None)
-                self._say(cid, (TAKEN_OUT if by else GONE).format(**shown))
+                self._say(cid, about(TAKEN_OUT if by else GONE if here and out else LEFT, **shown))
             self.save()
 
     def _say(self, cid, text, ask=False, **more):
@@ -803,7 +1117,8 @@ class DeviceLists:
 
     def held_text(self, held, cid):
         """[held]: as _all_held() has them."""
-        return bar_text([self.display(n) for n, _ in held.values()], [b and self.display(b) for _, b in held.values()], self._left_behind(cid))
+        return bar_text([self.display(n) for n, _ in held.values()], [b and self.display(b) for _, b in held.values()], self._left_behind(cid),
+                        [n == self.username for n, _ in held.values()])
 
     def send_anyway(self, cid, devices):
         """[devices]: the keys the person was told about. Any other one that is held stays so, and is asked about."""

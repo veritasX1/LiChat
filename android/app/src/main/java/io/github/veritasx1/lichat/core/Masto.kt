@@ -128,7 +128,7 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
         const val WARNING = "Mastodon kennt kein Recht nur für private Nachrichten. LiChat darf deshalb alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, Bilder hochladen und Konten blockieren. Es nutzt das nur für private Nachrichten."
         const val ONLY_SENT = "Mastodon meldet nicht, ob eine Nachricht angekommen ist oder gelesen wurde. Deshalb steht hier nur „Gesendet“."
         const val NOT_PRIVATE = "Dein Server hat diese Nachricht nicht als private angenommen. LiChat hat sie gleich gelöscht, sie war aber möglicherweise öffentlich zu sehen."
-        const val NO_MEDIA = "LiChat darf bei deinem Anbieter noch keine Bilder hochladen. Melde dich in den Einstellungen unter „Mastodon“ ab und wieder an."
+        const val NO_MEDIA = "LiChat darf bei deinem Anbieter noch keine Bilder hochladen. Melde dich in den Einstellungen unter „Andere Netze und Funk“ von Mastodon ab und wieder an."
         const val NOBODY = "Dein Mastodon-Server kennt dort niemanden mehr. Es ist nichts angekommen."
         private const val AGAIN_S = 3600L
         private const val LOGIN_S = 3600L

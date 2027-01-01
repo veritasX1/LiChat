@@ -18,13 +18,23 @@ from lichat import account as account_module, umfrage
 from lichat.account import Account, LiChatError
 
 
-class Laid(Base):
+class Beside:
+    """Something hangs in a request while the rest goes on. For a Base."""
+
     def setUp(self):
         super().setUp()
-        self.erika, self.bernd = self.person("erika"), self.person("bernd")
-        self.cid = self.erika.start(["bernd"])
-        for account in (self.bernd, self.erika, self.bernd):
-            account.fetch()
+        self._held, self._beside = [], []
+
+    def tearDown(self):
+        """What still hangs goes on and ends while its server and its folder are there; cleanups come only after them."""
+        for go in self._held:
+            go.set()
+        for thread in self._beside:
+            thread.join(20)
+        try:
+            self.assertFalse([t for t in self._beside if t.is_alive()], "läuft noch")
+        finally:
+            super().tearDown()
 
     def hold(self, account, method, path):
         """The next such request hangs until the returned event is set; the first event says it began."""
@@ -38,13 +48,13 @@ class Laid(Base):
         patch = mock.patch.object(account.server, "call", call)
         patch.start()
         self.addCleanup(patch.stop)
-        self.addCleanup(go.set)
+        self._held.append(go)
         return began, go
 
     def beside(self, job):
         thread = threading.Thread(target=job, daemon=True)
         thread.start()
-        self.addCleanup(thread.join, 20)
+        self._beside.append(thread)
         return thread
 
     def copy(self, account):
@@ -52,6 +62,15 @@ class Laid(Base):
         folder = self.root / f"kopie{time.time_ns()}"
         shutil.copytree(account.folder, folder)
         return Account(folder)
+
+
+class Laid(Beside, Base):
+    def setUp(self):
+        super().setUp()
+        self.erika, self.bernd = self.person("erika"), self.person("bernd")
+        self.cid = self.erika.start(["bernd"])
+        for account in (self.bernd, self.erika, self.bernd):
+            account.fetch()
 
     def texts(self, account, cid=None):
         return [m["text"] for m in account.chats[cid or self.cid]["messages"] if m.get("mid")]
@@ -78,6 +97,7 @@ class Laid(Base):
         for request in (("GET", "/v1/messages"), ("POST", "/v1/messages")):          # under the profile's lock, and without it
             with self.subTest(request):
                 if request[0] == "POST":
+                    self.tearDown()          # the first round ends before its folder goes
                     self.setUp()
                 again = self.ended_while(*request)
                 self.assertEqual([(m["text"], m["status"]) for m in again.chats[self.cid]["messages"]], [("eins", "fehler"), ("zwei", "fehler"), ("drei", "fehler")])

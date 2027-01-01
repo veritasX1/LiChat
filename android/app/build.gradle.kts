@@ -28,8 +28,8 @@ android {
         minSdk = 26
         targetSdk = 35
         buildConfigField("long", "SICHERUNG_ALLE_S", "86400L")
-        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 90          // -P…: only for trying the update
-        versionName = "1.1"
+        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 108          // -P…: only for trying the update
+        versionName = "1.4"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         // 486923f5: -Pvorschau builds a preview; LiUpdate compares it with what the server says
@@ -97,7 +97,7 @@ android {
     // The notification tones, the same files as on Ubuntu
     sourceSets["main"].res.srcDir("../../shared/toene")
     // The colour combinations (card e18e7a37), the same file as on Ubuntu
-    sourceSets["main"].assets.srcDirs("../../shared/farben", "../../shared/mastodon/vorschlaege", "../../shared/schriften", "../../shared/hinweise")          // 4785b820: with their licences
+    sourceSets["main"].assets.srcDirs("../../shared/farben", "../../shared/mastodon/vorschlaege", "../../shared/schriften", "../../shared/hinweise", "../../shared/lizenzen")          // 4785b820: with their licences
 
     buildFeatures {
         compose = true
@@ -112,6 +112,13 @@ android {
             it.systemProperty("jna.library.path", rootProject.file("../core/target/release").absolutePath)
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("lichat.server", rootProject.file("../server").absolutePath)
+            // What is really in the release package, for LizenzenTest (161e53c3)
+            it.jvmArgumentProviders.add(CommandLineArgumentProvider {
+                val packed = configurations.getByName("releaseRuntimeClasspath").incoming
+                    .artifactView { attributes { attribute(Attribute.of("artifactType", String::class.java), "android-classes-jar") } }
+                    .artifacts.artifacts.map { a -> a.id.componentIdentifier }.filterIsInstance<org.gradle.api.artifacts.component.ModuleComponentIdentifier>()
+                listOf("-Dlichat.bestandteile=" + packed.map { c -> "${c.group}:${c.module}:${c.version}" }.distinct().sorted().joinToString(","))
+            })
             (project.findProperty("shots") as String?)?.let { folder -> it.systemProperty("lichat.shots", folder) }
         }
     }
@@ -148,6 +155,7 @@ dependencies {
     implementation("androidx.media3:media3-effect:$media3")
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-common:$media3")
+    constraints { implementation("com.google.guava:guava:33.7.2-android") }          // Media3 asks for 33.3.1 (1eccc999)
     // The Rust core through uniffi (JNA calls into liblichat_core.so).
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     testImplementation("net.java.dev.jna:jna:5.17.0")

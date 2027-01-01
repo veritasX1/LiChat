@@ -20,6 +20,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pang
 
 from . import bilder, film, fremdtext, klartext, oeffnen, schriften, textur  # noqa: E402
 from .konten import is_masto  # noqa: E402
+from .notizen import NOTES  # noqa: E402
 from .account import ALBUM_MAX, ATTACHMENT_MAX, PLAIN, CannotClean, LiChatError, NotClean, really, unb64  # noqa: E402
 
 THUMB = 72
@@ -33,14 +34,10 @@ def is_photo(name):
     return mime.startswith("image/") and mime != "image/svg+xml"
 
 
-def is_media(name):
-    """What waits in the input until it is sent: photos, and videos since e3d7d0fd."""
-    return is_photo(name) or film.is_video(name)
-
-
 @dataclass(frozen=True)
 class Staged:
-    """A photo waiting in the input: its bytes and how it leaves. Or a video: [path] instead of the bytes, it may be larger than the memory."""
+    """A photo waiting in the input: its bytes and how it leaves. Or a video or any other file: [path] instead of the bytes, it may be larger than
+    the memory."""
     data: bytes
     name: str = "Foto.jpg"
     mime: str = "image/jpeg"
@@ -51,10 +48,27 @@ class Staged:
     alt: str = ""               # what is on it, in words (cc5b47c2)
     path: str = ""
     seconds: float = 0.0
+    own: bool = False           # [path] is LiChat's own unencrypted copy (198a12be): gone once it is laid down encrypted
     small: bytes = field(default=b"", repr=False, compare=False)       # a small JPEG to show, made beside the window
+
+    @property
+    def film(self):
+        return bool(self.path) and self.mime.startswith("video/")
+
+    @property
+    def paper(self):
+        """Neither photo nor video (b29a8fec)."""
+        return bool(self.path) and not self.film
+
+    @property
+    def names(self):
+        """Whether it may keep its name is the person's choice (930e680d)."""
+        return self.paper and not self.mime.startswith("audio/")
 
     def ready(self):
         """With its small picture – takes a moment, so never in the window's thread."""
+        if self.paper:
+            return self
         if self.path:
             picture, seconds = film.look(self.path, SMALL_PX)
             return replace(self, small=picture or b"", seconds=seconds or 0.0)
@@ -64,7 +78,7 @@ class Staged:
 
     def kept(self):
         """What the draft keeps of it."""
-        return {k: v for k, v in vars(self).items() if k != "small" and (k not in ("alt", "path", "seconds") or v)}
+        return {k: v for k, v in vars(self).items() if k != "small" and (k not in ("alt", "path", "seconds", "own") or v)}
 
 
 def or_not_clean(job):
@@ -133,7 +147,7 @@ class PhotoUI:
         self.fill_staged()
 
     def stage_paths(self, paths, as_file=False, cid=None):
-        """Photos and videos from the file chooser, dropped or pasted as files. [cid]: as in stage_after."""
+        """Files from the file chooser, dropped or pasted. [cid]: as in stage_after."""
         account = self.account
 
         def read():
@@ -141,8 +155,8 @@ class PhotoUI:
             for path in paths:
                 try:
                     with open(path, "rb") as given:                    # by what is in it: a film may be called „urlaub.jpg“
-                        mime = really(given.read(16), mimetypes.guess_type(path.name)[0] or "")
-                    if mime.startswith("video/"):
+                        mime = really(given.read(16), mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+                    if not mime.startswith("image/") or mime == "image/svg+xml":
                         account.check_size(path.stat().st_size)
                         found.append(Staged(b"", path.name, mime, path=str(path)).ready())
                         continue
@@ -184,16 +198,17 @@ class PhotoUI:
                 room = max(0, most - len(self.staged))
                 self.set_staged(self.staged + found[:room])
                 if len(found) > room:
-                    problem = problem or f"Höchstens {most} {'Fotos' if is_masto(cid) else 'Fotos und Videos'} auf einmal"
+                    problem = problem or f"Höchstens {most} {'Fotos' if is_masto(cid) else 'Anhänge'} auf einmal"
                 if found:
                     self.input.grab_focus()
             elif found:                 # meanwhile another conversation: they wait in theirs
                 account = self.account
                 self.staged_keeper.do(lambda: account.set_draft_photos(cid, (account.draft_photos(cid) + [f.kept() for f in found])[:self.most_photos(cid)]),
                                      lambda *_: self.fill_list())
-                films = sum(bool(f.path) for f in found)
-                waits = "Das Video wartet" if films else "Das Foto wartet"
-                many = "Die Videos warten" if films == len(found) else "Die Fotos und Videos warten" if films else "Die Fotos warten"
+                films, papers = sum(f.film for f in found), sum(f.paper for f in found)
+                waits = "Die Datei wartet" if papers else "Das Video wartet" if films else "Das Foto wartet"
+                many = "Die Dateien warten" if papers == len(found) else "Die Anhänge warten" if papers else "Die Videos warten" if films == len(found) \
+                    else "Die Fotos und Videos warten" if films else "Die Fotos warten"
                 self.show_info(f"{waits if len(found) == 1 else many} im Gespräch „{account.title(cid)}“.", 10)
             if error or problem:
                 self.show_notice(error or problem)
@@ -255,8 +270,38 @@ class PhotoUI:
         for index, item in enumerate(self.staged):
             strip.append(self.staged_tile(index, item))
         self.input.strip_scroll.set_visible(bool(self.staged))
+        if getattr(self, "sound_bar", None) is None and self.account is not None and not self.fedi_here():
+            self.input.placeholder.set_label(self.staged_words())
+
+    def staged_words(self):
+        """What the empty input says: the text belongs to what waits last."""
+        last = self.staged[-1] if self.staged and not self.composing else None
+        return "LiChat" if last is None or not last.path else "Text zum Video" if last.film else "Text zur Datei"
+
+    def paper_tile(self, item):
+        """A file: its name, what it is and how large."""
+        from .stuecke import size_text
+        try:
+            size = size_text(Path(item.path).stat().st_size)
+        except OSError:
+            size = "nicht mehr da"
+        line = Gtk.Box(spacing=8, margin_start=10, margin_end=30)
+        line.append(Gtk.Image(icon_name="audio-x-generic-symbolic" if item.mime.startswith("audio/") else "text-x-generic-symbolic", pixel_size=24))
+        said = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        said.append(Gtk.Label(label=item.name, xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=24, css_classes=["lichat-name"]))
+        said.append(Gtk.Label(label=f"Datei · {size}", xalign=0, css_classes=["lichat-subtitle"]))
+        line.append(said)
+        button = Gtk.Button(child=line, css_classes=["flat", "lichat-staged"], tooltip_text="Ansehen")
+        button.update_property([Gtk.AccessibleProperty.LABEL], [f"{item.name}, Datei, {size}"])
+        return button
 
     def staged_tile(self, index, item):
+        if item.paper:
+            button = self.paper_tile(item)
+            button.connect("clicked", lambda *_: self.photo_options(index))
+            tile = Gtk.Overlay(child=button, valign=Gtk.Align.CENTER)
+            tile.add_overlay(self.staged_away(item, item.name))
+            return tile
         try:
             face = Gtk.Picture(paintable=self.pixelated(item.small) if item.secret else texture_of(item.small),
                                content_fit=Gtk.ContentFit.COVER, can_shrink=True)
@@ -268,17 +313,20 @@ class PhotoUI:
         button.update_property([Gtk.AccessibleProperty.LABEL], [f"{label} – Optionen"])
         button.connect("clicked", lambda *_: self.photo_options(index))
         tile = Gtk.Overlay(child=button, valign=Gtk.Align.CENTER)
-        away = Gtk.Button(icon_name="window-close-symbolic", css_classes=["circular", "lichat-staged-away"], halign=Gtk.Align.END, valign=Gtk.Align.START,
-                          tooltip_text=f"{what} entfernen")
-        away.update_property([Gtk.AccessibleProperty.LABEL], [f"{label} entfernen"])
-        away.connect("clicked", lambda *_: self.set_staged([s for s in self.staged if s is not item]))
-        tile.add_overlay(away)
+        tile.add_overlay(self.staged_away(item, what, label))
         if item.path:
             tile.add_overlay(Gtk.Label(label=f"▶ {film.clock(item.seconds)}" if item.seconds else "▶", css_classes=["lichat-staged-once"], halign=Gtk.Align.START,
                                        valign=Gtk.Align.END, can_target=False))
         if item.once:
             tile.add_overlay(Gtk.Label(label="1×", css_classes=["lichat-staged-once"], halign=Gtk.Align.START, valign=Gtk.Align.END, can_target=False))
         return tile
+
+    def staged_away(self, item, what, label=None):
+        away = Gtk.Button(icon_name="window-close-symbolic", css_classes=["circular", "lichat-staged-away"], halign=Gtk.Align.END, valign=Gtk.Align.START,
+                          tooltip_text=f"{what} entfernen")
+        away.update_property([Gtk.AccessibleProperty.LABEL], [f"{label or what} entfernen"])
+        away.connect("clicked", lambda *_: (item.own and Path(item.path).unlink(missing_ok=True), self.set_staged([s for s in self.staged if s is not item])))
+        return away
 
     def photo_options(self, index):
         """A waiting photo: mark it up, one-time view, pixelate – like the sheet on the phone."""
@@ -311,7 +359,7 @@ class PhotoUI:
         secret = Adw.SwitchRow(title="Verpixeln", subtitle="Erst ein Tippen zeigt es", active=item.secret)
         over_there = is_masto(cid)
         words = Adw.EntryRow(title="Bildbeschreibung", text=item.alt, max_length=self.masto.most_words if over_there else fremdtext.WORDS_MAX)
-        for row in (words,) if over_there else (once, secret, words):
+        for row in (words,) if over_there else (secret, words) if cid == NOTES else (once, secret, words):
             rows.append(row)
         options.append(rows)
         options.append(Gtk.Label(label="Die Bildbeschreibung hilft Menschen, die das Bild nicht sehen können.", wrap=True, xalign=0, css_classes=["lichat-subtitle"]))
@@ -361,7 +409,8 @@ class PhotoUI:
         Worker.wait(lambda: bilder.Drawing.of(item.data), opened)
 
     def send_staged(self, caption):
-        """Two or more ordinary photos form an album; the text belongs to the last one. All bubbles at once, then up one by one."""
+        """Two or more ordinary photos form an album; the text belongs to the last one. All bubbles at once, then up one by one. What could not even be
+        laid down (no room, too large) waits in the input again, with its text."""
         account, cid, items = self.account, self.current, self.staged
         begun, answer = account.draft(cid), self.take_reply(cid)
         self.set_staged([])
@@ -369,7 +418,7 @@ class PhotoUI:
         def keep():
             plain = [i for i in items if not i.once and not i.secret and not i.path]
             part = account.new_album(len(plain)) if len(plain) >= 2 else None
-            laid, problem, number, unclean = [], None, 0, []
+            laid, problem, number, unclean, back = [], None, 0, [], []
             for place, item in enumerate(items):
                 ordinary = not item.once and not item.secret and not item.path
                 number += ordinary
@@ -377,9 +426,13 @@ class PhotoUI:
                 try:
                     if item.path:
                         if not Path(item.path).is_file():
-                            raise LiChatError(f"{item.name} ist nicht mehr da")
-                        laid.append(account.send_attachment(cid, Path(item.path), item.name, item.mime, "video", defer=True, caption=last, changed=self.upload_moved,
+                            problem = problem or f"{item.name} ist nicht mehr da"
+                            continue
+                        kind = "video" if item.film else "datei" if item.names else "sprache"
+                        laid.append(account.send_attachment(cid, Path(item.path), item.name, item.mime, kind, defer=True, caption=last, changed=self.upload_moved,
                                                             **({} if laid else answer)))
+                        if item.own:
+                            Path(item.path).unlink(missing_ok=True)
                         continue
                     laid.append(account.send_attachment(
                         cid, item.data, item.name, item.mime, "datei" if item.as_file and ordinary else "bild", once=item.once, secret=item.secret,
@@ -388,12 +441,18 @@ class PhotoUI:
                 except NotClean as question:            # asked about below: the others still go
                     given = Path(item.path) if item.path else item.data
                     unclean.append((question.thing, lambda g=given, i=item, c=last, a={} if laid else answer: self.send_as_it_is(cid, g, i.name, i.mime, c, a)))
-                except (LiChatError, bilder.PictureError) as error:
+                except bilder.PictureError as error:
                     problem = problem or error          # one not readable: the others still go
-            return laid, unclean, problem
+                except (LiChatError, OSError) as error:
+                    problem = problem or error
+                    back.append(item)
+            return laid, unclean, problem, back
 
-        def send(laid, unclean, problem):
-            if caption and begun:
+        def send(laid, unclean, problem, back):
+            again = caption if back and back[-1] is items[-1] else ""
+            if back:
+                GLib.idle_add(self.put_back, cid, back, again)
+            if caption and begun and not again:
                 account.set_draft(cid, "")
             for message in laid:
                 try:
@@ -408,8 +467,9 @@ class PhotoUI:
             self.ask_unclean(unclean, cid)
             self.fill_list()
             self.show_conversation()
-        if any(i.path for i in items):          # a video is made ready first, that may take long
-            self.beside(sum(Path(i.path).stat().st_size for i in items if i.path and Path(i.path).is_file())).do(lambda: send(*keep()), done)
+        size = sum(Path(i.path).stat().st_size for i in items if i.path and Path(i.path).is_file())
+        if any(i.film for i in items) or size > 20 << 20:          # made ready first, that may take long
+            self.beside(size).do(lambda: send(*keep()), done)
             return
 
         def job():
@@ -417,6 +477,24 @@ class PhotoUI:
             self.uploader.do(lambda: send(*kept), done)
             GLib.idle_add(self.upload_moved)          # all bubbles at once
         self.packer.do(job, lambda _r, error: error and done(None, error))          # on the disk before it waits for what goes up already (2801e61c)
+
+    def put_back(self, cid, items, text):
+        """Into the input again, in front of what waits there by now."""
+        account = self.account
+        if account is None or cid not in account.chats:
+            return
+        if self.staged_for == cid and not self.composing:
+            self.set_staged(items + self.staged)
+            if text and not self.input.get_text():
+                self.input.set_text(text)
+            return
+        kept = [i.kept() for i in items]
+
+        def job():
+            account.set_draft_photos(cid, kept + account.draft_photos(cid))
+            if text and not account.draft(cid):
+                account.set_draft(cid, text)
+        self.staged_keeper.do(job, lambda *_: self.fill_list())
 
     def ask_unclean(self, waiting, cid):
         """[(„diesem Video“, what sends it)], one question after the other, with whom it would go to. Until the answer nothing left, and the conversation shows nothing."""

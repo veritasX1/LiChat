@@ -28,6 +28,33 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val ONE_DAY_MS = 24 * 3600_000L
 private const val GIVE_UP_S = 30 * 24 * 3600L        // the server keeps it no longer
 private val KEY = Regex("[0-9a-f]{64}")
+
+// Delivery keys of people elsewhere (715c1e55; the cases for both apps: shared/zustellung/faelle.json). keys: {name: the one in use}. heard:
+// {name: {who said it: key}}, only for keys others in a group passed on – a name that is not in it told me themselves (or by their code).
+
+/** Keys for one packet. */
+internal const val MOST_TRIES = 5
+
+/** By the person: that counts, whatever others say. */
+internal fun keySaid(keys: JSONObject, heard: JSONObject, name: String, key: String) { keys.put(name, key); heard.remove(name) }
+
+/** By somebody else: only as long as the person has not. One of each teller, the newest: nobody can fill the list. */
+internal fun keyTold(keys: JSONObject, heard: JSONObject, teller: String, name: String, key: String) {
+    if (keys.has(name) && !heard.has(name)) return
+    val told = heard.optJSONObject(name) ?: JSONObject().also { heard.put(name, it) }
+    told.put(teller, key)
+    if (keys.opt(name) !in told.keys().asSequence().map { told.opt(it) }) keys.put(name, key)
+}
+
+/** Their server does not take [key]: the next one somebody told is in use → whether there is one. Nothing is thrown away: a server that takes
+ *  nothing at all right now refuses the right one, too. */
+internal fun keyRefused(keys: JSONObject, heard: JSONObject, name: String, key: String): Boolean {
+    if (keys.opt(name) != key) return keys.has(name)          // moved on already
+    val told = heard.optJSONObject(name)?.let { t -> t.keys().asSequence().map { t.optString(it) }.distinct().toList() }.orEmpty()
+    if (key !in told || told.size < 2) return false
+    keys.put(name, told[(told.indexOf(key) + 1) % told.size])
+    return true
+}
 private val ADDRESS = Regex("[a-z0-9-]{1,63}(\\.[a-z0-9-]{1,63})+(:[0-9]{1,5})?")
 /** For tests: "5" (packets) or "5,20000" (packets, bytes). */
 internal fun most(text: String): Pair<Int, Int> = text.split(',').map { it.toIntOrNull()?.takeIf { n -> n > 0 } }.let { (it[0] ?: 1000) to (it.getOrNull(1) ?: (12 shl 20)) }
@@ -81,6 +108,7 @@ class Elsewhere internal constructor(private val a: Account) {
     @Volatile internal var keyChecked = 0L
 
     internal val keys: JSONObject get() = a.profiles.optJSONObject("zustellschluessel") ?: JSONObject().also { a.profiles.put("zustellschluessel", it) }
+    internal val heardKeys: JSONObject get() = a.profiles.optJSONObject("zustellung_gehoert") ?: JSONObject().also { a.profiles.put("zustellung_gehoert", it) }
     private val mine: JSONObject? get() = a.profiles.optJSONObject("zustellung")
     private fun keyOf(name: String?) = name?.let { synchronized(a.lock) { keys.opt(it) as? String } }
     private fun hashed(key: String) = a.sha256(key.unhex())
@@ -151,9 +179,53 @@ class Elsewhere internal constructor(private val a: Account) {
     // ------------------------------------------------------------------------------------------ asking and sending
 
     internal fun ask(what: String, name: String, more: JSONObject = JSONObject()): JSONObject {
-        val key = keyOf(name) ?: throw synchronized(a.lock) {
+        var key = keyOf(name) ?: throw synchronized(a.lock) {
             if (names(a.chats).any { a.chat(it).optJSONObject("roster")?.has(name) == true || a.turnOf(it) != null && name in a.members(it) }) LiChatException(keyComes(a.display(name))) else CodeNeeded(name) }
-        return a.server.call("POST", "/v1/fern/$what", more.put("name", name).put("schluessel", key))
+        val tried = mutableSetOf<String>()
+        while (true) {
+            tried += key
+            try { return a.server.call("POST", "/v1/fern/$what", more.put("name", name).put("schluessel", key)) } catch (e: LiChatException) {
+                if (e.status != 404 || tried.size >= MOST_TRIES) throw e
+                val another = synchronized(a.lock) { keyRefused(keys, heardKeys, name, key).also { a.save() } }
+                key = keyOf(name)?.takeIf { another && it !in tried } ?: throw e
+            }
+        }
+    }
+
+    /** A packet to my server → its answer. Where a key was not taken that I only heard from others, at once with the next one. */
+    private fun handOver(here: List<String>, first: JSONArray, blob: String): JSONObject {
+        fun send(here: List<String>, parts: JSONArray) =
+            a.server.call("POST", "/v1/messages", JSONObject().put("to", JSONArray(here)).put("blob", blob).apply { if (parts.length() > 0) put("fern", parts) })
+        var parts = first
+        val answer = send(here, parts)
+        val tried = mutableMapOf<String, MutableSet<String>>()
+        repeat(MOST_TRIES - 1) {
+            // "unknown" for all of them: the key is somebody else's there
+            val no = a.strings(answer.optJSONArray("abgelehnt")).toSet(); val unknown = a.strings(answer.optJSONArray("unknown")).toSet()
+            val again = linkedMapOf<Pair<String, String>, MutableList<String>>()
+            synchronized(a.lock) {
+                for (part in (0 until parts.length()).map { parts.getJSONObject(it) }) {
+                    val address = part.getString("adresse"); val key = part.getString("schluessel")
+                    val devices = a.strings(part.getJSONArray("to")).map { "$it@$address" }
+                    if (!no.containsAll(devices) && !unknown.containsAll(devices)) continue
+                    for (device in devices) {
+                        val name = whose(device)?.takeIf { heardKeys.has(it) } ?: continue
+                        val used = tried.getOrPut(name) { mutableSetOf() }.also { it += key }
+                        if (!keyRefused(keys, heardKeys, name, key)) continue
+                        keyOf(name)?.takeIf { it !in used }?.let { again.getOrPut(address to it) { mutableListOf() }.add(device.substringBefore('@')) }
+                    }
+                }
+                if (again.isNotEmpty()) a.save()
+            }
+            if (again.isEmpty()) return answer
+            parts = JSONArray(again.map { (k, d) -> JSONObject().put("adresse", k.first).put("schluessel", k.second).put("to", JSONArray(d)) })
+            val onceMore = again.flatMap { (k, d) -> d.map { "$it@${k.first}" } }.toSet()
+            val new = try { send(emptyList(), parts) } catch (_: LiChatException) { return answer }          // the others have it: what the first answer said stands
+            for (what in listOf("unknown", "full", "abgelehnt"))
+                answer.put(what, JSONArray(a.strings(answer.optJSONArray(what)).filter { it !in onceMore } + a.strings(new.optJSONArray(what))))
+            answer.put("wartet", JSONArray((a.strings(answer.optJSONArray("wartet")) + a.strings(new.optJSONArray("wartet"))).distinct().sorted()))
+        }
+        return answer
     }
 
     /** Why nothing can be written in a group I just came into: the list of somebody's devices is not to be had. */
@@ -260,8 +332,7 @@ class Elsewhere internal constructor(private val a: Account) {
                     if (first.isEmpty() && parts.length() == 0) { blocked += still; continue }
                     if (entry.has("status")) synchronized(a.lock) { entry.put("teil", true); a.save() }       // some of their devices may have it from here on
                     try {
-                        val body = JSONObject().put("to", JSONArray(first)).put("blob", entry.getString("blob"))
-                        val answer = a.server.call("POST", "/v1/messages", if (parts.length() > 0) body.put("fern", parts) else body)
+                        val answer = handOver(first, parts, entry.getString("blob"))
                         server = a.strings(answer.optJSONArray("wartet"))
                         still = still + noRoom(answer, first, parts)
                     } catch (e: LiChatException) { if (!refused(e)) return }          // with the next one, in the same order
@@ -304,13 +375,13 @@ class Elsewhere internal constructor(private val a: Account) {
         val made = a.renewal.take(packet)
         sendKept()              // what waited goes first
         val (blob, content) = a.renewal.inOrder(packet, made, to)
+        synchronized(a.lock) { a.again.sent(blob, content) }
         val (here, there) = splitFar(to)
         // What waits for the changes of another conversation (16be33a8) holds up nothing in this one.
         val waiting = kept().filter { e -> !(e.optString("was") in Behind.BY_ITSELF && e.optString("chat") != made?.cid && a.behind.lacking(e.optString("chat"))) }.flatMap { a.strings(it.optJSONArray("to")) }.toSet()
         val (behind, first) = here.partition { it in waiting }
         var (parts, noKey, nobody) = if (there.isEmpty()) Triple(JSONArray(), emptyList<String>(), emptyList<String>()) else parts(there, waiting)
-        val body = JSONObject().put("to", JSONArray(first)).put("blob", blob)
-        val answer = if (first.isEmpty() && parts.length() == 0) JSONObject() else a.server.call("POST", "/v1/messages", if (there.isEmpty()) body else body.put("fern", parts))
+        val answer = if (first.isEmpty() && parts.length() == 0) JSONObject() else handOver(first, parts, blob)
         var held = behind + noRoom(answer, first, parts)
         var leftOut = emptyList<String>()
         if (noKey.isNotEmpty() || held.isNotEmpty()) synchronized(a.lock) {
@@ -564,13 +635,13 @@ class Elsewhere internal constructor(private val a: Account) {
     private fun renamed(stand: JSONObject, name: (String) -> String) = JSONObject().apply { for (n in names(stand)) put(name(n), stand.get(n)) }
 
     /** … and what came in, under the lock. */
-    internal fun inward(cid: String, data: JSONObject): JSONObject {
+    internal fun inward(cid: String, data: JSONObject, sender: String): JSONObject {
         val order = data.opt("ordnung") as? String
         val joining = order != null && a.chat(cid).has("ordnung_offen")          // nobody from elsewhere may be left in it
         if (!isFar(cid) && !(data.optString("t") == "roster" && joining)) return data
-        if (data.optString("t") == "schluessel") toldKeys(cid, data)
+        if (data.optString("t") == "schluessel") toldKeys(cid, data, sender)
         if (data.optString("t") == "roster") {
-            toldKeys(cid, data)
+            toldKeys(cid, data, sender)
             return copy(data).put("devices", data.optJSONObject("devices")?.let { fromWire(it) } ?: JSONObject())
         }
         if (data.optString("t") == "umfrage_ende") return data.optJSONObject("stand")?.let { stand -> copy(data).put("stand", renamed(stand) { it.removeSuffix("@" + a.addresses.home) }) } ?: data
@@ -583,10 +654,13 @@ class Elsewhere internal constructor(private val a: Account) {
     }
 
     /** Delivery keys of the others in a group, by whoever brought us together: only as long as they have not told me themselves. */
-    private fun toldKeys(cid: String, data: JSONObject) {
+    private fun toldKeys(cid: String, data: JSONObject, sender: String) {
         val told = data.optJSONObject("schluessel") ?: return
         val members = a.members(cid).toSet()
-        for (name in names(told)) (told.opt(name) as? String)?.let { if (name in members && far(name) && KEY.matches(it) && !keys.has(name)) keys.put(name, it) }
+        for (name in names(told)) (told.opt(name) as? String)?.let {
+            if (name !in members || !far(name) || !KEY.matches(it)) return@let
+            if (name == sender) keySaid(keys, heardKeys, name, it) else keyTold(keys, heardKeys, sender, name, it)
+        }
     }
 
     /** Chat → what I told of the delivery keys although changes were missing here. */
@@ -747,7 +821,7 @@ class Elsewhere internal constructor(private val a: Account) {
                 a.profiles.put("zustellung", JSONObject().put("schluessel", key).put("seit", at))
                 a.profiles.remove("zustellung_warten")
             }
-        } else if ((sender == a.username || name == sender) && far(name)) keys.put(name, key)          // the others only about themselves
+        } else if ((sender == a.username || name == sender) && far(name)) keySaid(keys, heardKeys, name, key)          // the others only about themselves
     }
 
     /** Whoever has the old one can write to me for a few more days, then no longer – everybody I write with gets the new one. */
@@ -775,6 +849,7 @@ class Elsewhere internal constructor(private val a: Account) {
             synchronized(a.lock) { if (before != null) keys.put(name, before) else keys.remove(name) }
             throw e
         }
+        synchronized(a.lock) { if (heardKeys.has(name)) { heardKeys.remove(name); a.save() } }
         if (before != key) a.tellOwnDevices(JSONObject().put("t", "zustellung").put("name", name).put("schluessel", key))
     }
 }

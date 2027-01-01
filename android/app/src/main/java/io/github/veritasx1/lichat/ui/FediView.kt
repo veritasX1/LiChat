@@ -126,7 +126,7 @@ internal fun Choices(modifier: Modifier, content: @Composable () -> Unit) = andr
     val free = limits.maxWidth - all.sumOf { it.width }
     if (free >= 0) {
         val high = all.maxOf { it.height }
-        layout(limits.maxWidth, high) { var x = 0; all.forEach { it.placeRelative(x, (high - it.height) / 2); x += it.width + free / maxOf(1, all.size - 1) } }
+        layout(limits.maxWidth, high) { var x = if (all.size == 1) free / 2 else 0; all.forEach { it.placeRelative(x, (high - it.height) / 2); x += it.width + free / maxOf(1, all.size - 1) } }
     } else layout(limits.maxWidth, all.sumOf { it.height }) { var y = 0; all.forEach { it.placeRelative(0, y); y += it.height } }
 }
 

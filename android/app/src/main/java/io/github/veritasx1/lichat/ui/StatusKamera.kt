@@ -176,7 +176,7 @@ fun StatusCameraCard(stage: RoundStage, seconds: Double, said: String?, canTurn:
     val now by rememberUpdatedState(stage); val photo by rememberUpdatedState(onPhoto); val record by rememberUpdatedState(onRecord); val stop by rememberUpdatedState(onStop)
     val on = stage == RoundStage.RECORDING
     androidx.activity.compose.BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }
+    Column(Modifier.wholeScreen("Kamera").background(Color.Black).pointerInput(Unit) { detectTapGestures { } }
         .windowInsetsPadding(WindowInsets.systemBars), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().heightIn(min = barHeight(52.dp))) {
             BasicText(if (on) "%d:%02d".format(seconds.toInt() / 60, seconds.toInt() % 60) else "Kamera", style = style(17f, 600, if (on) Color(0xFFFF6961) else Color.White), modifier = Modifier.align(Alignment.Center))

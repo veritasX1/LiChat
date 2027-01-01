@@ -140,7 +140,7 @@ class FediUiTest {
         text("1 Anfrage").assertIsDisplayed(); text("Moritz").assertDoesNotExist()
         shot("liste")
         page = "weiter"
-        text("Max Mustermann").assertDoesNotExist(); text("bernd").performClick(); assertEquals(pair, picked)
+        text("Max Mustermann").assertDoesNotExist(); text("bernd").performClick(); assertEquals("a tap only chooses", null, picked); text("Senden").performClick(); assertEquals(pair, picked)
     }
 
     /** f7ee5e73: a photo as the very first message. */

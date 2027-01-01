@@ -32,7 +32,7 @@ def main():
         account.fetch()
         return account
     erika, max_ = person("example.org", "erika.mustermann", "Erika"), person("example.net", "max.mustermann", "Max")
-    cid = erika.chat_with(erika.add_contact_link(max_.contact_link())[0])
+    cid = erika.chat_with(erika.add_contact_link(max_.contact_link(), seen=True)[0])
     for _ in range(3):
         max_.fetch(), erika.fetch()
     max_.send(cid, "Hallo Erika! Ich schreibe dir von example.net."), erika.fetch()
@@ -40,7 +40,7 @@ def main():
     https["example.net"].shutdown(), https["example.net"].server_close()
     erika.send(cid, "Bist du noch da?")
     paula = person("example.org", "paula.beispiel", "Paula")
-    other = erika.chat_with(erika.add_contact_link(paula.contact_link())[0])
+    other = erika.chat_with(erika.add_contact_link(paula.contact_link(), seen=True)[0])
     Adw.init()
     app_module.load_css()
     app = Adw.Application(application_id="de.example.LiChatFern")
@@ -72,7 +72,7 @@ def main():
     win.info.popdown()
     picture(win, "hinweis.png")
     # 3fb44499: a hint stays where it happened
-    win.open_chat_with(lambda: erika.add_contact_link(max_.contact_link().replace("zustell=", "alt="))[0])
+    win.open_chat_with(lambda: erika.add_contact_link(max_.contact_link().replace("zustell=", "alt="), seen=True)[0])
     settle(1)
     assert "Kontakt-Code" in win.notice.get_label() and win.notice.get_visible(), win.notice.get_label()
     win.open_chat(other)

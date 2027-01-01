@@ -66,6 +66,12 @@ window.lichat { -gtk-icon-size: 12pt; }      /* 16 px, and with „Großer Text�
 .lichat-attachment { padding: 0; background: none; box-shadow: none; }
 .lichat-photo { border-radius: 18px; }
 .lichat-play { color: #ffffff; font-size: 21pt; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.lichat-whole-text { padding: 4px 10px; min-height: 28px; font-weight: normal; color: var(--accent-color); }
+.lichat-whole-page { background: transparent; }
+.lichat-whole-page > row { padding: 0; }
+.lichat-whole-page > row:hover { background: none; }
+.lichat-person { padding: 2px 6px; min-height: 28px; font-weight: normal; }
+.lichat-picked { color: @lc_accent; font-weight: 700; }
 .lichat-remove { color: @lc_red; font-size: 9pt; min-height: 28px; padding: 0 6px; }
 button.lichat-choice { color: @lc_action; font-size: 9pt; min-height: 28px; padding: 0 6px; }
 

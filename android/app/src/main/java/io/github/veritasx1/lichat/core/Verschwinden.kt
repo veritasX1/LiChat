@@ -156,6 +156,7 @@ class Vanishing internal constructor(private val a: Account) {
     /** What is over goes for good – except the one just [playing]. → the conversations it went from. */
     fun due(now: Long = now(), playing: String? = null): Set<String> = synchronized(a.lock) {
         val gone = mutableSetOf<String>(); var began = false; started = false
+        val never = a.early.over(now)
         for (cid in a.chats.keys().asSequence().toList()) {
             val chat = a.chat(cid)
             if (begin(chat, now)) began = true
@@ -163,7 +164,7 @@ class Vanishing internal constructor(private val a: Account) {
             if (due.isNotEmpty()) { goneForGood(chat, due); gone.add(cid) }
         }
         started = began
-        if (began || gone.isNotEmpty()) a.save()
+        if (began || never || gone.isNotEmpty()) a.save()
         gone
     }
 

@@ -311,7 +311,14 @@ class TranscriptUI:
         if self.stick and self.unseen:
             self.unseen = 0
             self.new_pill.set_visible(False)
+        if self.first_pill.get_visible() and self.first_unread_seen():
+            self.first_pill.set_visible(False)
         self.fill_soon()
+
+    def first_unread_seen(self):
+        """Whether one is up at the first unread message by now (300129f8)."""
+        value = self.scroller.get_vadjustment().get_value()
+        return any(key == self.first_pill.target and y >= value for key, y, _h in self.places())
 
     def anchor_at(self, value):
         """The first block to be seen, and where it stands."""

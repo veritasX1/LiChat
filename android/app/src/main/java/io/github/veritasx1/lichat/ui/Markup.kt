@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -86,7 +87,7 @@ internal fun Round(glyph: Glyph, name: String, modifier: Modifier, ground: Color
 
 @Composable
 internal fun Dot(name: String, on: Boolean, fill: androidx.compose.ui.graphics.Brush, onClick: () -> Unit) =
-    Box(Modifier.size(width = 36.dp, height = 48.dp).selectable(on, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+    Box(Modifier.size(width = 44.dp, height = 48.dp).selectable(on, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
         // a ring with a gap: seen around any colour
         Box(Modifier.size(34.dp).border(if (on) 2.5.dp else 0.dp, if (on) Color.White else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
             Box(Modifier.size(if (on) 24.dp else 28.dp).clip(CircleShape).background(fill).border(1.dp, Color(0x66FFFFFF), CircleShape))
@@ -141,13 +142,14 @@ internal fun ColourGrid(now: Int, modifier: Modifier, onPick: (Int) -> Unit) =
 
 /** The letters and the area behind them. */
 @Composable
-internal fun Letters(drawing: Drawing, modifier: Modifier) {
+internal fun Letters(drawing: Drawing, modifier: Modifier, first: @Composable () -> Unit = {}) {
     val colors = palette()
     Row(modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(48.dp).clip(CircleShape).background(Color(0xE6242426)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         @Composable
         fun Look(name: String, on: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) =
             Box(Modifier.height(48.dp).clip(RoundedCornerShape(10.dp)).selectable(on, role = Role.RadioButton, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = name }.padding(horizontal = 9.dp),
                 contentAlignment = Alignment.Center) { content() }
+        first()
         Ground.entries.forEach { g ->
             val on = g == drawing.ground
             Look(g.title, on, { drawing.take(g) }) {
@@ -200,7 +202,7 @@ fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, working: Boolean = fals
     val leave = { if (working) Unit else if (drawing.crop != null || drawing.picture !== began.second || drawing.marks.toList() != began.first) asked = true else onCancel() }
     androidx.activity.compose.BackHandler { if (drawing.asking != null) drawing.asking = null else if (drawing.mark != null) drawing.letGo() else leave() }
     var menu by remember(drawing) { mutableStateOf("") }          // „formen“, „mehr“, „farbe“
-    Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets(bottom = 48.dp)))) {          // well above the edge, where a swipe is Android's
+    Box(Modifier.wholeScreen("Markieren").background(Color.Black).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets(bottom = 48.dp)))) {          // well above the edge, where a swipe is Android's
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp)) {
                 Round(Glyph.Close, "Abbrechen", Modifier.align(Alignment.CenterStart), onClick = leave)
@@ -221,13 +223,20 @@ fun MarkupScreen(drawing: Drawing, onCancel: () -> Unit, working: Boolean = fals
                 MarkupCanvas(drawing, Modifier.fillMaxSize().systemGestureExclusion())
                 if (drawing.hasFont) Letters(drawing, Modifier.align(Alignment.BottomCenter))          // over the photo, so it does not jump
             }
-            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // each colour takes 44 dp (e2cd8382): on a narrow screen the thickness has its own line, always kept free so the photo does not jump
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val narrow = maxWidth < 24.dp + 44.dp * (MARKUP_COLORS.size + 1) + 120.dp
+                Column {
+            if (narrow) Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp)) { if (drawing.hasLine) Thickness(drawing, Modifier.fillMaxSize()) }
+            Row(Modifier.fillMaxWidth().height(if (narrow) 48.dp else 56.dp).padding(horizontal = 12.dp), horizontalArrangement = if (narrow) Arrangement.SpaceBetween else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
                 if (drawing.hasColor) {
                     MARKUP_COLORS.forEachIndexed { i, c -> Dot(COLOR_NAMES[i], c == drawing.color, SolidColor(Color(c))) { drawing.take(c) } }
                     val own = drawing.color !in MARKUP_COLORS
                     Dot("Andere Farbe", own, if (own) SolidColor(Color(drawing.color)) else androidx.compose.ui.graphics.Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.85f, 1f) })) { menu = "farbe" }
                 }
-                if (drawing.hasLine) Thickness(drawing, Modifier.weight(1f).height(48.dp))
+                if (!narrow && drawing.hasLine) Thickness(drawing, Modifier.weight(1f).height(48.dp))
+            }
+                }
             }
             Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(56.dp).clip(CircleShape).background(BAR), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 val tool = drawing.tool

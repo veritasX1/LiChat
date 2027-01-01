@@ -62,7 +62,7 @@ class FediUI:
 
     def show_net(self):
         """From show_conversation, before anything else: colour, input and tools of the net this belongs to."""
-        choice = self.composing and self.account.fedi_ready() and not self.alone
+        choice = self.composing and self.partner is None and self.account.fedi_ready() and not self.alone          # somebody from a group is in LiChat
         if self.composing and self.alone:
             self.net = "fediverse"                       # there is no other
         elif self.composing and not choice or not self.composing and self.net != "lichat":
@@ -72,7 +72,7 @@ class FediUI:
         fedi = self.fedi_here()
         (self.pane.add_css_class if fedi else self.pane.remove_css_class)("lichat-fedi")
         self.fedi_words.set_visible(fedi and self.composing)
-        words = "Fediverse-Nachricht" if fedi else "LiChat"
+        words = "Fediverse-Nachricht" if fedi else self.staged_words()
         sounds = getattr(self, "sound_bar", None) is not None           # then the input says how it goes out, and there is no „+“ (sound_look)
         if not sounds:
             self.input.placeholder.set_label(words)

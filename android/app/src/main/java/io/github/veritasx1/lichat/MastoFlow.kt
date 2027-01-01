@@ -135,11 +135,11 @@ class MastoFlow(private val context: Context, private val vault: KeyVault) {
         problem = if (taken.size < uris.size) "Dein Anbieter nimmt höchstens ${m.mostPictures} Fotos in einer Nachricht." else null
         coming += taken.size
         for (uri in taken) run(disk, {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw LiChatException("Das Foto lässt sich nicht öffnen.")
+            val bytes = context.bytesOf(uri)
             MastoPhoto.of(bytes).also { m.setDraftPhotos(cid, m.draftPhotos(cid) + it) }
         }) { photo, e ->
             coming = maxOf(0, coming - 1)
-            if (photo == null) problem = (e as? LiChatException)?.message ?: "Das Foto lässt sich nicht öffnen."
+            if (photo == null) problem = e?.let(::plainly) ?: "Das Foto lässt sich nicht öffnen."
             else if (photos.first == cid) photos = cid to photos.second + photo
         }
     }

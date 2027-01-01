@@ -134,7 +134,7 @@ fun Fotoansicht(fotos: List<Foto>, start: Int, laden: ((JSONObject) -> ByteArray
     LaunchedEffect(hinweis) { if (hinweis != null) { kotlinx.coroutines.delay(1600); hinweis = null } }
     LaunchedEffect(seiten.currentPage) { gezoomt = false }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.wholeScreen("Fotoansicht")) {
         val hoehe = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val anteil = (abs(runter.value) / (hoehe * 0.45f)).coerceIn(0f, 1f)
         // Like Messages: white (dark: black) with the bars, black without

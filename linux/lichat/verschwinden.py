@@ -241,6 +241,7 @@ class Vanishing:
         """What is over goes for good – except the one just [playing]. → the conversations it went from."""
         now, gone, began = time.time() if now is None else now, set(), False
         with self.lock:
+            began = self._early_over(now)
             for cid, chat in self.chats.items():
                 began = self._vanish_begin(chat, now) or began
                 due = [m for m in chat["messages"] if m.get("weg_um") and m["weg_um"] <= now and m.get("mid") != playing]

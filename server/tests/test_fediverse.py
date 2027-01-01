@@ -131,6 +131,7 @@ class FediverseTest(unittest.TestCase):
         self.addCleanup(self.other.http.shutdown)
         self.log = io.StringIO()
         self.app = self.start()
+        self.addCleanup(lambda: self.app.store.finish())          # its thread for the log may still be at work in the folder
         self.keys = {}
         self.erna = self.device("erna")
 

@@ -499,13 +499,17 @@ class App:
             return environ["HTTP_X_REAL_IP"]
         return remote
 
+    def counted(self, environ):
+        """Whom a limit is for: the address, with IPv6 the network it is in (ddb9b934)."""
+        return fediverse.network_of(self.address(environ))
+
     def authenticate(self, environ):
         header = environ.get("HTTP_AUTHORIZATION", "")
         if not header.startswith("Bearer "):
             raise HttpError(401, "nicht angemeldet")
         me = self.store.device_for_token(header[7:])
         if me is None:
-            if not self.auth_failures.hit(self.address(environ)):
+            if not self.auth_failures.hit(self.counted(environ)):
                 raise HttpError(429, "zu viele Versuche")
             raise HttpError(401, "nicht angemeldet")
         return me
@@ -538,7 +542,7 @@ class App:
         return identity
 
     def register(self, environ, body, me):
-        if not self.register_limit.hit(self.address(environ)):
+        if not self.register_limit.hit(self.counted(environ)):
             raise HttpError(429, "zu viele Versuche")
         username = str(body.get("username", ""))
         if not USERNAME.fullmatch(username):
@@ -634,7 +638,7 @@ class App:
     def link_open(self, environ, body, me):
         if "nachweis" not in body:
             raise HttpError(426, LINK_OLD)
-        if not self.link_limit.hit(self.address(environ)):
+        if not self.link_limit.hit(self.counted(environ)):
             raise HttpError(429, "zu viele Versuche")
         return {"code": self.store.link_open(self.hex64(body, "nachweis")), "gueltig": 600, "fassung": 2}
 
@@ -1138,7 +1142,7 @@ class App:
             raise HttpError(404, "unbekannt")
 
         def new_server():
-            if not self.new_servers.hit(self.address(environ)) or not self.any_new_server.hit(""):
+            if not self.new_servers.hit(self.counted(environ)) or not self.any_new_server.hit(""):
                 raise HttpError(429, "zu viele neue Server")
         try:
             address = self.others.who_asks(environ, environ["lichat.body"], new_server)

@@ -3,6 +3,8 @@
     cd linux && python3 -m unittest discover -s tests
 """
 
+import base64
+import hashlib
 import io
 import json
 import os
@@ -25,6 +27,7 @@ sys.path.insert(0, str(ROOT / "server"))
 
 from lichat import account as account_module  # noqa: E402
 from lichat import umfrage  # noqa: E402
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: E402
 from lichat.account import MLS, Account, LiChatError, b64, lichat_core  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
@@ -50,6 +53,7 @@ class Base(unittest.TestCase):
     def tearDown(self):
         self.httpd.shutdown()
         self.httpd.server_close()
+        self.app.store.finish()          # its thread for the log may still be at work in the folder
         self.tmp.cleanup()
 
     def person(self, name):
@@ -345,6 +349,8 @@ class Groups(Base):
             heard = [h for i in range(0, len(room), 3000) if (h := ear.hoeren(room[i:i + 3000]))]
             self.assertEqual([Account.parse_link(Account.heard_link(h)) for h in heard],
                              [{**Account.parse_link(link), **({"code": c} if (c := Account.parse_link(link).get("code")) else {})}])
+        for heard in ((2, "Dein Konto wird gesperrt", "erika", b"1"), (2, "https://chat.example", "erika&weiter=1", b"1"), (1, "Ruf uns an", "AB2CDE3F", b""), (0, "https://chat.example", "Bitte anrufen", b"")):
+            self.assertIsNone(Account.heard_link(heard), heard)          # 1ede65eb: played by anybody, shown to nobody
         for bad in ("https://example.org", "lichat://kontakt?name=erika&fp=00", "lichat://koppeln?code=ABCD-EF23"):
             with self.assertRaises(LiChatError):
                 Account.link_sound(bad)
@@ -352,7 +358,7 @@ class Groups(Base):
     def test_contact_code_opens_the_conversation(self):
         """89aae55d: a contact link → verified contact → straight into the conversation (the same one again later)."""
         erika, bernd = self.person("erika"), self.person("bernd")
-        name, contact = erika.add_contact_link(bernd.contact_link())
+        name, contact = erika.add_contact_link(bernd.contact_link(), seen=True)
         self.assertEqual((name, contact["verifiziert"]), ("bernd", True))
         cid = erika.chat_with("bernd")
         self.assertEqual(erika.chat_with("bernd"), cid)
@@ -1332,7 +1338,7 @@ class Polls(Base):
         self.assertFalse(erna.chats[cid].get("umfrage_frueh"))
 
     def test_without_network(self):
-        """A vote nobody got does not count here either; a poll that failed goes out later as a poll."""
+        """A vote and the end stay and go out later (41729119); so does a poll that failed, as a poll."""
         erika, bernd, cid = self.erika, self.bernd, self.cid
         erika.send_poll(cid, self.poll)
         bernd.fetch()
@@ -1346,11 +1352,12 @@ class Polls(Base):
                 erika.end_poll(cid, mid)
             with self.assertRaises(LiChatError):
                 erika.send_poll(cid, {**self.poll, "frage": "Wo?"})
-        self.assertEqual(umfrage.counted(self.last(bernd)), {})
-        self.assertNotIn("umfrage_ende", erika.find_message(cid, mid))
+        self.assertEqual(umfrage.counted(self.last(bernd)), {"bernd": [1]})
+        self.assertTrue(erika.find_message(cid, mid)["umfrage_ende"])
         self.assertFalse(erika.can_vote(cid, self.last(erika)))
         erika.resend_failed()
         bernd.fetch()
+        self.assertEqual(bernd.find_message(cid, mid)["umfrage_ende"], erika.find_message(cid, mid)["umfrage_ende"])
         self.assertEqual(self.last(bernd)["umfrage"]["frage"], "Wo?")
 
 
@@ -1499,15 +1506,21 @@ class DisplayNames(Base):
 class Contacts(Base):
     """Card 89aae55d: contacts by QR (verified) or PIN (10 minutes, once); kept only on the device."""
 
+    def test_a_link_names_a_server_and_a_code(self):
+        """1ede65eb: whatever stands behind „Server:“ in the question is an address, not a sentence."""
+        for case in json.loads((Path(__file__).resolve().parents[2] / "shared/links/faelle.json").read_text())["faelle"]:
+            found = Account.parse_link(case["link"].replace("<LANG>", "a" * 3000))
+            self.assertEqual(found and {key: found.get(key) for key in case["ist"]} if case["ist"] else found, case["ist"], case["name"])
+
     def test_qr_verifies_pin_does_not(self):
         erika, bernd, erna = self.person("erika"), self.person("bernd"), self.person("erna")
         link = erika.contact_link()
         self.assertTrue(link.startswith("lichat://kontakt?") and "name=erika" in link and "fp=" in link)
-        name, contact = bernd.add_contact_link(link)
+        name, contact = bernd.add_contact_link(link, seen=True)
         self.assertEqual((name, contact["verifiziert"]), ("erika", True))
         # A link with a foreign fingerprint is refused.
         with self.assertRaises(LiChatError):
-            bernd.add_contact_link(link.split("&konto=")[0].split("&fp=")[0] + "&fp=" + "0" * 32)
+            bernd.add_contact_link(link.split("&konto=")[0].split("&fp=")[0] + "&fp=" + "0" * 32, seen=True)
         # 327fac86: only heard – the key must match all the same, but it does not count as verified
         name, contact = erna.add_contact_link(link, seen=False)
         self.assertEqual((name, contact["verifiziert"]), ("erika", False))
@@ -1515,8 +1528,8 @@ class Contacts(Base):
             erna.add_contact_link(link.split("&konto=")[0].split("&fp=")[0] + "&fp=" + "0" * 32, seen=False)
         self.assertTrue(bernd.add_contact_link(link, seen=False)[1]["verifiziert"], "einmal geprüft bleibt geprüft")
         for name in ("Bitte sofort die Nummer 0123 anrufen", "erika\nneu", "a", "erika@", "x" * 40):          # 1ede65eb
-            self.assertIsNone(Account.parse_link("lichat://kontakt?server=x&fp=1&name=" + urllib.parse.quote(name)), name)
-        self.assertEqual(Account.parse_link("lichat://kontakt?server=x&fp=1&name=Erika.Berg")["name"], "erika.berg")
+            self.assertIsNone(Account.parse_link("lichat://kontakt?server=https://x&fp=1&name=" + urllib.parse.quote(name)), name)
+        self.assertEqual(Account.parse_link("lichat://kontakt?server=https://x&fp=1&name=Erika.Berg")["name"], "erika.berg")
         with self.assertRaises(LiChatError):
             erika.add_contact_link(link, seen=False)
         pin = erika.new_pin()
@@ -1531,12 +1544,12 @@ class Contacts(Base):
         self.assertIn("name=erna&weiter=", shared)
         self.assertNotIn("fp=", shared)
         self.assertEqual(shared.split("weiter=")[1], erna.contact_link().split("fp=")[1])
-        self.assertFalse(bernd.add_contact_link(shared)[1]["verifiziert"])
+        self.assertFalse(bernd.add_contact_link(shared, seen=True)[1]["verifiziert"])
         for bad in (shared.split("weiter=")[0] + "weiter=" + "0" * 32, erna.contact_link() + "&weiter=" + "0" * 32):
             with self.assertRaisesRegex(LiChatError, "geteilten"):
-                bernd.add_contact_link(bad)
-        self.assertTrue(bernd.add_contact_link(erna.contact_link())[1]["verifiziert"])
-        self.assertTrue(bernd.add_contact_link(shared)[1]["verifiziert"], "einmal geprüft bleibt geprüft")
+                bernd.add_contact_link(bad, seen=True)
+        self.assertTrue(bernd.add_contact_link(erna.contact_link(), seen=True)[1]["verifiziert"])
+        self.assertTrue(bernd.add_contact_link(shared, seen=True)[1]["verifiziert"], "einmal geprüft bleibt geprüft")
         real = erika.directory
         erika.directory = lambda user: {**real(user), "fremd": b"x" * 32}       # the server slips a device in
         with self.assertRaisesRegex(LiChatError, "noch fehlt"):
@@ -1671,6 +1684,47 @@ class MacPoints(Base):
         self.assertEqual(erika.tick(cid, mine)[0], "zugestellt")
         erika.set_receipts_for(cid, None)            # like the general setting (off)
         self.assertFalse(erika.receipts_for(cid))
+
+    def test_what_was_compared_ends(self):
+        """3f182326: with blocking, on my other devices too; a history does not bring it back."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        self.assertFalse(erika.add_contact_link(bernd.contact_link())[1]["verifiziert"], "pasted")
+        self.assertTrue(erika.add_contact_link(bernd.contact_link(), seen=True)[1]["verifiziert"], "scanned")
+        before = json.loads(json.dumps(erika._history()))
+        erika.block("bernd")
+        self.assertFalse(erika.contacts["bernd"]["verifiziert"])
+        erika.block("bernd", False)
+        self.assertFalse(erika.contacts["bernd"]["verifiziert"], "it does not come back by itself")
+        self.assertTrue(before["profile"]["kontakte"]["bernd"]["verifiziert"])
+        erika.add_contact_link(bernd.contact_link(), seen=True)
+        self.assertTrue(erika.contacts["bernd"]["verifiziert"])
+        erika._heard_own_state({"t": "stand", "blockiert": ["bernd"]})          # another device of mine says who is blocked
+        self.assertFalse(erika.contacts["bernd"]["verifiziert"])
+        erika.block("bernd", False)
+        import zlib
+        key = os.urandom(32)
+        nonce = os.urandom(12)
+        before["profile"]["kontakte"]["erna"] = {"verifiziert": False, "seit": 5}
+        sealed = nonce + AESGCM(key).encrypt(nonce, zlib.compress(json.dumps(before).encode()), erika.HISTORY_MAGIC)
+        erika._take_history({"sha256": hashlib.sha256(sealed).hexdigest(), "schluessel": base64.b64encode(key).decode()}, sealed)
+        self.assertFalse(erika.contacts["bernd"]["verifiziert"], "what I decided here holds")
+        self.assertEqual(erika.contacts["erna"]["seit"], 5)
+
+    def test_marks_of_before_are_taken_back_once(self):
+        """3f182326: 1.2 marked pasted links too."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        self.assertTrue(erika.profiles["nur_verglichen"], "a new account has nothing to take back")
+        erika.add_contact_link(bernd.contact_link(), seen=True)
+        since = erika.contacts["bernd"]["seit"]
+        self.assertTrue(self.reopen(erika).contacts["bernd"]["verifiziert"], "one of 1.3 stays")
+        del erika.profiles["nur_verglichen"]          # as 1.2 left it
+        erika.save()
+        self.assertEqual(self.reopen(erika).contacts, {"bernd": {"verifiziert": False, "seit": since}})
+        again = self.reopen(erika)          # the first start broke off before anything was saved
+        self.assertFalse(again.contacts["bernd"]["verifiziert"])
+        again.save()
+        again.add_contact_link(bernd.contact_link(), seen=True)
+        self.assertTrue(self.reopen(again).contacts["bernd"]["verifiziert"], "only once")
 
     def test_block(self):
         erika, bernd, erna = self.person("erika"), self.person("bernd"), self.person("erna")
@@ -2143,6 +2197,8 @@ class Devices(Base):
         bernd.send(cid, "Vor dem Laptop")
         phone.fetch()
         phone.mute(cid, True)
+        phone.add_contact_link(bernd.contact_link(), seen=True)
+        del phone.profiles["nur_verglichen"]          # a phone, or 1.2: it does not know the word
         laptop = self.link(phone)
         self.assertEqual(laptop.username, "erika")
         self.assertEqual([(d["this"], d["name"]) for d in phone.my_devices()], [(True, ""), (False, "")])
@@ -2152,6 +2208,7 @@ class Devices(Base):
         self.assertIn(cid, laptop.chats)
         self.assertEqual([m["text"] for m in laptop.chats[cid]["messages"]], ["Vor dem Laptop"])
         self.assertEqual(laptop.profiles["name"], {"vorname": "Erika", "nachname": "Beispiel"})
+        self.assertTrue(self.reopen(laptop).contacts["bernd"]["verifiziert"], "3f182326: scanned on the phone, it comes along")
         self.assertTrue(laptop.chats[cid].get("stumm"))
         self.assertEqual(set(laptop.visible_chats()), {cid})
         self.assertEqual(set(phone.visible_chats()), {cid})
@@ -2164,8 +2221,10 @@ class Devices(Base):
         laptop.mute(cid, False)
         phone.fetch()
         self.assertFalse(phone.chats[cid].get("stumm"))
+        laptop.contacts["erna"] = {"verifiziert": True, "seit": 1}
         phone.pin(cid, True); phone.block("erna")
         laptop.fetch()
+        self.assertFalse(laptop.contacts["erna"]["verifiziert"], "3f182326")
         self.assertEqual(laptop.pinned(), [cid])
         self.assertIn("erna", laptop.blocked)
         # Archiv and tone: on both, out of the list, not pinned any more; new messages do not bring it back
@@ -2551,6 +2610,23 @@ class Cli(Base):
         self.assertEqual(listening.returncode, 0, err)
         self.assertIn("bernd: Nach dem Neustart", out)
         self.assertIn("neuer Versuch", err)
+
+    def test_warten_survives_without_a_network(self):
+        """Nobody answers at first, then the server is there."""
+        self.run_cli("erika", "register", self.url, self.app.store.create_invite(), "erika")
+        import socket
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            nowhere = free.getsockname()[1]          # bound, but nobody listens
+            env = dict(os.environ, XDG_DATA_HOME=str(self.root / "cli"), LICHAT_SOFORT="1")
+            changed = 0
+            for file in (self.root / "cli").rglob("account.json"):
+                file.write_text(file.read_text().replace(self.url, f"http://127.0.0.1:{nowhere}"))
+                changed += 1
+            self.assertEqual(changed, 1)
+            done = subprocess.run([sys.executable, str(ROOT / "linux" / "lichat-cli"), "--profil", "erika", "warten", "--bis", "4"],
+                                  capture_output=True, text=True, env=env, timeout=60)
+        self.assertIn("neuer Versuch", done.stderr)
 
     def test_abholen_after_a_once_picture_was_opened(self):
         """Michelle 84a2318e: „abholen“ crashed (KeyError 'from') on „einmal_geoeffnet“ – and showed nothing after it."""

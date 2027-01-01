@@ -1,0 +1,16 @@
+{
+ "hinweis": "0d1703cd: In welcher Reihenfolge ein Postfach gelesen wird. pakete: [Gespräch, Runde, ändert die Gruppe] wie Device.about; \"einladung\" und \"unklar\" (nicht lesbar): darüber hinweg wird nichts verschoben; \"anderes\" (Fediverse, Wiederkehr …): bleibt an seinem Platz und hält nichts auf. erwartet: die Stellen in pakete, in Lesereihenfolge.",
+ "faelle": [
+  {"name": "leer", "pakete": [], "erwartet": []},
+  {"name": "in Ordnung", "pakete": [["a", 1, false], ["a", 1, true], ["a", 2, false]], "erwartet": [0, 1, 2]},
+  {"name": "Früheres liegt hinten", "pakete": [["a", 1, true], ["a", 2, true], ["a", 3, false], ["a", 1, false]], "erwartet": [3, 0, 1, 2]},
+  {"name": "die Änderung am Ende ihrer Runde", "pakete": [["a", 4, true], ["a", 4, false], ["a", 4, false]], "erwartet": [1, 2, 0]},
+  {"name": "gleiche Runde bleibt, wie sie kam", "pakete": [["a", 2, false], ["a", 2, false], ["a", 1, false], ["a", 2, false]], "erwartet": [2, 0, 1, 3]},
+  {"name": "zwei Änderungen derselben Runde", "pakete": [["a", 1, true], ["a", 1, true], ["a", 1, false]], "erwartet": [2, 0, 1]},
+  {"name": "jedes Gespräch für sich", "pakete": [["a", 5, false], ["b", 9, false], ["a", 3, false], ["b", 8, false]], "erwartet": [2, 3, 0, 1]},
+  {"name": "nicht über eine Einladung", "pakete": [["a", 5, false], ["a", 4, false], "einladung", ["a", 3, false], ["a", 2, false]], "erwartet": [1, 0, 2, 4, 3]},
+  {"name": "nicht über etwas Unklares", "pakete": [["a", 5, false], "unklar", ["a", 4, false]], "erwartet": [0, 1, 2]},
+  {"name": "anderes hält nichts auf", "pakete": [["a", 5, false], "anderes", ["a", 4, false]], "erwartet": [2, 1, 0]},
+  {"name": "große Rundenzahlen sind Zahlen", "pakete": [["a", 10, false], ["a", 9, false], ["a", 100, false]], "erwartet": [1, 0, 2]}
+ ]
+}

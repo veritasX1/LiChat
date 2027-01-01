@@ -187,9 +187,9 @@ class MastoUiTest {
             val cid = moritz.start(listOf("erika")); moritz.send(cid, "Bis morgen im Garten!"); erika.fetch()
             Hub.account = erika
             p.write("22", "1", "Hallo Erika, kommst du am Samstag?", "t1"); p.run("p.ask('9', 'Darf ich dir schreiben?')")
-            show(); until("Bis morgen im Garten!"); tap("Einstellungen"); compose.onNodeWithText("Mit Mastodon-Konto anmelden …").performScrollTo(); shot("20-anbieten")
+            show(); until("Bis morgen im Garten!"); tap("Einstellungen"); compose.onNodeWithText(io.github.veritasx1.lichat.ui.OTHER_WAYS).performScrollTo(); tap(io.github.veritasx1.lichat.ui.OTHER_WAYS); compose.onNodeWithText("Mit Mastodon-Konto anmelden …").performScrollTo(); shot("20-anbieten")
             tap("Mit Mastodon-Konto anmelden …"); until("Dein Mastodon-Konto"); compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); tap("Im Browser anmelden"); back(browser())
-            until("Vom Mastodon-Konto abmelden"); compose.onNodeWithText("Vom Mastodon-Konto abmelden …").performScrollTo(); shot("21-einstellungen"); tap("Fertig"); looks(); until("kommst du am Samstag"); until("Bis morgen im Garten!"); shot("22-beide")
+            until("Vom Mastodon-Konto abmelden"); compose.onNodeWithText("Vom Mastodon-Konto abmelden …").performScrollTo(); shot("21-einstellungen"); tap("Zurück"); tap("Fertig"); looks(); until("kommst du am Samstag"); until("Bis morgen im Garten!"); shot("22-beide")
             tap("Max Mustermann"); until("max@b.example"); compose.onNodeWithContentDescription("Fediverse-Nachricht, unverschlüsselt").performTextInput("Ja, gern!"); compose.onNodeWithContentDescription("Senden").performClick(); until("Ja, gern!")
             compose.waitUntil(15_000) { compose.waitForIdle(); p.size() == 3 }; shot("23-gespraech"); compose.onNodeWithContentDescription("Zurück").performClick(); until("Bis morgen im Garten!")
             tap("1 Anfrage"); until("lena@c.example"); tap("Annehmen"); until("Keine offenen Anfragen"); tap("Fertig")

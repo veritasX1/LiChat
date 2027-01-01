@@ -8,7 +8,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import oeffnen  # noqa: E402
 from .account import UNREACHABLE, Account, LiChatError, Server, complete_server, lay_aside  # noqa: E402
@@ -249,11 +249,23 @@ class StartUI:
         for entry in (self.f_first, self.f_last, self.f_name):
             entry.connect("activate", lambda *_: self.sign_in())
         self.setup_note, self.setup_button = problem(), main_button("Anmelden", self.sign_in)
+        self.setup_missing, self.signing_in = words(), False
+        for entry in (self.f_server, self.f_invite, self.f_name):
+            entry.connect("changed", lambda *_: self.show_missing())
         # A taken user name: free ones to click (ebc3d629)
         self.setup_suggestions = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, halign=Gtk.Align.CENTER, max_children_per_line=3, column_spacing=6, visible=False)
 
+    def show_missing(self):
+        """Why „Anmelden“ is grey (86741e56)."""
+        missing = [name for name, there in (("Server", complete_server(self.f_server.get_text())), ("Einladung", self.f_invite.get_text().strip()),
+                                            ("Benutzername", Account.suggest_username(self.f_name.get_text()))) if not there]
+        self.setup_button.set_sensitive(not missing and not self.signing_in)
+        self.setup_missing.set_label("Es fehlt noch: " + " und ".join(filter(None, (", ".join(missing[:-1]), missing[-1]))) if missing else "")
+        self.setup_missing.set_visible(bool(missing) and not self.signing_in)
+
     def show_page(self, box, back=None, focus=None):
         """[back]: where the arrow leads; none on the first page. Small windows scroll."""
+        self.close_settings()
         if self.masto_page:
             self.masto_page.close()
             self.masto_page = None
@@ -322,23 +334,27 @@ class StartUI:
             return
         self.start_fields()
         box = column("Willkommen bei LiChat", "Wie möchtest du anfangen?")
-        ways = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
-        there = [self.show_invitation, self.show_mastodon, self.show_own_server]
-        for icon, title, text in (
-                ("mail-unread-symbolic", "Ich habe eine Einladung", "Du hast einen Link oder Code bekommen. Was ihr euch in LiChat schreibt, ist verschlüsselt: Nur ihr könnt es lesen."),
-                ("avatar-default-symbolic", "Ich habe ein Mastodon-Konto", "Schreib privat mit Leuten auf Mastodon. Das ist unverschlüsselt: Die beteiligten Server können mitlesen."),
-                ("network-server-symbolic", "Eigenen Server einrichten", "Für dich, deine Familie oder deinen Verein. Eine Anleitung führt dich Schritt für Schritt.")):
+        # 86741e56: the invitation is what nearly everybody has, it stands alone
+        ways, others = (Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"]) for _ in range(2))
+        for there, icon, title, text in (
+                (self.show_invitation, "mail-unread-symbolic", "Ich habe eine Einladung", "Du hast einen Link oder Code bekommen. Was ihr euch in LiChat schreibt, ist verschlüsselt: Nur ihr könnt es lesen."),
+                (self.show_mastodon, "avatar-default-symbolic", "Ich habe ein Mastodon-Konto", "Schreib privat mit Leuten auf Mastodon. Das ist unverschlüsselt: Die beteiligten Server können mitlesen."),
+                (self.show_own_server, "network-server-symbolic", "Eigenen Server einrichten", "Für dich, deine Familie oder deinen Verein. Eine Anleitung führt dich Schritt für Schritt.")):
             row = Gtk.ListBoxRow(child=way(icon, title, text))
             row.update_property([Gtk.AccessibleProperty.LABEL], [title])
-            ways.append(row)
-        ways.connect("row-activated", lambda _l, row: there[row.get_index()]())
-        self.start_ways = ways
+            row.there = there
+            (others if ways.get_row_at_index(0) else ways).append(row)
+        for one in (ways, others):
+            one.connect("row-activated", lambda _l, row: row.there())
+        self.start_ways, self.start_others = ways, others
         said = problem()
         say(said, said_now)
         box.append(said)
         if (waiting := self.link_waits()) is not None:
             box.append(waiting)
         box.append(ways)
+        box.append(Gtk.Label(label="Andere Möglichkeiten", xalign=0, css_classes=["heading"], margin_top=6, accessible_role=Gtk.AccessibleRole.HEADING))
+        box.append(others)
         box.append(link("Ich nutze LiChat schon auf einem anderen Gerät", self.show_link_setup))
         box.append(link("Aus einer Sicherung wiederherstellen", self.show_restore))
         box.append(words("Nichts davon? Frag jemanden mit einem LiChat-Server nach einer Einladung."))
@@ -371,6 +387,8 @@ class StartUI:
         self.start_fields()
         box = column("Deine Einladung", "Füge den Link oder Code ein, den du bekommen hast.")
         box.append(self.take(self.f_invite))
+        self.paste_button = link("Link oder Code einfügen", self.paste_invitation)
+        box.append(self.paste_button)
         self.invite_note = problem()
         if ask if ask is not None else bool(self.f_server.get_text()):
             box.append(words("Zu einem Code gehört die Adresse des Servers. Sie steht in deiner Einladung."))
@@ -386,6 +404,20 @@ class StartUI:
             box.append(link("Aus einer Sicherung wiederherstellen", self.show_restore))
         self.show_page(box, self.before_setup, self.f_server if ask and not self.f_server.get_text() else self.f_invite)
         say(self.invite_note, said)
+
+    def paste_invitation(self):
+        """The clipboard is read only at the click (86741e56)."""
+        def read(clipboard, result):
+            try:
+                copied = (clipboard.read_text_finish(result) or "").strip()
+            except GLib.Error:                       # nothing in it, or a picture
+                copied = ""
+            say(self.invite_note, "" if copied else "In der Zwischenablage liegt kein Text.")
+            if copied:
+                self.f_invite.set_text(copied[:2000])
+                self.f_invite.grab_focus()
+                self.f_invite.set_position(-1)
+        self.get_clipboard().read_text_async(None, read)
 
     def heard_invitation(self, given):
         self.f_invite.set_text(given)
@@ -422,17 +454,18 @@ class StartUI:
         box = column("Wie heißt du?", "So sehen dich die anderen.")
         for child in (self.f_first, self.f_last, self.f_name):
             box.append(self.take(child))
-        box.append(words("Den Benutzernamen sehen dein Server und alle, mit denen du schreibst. Du kannst ihn frei wählen: klein, ohne Leerzeichen. "
+        box.append(words("Den Benutzernamen sehen dein Server und alle, mit denen du schreibst. Du kannst ihn frei wählen: klein, ohne Leerzeichen. Er bleibt für immer. Ein Kennwort brauchst du nicht. "
                          "Vor- und Nachname gehen nur an deine Gesprächspartner und dürfen leer bleiben."))
-        for child in (self.setup_note, self.setup_suggestions, self.setup_button):
+        for child in (self.setup_note, self.setup_suggestions, self.setup_button, self.setup_missing):
             box.append(self.take(child))
         say(self.setup_note, "")
+        self.show_missing()
         self.show_page(box, self.show_invitation, self.f_first)
 
     def sign_in(self):
         from .app import autostart
         server, invite = complete_server(self.f_server.get_text()), self.f_invite.get_text().strip()
-        name = Account.suggest_username(self.f_name.get_text()) or Account.suggest_username(self.f_first.get_text(), self.f_last.get_text())
+        name = Account.suggest_username(self.f_name.get_text())
         first, last = self.f_first.get_text().strip(), self.f_last.get_text().strip()
         if not (server and invite):
             self.show_invitation(ask=bool(invite))
@@ -441,7 +474,8 @@ class StartUI:
             say(self.setup_note, "Bitte einen Benutzernamen eintragen.")
             self.f_name.grab_focus()
             return
-        self.setup_button.set_sensitive(False)
+        self.signing_in = True
+        self.show_missing()
         say(self.setup_note, "")
         folder, store = self.folder, self.key_store
 
@@ -463,7 +497,8 @@ class StartUI:
             return account
 
         def done(account, error):
-            self.setup_button.set_sensitive(True)
+            self.signing_in = False
+            self.show_missing()
             self.setup_suggestions.remove_all()
             self.setup_suggestions.set_visible(isinstance(account, list))
             if isinstance(account, list):

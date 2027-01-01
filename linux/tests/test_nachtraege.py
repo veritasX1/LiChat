@@ -7,13 +7,13 @@ import time
 from unittest import mock
 
 import test_ablage
+import test_account
 from test_account import Base
+from lichat import umfrage
 from lichat.account import NO_WAY, Account, LiChatError
 
 
-class Addenda(Base):
-    hold, beside, copy = (getattr(test_ablage.Laid, name) for name in ("hold", "beside", "copy"))
-
+class Addenda(test_ablage.Beside, Base):
     def setUp(self):
         super().setUp()
         self.erika, self.bernd = self.person("erika"), self.person("bernd")
@@ -65,6 +65,57 @@ class Addenda(Base):
         self.assertEqual((self.changed(self.erika), self.changed(self.bernd)), (self.DONE, self.DONE))
         self.assertNotIn("nachtraege", self.erika.profiles)
         self.assertEqual(self.erika.resend_failed(), 0)
+
+    def poll(self):
+        self.erika.send_poll(self.cid, {"frage": "Wann?", "antworten": ["Samstag", "Sonntag"], "mehrfach": False})
+        self.bernd.fetch()
+        return self.erika.chats[self.cid]["messages"][-1]["mid"]
+
+    def votes(self, account, mid):
+        return umfrage.counted(account.find_message(self.cid, mid))
+
+    def try_(self, what, *args):
+        with self.assertRaises(LiChatError) as caught:
+            what(*args)
+        self.assertEqual(str(caught.exception), "Das ist noch nicht bei den anderen. LiChat versucht es weiter.")
+
+    def vote(self, account, mid, number):
+        self.try_(account.send_vote, self.cid, mid, account.choose(self.cid, mid, number))
+
+    def test_a_vote_whose_answer_got_lost(self):
+        """41729119: it counted for everybody but me."""
+        for lost in (True, False):
+            with self.subTest(lost):
+                mid = self.poll()
+                back = self.off(self.bernd, lost=lost)
+                self.vote(self.bernd, mid, 0)
+                self.vote(self.bernd, mid, 1)
+                self.assertEqual((self.votes(self.bernd, mid), self.bernd.still_here(self.cid, mid)), ({"bernd": [1]}, {"stimme"}))
+                self.assertEqual(len(self.bernd.profiles["nachtraege"]), 1, "nur die letzte zählt")
+                back()
+                again = Account(self.bernd.folder)                   # also after a new start
+                self.assertEqual(again.resend_failed(), 1)
+                self.bernd = again
+                self.erika.fetch()
+                self.assertEqual((self.votes(self.erika, mid), self.votes(again, mid), again.still_here(self.cid, mid)), ({"bernd": [1]}, {"bernd": [1]}, set()))
+
+    def test_the_end_of_a_poll_whose_answer_got_lost(self):
+        for lost in (True, False):
+            with self.subTest(lost):
+                mid = self.poll()
+                self.bernd.send_vote(self.cid, mid, self.bernd.choose(self.cid, mid, 0))
+                self.erika.fetch()
+                back = self.off(self.erika, lost=lost)
+                self.vote(self.erika, mid, 1)
+                self.try_(self.erika.end_poll, self.cid, mid)
+                self.assertRaises(LiChatError, self.erika.choose, self.cid, mid, 0)
+                back()
+                self.assertEqual(self.erika.resend_failed(), 2)
+                self.bernd.fetch(), self.erika.fetch()
+                ends = [a.find_message(self.cid, mid)["umfrage_ende"] for a in (self.erika, self.bernd)]
+                self.assertEqual(ends[0], ends[1])
+                self.assertEqual(self.votes(self.bernd, mid), {"erika": [1], "bernd": [0]})
+                self.assertEqual(self.votes(self.erika, mid), {"erika": [1], "bernd": [0]})
 
     def test_after_a_new_start(self):
         self.off(self.erika)
@@ -193,6 +244,21 @@ class Addenda(Base):
                 self.erika.resend_now(now)
         self.assertEqual([t - start for t in tries], [0, 15, 75, 375, 1275])
 
+    def test_a_poll_tried_again_while_connected(self):
+        """What waits of a poll holds lists: it went out only with the next connection, and so did everything else that waited."""
+        mid = self.poll()
+        back = self.off(self.erika)
+        self.vote(self.erika, mid, 1)
+        self.try_(self.erika.end_poll, self.cid, mid)
+        self.assertRaises(LiChatError, self.erika.edit, self.cid, self.mids["zwei"], "NEU")
+        start = int(time.time())
+        self.assertEqual(self.erika.resend_now(start), 0)
+        back()
+        self.assertEqual((self.erika.resend_now(start + 5), self.erika.resend_now(start + 15)), (0, 3))
+        self.bernd.fetch()
+        self.assertEqual((self.votes(self.bernd, mid), self.at(self.bernd, "zwei")["text"]), ({"erika": [1]}, "NEU"))
+        self.assertIn("umfrage_ende", self.bernd.find_message(self.cid, mid))
+
     def test_out_of_the_conversation(self):
         """Refused before anything changes; what waited stays and is not tried."""
         back = self.off(self.erika)
@@ -249,6 +315,255 @@ class Addenda(Base):
         with mock.patch.object(self.erika.server, "call", lambda m, p, *a, **k: (sent.append(a[0]["to"]) if p == "/v1/messages" else None, real(m, p, *a, **k))[1]):
             self.erika.resend_failed()
         self.assertEqual([sorted(to) for to in sent], [sorted(self.erika.targets(self.cid))] * 3)
+
+
+class OnceInAGroup(Base):
+    """The group's name, its picture, what is pinned, and the word about a screenshot (731254d6)."""
+    off = Addenda.off
+    LATER = "noch nicht bei den anderen"
+
+    def setUp(self):
+        super().setUp()
+        self.erika, self.max, self.otto = self.all = [self.person(n) for n in ("erika", "max", "otto")]
+        self.cid = self.erika.start(["max", "otto"], "Verein")
+        self.settle()
+        self.erika.send(self.cid, "Hallo")
+        self.mid = self.erika.chats[self.cid]["messages"][-1]["mid"]
+        self.settle()
+
+    def settle(self):
+        for _ in range(3):
+            for account in self.all:
+                account.resend_failed()
+                account.fetch()
+
+    def offline(self, how, *what, account=None, lost=False):
+        account = account or self.erika
+        self.off(account, lost)
+        with self.assertRaisesRegex(LiChatError, self.LATER):
+            getattr(account, how)(self.cid, *what)
+
+    def have(self, field):
+        return [a.chats[self.cid].get(field) or "" for a in self.all]
+
+    def said(self, account, words):
+        return sum(words in m.get("text", "") for m in account.chats[self.cid]["messages"] if m.get("system"))
+
+    def ago(self, seconds, account=None):
+        for entry in (account or self.erika).profiles["nachtraege"]:
+            entry["nachricht"]["at"] -= seconds
+
+    def test_all_of_them_when_there_is_a_way_again(self):
+        picture = test_account.test_image(self.root / "g.jpg")
+        self.offline("rename", "Chor")
+        self.offline("set_group_picture", picture)
+        self.offline("pin_message", self.mid)
+        self.offline("report_screenshot", self.mid)
+        mock.patch.stopall()
+        again = Account(self.erika.folder)          # it survives a new start
+        self.erika = self.all[0] = again
+        self.assertEqual(again.resend_failed(), 4)
+        self.settle()
+        self.assertEqual(self.have("title"), ["Chor"] * 3)
+        self.assertEqual((len(set(self.have("bild"))), bool(self.have("bild")[0])), (1, True))
+        self.assertEqual(self.have("nachricht_angeheftet"), [self.mid] * 3)
+        for words in ("„Chor“ genannt", "das Gruppenbild geändert", "Nachricht angeheftet", "ein Bildschirmfoto"):
+            self.assertEqual([self.said(a, words) for a in self.all], [1, 1, 1], words)
+        self.assertNotIn("nachtraege", again.profiles)
+
+    def test_only_the_last_one_goes_out(self):
+        self.offline("rename", "Chor")
+        self.offline("rename", "Kegeln")
+        self.assertEqual([e["vorher"] for e in self.erika.profiles["nachtraege"]], ["Verein"])
+        mock.patch.stopall()
+        self.settle()
+        self.assertEqual((self.have("title"), self.said(self.max, "„Chor“")), (["Kegeln"] * 3, 0))
+
+    def test_the_answer_was_lost(self):
+        self.offline("rename", "Chor", lost=True)
+        mock.patch.stopall()
+        self.settle()
+        self.assertEqual((self.have("title"), self.said(self.max, "„Chor“ genannt")), (["Chor"] * 3, 1))
+        self.offline("pin_message", self.mid, lost=True)
+        mock.patch.stopall()
+        self.settle()
+        self.assertEqual((self.have("nachricht_angeheftet"), self.said(self.max, "angeheftet")), ([self.mid] * 3, 1))
+
+    def test_somebody_else_later_than_me(self):
+        for how, field, mine, theirs in (("rename", "title", "Chor", "Kegeln"), ("pin_message", "nachricht_angeheftet", self.mid, None)):
+            if theirs is None:
+                self.max.pin_message(self.cid, self.mid)
+                self.settle()
+                self.offline("pin_message", None)
+                mine, theirs = None, self.mid
+                self.max.send(self.cid, "neu")
+                theirs = self.max.chats[self.cid]["messages"][-1]["mid"]
+            else:
+                self.offline(how, mine)
+            self.ago(60)
+            getattr(self.max, how)(self.cid, theirs)
+            mock.patch.stopall()
+            self.erika.resend_failed()          # sends before it fetches: what it missed comes first all the same
+            self.settle()
+            self.assertEqual(self.have(field), [theirs] * 3)
+            self.assertNotIn("nachtraege", self.erika.profiles)
+
+    def test_somebody_else_before_me(self):
+        self.max.rename(self.cid, "Kegeln")
+        self.offline("rename", "Chor")
+        self.ago(-60)          # the server took theirs before
+        mock.patch.stopall()
+        self.erika.fetch()
+        self.settle()
+        self.assertEqual(self.have("title"), ["Chor"] * 3)
+
+    def test_two_of_us_without_a_way(self):
+        self.offline("rename", "Chor")
+        self.offline("rename", "Kegeln", account=self.max)
+        mock.patch.stopall()
+        self.settle()
+        self.assertEqual(len(set(self.have("title"))), 1, self.have("title"))
+
+    def test_not_mine_to_change_any_more(self):
+        self.offline("rename", "Chor", account=self.max)
+        self.offline("set_group_picture", test_account.test_image(self.root / "g.jpg"), account=self.max)
+        mock.patch.stopall()
+        self.erika.set_roles(self.cid, everybody_names=False)
+        self.settle()
+        self.assertEqual((self.have("title"), self.have("bild")), (["Verein"] * 3, [""] * 3))
+        self.assertEqual((self.said(self.max, "Gruppennamen nicht mehr"), self.said(self.max, "Gruppenbild nicht mehr"), self.said(self.otto, "nicht mehr")), (1, 1, 0))
+        self.assertNotIn("nachtraege", self.max.profiles)
+
+    def test_somebody_comes_in_meanwhile(self):
+        """Their hello carries the old name: mine is kept, and goes out."""
+        self.person("clara")
+        self.offline("rename", "Chor")
+        mock.patch.stopall()
+        self.max.add(self.cid, ["clara"])
+        self.erika.fetch()
+        self.settle()
+        self.assertEqual(self.have("title"), ["Chor"] * 3)
+
+    def test_pinned_and_then_called_back(self):
+        """What was pinned before is not pinned any more, for anybody – whether the others ever got the new one or not."""
+        for there in (True, False):
+            self.erika.pin_message(self.cid, self.mid)
+            self.settle()
+            self.assertEqual([a.pinned_message(self.cid)["mid"] for a in self.all], [self.mid] * 3)
+            if there:
+                self.erika.send(self.cid, "neu")
+                self.settle()
+                self.off(self.erika)
+            else:
+                self.off(self.erika)
+                try:
+                    self.erika.send(self.cid, "nie angekommen")
+                except LiChatError:
+                    pass
+            new = self.erika.chats[self.cid]["messages"][-1]["mid"]
+            for how in ("pin_message", "unsend"):
+                try:
+                    getattr(self.erika, how)(self.cid, new)
+                except LiChatError:
+                    pass
+            self.assertIsNone(self.erika.pinned_message(self.cid))
+            mock.patch.stopall()
+            self.settle()
+            self.assertEqual([a.pinned_message(self.cid) for a in self.all], [None] * 3, there)
+            self.assertNotIn("nachtraege", self.erika.profiles)
+
+    def test_a_pinned_message_that_is_gone(self):
+        self.offline("pin_message", self.mid)
+        self.offline("unsend", self.mid)
+        mock.patch.stopall()
+        self.settle()
+        self.assertEqual([a.pinned_message(self.cid) for a in self.all], [None] * 3)
+        self.assertEqual((self.said(self.max, "angeheftet"), "nachtraege" in self.erika.profiles), (0, False))
+
+    def test_my_clock_is_ahead(self):
+        """Later is later at the server, whatever the clock here says."""
+        real = time.time
+        with mock.patch("time.time", lambda: real() + 600):
+            self.offline("rename", "Chor")
+        self.ago(5)
+        self.max.rename(self.cid, "Kegeln")
+        mock.patch.stopall()
+        self.erika.resend_failed()
+        self.settle()
+        self.assertEqual(self.have("title"), ["Kegeln"] * 3)
+
+    def test_back_to_1_1(self):
+        """1.1 reads „mid“ of every note, and would neither write nor react without."""
+        self.offline("rename", "Chor")
+        self.offline("set_group_picture", test_account.test_image(self.root / "g.jpg"))
+        self.assertEqual([e["nachricht"]["mid"] for e in self.erika.profiles["nachtraege"]], ["", ""])
+
+
+class OpenedOnce(Base):
+    """A one-time picture: opened without a way to the server, it is so on my other device and for the sender all the same (731254d6)."""
+    off, link = Addenda.off, test_account.Devices.link
+
+    def setUp(self):
+        super().setUp()
+        self.erika, self.phone = self.person("erika"), self.person("bernd")
+        self.cid = self.erika.start(["bernd"])
+        self.phone.fetch()
+        self.laptop = self.link(self.phone)
+        self.laptop.fetch(), self.erika.fetch()
+        photo = test_account.test_image(self.root / "e.jpg").read_bytes()
+        self.erika.send_attachment(self.cid, photo, "e.jpg", "image/jpeg", "bild", once=True)
+        self.mid = self.erika.chats[self.cid]["messages"][-1]["mid"]
+        self.phone.fetch()
+
+    def state(self, account):
+        return account.once_state(account.find_message(self.cid, self.mid))
+
+    def kept(self):
+        return (self.root / "server" / "anhaenge" / self.erika.find_message(self.cid, self.mid)["anhang"]["id"]).exists()
+
+    def open_without_a_way(self, lost=False):
+        self.off(self.phone, lost)
+        self.assertGreater(len(self.phone.open_once(self.cid, self.mid)), 1000, "geladen ist es: dann ist es auch zu sehen")
+        self.assertEqual(Account(self.phone.folder).profiles["nachtraege"][0]["nachricht"]["t"], "einmal_geoeffnet")
+        mock.patch.stopall()
+
+    def told(self):
+        for account in (self.phone, self.laptop, self.erika):
+            account.resend_failed()
+            account.fetch()
+        self.assertEqual((self.state(self.phone), self.state(self.laptop)), ("geoeffnet", "geoeffnet"))
+        with self.assertRaises(LiChatError):
+            self.laptop.open_once(self.cid, self.mid)
+        self.assertIn("bernd", self.erika.find_message(self.cid, self.mid).get("geoeffnet_von", {}))
+        self.assertFalse(self.kept(), "alle haben es gesehen: vom Server gelöscht")
+        self.assertNotIn("nachtraege", self.phone.profiles)
+
+    def test_the_way_is_gone_once_it_is_loaded(self):
+        for lost in (False, True):
+            with self.subTest(lost=lost):
+                self.open_without_a_way(lost)
+                self.told()
+                self.erika.send_attachment(self.cid, test_account.test_image(self.root / "f.jpg").read_bytes(), "f.jpg", "image/jpeg", "bild", once=True)
+                self.mid = self.erika.chats[self.cid]["messages"][-1]["mid"]
+                self.phone.fetch()
+
+    def test_ended_before_anything_was_said(self):
+        """A voice message: marked when it begins to play, said afterwards."""
+        self.assertTrue(self.phone.mark_opened(self.cid, self.mid))
+        self.phone = Account(self.phone.folder)
+        self.told()
+
+    def test_deleted_here_meanwhile(self):
+        self.open_without_a_way()
+        self.phone.delete_message(self.cid, self.mid)
+        self.phone.resend_failed()
+        self.laptop.fetch()
+        self.assertEqual(self.state(self.laptop), "geoeffnet")
+
+    def test_the_server_does_not_know_it_any_more(self):
+        self.open_without_a_way()
+        self.phone.server.call("POST", self.phone._kept_at(self.phone.find_message(self.cid, self.mid)["anhang"], "/gesehen"), {})
+        self.told()
 
 
 if __name__ == "__main__":

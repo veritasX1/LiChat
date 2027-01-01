@@ -27,23 +27,30 @@ private const val AGAIN_MS = 24 * 3600_000L
 private const val LATER_MS = 10 * 60_000L
 
 internal fun leftOut(name: String) = "Ein Gerät von $name ist nicht bestätigt und wurde nicht aufgenommen. Frag $name, ob ein neues Gerät dazugekommen ist."
-internal fun takenOut(by: String, name: String) = "Über $by kam ein Gerät unter dem Namen von $name in die Gruppe. $name hat es nicht bestätigt, LiChat hat es entfernt."
-internal fun insideText(name: String) = "In diesem Gespräch ist ein Gerät unter dem Namen von $name, das $name nicht bestätigt hat. LiChat sendet hier nichts, " +
+/** [me]: it is about my own account – then to me, not about me. */
+internal fun takenOut(by: String, name: String, me: Boolean = false) = if (me) "Über $by kam ein Gerät unter deinem Namen in die Gruppe. Du hast es nicht bestätigt, LiChat hat es entfernt." else "Über $by kam ein Gerät unter dem Namen von $name in die Gruppe. $name hat es nicht bestätigt, LiChat hat es entfernt."
+internal fun insideText(name: String, me: Boolean = false) = if (me) "In diesem Gespräch ist ein Gerät unter deinem Namen, das du nicht bestätigt hast. LiChat sendet hier nichts, " +
+    "bis du entscheidest oder das Gerät weg ist." else "In diesem Gespräch ist ein Gerät unter dem Namen von $name, das $name nicht bestätigt hat. LiChat sendet hier nichts, " +
     "bis du entscheidest oder das Gerät weg ist."
 internal fun othersText(name: String) = "Die Geräte von $name sind andere als bisher. Vielleicht hat $name LiChat neu eingerichtet. Neue Geräte kommen erst dazu, " +
     "wenn du $name neu bestätigst."
 internal fun aloneText(name: String) = "Dieses Gespräch gehört zu einem Gerät, das $name nicht bestätigt hat. LiChat sendet hier nichts. Schreib $name in einem neuen Gespräch."
 internal fun wrongNumbers(name: String) = "Die Geräteliste von $name passte nicht zur Gruppe. LiChat hat sie berichtigt."
-internal fun goneText(name: String) = "Ein Gerät unter dem Namen von $name war nicht bestätigt. Du hast es entfernt."
-private const val MINE = "Auf dem Server steht eine Geräteliste für dein Konto, die nicht von deinen Geräten stammt. LiChat benutzt sie nicht."
-internal fun heldText(by: String, name: String) = "Über $by kam wieder ein nicht bestätigtes Gerät unter dem Namen von $name in die Gruppe. LiChat sendet hier nichts, " +
+/** [byMe]: the person had it taken out; otherwise it was gone when LiChat looked, whoever did that. */
+internal fun goneText(name: String, me: Boolean = false, byMe: Boolean = true) =
+    "Ein Gerät unter ${if (me) "deinem Namen" else "dem Namen von $name"} war nicht bestätigt. " + if (byMe) "Du hast es entfernt." else "Es ist nicht mehr in diesem Gespräch."
+const val MINE = "Auf dem Server steht eine Geräteliste für dein Konto, die nicht von deinen Geräten stammt. LiChat benutzt sie nicht."
+internal fun heldText(by: String, name: String, me: Boolean = false) = "Über $by kam wieder ein nicht bestätigtes Gerät unter ${if (me) "deinem Namen" else "dem Namen von $name"} in die Gruppe. LiChat sendet hier nichts, " +
     "bis du entscheidest."
 
 /** A server that never comes to an end is not listened to any longer. */
 private const val MOST_ENTRIES = 10_000
 
 /** The devices an entry names (its form: geraete.rs; checked by the core before). */
-private fun named(entry: ByteArray): Set<String> {
+/** How often a device that was put back is taken off my list again. */
+private const val OFF_AGAIN = 2
+
+internal fun named(entry: ByteArray): Set<String> {
     val at = 38 + (entry[37].toInt() and 0xff)
     return (0 until (entry[at].toInt() and 0xff)).map { b64(entry.copyOfRange(at + 1 + 32 * it, at + 33 + 32 * it)) }.toSet()
 }
@@ -245,6 +252,21 @@ class DeviceLists internal constructor(private val a: Account) {
         }
     }
 
+    /** Where packets for my devices' own group go, by the keys in it: a word about its numbers may have been missed, and one of mine would
+     *  get nothing any more without anybody noticing. Asks the directory only about a key it has no number for. */
+    internal fun ownNumbers(cid: String) {
+        val now = System.currentTimeMillis()
+        if (numbers(cid, a.username) == null && now - ownAsked > 600_000L) { ownAsked = now; directoryOf(cid, a.username) }
+        synchronized(a.lock) {
+            val keys = inside(cid).filter { it.first == a.username }.map { it.second }.toSet(); val seen = numbersOf(a.username)
+            val roster = a.chat(cid).getJSONObject("roster"); val told = a.strings(roster.optJSONArray(a.username)).toSet()
+            // all known: exactly those. Else what was said stays, as far as nothing speaks against it.
+            val right = numbers(cid, a.username)?.toSet() ?: (told.filter { !seen.has(it) || seen.getString(it) in keys } + seen.keys().asSequence().filter { seen.getString(it) in keys }).toSet()
+            if (right.isNotEmpty() && right != told) { roster.put(a.username, JSONArray(right.sorted())); a.save() }
+        }
+    }
+    private var ownAsked = 0L
+
     /** Asks for [name]'s numbers; one that is out of reach is not asked again for a while, nobody else waits for it. */
     private fun directoryOf(cid: String, name: String): Boolean {
         val place = name.substringAfter('@', "").ifEmpty { name }; val now = System.currentTimeMillis()
@@ -303,6 +325,7 @@ class DeviceLists internal constructor(private val a: Account) {
             learn(name, entries, emptyList())
             a.profiles.optJSONObject("listen_streit")?.remove(name)
             behind.remove(name)
+            if (account == null) a.notCompared(name)
             judgeAgain(name)
             a.save()
         }
@@ -324,6 +347,15 @@ class DeviceLists internal constructor(private val a: Account) {
     }
 
     // ------------------------------------------------------------------------------------------ my own list
+
+    /** Every device that was ever on my list together with this one, those signed out since too – from the signed entries, never from the
+     *  directory. One signed out before this one was linked never was. Asks the server. */
+    internal fun everWithMe(): Set<String> {
+        val known = known(a.username) ?: return emptySet()
+        val entries = ask(a.username, 1).first
+        val state = try { geraetePruefen(a.username, null, entries, emptyList()) } catch (e: CoreException) { return emptySet() }
+        return if (state.account.contentEquals(known.account)) entries.map { named(it) }.filter { b64(a.device.identityKey()) in it }.flatten().toSet() else emptySet()
+    }
 
     /** Does the server keep lists at all? */
     internal fun served(name: String) = ask(name, 1).second != null
@@ -361,9 +393,11 @@ class DeviceLists internal constructor(private val a: Account) {
             noteMissing(known, listed)
             val there = listed.filterKeys { it != without }.values.map { b64(it) }.toSet()
             // The server leaving one out takes nobody off: that says one of my devices.
-            val wanted = (before - gone - setOfNotNull(without?.let { listed[it] }?.let { b64(it) })) + (there intersect a.myKeys()) + own
+            val wanted = (before - gone - setOfNotNull(without?.let { listed[it] }?.let { b64(it) })) + (there intersect a.myKeys()) + own -
+                // put back by an older LiChat: off again, but not for ever while the server names it – it would do the same. It is not mine all the same.
+                synchronized(a.lock) { a.own.takenOff().filter { (k, often) -> often < OFF_AGAIN || k !in there }.keys }
             if (known != null && wanted == before) {
-                synchronized(a.lock) { a.profiles.remove("liste_fremd") }
+                synchronized(a.lock) { a.profiles.remove("liste_fremd"); a.profiles.remove("liste_fremd_gesehen"); a.own.listed() }
                 return true
             }
             val entry = a.device.signDevices(known, wanted.map { unb64(it) }.sortedBy { it.hex() })
@@ -374,6 +408,7 @@ class DeviceLists internal constructor(private val a: Account) {
                 a.profiles.put("liste", JSONArray(mine() + b64(entry)))
                 val gone = before - wanted
                 a.profiles.optJSONArray("geraete_ok")?.let { ok -> a.profiles.put("geraete_ok", JSONArray(a.strings(ok).filter { it !in gone })) }
+                a.own.listed()
                 a.save()
             }
             return true
@@ -390,7 +425,7 @@ class DeviceLists internal constructor(private val a: Account) {
         listed.forEach { (number, key) -> seen.put(number, b64(key)) }          // whose number it was, for when it is gone
         val before = a.profiles.optJSONObject("geraete_fehlen") ?: JSONObject()
         val now = JSONObject()
-        for (key in known?.devices.orEmpty().map { b64(it) }) if (key !in there) now.put(key, before.optJSONObject(key) ?: JSONObject().put("seit", System.currentTimeMillis() / 1000))
+        for (key in known?.devices.orEmpty().map { b64(it) } - a.own.takenOff().keys) if (key !in there) now.put(key, before.optJSONObject(key) ?: JSONObject().put("seit", System.currentTimeMillis() / 1000))
         if (now.keys().asSequence().toSet() != before.keys().asSequence().toSet()) { a.profiles.put("geraete_fehlen", now); a.save() }
     }
 
@@ -457,11 +492,17 @@ class DeviceLists internal constructor(private val a: Account) {
     /** After each fetch: my list once a day, then who has not heard it yet, then what is odd in my groups. */
     internal fun keep() {
         if (older) return
+        // Just linked, nobody vouches for my list before my devices' own group is here: looked at again as soon as I know more of them.
+        // Waiting for the next day, this device took itself for the only one (31.12.).
+        val vouchers = synchronized(a.lock) { if (known(a.username) == null) a.myKeys() else null }
         if (System.currentTimeMillis() - asked > AGAIN_MS) {
             asked = System.currentTimeMillis()
-            if (tried { myList() } == null) later.add(a.username)
+            if (tried { myList() } == null) later.add(a.username) else vouched = vouchers
             val people = synchronized(a.lock) { mine().flatMap { a.chat(it).getJSONObject("roster").keys().asSequence().toList() }.toSortedSet() - a.username }
             later += people.filter { !reached(it) }; laterAt = asked
+        } else if (vouchers != null && vouchers != vouched) {
+            if (tried { myList() } == null) later.add(a.username)
+            vouched = vouchers
         } else if (later.isNotEmpty() && System.currentTimeMillis() - laterAt > LATER_MS) {
             silent.clear(); laterAt = System.currentTimeMillis()
             later.removeAll(later.filter { if (it == a.username) tried { myList() } != null else reached(it) }.toSet())
@@ -476,6 +517,7 @@ class DeviceLists internal constructor(private val a: Account) {
         sayDevicesOut()
     }
 
+    private var vouched: Set<String>? = null
     private fun myList() { if (ownList()) stillMissing(a.username) }
 
     /** Whose list gave no answer – asked again after a while. One server that is gone holds up nobody else. */
@@ -624,13 +666,13 @@ class DeviceLists internal constructor(private val a: Account) {
         if (noted.isNotEmpty() || chat.has("fremd")) chat.put("fremd", JSONObject().also { all -> noted.forEach { (key, f) -> all.put(key, f) } })
     }
 
-    internal val doubtful: Boolean get() = synchronized(a.lock) { doubts.isNotEmpty() }
+    internal val doubtful: Boolean get() = synchronized(a.lock) { doubts.isNotEmpty() } || a.own.doubtful
 
     /** Asks the lists of those who came in anew – they may just have grown. Without an answer they stay noted: asked again before
      *  anything is sent. Never under the lock. */
     internal fun settleDoubts() {
         while (true) {
-            val doubt = synchronized(a.lock) { doubts.removeFirstOrNull() } ?: return
+            val doubt = synchronized(a.lock) { doubts.removeFirstOrNull() } ?: return a.settleOwn()
             val new = synchronized(a.lock) { doubt.came.map { it.first }.toSet().filter { it != a.username && known(it) == null } }.sorted()
             for (user in new) try { refresh(user, doubt.first) } catch (_: LiChatException) {
                 synchronized(a.lock) {             // no answer: kept, and asked again before anything is sent (askAgain)
@@ -685,7 +727,7 @@ class DeviceLists internal constructor(private val a: Account) {
     private fun lookAfter(cid: String): Unit = synchronized(looking) {
         for (key in synchronized(a.lock) { strangersIn(a.chat(cid)).filterValues { it.getString("art") == "neu" }.keys }) {
             val stranger = synchronized(a.lock) {
-                strangersIn(a.chat(cid))[key]?.takeIf { it.getString("art") == "neu" && a.chat(cid).optString("removed").isEmpty() && a.turnOf(cid) != null }
+                strangersIn(a.chat(cid))[key]?.takeIf { it.getString("art") == "neu" && a.chat(cid).optString("removed").isEmpty() && a.turnOf(cid) != null && !a.own.waiting(a.chat(cid)) }
             } ?: continue
             val name = stranger.getString("name")
             val by = stranger.optString("von").takeIf { !stranger.isNull("von") }
@@ -701,7 +743,7 @@ class DeviceLists internal constructor(private val a: Account) {
                 if (here && by == null && !out) {
                     // was there before me: who brought it, and why, I cannot know – so it stays, but nothing goes to it
                     stranger.put("art", "angehalten")
-                    say(cid, a.display(name).let { if (leftBehind(cid)) aloneText(it) else insideText(it) }, ask = true); a.save()
+                    say(cid, a.display(name).let { if (name != a.username && leftBehind(cid)) aloneText(it) else insideText(it, name == a.username) }, ask = true); a.save()
                     return@synchronized null
                 }
                 // Unsure of the list: it may be theirs. I send nothing; whoever has the list takes it out, if it is not.
@@ -720,7 +762,7 @@ class DeviceLists internal constructor(private val a: Account) {
                 }
                 if (here && !out && takenOutOf(chat).any { it.optString(0) == key || it.optString(1) == by }) {
                     stranger.put("art", "angehalten")
-                    say(cid, heldText(a.display(by!!), a.display(name)), ask = true); a.save()
+                    say(cid, heldText(a.display(by!!), a.display(name), name == a.username), ask = true); a.save()
                     return@synchronized null
                 }
                 here
@@ -744,7 +786,7 @@ class DeviceLists internal constructor(private val a: Account) {
                 val chat = a.chat(cid)
                 chat.put("entfernt", JSONArray((takenOutOf(chat) + JSONArray().put(key).put(by ?: JSONObject.NULL).put(name)).takeLast(100)))
                 chat.optJSONObject("fremd")?.remove(key)
-                say(cid, by?.let { takenOut(a.display(it), a.display(name)) } ?: goneText(a.display(name)))
+                say(cid, by?.let { takenOut(a.display(it), a.display(name), name == a.username) } ?: goneText(a.display(name), name == a.username, here && stranger.optBoolean("raus")))
                 a.save()
             }
         }
@@ -763,13 +805,13 @@ class DeviceLists internal constructor(private val a: Account) {
     /** Nothing is sent here until the person decides about all of these: remove who brought them from the group, or sendAnyway(). */
     internal fun allHeld(cid: String): List<Held> = synchronized(a.lock) {
         strangersIn(a.chat(cid)).filterValues { it.getString("art") == "angehalten" }
-            .map { (key, f) -> Held(key, f.getString("name"), f.optString("von").takeIf { !f.isNull("von") && !f.optBoolean("streit") }) }
+            .map { (key, f) -> Held(key, f.getString("name"), f.optString("von").takeIf { !f.isNull("von") && !f.optBoolean("streit") }, f.getString("name") == a.username) }
     }
 
     /** The first of them: (name, brought by). */
     internal fun held(cid: String): Pair<String, String?>? = allHeld(cid).firstOrNull()?.let { it.name to it.by }
 
-    internal fun shown(held: List<Held>) = held.map { Held(it.key, a.display(it.name), it.by?.let(a::display)) }
+    internal fun shown(held: List<Held>) = held.map { Held(it.key, a.display(it.name), it.by?.let(a::display), it.me) }
 
     private fun textOf(held: List<Held>, cid: String) = HeldWords.bar(shown(held), leftBehind(cid))
 

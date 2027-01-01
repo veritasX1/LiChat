@@ -60,7 +60,10 @@ def main():
 
     # a sound file: at once in the question; no, Escape, yes
     for what, there in (("Nicht senden", []), (None, []), ("Trotzdem senden", ["Aufnahme.mp3"])):
-        window.send_attachment(sound)
+        if not window.staged:
+            window.send_attachment(sound)
+            until(lambda: window.staged, 10)
+        window.send_staged("")
         dialog = question()
         assert dialog.get_body() == "LiChat kann Ort, Kamera und Uhrzeit nicht sicher aus dieser Aufnahme entfernen." and sent() == []
         answer(dialog, what)

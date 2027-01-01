@@ -37,7 +37,8 @@ import org.json.JSONObject
 
 /** Polls (f076): what a poll in the conversation can do. [onVote] null: only shown (its menu is open, I am not in the group any more). */
 class PollActions(val me: String = "", val name: (String) -> String = { it }, val result: (JSONObject) -> Map<String, List<Int>> = { Umfrage.result(it) },
-                  val onVote: ((List<Int>) -> Unit)? = null, val onOpen: (() -> Unit)? = null)
+                  val onVote: ((List<Int>) -> Unit)? = null, val onOpen: (() -> Unit)? = null,
+                  /** Once a try did not get through (41729119). */ val untold: (JSONObject) -> String? = { null })
 
 private fun votes(count: Int) = when (count) { 0 -> "Noch keine Stimme"; 1 -> "1 Person hat abgestimmt"; else -> "$count Personen haben abgestimmt" }
 
@@ -90,6 +91,7 @@ fun PollBubble(m: JSONObject, poll: JSONObject, mine: Boolean, actions: PollActi
         BasicText(votes(result.size) + if (canOpen) "  ›" else "", style = style(13f, if (canOpen) 600 else 400, if (canOpen) text else quiet),
             modifier = Modifier.fillMaxWidth().tapOrMenu(enabled = canOpen) { actions.onOpen?.invoke() }.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 11.dp)
                 .semantics { contentDescription = votes(result.size) + if (canOpen) ", anzeigen, wer was gewählt hat" else "" })
+        actions.untold(m)?.let { BasicText(it, style = style(13f, 400, quiet), modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 11.dp)) }
     }
 }
 

@@ -87,6 +87,11 @@ def main():
     def names(cid):
         return [(m.get("anhang") or {}).get("name") for m in sent(cid)]
 
+    def waiting(cid):
+        """What waits in the input there (b29a8fec): any file, nothing goes by itself."""
+        assert not sent(cid)
+        return [p["name"] for p in me.draft_photos(cid)]
+
     def kinds(cid):
         return [(m.get("anhang") or {}).get("art") for m in sent(cid)]
 
@@ -116,7 +121,8 @@ def main():
         answer = chooser()
         to_paul()
         answer(Chosen([note]), None)
-        until(lambda: names(hers) == ["notiz.txt"])
+        until(lambda: waiting(hers) == ["notiz.txt"])
+        assert not win.staged and "Die Datei wartet im Gespräch „erika“" in win.notice.get_label(), win.notice.get_label()
 
     def photo_chooser():
         answer = chooser()
@@ -144,14 +150,16 @@ def main():
         win.input.set_text("Schau mal")
         answer = chooser()
         answer(Chosen([note]), None)
-        until(lambda: begun("nina") and names(begun("nina")) == ["notiz.txt"])
-        assert win.current == begun("nina") and not win.composing and win.input.get_text() == "Schau mal"
+        until(lambda: begun("nina") and [s.name for s in win.staged] == ["notiz.txt"])
+        assert win.current == begun("nina") and not win.composing and win.input.get_text() == "Schau mal" and not sent(begun("nina"))
+        win.send()
+        until(lambda: names(begun("nina")) == ["notiz.txt"] and sent(begun("nina"))[0]["text"] == "Schau mal")
         win.start_composing()
         win.to_entry.set_text("nina, erika")
         answer = chooser()
         to_paul()
         answer(Chosen([note]), None)
-        until(lambda: begun("nina", "erika") and names(begun("nina", "erika")) == ["notiz.txt"])
+        until(lambda: begun("nina", "erika") and waiting(begun("nina", "erika")) == ["notiz.txt"])
         assert win.current == his and not sent(his)
 
     def first_a_photo():
@@ -186,7 +194,7 @@ def main():
         dialog = win.as_sticker_dialog
         to_paul()
         dialog.emit("response", "datei")
-        until(lambda: names(hers) == ["hallo.tgs"])
+        until(lambda: waiting(hers) == ["hallo.tgs"])
         dialog.force_close()
 
     def sticker_away_before_it_was_read():
@@ -194,7 +202,7 @@ def main():
         win.take_files([moving], cid=hers)            # pasted in hers, read only now (e1a70e45)
         dialog = win.as_sticker_dialog
         dialog.emit("response", "datei")
-        until(lambda: names(hers) == ["hallo.tgs"])
+        until(lambda: waiting(hers) == ["hallo.tgs"])
         dialog.force_close()
 
     def pasted_picture():
@@ -209,13 +217,13 @@ def main():
         win.on_paste(clip)
         to_paul()
         clip.answer(clip, None)
-        until(lambda: names(hers) == ["notiz.txt"] and len(me.draft_photos(hers)) == 1)
+        until(lambda: waiting(hers) == ["notiz.txt", "bild.png"])
 
     def dropped_then_away():
         value = GObject.Value(Gdk.FileList, Gdk.FileList.new_from_list([Gio.File.new_for_path(str(p)) for p in (note, photo)])).get_value()
         win.on_drop(None, value, 0, 0)
         to_paul()
-        until(lambda: names(hers) == ["notiz.txt"] and len(me.draft_photos(hers)) == 1)
+        until(lambda: waiting(hers) == ["notiz.txt", "bild.png"])
 
     def later():
         me.set_draft(his, "Entwurf für Paul")

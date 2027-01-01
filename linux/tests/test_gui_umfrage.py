@@ -12,7 +12,7 @@ from gi.repository import Adw, Gtk  # noqa: E402
 
 from lichat import app as app_module  # noqa: E402
 from lichat import umfrage  # noqa: E402
-from lichat.account import Account  # noqa: E402
+from lichat.account import NO_WAY, Account, LiChatError  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 from test_gui_status import labels, until  # noqa: E402
 from test_gui_teilen import picture, walk  # noqa: E402
@@ -126,6 +126,26 @@ def main():
     assert umfrage.counted(last()) == {me.username: [1]}
     assert any("Umfrage: Wer bringt Salat mit?" in t for t in labels(win)), labels(win)
     assert not me.can_end_poll(cid, last())
+
+    # without a connection (41729119): it stays, the card says so, and it is no longer said once it went out
+    untold, real = "Deine Stimme ist noch nicht bei den anderen.", me.server.call
+
+    def away(method, path, *args, **more):
+        if (method, path) == ("POST", "/v1/messages"):
+            raise LiChatError(NO_WAY)
+        return real(method, path, *args, **more)
+    settle(0.7)
+    assert untold not in labels(card()), labels(card())
+    me.server.call = away
+    card().options[0].emit("clicked")
+    assert until(lambda: untold in labels(card())), labels(card())
+    assert umfrage.counted(last()) == {me.username: [0]} and win.notice.get_visible()
+    picture(win, "u5-ohne-verbindung.png")
+    me.server.call = real
+    win.worker.do(me.resend_failed, lambda *_: win.show_conversation())
+    assert until(lambda: untold not in labels(card())), labels(card())
+    lena.fetch()
+    assert umfrage.counted(last(lena)) == {me.username: [0]}
 
     # ending mine
     mine = me.find_message(cid, mid)

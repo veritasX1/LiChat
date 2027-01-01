@@ -19,7 +19,6 @@ from .player import Player
 from . import fehlertext, hinweise, klartext, sticker as core, tgs_zeichnen
 from .fedi_view import NOT_HERE as FEDI_NOT
 from .konten import is_masto
-from .photo_view import is_media
 
 SIZE = 160              # in the transcript (about 160 pt on the iPhone)
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -1173,12 +1172,7 @@ class StickerUI:
             else:
                 plain.append(path)
         if plain:
-            photos = [p for p in plain if is_media(p)]
-            for path in plain:
-                if path not in photos:
-                    self.send_attachment(path, cid=cid)
-            if photos:
-                self.stage_paths(photos, cid=cid)
+            self.stage_paths(plain, cid=cid)
 
     def ask_as_sticker(self, path, data, cid=None):
         """[cid]: another conversation may be open by the time of the answer."""

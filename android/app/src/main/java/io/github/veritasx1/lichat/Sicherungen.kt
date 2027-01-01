@@ -67,6 +67,7 @@ object Sicherungen {
     private const val CHANNEL = "hinweise"
     private const val LATE = 41
     private const val OTHER = 42
+    private const val DEVICES = 43
 
     enum class Doing { Nothing, Writing, Restoring, Adding }
     var doing by mutableStateOf(Doing.Nothing); private set
@@ -155,6 +156,15 @@ object Sicherungen {
     /** Another device came into my account out of a backup: whoever has the file and the code could do that. */
     fun otherCameBack(context: Context) = say(context, OTHER, "Dein Konto wurde wiederhergestellt", "Aus einer Sicherung, auf einem anderen Gerät. Öffne LiChat, falls du das nicht warst.")
     fun answered(context: Context) = cancel(context, OTHER)
+
+    /** What the person has to know about their devices (core/Eigene.kt: notices()): LiChat shows it when it is open; until then it is said once
+     *  here, without saying what. After every fetch, and when it was closed there. */
+    fun devices(context: Context, account: Account) {
+        val prefs = context.getSharedPreferences("einstellungen", Context.MODE_PRIVATE); val before = prefs.getStringSet("geraete_hinweis", null).orEmpty()
+        val now = account.own.notices().toSet()
+        if (now.isEmpty() || Hub.visible) cancel(context, DEVICES) else if ((now - before).isNotEmpty()) say(context, DEVICES, "Hinweis zu deinen Geräten", "Öffne LiChat, um ihn zu lesen.")
+        if (now != before) prefs.edit().putStringSet("geraete_hinweis", now).apply()
+    }
 
     private fun unmetered(context: Context): Boolean = context.getSystemService(ConnectivityManager::class.java).let { m ->
         m.getNetworkCapabilities(m.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true }

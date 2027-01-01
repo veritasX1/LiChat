@@ -3,6 +3,10 @@
 Behobene Sicherheitslücken stehen hier offen, sobald es eine Fassung mit der Behebung gibt. Brauchen alle etwas Zeit zum
 Aktualisieren, steht hier zuerst nur ein kurzer Hinweis, die Einzelheiten folgen danach.
 
+## 1.4: Gekoppelte Geräte
+
+LiChat 1.4 schließt eine Sicherheitslücke bei gekoppelten Geräten, also deinen anderen Handys und Rechnern mit LiChat. Bitte aktualisiere sie alle bald. Sieh danach in den Einstellungen unter „Geräte“ nach. Steht dort eines, das du nicht kennst oder schon abgemeldet hattest, melde es ab. Die anderen lässt du stehen. Nach dem Aktualisieren wird in seltenen Fällen ein Gruppenlink ungültig, oder du musst eine Kontaktanfrage noch einmal stellen. Uns ist kein Fall bekannt, in dem die Lücke ausgenutzt wurde. Wir haben sie selbst gefunden. Einzelheiten stehen hier, sobald alle Zeit zum Aktualisieren hatten.
+
 ## 1.0.75: Nicht bestätigte Geräte
 
 1.0.75 behebt eine Sicherheitslücke bei nicht bestätigten Geräten in Gesprächen. Uns ist kein Fall bekannt, in dem sie ausgenutzt wurde. Wir

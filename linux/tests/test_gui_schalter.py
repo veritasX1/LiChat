@@ -1,18 +1,20 @@
 """The switches in the menu show what counts (e1a70e45): does turning one not work, that is said, and it goes back.
 Invented people, a server in this process, only in an invisible session."""
 import os
+import sys
 import threading
 from pathlib import Path
 from unittest import mock
 from wsgiref.simple_server import make_server
 
-from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle, until
+from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle, until, walk
 
-from gi.repository import Adw, GLib  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from lichat import app as app_module  # noqa: E402
 from lichat.account import Account  # noqa: E402
 from lichat.fehlertext import NO_ROOM  # noqa: E402
+from lichat.geraeteliste import MINE, UNCONFIRMED  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
 SWITCHES = {"lesebestaetigungen": "read_receipts", "tippanzeige": "typing_indicator", "kopplungshinweise": "coupling_hints", "anfragen": "requests_wanted"}
@@ -63,6 +65,33 @@ def main():
         settle(0.3)
         removed.assert_called_once_with(["b", "c"])
         assert window.missing_dialog is None and set(erika.profiles["geraete_fehlen"]) == {"a"}
+    # A device nobody confirmed, a list not of my devices: said until it is closed, one after the other
+    erika.profiles.update(geraete_unbestaetigt_offen=["AAAA"], liste_fremd=5)
+    window.tell([{"chat": None, "problem": UNCONFIRMED, "geraete_hinweis": True}, {"chat": None, "problem": "unbekanntes Paket"}])
+    settle(0.3)
+    first = window.warning_dialog
+    assert (first.get_heading(), first.get_body()) == ("Nicht bestätigtes Gerät", UNCONFIRMED) and "„Meine Geräte“" in UNCONFIRMED
+    assert not window.notice.get_visible()                             # nothing for people
+    first.close()
+    until(lambda: window.warning_dialog not in (None, first), 10)
+    assert (window.warning_dialog.get_heading(), window.warning_dialog.get_body()) == ("Fremde Geräteliste", MINE)
+    window.warning_dialog.close()
+    until(lambda: window.warning_dialog is None and not erika.device_warnings(), 10)
+    assert not Account(erika.folder).device_warnings()
+    window.tell([{"chat": None, "problem": "Der Verlauf ist zu groß für eine Übertragung", "zeigen": True}])
+    assert window.notice.get_visible() and "zu groß" in window.notice.get_label()
+    window.show_notice(None)
+    listed = [{"device": "a", "since": 1, "this": True, "name": "", "bestaetigt": True}, {"device": "b", "since": 1, "this": False, "name": "", "bestaetigt": False}]
+    with mock.patch.object(erika, "my_devices", return_value=listed):
+        window.show_devices()
+        labels = lambda: [w.get_label() for w in walk(window) if isinstance(w, Gtk.Label)]
+        until(lambda: labels().count("Nicht bestätigt") == 1, 10)
+    settle(0.5)
+    if "--shots" in sys.argv:
+        shown = Gtk.Snapshot()
+        Gtk.WidgetPaintable.new(window).snapshot(shown, window.get_width(), window.get_height())
+        folder = Path(sys.argv[sys.argv.index("--shots") + 1])
+        window.get_native().get_renderer().render_texture(shown.to_node(), None).save_to_png(str(folder / "geraete-nicht-bestaetigt.png"))
     print("ALLES OK", flush=True)
     os._exit(0)
 

@@ -830,7 +830,7 @@ class WithPeople(unittest.TestCase):
             self.assertEqual(got(max_, third, "ganz neu"), 1, number)
 
     def test_group_changed_after_the_backup(self):
-        """Paul missed that Erika came in. Without the newer order he would make another change in its place, and the group splits."""
+        """Paul missed that Adele came in. Without the newer order he would make another change in its place, and the group splits."""
         try:
             from lichat.account import Account
         except ImportError as error:
@@ -842,18 +842,18 @@ class WithPeople(unittest.TestCase):
         self.addCleanup(runtime.stop)
         runtime.start()
         self.assertTrue(runtime.answers())
-        people = {name: Account.register(home / name, "http://127.0.0.1:18464", Store(home / "daten").create_invite(), name) for name in ("erika", "max", "paul", "erika", "xaver")}
+        people = {name: Account.register(home / name, "http://127.0.0.1:18464", Store(home / "daten").create_invite(), name) for name in ("erika", "max", "paul", "adele", "xaver")}
         group = people["erika"].start(["max", "paul"], "Gruppe")
         people["max"].fetch(), people["paul"].fetch()
         daily = backups.make()
-        people["erika"].add(group, ["erika"])
+        people["erika"].add(group, ["adele"])
         backups.restore(daily, runtime)
         people["paul"].add(group, ["xaver"])
         for _ in range(2):
             for person in people.values():
                 person.fetch()
-        # Erika's welcome was waiting and is lost with the restore: she is in the group for the others, but not on her device.
-        there = [name for name in people if name != "erika"]
+        # Adele's welcome was waiting and is lost with the restore: she is in the group for the others, but not on her device.
+        there = [name for name in people if name != "adele"]
         for name in there:
             self.assertEqual(sorted(people[name].members(group)), sorted(people), name)
         for name in there:

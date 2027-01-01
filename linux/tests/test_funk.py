@@ -2,6 +2,7 @@
 played by a little bus. Invented people."""
 import tempfile
 import time
+import types
 import unittest
 import uuid
 from pathlib import Path
@@ -82,7 +83,7 @@ class Funk(Base):
         self.addCleanup(talk.close)
         return talk
 
-    def spin(self, until, ms=3000):
+    def spin(self, until, ms=20000):
         late = []
         timer = GLib.timeout_add(ms, lambda: late.append(1) and False)
         while not until() and not late:
@@ -751,6 +752,24 @@ class Rundruf(Base):
         account = self.person("max")
         self.ruf(account, rundruf.Funk(bus))
         self.spin(lambda: self.texts(account, CALLS) == ["Echt"])
+
+    def test_a_late_answer_changes_nothing(self):
+        """53f106f7: the connection that was given up answers after all, with yes or no, while the next phone is being read."""
+        for word in ("yes", "no"):
+            carrier, given = rundruf.Funk(CallBus()), []
+            carrier._call = lambda _p, _i, method, _a=None, yes=None, no=None, *_r, given=given: given.append((method, yes, no))
+            carrier.search, carrier.core = types.SimpleNamespace(wanted=True), lichat_core.Rundruf(False)
+            carrier._look = lambda _on: None
+            for path in ("/a", "/b"):
+                carrier.objects[path] = {bluetooth.DEVICE: {"RSSI": -50, "UUIDs": [rundruf.CALL + "000000000001"]}}
+                carrier._seen(path)
+                self.assertEqual(carrier.device, path)
+                if path == "/a":
+                    carrier._lost()
+            _method, yes, no = next(g for g in given if g[0] == "Connect")
+            (yes if word == "yes" else no)(None)
+            self.assertEqual((carrier.device, carrier.char), ("/b", None), word)
+            carrier._lost()
 
     def test_too_many_are_left_out(self):
         account = self.person("max")

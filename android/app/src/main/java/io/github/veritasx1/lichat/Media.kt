@@ -11,6 +11,7 @@ import io.github.veritasx1.lichat.core.LiChatException
 import io.github.veritasx1.lichat.core.NotClean
 import io.github.veritasx1.lichat.core.PLAIN
 import io.github.veritasx1.lichat.core.Pictures
+import io.github.veritasx1.lichat.core.Tonspur
 import org.json.JSONObject
 import java.io.File
 
@@ -18,10 +19,12 @@ import java.io.File
  *  in LiChat's own folders, never in shared storage – and gone with the next start (LiChatApplication, MainActivity). */
 class Media(private val context: Context) {
     /** What a file really is, by its first bytes; null: not to be read. Not on the main thread, it may lie in a cloud. */
-    fun typeOf(uri: Uri): String? = runCatching { context.contentResolver.openInputStream(uri)?.use { from ->
+    fun typeOf(uri: Uri): String? = runCatching { kindOf(uri) }.getOrNull()
+    /** The same; what is not to be read throws, with the reason ([send] says it). */
+    internal fun kindOf(uri: Uri): String = context.opened(uri).use { from ->
         val b = ByteArray(io.github.veritasx1.lichat.core.Anhangart.HEAD); var n = 0
         while (n < b.size) { val more = from.read(b, n, b.size - n); if (more < 0) break; n += more }
-        io.github.veritasx1.lichat.core.Anhangart.really(context.contentResolver.getType(uri), b.copyOf(n)) } }.getOrNull()
+        io.github.veritasx1.lichat.core.Anhangart.really(context.contentResolver.getType(uri), b.copyOf(n)) }
 
     private var player: MediaPlayer? = null
     /** Copies in between, all in one folder: what a killed process leaves there goes when the next one starts. */
@@ -30,23 +33,36 @@ class Media(private val context: Context) {
     /** A picked photo, video or file → prepared and sent. Photos without EXIF and smaller; [asFile]: unchanged as a file.
      *  What cannot be cleaned throws [NotClean]; [anyway]: the person wants it to go as it is. */
     fun send(account: Account, cid: String, uri: Uri, asFile: Boolean, once: Boolean = false, secret: Boolean = false, caption: String = "",
-             album: org.json.JSONObject? = null, defer: Boolean = false, anyway: Boolean = false, words: String = ""): org.json.JSONObject {
+             album: org.json.JSONObject? = null, defer: Boolean = false, anyway: Boolean = false, words: String = "", made: () -> Unit = {}): org.json.JSONObject {
         val resolver = context.contentResolver
-        val mime = typeOf(uri) ?: throw LiChatException("Datei nicht lesbar")
+        val mime = kindOf(uri)
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         } ?: "Datei"
-        if (!mime.startsWith("image/")) return sendBig(account, cid, uri, name, mime, asFile, anyway)
-        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw LiChatException("Datei nicht lesbar")
+        if (!mime.startsWith("image/")) return sendBig(account, cid, uri, name, mime, asFile, anyway, caption, made)
+        val bytes = context.bytesOf(uri)
         return send(account, cid, bytes, name, mime, asFile, once, secret, caption, album, defer, anyway, words)
     }
 
+    /** What waits above the input: its name, size and, for a video, how it looks. null: not to be read. */
+    fun waiting(uri: Uri, asFile: Boolean): io.github.veritasx1.lichat.ui.Waiting? = runCatching {
+        val resolver = context.contentResolver
+        val mime = typeOf(uri) ?: return null
+        var name = "Datei"; var size = 0L
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst()) {
+            c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) ?: name }
+            c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
+        } }
+        val thumb = if (mime.startsWith("video/") && android.os.Build.VERSION.SDK_INT >= 29) runCatching { resolver.loadThumbnail(uri, android.util.Size(240, 240), null) }.getOrNull() else null
+        io.github.veritasx1.lichat.ui.Waiting(uri, name, mime, asFile, size, thumb)
+    }.getOrNull()
+
     /** Videos, recordings and files of any kind: through files, never as a whole in memory (52726d8e, a7f06566: up to what my server takes).
      *  The unencrypted copies are gone before it goes up – that may take an hour. */
-    private fun sendBig(account: Account, cid: String, uri: Uri, name: String, mime: String, asFile: Boolean, anyway: Boolean): org.json.JSONObject {
+    private fun sendBig(account: Account, cid: String, uri: Uri, name: String, mime: String, asFile: Boolean, anyway: Boolean, caption: String, made: () -> Unit): org.json.JSONObject {
         val resolver = context.contentResolver
         val folder = plain("senden-${java.util.UUID.randomUUID()}").apply { mkdirs() }
-        val made = mime.startsWith("video/") || mime.startsWith("audio/")          // is copied once more, without its metadata
+        val cleaned = mime.startsWith("video/") || mime.startsWith("audio/")          // is copied once more, without its metadata
         val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null } ?: 0L
         val seen = { share: Float -> if (size > io.github.veritasx1.lichat.core.LARGE) { account.large.preparing[cid] = share; account.onChange() } }
         val message = try {
@@ -54,7 +70,7 @@ class Media(private val context: Context) {
             seen(0f)
             val plain = File(folder, "ein")
             val limit = if (size > io.github.veritasx1.lichat.core.LARGE) account.large.limits().first - 28 else null
-            (resolver.openInputStream(uri) ?: throw LiChatException("Datei nicht lesbar")).use { input ->
+            context.opened(uri).use { input ->
                 plain.outputStream().use { out ->
                     val piece = ByteArray(256 * 1024)
                     var had = 0L; var told = 0f; var most = limit
@@ -65,7 +81,7 @@ class Media(private val context: Context) {
                         if (most == null && had > io.github.veritasx1.lichat.core.LARGE) most = account.large.limits().first - 28          // its size was not said, or wrong
                         if (most != null && had > most) account.large.check(had)
                         out.write(piece, 0, n)
-                        if (size > 0 && had.toFloat() / size - told >= 0.02f) { told = had.toFloat() / size; seen(told * if (made) 0.3f else 0.6f) }
+                        if (size > 0 && had.toFloat() / size - told >= 0.02f) { told = had.toFloat() / size; seen(told * if (cleaned) 0.3f else 0.6f) }
                     }
                 }
             }
@@ -74,20 +90,22 @@ class Media(private val context: Context) {
                 mime.startsWith("video/") -> {
                     // Without the container's metadata (Michelle: an MP4 carries the place ©xyz and the recording time).
                     val clean = File(folder, "aus.mp4")
-                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { clean(plain, clean, anyway) }) { if (!anyway) throw NotClean(FILM); account.sendFile(cid, plain, name, mime, "datei", defer = true) }
-                    else if (plain.delete() && asFile) account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "datei", defer = true)
-                    else account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "video", preview = Pictures.videoPreview(clean), defer = true)
+                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { clean(plain, clean, anyway) }) { if (!anyway) throw NotClean(FILM); account.sendFile(cid, plain, name, mime, "datei", caption = caption, defer = true) }
+                    else if (plain.delete() && asFile) account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "datei", caption = caption, defer = true)
+                    else account.sendFile(cid, clean, "$stem.mp4", "video/mp4", "video", preview = Pictures.videoPreview(clean), caption = caption, defer = true)
                 }
                 mime.startsWith("audio/") -> {
-                    val clean = File(folder, "aus.m4a")
-                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { clean(plain, clean) }) { if (!anyway) throw NotClean(SOUND); account.sendFile(cid, plain, name, mime, "datei", defer = true) }
+                    val clean = File(folder, "aus")
+                    var sound: Tonspur.Made? = null
+                    if (!account.large.growing(cid, clean, plain.length(), 0.3f, 0.6f) { sound = sound(plain, clean); sound != null }) { if (!anyway) throw NotClean(SOUND); account.sendFile(cid, plain, name, mime, "datei", caption = caption, defer = true) }
                     // what is too long to be played in its bubble goes as a file
-                    else if (asFile || clean.length() > 2 * io.github.veritasx1.lichat.core.LARGE) account.sendFile(cid, clean, "$stem.m4a", "audio/mp4", "datei", defer = true)
-                    else account.sendAttachment(cid, clean.readBytes(), "$stem.m4a", "audio/mp4", "sprache", defer = true)
+                    else if (asFile || clean.length() > 2 * io.github.veritasx1.lichat.core.LARGE) account.sendFile(cid, clean, "$stem.${sound!!.ending}", sound!!.mime, "datei", caption = caption, defer = true)
+                    else account.sendAttachment(cid, clean.readBytes(), "$stem.${sound!!.ending}", sound!!.mime, "sprache", caption = caption, defer = true)
                 }
-                else -> account.sendFile(cid, plain, name, mime, "datei", defer = true)
+                else -> account.sendFile(cid, plain, name, mime, "datei", caption = caption, defer = true)
             }
         } finally { folder.deleteRecursively(); if (account.large.preparing.remove(cid) != null) account.onChange() }
+        made()
         return account.sendQueued(cid, message)
     }
 
@@ -120,9 +138,9 @@ class Media(private val context: Context) {
                 val preview = try { Pictures.videoPreview(temp) } finally { temp.delete() }
                 account.sendAttachment(cid, clean, name.substringBeforeLast('.') + ".mp4", "video/mp4", "video", preview = preview)
             }
-            !asFile && mime.startsWith("audio/") -> {
-                val clean = clean(bytes, "m4a") ?: return asItIs(NotClean(SOUND))
-                account.sendAttachment(cid, clean, name.substringBeforeLast('.') + ".m4a", "audio/mp4", "sprache")
+            mime.startsWith("audio/") -> {
+                val (clean, made) = sound(bytes) ?: return asItIs(NotClean(SOUND))
+                account.sendAttachment(cid, clean, name.substringBeforeLast('.') + "." + made.ending, made.mime, if (asFile) "datei" else "sprache")
             }
             // Sent as a file the content stays as it is – but never its metadata (Michelle: an MP4 via „Datei“ kept its place).
             asFile && mime.startsWith("image/") && mime != "image/gif" && mime != "image/svg+xml" -> {
@@ -134,9 +152,6 @@ class Media(private val context: Context) {
             asFile && mime.startsWith("video/") -> account.sendAttachment(cid,
                 clean(bytes, "mp4") ?: return asItIs(NotClean(FILM)),
                 name.substringBeforeLast('.') + ".mp4", "video/mp4", "datei")
-            asFile && mime.startsWith("audio/") -> account.sendAttachment(cid,
-                clean(bytes, "m4a") ?: return asItIs(NotClean(SOUND)),
-                name.substringBeforeLast('.') + ".m4a", "audio/mp4", "datei")
             else -> account.sendAttachment(cid, bytes, name, mime, "datei")
         }
     }
@@ -152,8 +167,18 @@ class Media(private val context: Context) {
                 out.writeBytes(picture); Account.PassedOn(out, if (gif) "image/gif" else "image/jpeg", "bild", Pictures.photo(picture).second)
             } catch (_: Exception) { asItIs(file, mime, PHOTO) }
             mime.startsWith("video/") -> if (clean(file, out, anyway)) Account.PassedOn(out, "video/mp4", kind) else asItIs(file, mime, FILM)
-            else -> if (clean(file, out)) Account.PassedOn(out, "audio/mp4", kind) else asItIs(file, mime, SOUND)
+            else -> sound(file, out)?.let { Account.PassedOn(out, it.mime, kind) } ?: asItIs(file, mime, SOUND)
         } } } finally { out.delete() }
+    }
+
+    /** A recording without what it says about anybody: MP3, Ogg, WAV and FLAC stay what they are (7a56fb6b), the others are copied into an MP4. null: not possible for sure. */
+    fun sound(input: File, output: File): Tonspur.Made? = try {
+        Tonspur.clean(input, output) ?: if (clean(input, output)) Tonspur.Made("m4a", "audio/mp4") else null
+    } catch (_: Tonspur.Unclear) { null } catch (_: java.io.IOException) { null }
+
+    private fun sound(bytes: ByteArray): Pair<ByteArray, Tonspur.Made>? {
+        val id = java.util.UUID.randomUUID(); val input = plain("ein-$id"); val output = plain("aus-$id")
+        return try { input.writeBytes(bytes); sound(input, output)?.let { output.readBytes() to it } } finally { input.delete(); output.delete() }
     }
 
     /** Copies the audio and video tracks into a fresh MP4 – samples unchanged, nothing else: no place, no user data,

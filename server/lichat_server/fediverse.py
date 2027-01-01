@@ -443,12 +443,15 @@ def _text(thing, name):
 
 
 def network_of(remote):
-    """Whom to count: with IPv6 everybody has 2⁶⁴ addresses."""
+    """Whom to count (ddb9b934): with IPv6 everybody has 2⁶⁴ addresses. An IPv4 address written as IPv6 is that one, not a network they all share.
+    What is no address counts as one and the same."""
     try:
-        ip = ipaddress.ip_address(remote)
-        return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
+        ip = ipaddress.ip_address(str(remote).strip().partition("%")[0])
     except ValueError:
-        return remote
+        return "?"
+    if ip.version == 6 and (int(ip) >> 32 in (0xFFFF, 0x64FF9B << 64)):          # ::ffff:… and 64:ff9b::…, where a network translates
+        ip = ipaddress.ip_address(int(ip) & 0xFFFFFFFF)
+    return str(ipaddress.ip_network((int(ip) >> 64 << 64, 64))) if ip.version == 6 else str(ip)
 
 
 class Sending:

@@ -12,7 +12,7 @@ from wsgiref.simple_server import make_server
 from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle, until
 from test_gui_fotos import shot, walk
 
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from lichat import app as app_module, masto, masto_bilder  # noqa: E402
 from lichat.account import Account  # noqa: E402
@@ -33,6 +33,8 @@ def says(root, text):
 
 def main():
     headless_only()
+    swallowed, show = [], sys.excepthook           # GTK only prints what goes wrong in a click: here it counts
+    sys.excepthook = lambda kind, error, trace: (swallowed.append(repr(error)), show(kind, error, trace))
     server = create_app(str(Path(SCRATCH) / "server"), public="https://chat.example.org")
     server.store.set_who_invites("alle")
     httpd = make_server("127.0.0.1", 0, server, handler_class=Quiet, server_class=Threading)
@@ -56,8 +58,34 @@ def main():
     # ---- the first start: three ways
     assert says(win, "Willkommen bei LiChat") and not (folder / "account.json").exists()
     shot(win, "start-1.png")
+    # 86741e56: the invitation alone on top, the rest under its own heading
+    assert win.start_ways.get_row_at_index(1) is None and says(win.start_ways, "Ich habe eine Einladung")
+    assert says(win, "Andere Möglichkeiten") and says(win.start_others, "Mastodon-Konto") and says(win.start_others, "Eigenen Server einrichten")
+    win.start_others.emit("row-activated", win.start_others.get_row_at_index(1))
+    assert says(win, "Dein eigener Server")
+    win.show_setup()
     win.start_ways.emit("row-activated", win.start_ways.get_row_at_index(0))
     settle(0.4)
+    # pasting: an empty clipboard is said, a copied text is taken
+    class Clipboard:
+        text = None
+
+        def read_text_async(self, _cancel, then):
+            then(self, None)
+
+        def read_text_finish(self, _result):
+            if self.text is None:
+                raise GLib.Error("nichts da")
+            return self.text
+    clipboard = Clipboard()
+    win.get_clipboard = lambda: clipboard
+    win.paste_button.emit("clicked")
+    assert says(win, "In der Zwischenablage liegt kein Text.")
+    clipboard.text = "  WXYZ-1234\n"
+    win.paste_button.emit("clicked")
+    assert win.f_invite.get_text() == "WXYZ-1234" and not says(win, "In der Zwischenablage")
+    del win.get_clipboard
+    shot(win, "start-2-einladung.png")
     win.f_invite.set_text("ABCD-EFGH")
     win.invite_button.emit("clicked")
     settle(0.3)
@@ -69,8 +97,14 @@ def main():
     win.f_server.set_text(url)
     win.invite_button.emit("clicked")
     until(lambda: says(win, "Wie heißt du?"))
+    assert says(win, "Es fehlt noch: Benutzername") and not win.setup_button.get_sensitive() and says(win, "Er bleibt für immer. Ein Kennwort brauchst du nicht.")
+    shot(win, "start-3-fehlt.png")
+    win.f_server.set_text("")
+    assert says(win, "Es fehlt noch: Server und Benutzername")
+    win.f_server.set_text(url)
     win.f_first.set_text("Erika")
     win.f_last.set_text("Mustermann")
+    assert win.setup_button.get_sensitive() and not says(win, "Es fehlt noch")
     settle(0.2)
     shot(win, "start-3-name.png")
     win.sign_in()
@@ -420,6 +454,7 @@ def main():
     until(lambda: not isinstance(win.account, Together))
     assert isinstance(win.account, Account) and not provider.tokens and not list((folder / "mastodon").glob("*/konto.json"))
     settle(0.4)
+    assert not swallowed, swallowed
     print("ALLES OK", flush=True)
     win.stop()
     provider.close()

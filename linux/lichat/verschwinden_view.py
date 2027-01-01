@@ -10,6 +10,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import verschwinden  # noqa: E402
+from .eintrag_view import info_entry  # noqa: E402
 
 ABOUT = "Neue Nachrichten verschwinden bei allen. Die Zeit läuft bei dir ab dem Senden, bei den anderen ab dem Lesen. Schon Geschriebenes bleibt."
 HONEST = "Wer mitliest, kann Nachrichten trotzdem abfotografieren oder kopieren."
@@ -27,9 +28,7 @@ class VanishUI:
 
     def vanish_entry(self, cid, popdown):
         """In the conversation's info: what is set, a click opens the choice."""
-        button = Gtk.Button(label=f"Verschwindende Nachrichten: {verschwinden.words(self.account.vanish_after(cid))} …", css_classes=["flat"], halign=Gtk.Align.START)
-        button.connect("clicked", lambda *_: (popdown(), self.show_vanish(cid)))
-        return button
+        return info_entry(f"Verschwindende Nachrichten: {verschwinden.words(self.account.vanish_after(cid))} …", lambda: (popdown(), self.show_vanish(cid)))
 
     def show_vanish(self, cid):
         page = self.vanish_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_start=18, margin_end=18, margin_top=6, margin_bottom=24)

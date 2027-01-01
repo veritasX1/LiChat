@@ -130,11 +130,11 @@ def main():
     settle(0.3)
     asked["answer"](Chosen([note, picture]), None)
     names = lambda c: [(m.get("anhang") or {}).get("name") for m in max_.chats[c]["messages"]]
-    until(lambda: "notiz.txt" in names(cid) and len(max_.draft_photos(cid)) == 2)
+    until(lambda: len(max_.draft_photos(cid)) == 3 and "notiz.txt" in [p["name"] for p in max_.draft_photos(cid)])
     settle(0.3)
-    assert "notiz.txt" not in names(other) and not win.staged and not max_.draft_photos(other)
+    assert "notiz.txt" not in names(other) + names(cid) and not win.staged and not max_.draft_photos(other)
     win.open_chat(cid)
-    until(lambda: len(win.staged) == 2)
+    until(lambda: len(win.staged) == 3)
     win.set_staged([])
     settle(0.3)
 

@@ -1,6 +1,6 @@
 # Verschlüsselte Sicherung
 
-Stand: Fassung 1.1, 30. Dezember 2026
+Stand: Fassung 1.4, 1. Januar 2027
 
 Eine Datei, die du selbst aufbewahrst. Mit ihr und einem Code aus 30 Ziffern kommst du nach einem verlorenen Handy wieder in dein Konto,
 mit Verlauf, Bildern und Dateien. Kein Dienst dahinter, nichts davon geht über den Server. Dasselbe Format auf Android und Ubuntu.

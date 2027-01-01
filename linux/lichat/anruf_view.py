@@ -224,7 +224,7 @@ class CallWindow(Adw.Window):
                 line.append(part)
             self.buttons.append(line)
         if call.phase == "klingelt":
-            write = Gtk.Button(label="Nachricht schicken", css_classes=["lichat-call-pill"], halign=Gtk.Align.CENTER)
+            write = Gtk.Button(label="Ablehnen und schreiben", css_classes=["lichat-call-pill"], halign=Gtk.Align.CENTER)
             write.connect("clicked", lambda *_: self.main.phone_write(decline=True))
             self.buttons.append(write)
             no = Round("call-stop-symbolic", "Ablehnen", "red", phone.decline)

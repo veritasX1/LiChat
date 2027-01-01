@@ -33,6 +33,7 @@ class RealServer(unittest.TestCase):
         self.app = create_app(str(self.root / "server"), address="lichat.test", federation={}, bridge={
             "LICHAT_FEDIVERSE": "alle", "LICHAT_OEFFENTLICH": "https://chat.lichat.test", "LICHAT_FEDIVERSE_TESTNETZ": str(self.other.ca),
             "LICHAT_FEDIVERSE_TESTZIELE": ",".join(f"{h}=127.0.0.1:{self.other.http.server_port}" for h in bridge.HOSTS)})
+        self.addCleanup(lambda: self.app.store.finish())
         self.httpd = make_server("127.0.0.1", 0, self.app, handler_class=test_account.Quiet, server_class=test_account.Threading)
         self.url = f"http://127.0.0.1:{self.httpd.server_port}"
         threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()

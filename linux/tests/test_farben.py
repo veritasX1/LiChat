@@ -58,6 +58,16 @@ def main():
                 pairs = [("on_mine", "mine"), ("on_mine_quiet", "mine"), ("on_mine", "pill"), ("accent", "suggestion"), ("on_theirs", "theirs")]
                 assert all(farben.contrast(n[f"lc_{a}"], n[f"lc_{b}"]) >= 4.48 for a, b in pairs), (c["id"], name)
     assert f"@define-color accent_bg_color {farben.named('blau', False, True)['lc_mine']};" in farben.css("blau", False, strong=True)
+    # f94a5d02: light and without high contrast, quieter text and red are readable on the ground, in the sidebar and in dialogs; dark is as it was
+    for c in own:
+        n = {k: farben.rgb(v) for k, v in farben.named(c["id"], False).items() if v.startswith("#")}
+        if c["id"] == "blau" or "hell" in c:
+            for word in ("quiet", "quiet_always", "grey", "empty", "red"):
+                assert farben.worst(n[f"lc_{word}"], [n[f"lc_{g}"] for g in ("ground", "side", "raised")]) >= 4.5, (c["id"], word)
+            assert n["lc_red"] == (215, 0, 21)
+    dark = farben.named("blau", True)
+    assert (dark["lc_quiet"], dark["lc_grey"], dark["lc_red"]) == ("rgba(235, 235, 245, 0.6)", "#8e8e93", "#ff3b30")
+    assert dark["lc_quiet_always"] == dark["lc_quiet"], "„An:“ war auf Dunkel nicht zu lesen"
     print("Farben: alles in Ordnung")
 
 

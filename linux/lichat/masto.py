@@ -654,7 +654,10 @@ class Masto(Pictures):
         return max(sum(1 for m in chat["messages"] if m.get("neu")), 1 if chat.get("ungelesen") else 0)
 
     def first_unread(self, cid):
-        return next((m["mid"] for m in self.chats[cid]["messages"] if m.get("neu")), None)
+        return next(iter(self.unread_mids(cid)), None)
+
+    def unread_mids(self, cid):
+        return [m["mid"] for m in self.chats[cid]["messages"] if m.get("neu")]
 
     def link(self, cid, mid):
         """The post's page for „Im Browser öffnen“, or None."""

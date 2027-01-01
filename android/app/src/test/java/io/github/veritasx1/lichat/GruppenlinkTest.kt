@@ -36,6 +36,24 @@ class GruppenlinkTest : WithServer() {
         assertFalse(lena.links.namesAChecked(real, "max"))
     }
 
+    /** 3f182326: compared once is not compared for ever – blocked, here or on another device of mine, or other devices taken without the code. */
+    @Test
+    fun comparedNoLonger() {
+        val erika = person("erika"); val max = person("max"); val lena = person("lena")
+        val link = erika.start(listOf("max"), "Kegeln").let { erika.links.make(it) }.link
+        fun compared() = lena.links.look(link).checked
+        fun scan() { lena.addContactLink(erika.contactLink()); assertTrue(compared()) }
+        scan(); lena.block("erika"); lena.block("erika", false); assertFalse("blockiert", compared())
+        assertTrue("der Kontakt bleibt", lena.profiles.getJSONObject("kontakte").has("erika"))
+        scan(); lena.lists.confirmAgain("erika"); assertFalse("ohne Code bestätigt", compared())
+        scan(); lena.addContact("erika"); assertTrue("noch einmal dazu, ohne Code", compared())
+        scan(); lena.lists.confirmAgain("erika", Account.contactAccount(erika.contactLink())); assertTrue("mit Code bestätigt", compared())
+        val laptop = link(lena, "laptop"); repeat(5) { lena.fetch(); laptop.fetch() }
+        laptop.addContactLink(erika.contactLink()); assertTrue(laptop.links.look(link).checked)
+        lena.block("erika"); laptop.fetch(); assertTrue(laptop.blocked.has("erika")); lena.block("erika", false); laptop.fetch()
+        assertFalse(laptop.blocked.has("erika")); assertFalse("vom anderen Gerät blockiert", laptop.links.look(link).checked)
+    }
+
     @Test
     fun the_same_as_ubuntu() {
         val cases = JSONObject(File(repo, "shared/gruppenlink/faelle.json").readText())

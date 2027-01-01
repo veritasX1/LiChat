@@ -587,11 +587,12 @@ class OwnDevices(test_account.Base):
             raise LiChatError("Keine Verbindung")
         self.phone._post = down
         self.phone.fedi_send(self.cid, "nur hier")
-        self.assertEqual(len(self.phone.profiles["fedi_offen"]), 1)
+        self.assertEqual([p["t"] for p in self.phone.profiles["eigen_wartet"]].count("fedi_gesendet"), 1)          # with everything else that waits for them
         self.phone._post = post
         self.both()
         self.assertEqual(laptop.chats[self.cid]["messages"][-1]["text"], "nur hier")
-        self.assertEqual(self.phone.profiles["fedi_offen"], [])
+        self.assertEqual([m["text"] for m in laptop.chats[self.cid]["messages"]].count("nur hier"), 1)
+        self.assertFalse(self.phone.profiles.get("fedi_offen") or self.phone.profiles.get("eigen_wartet"))
 
 
 if __name__ == "__main__":

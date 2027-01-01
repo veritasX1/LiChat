@@ -16,7 +16,7 @@ UNSURE_S = 60                    # its list could not be asked: not again before
 AGAIN_S = 600                    # something was missing: not asked again before, as long as nothing came
 WEEK_S = 7 * 86400
 # What goes out after a fetch and nobody waits for. Anything else is something a person did.
-BY_ITSELF = frozenset(("quittung", "profile", "name", "geraete", "adressen", "verschwinden_kann", "status_gesehen"))
+BY_ITSELF = frozenset(("quittung", "profile", "name", "geraete", "adressen", "verschwinden_kann", "status_gesehen", "nochmal"))
 # Delivery keys neither wait nor are held up by changes: what I am missing may be waiting for my key at the other end, and with somebody new in the
 # group whose key has not come either, nobody could write any more. They go out as things are here, and once more when nothing is missing.
 KEYS = frozenset(("zustellung", "schluessel"))

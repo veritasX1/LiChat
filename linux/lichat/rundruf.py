@@ -177,8 +177,11 @@ class Funk(bluetooth.Bluetooth):
         self.device = path
         self._look(False)
         self.limit = GLib.timeout_add(LINK_MS, self._too_long)
-        self._call(path, DEVICE, "Connect", None, lambda _r: self._resolved() if self.objects[path][DEVICE].get("ServicesResolved") else None,
-                   lambda _e: self._lost())
+
+        def connected(_answer):          # late, when another phone's turn has come: it changes nothing any more (53f106f7)
+            if self.device == path and self.objects.get(path, {}).get(DEVICE, {}).get("ServicesResolved"):
+                self._resolved()
+        self._call(path, DEVICE, "Connect", None, connected, lambda _e: self._lost() if self.device == path else None)
 
     def _too_long(self):
         self.limit = 0

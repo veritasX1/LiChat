@@ -777,7 +777,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         again.fetch()
         // Michelle: the old token (still in backups of account.json) was renewed at the first fetch – it is void now
         assertTrue(again.server.token != token)
-        try { io.github.veritasx1.lichat.core.Server(url, token).call("GET", "/v1/messages"); throw AssertionError("alter Token gilt noch") } catch (e: LiChatException) { assertTrue(e.message!!.contains("(401)")) }
+        try { io.github.veritasx1.lichat.core.Server(url, token).call("GET", "/v1/messages"); throw AssertionError("alter Token gilt noch") } catch (e: LiChatException) { assertEquals(401, e.status) }
         assertEquals(again.server.token, Account(folder, File(folder, "key").readBytes()).server.token)
         again.fetch()
     }
@@ -1103,8 +1103,11 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals(listOf("erna"), erika.others(cid))
         assertEquals(cid, erika.chatWith("erna"))
         assertTrue(erika.profiles.getJSONObject("kontakte").getJSONObject("erna").getBoolean("verifiziert"))
-        // the phone's code scanned in Ubuntu: verified there too (same fingerprint)
-        assertTrue(cli("erna", "kontakt-hinzufuegen", erika.contactLink()).contains("verifiziert"))
+        // the phone's code pasted in Ubuntu: the fingerprint is compared all the same, but a pasted link proves nothing (3f182326)
+        val pasted = cli("erna", "kontakt-hinzufuegen", erika.contactLink())
+        assertTrue(pasted, pasted.contains("erika hinzugefügt") && !pasted.contains("verifiziert"))
+        val refused = cli("erna", "kontakt-hinzufuegen", erika.contactLink().replace(Regex("(fp|konto)=[0-9a-f]+"), "$1=" + "0".repeat(32)))
+        assertTrue(refused, refused.contains("passt nicht") && !refused.contains("hinzugefügt"))
         // a code with a wrong fingerprint is refused
         val forged = ernaLink.replace(Regex("fp=[0-9a-f]+"), "fp=" + "0".repeat(32))
         try { erika.addContactLink(forged); throw AssertionError("muss scheitern") } catch (e: LiChatException) { assertTrue(e.message!!.contains("passt nicht")) }
@@ -1371,11 +1374,11 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         val copy = jo.chat(alone).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }
         assertTrue(copy.has("umfrage") && copy.optBoolean("weitergeleitet") && !copy.has("stimmen"))
         assertEquals("max", copy.getString("from"))
-        // no way to the server: my vote does not stay here alone
+        // no way to the server: my vote stays and goes out later (41729119)
         val dead = jo.findMessage(group, mid)!!
         server.destroy(); server.waitFor()
         try { jo.vote(group, mid, listOf(0)); throw AssertionError("muss scheitern") } catch (e: LiChatException) { }
-        assertEquals(listOf(1), Umfrage.result(dead)["jo"])
+        assertEquals(listOf(0), Umfrage.result(dead)["jo"])
     }
 
     @Test
@@ -1407,6 +1410,24 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         val poll = JSONObject().put("frage", "Früh?").put("antworten", org.json.JSONArray(listOf("Ja", "Nein"))).put("mehrfach", false)
         max.groupMessage(cid, JSONObject().put("t", "text").put("mid", early).put("text", Umfrage.text(poll)).put("umfrage", poll).put("at", now), null); erika.fetch()
         assertEquals(mapOf("max" to listOf(1)), erika.pollResult(erika.findMessage(cid, early)!!)); assertFalse(erika.chat(cid).has("umfrage_frueh"))
+    }
+
+    /** 1ede65eb: whatever stands behind „Server:“ in the question is an address, not a sentence. */
+    @Test
+    fun aLinkNamesAServerAndACode() {
+        val cases = JSONObject(File("../../shared/links/faelle.json").readText()).getJSONArray("faelle"); assertTrue(cases.length() > 20)
+        for (i in 0 until cases.length()) cases.getJSONObject(i).let { c ->
+            val link = c.getString("link").replace("<LANG>", "a".repeat(3000)); val name = c.getString("name"); val wanted = c.optJSONObject("ist")
+            val found = Account.parseInviteUri(link)?.let { mapOf("art" to "einladung", "server" to it.first, "code" to it.second) }
+                ?: Account.parseLinkUri(link)?.let { mapOf("art" to "koppeln", "server" to it.first, "code" to it.second) }
+                ?: Account.parseContactUri(link)?.let { mapOf("art" to "kontakt", "server" to it.first, "name" to it.second) }
+            if (wanted == null) { assertNull(name, found); assertTrue(name, io.github.veritasx1.lichat.core.WaitingLink.broken(link)) }
+            else for (k in wanted.keys()) assertEquals("$name: $k", wanted.getString(k), found?.get(k))
+        }
+        for (bad in listOf("lichat://einladung?code=%zz", "lichat://koppeln?code=%zz&server=https://x")) { assertNull(Account.parseInviteUri(bad)); assertNull(Account.parseLinkUri(bad)) }
+        fun heard(kind: Int, server: String, text: String) = Ton.heard(uniffi.lichat_core.TonLink(kind.toUByte(), server, text, ByteArray(16)))
+        for (bad in listOf(heard(2, "Ruf uns an", "erika"), heard(1, "https://chat.example", "Ruf uns an"))) assertEquals("", bad.kind + bad.server + bad.text + bad.link)
+        assertEquals("erika", heard(2, "https://chat.example", "erika").text)
     }
 
     /** 1ede65eb: a contact link takes only names. */
@@ -1732,7 +1753,8 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         val broken = io.github.veritasx1.lichat.core.Server("http://127.0.0.1:${page.localPort}", erika.server.token)
         val error = try { broken.call("GET", "/v1/messages"); null } catch (e: LiChatException) { e }
         assertNotNull("eine LiChatException statt eines Absturzes", error)
-        assertTrue(error!!.message!!.contains("502"))
+        assertEquals("Der Server hat gerade eine Störung. Versuche es in ein paar Minuten noch einmal.", error!!.message); assertEquals(502, (error as LiChatException).status)          // 5c5a0aab
+        assertTrue(error.detail!!.contains("502"))
         page.close()
     }
 

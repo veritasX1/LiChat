@@ -1,6 +1,6 @@
 # LiChat – Architektur
 
-Stand: Fassung 1.1, 30. Dezember 2026
+Stand: Fassung 1.4, 1. Januar 2027
 
 ```
  Android-App (Kotlin)      Ubuntu-App (GTK4/Python)      lichat-cli (Team)
@@ -24,10 +24,10 @@ Gerätetokens liegen nur als SHA-256 in der Datenbank.
 
 ## Ablauf eines Einzelgesprächs (MLS)
 1. Jedes Gerät lädt einen Vorrat an **Key-Packages** hoch (`POST /v1/key-packages`).
-2. Erika holt sich Bernds Geräte und Schlüssel (`GET /v1/users/bernd`) und vergleicht den Sicherheitscode
+2. Erika holt sich Max’ Geräte und Schlüssel (`GET /v1/users/max`) und vergleicht den Sicherheitscode
    (QR wie bei LiNotes).
-3. Erika holt je Gerät ein Key-Package (`POST /v1/key-packages/bernd`, jedes nur einmal), legt die MLS-Gruppe an
-   und schickt das **Welcome** an Bernds Geräte sowie den Commit an ihre eigenen weiteren Geräte.
+3. Erika holt je Gerät ein Key-Package (`POST /v1/key-packages/max`, jedes nur einmal), legt die MLS-Gruppe an
+   und schickt das **Welcome** an Max’ Geräte sowie den Commit an ihre eigenen weiteren Geräte.
 4. Nachrichten sind MLS-Application-Messages an alle Geräte der Gruppe (`POST /v1/messages`, `to` = Geräte-IDs).
 5. Jedes Gerät holt sein Postfach (`GET /v1/messages`) und quittiert (`POST /v1/messages/ack`).
 
@@ -175,12 +175,32 @@ aufgefüllt. Den Schlüssel bekommt jede ausgewählte Person einzeln über das b
 noch bekommt. Die 24 Stunden zählt der Server. Solange eine App seine Zeit seit dem Start nicht gehört hat, blendet sie Abgelaufenes nur aus und vergisst
 keinen Löschauftrag. Clips verkleinert das Gerät selbst: Android mit Media3, Ubuntu mit ffmpeg. Einzelheiten stehen in [STATUS.md](STATUS.md).
 
+### Notiz an mich
+
+Ein Gespräch mit fester Kennung (`6e6f74697a`), auf jedem Gerät dasselbe, ohne eigene MLS-Gruppe (`core/Notizen.kt`, `linux/lichat/notizen.py`). Mit
+nur einem Gerät verlässt nichts dieses Gerät. Bei mehreren geht jede Notiz durch die Gerätegruppe, in der auch die Einstellungen reisen. Der Server
+sieht davon ein verschlüsseltes Paket an die eigenen Geräte, nicht, dass es eine Notiz ist.
+
+- Verschickt wird immer die ganze Notiz mit der Zeit ihrer letzten Änderung (`stand`, Millisekunden), nie nur die Änderung. Von zwei Fassungen gilt
+  die spätere. Bei gleicher Zeit gilt gelöscht vor vorhanden, sonst der Text, dessen Bytes größer sind. Zeiten mehr als einen Tag in der Zukunft
+  werden verworfen. Android und Ubuntu rechnen mit denselben Prüffällen (`shared/notizen/faelle.json`).
+- Von endgültig Gelöschtem bleiben nur Kennung und Zeit (`weg`), sonst brächte ein anderes Gerät es zurück.
+- Zum Abgleich fragt ein Gerät mit einer Prüfsumme über alle Notizen (`notizen_bitte`), spätestens nach sieben Tagen. Wer etwas anderes hat, antwortet
+  mit einer verschlossenen Datei (`notizen`), wie beim Verlauf für ein neues Gerät.
+- Ein Anhang, den der Server nicht mehr hat, wird von einem anderen eigenen Gerät erbeten und noch einmal hochgeladen (`notiz_anhang_bitte`).
+- In Verlauf und Sicherung stehen die Notizen unter einem eigenen Schlüssel. Fassungen vor 1.4 übergehen ihn.
+
+### Zuletzt gelöscht
+
+Gelöschtes liegt 30 Tage auf dem Gerät, dann löscht es die App endgültig, samt den Dateien der Anhänge, die keine andere Nachricht mehr braucht.
+Nachgesehen wird nach dem Start und danach täglich. Es gilt die frühere von zwei Uhren, der eigenen und der des Servers. Der Server erfährt davon nichts.
+
 ## Schutz vor Missbrauch
 - Key-Packages: höchstens ein Abruf-Kontingent je Abrufer und Stunde (danach 429), dazu ein MLS-Last-Resort-Package,
   damit niemand den Vorrat eines Geräts leeren kann.
 - Raten-Bremsen für Anmeldung, Einladungen, PINs und Anhänge; Anhänge ab Werk höchstens 2 GB (einstellbar), je Gerät 10 GB.
 
-## Bekannte Grenzen (1.0)
+## Bekannte Grenzen
 - **Anmeldung:** Geräte melden sich mit einem Bearer-Token an (über TLS; in der Datenbank nur als SHA-256, auf dem Gerät
   versiegelt). Später signiert das Gerät seine Anfragen mit seinem Schlüssel.
 - Der Server sieht, welches Gerät wann Pakete abholt, und beim Senden, welches Gerät sendet und an welche Geräte.

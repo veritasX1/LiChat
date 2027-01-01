@@ -113,6 +113,9 @@ class LaidDown:
             if mid not in self._laid:
                 return None
             self._laid.discard(mid)
+            if mine is not None and mine.get("stand"):         # a note (notizen.py)
+                self.notes_soon()
+                return None
             if not self._may_leave(cid, mine) or mine.get("status") not in ("wartet", "fehler"):          # fehler: another process opened the profile meanwhile
                 return None
             if self.chats[cid].get("removed"):

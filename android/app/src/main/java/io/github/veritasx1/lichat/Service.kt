@@ -44,6 +44,8 @@ object Hub {
     /** The chat on screen right now – no notification for it (Messages does the same). */
     @Volatile var openChat: String? = null
     @Volatile var visible = false
+    /** Videos and files waiting above the input, by conversation (b29a8fec): as long as LiChat runs, for the right to read them ends with it. */
+    val waiting = androidx.compose.runtime.mutableStateMapOf<String, List<io.github.veritasx1.lichat.ui.Waiting>>()
     /** „Sprachnachricht“ after a call nobody took: only LiChat itself may begin a recording, so it is never said in an intent – those come from any app. */
     @Volatile private var speak: Pair<String, Long>? = null
     fun speakTo(chat: String) { speak = chat to android.os.SystemClock.elapsedRealtime() }
@@ -134,7 +136,7 @@ object Settings {
     fun updates(context: Context) = prefs(context).getBoolean("updates", false)
     /** 930e680d: nothing is looked for until the person has decided. */
     fun updatesAsked(context: Context) = prefs(context).contains("updates")
-    fun setUpdates(context: Context, on: Boolean) = prefs(context).edit().putBoolean("updates", on).apply()
+    fun setUpdates(context: Context, on: Boolean) { prefs(context).edit().putBoolean("updates", on).apply(); if (on) li.aktualisierung.LiUpdate.weiter() }
     /** 486923f5: previews too – off until somebody wants them. */
     fun previews(context: Context) = prefs(context).getBoolean("updates_vorschau", false)
     fun setPreviews(context: Context, on: Boolean) = prefs(context).edit().putBoolean("updates_vorschau", on).apply()
@@ -196,6 +198,8 @@ object Notifications {
 
     /** The lines of each chat's notification since it was last read (MessagingStyle shows them like Messages). */
     private val lines = mutableMapOf<String, MutableList<Triple<String, String, Long>>>()
+    /** How many are unread in each – [lines] keeps only the last few. The home screen adds them up at LiChat's symbol (b0a7914a). */
+    private val counts = mutableMapOf<String, Int>()
 
     /** One notification per conversation (Olaf 2e35e6a3): sender (or group) as the title – no „LiChat“ twice – and gone
      *  as soon as the conversation is read here or on another of my devices. */
@@ -205,11 +209,16 @@ object Notifications {
         val shown = if (net != null) news.text else io.github.veritasx1.lichat.core.previewText(news.text)      // no signs, a spoiler stays covered (f009)
         val text = if (preview) (if (news.mention) "hat dich erwähnt: $shown" else shown) else if (news.mention) "Neue Erwähnung" else "Neue Nachricht"
         val list = synchronized(lines) { lines.getOrPut(chat) { mutableListOf() }.also { it.add(Triple(if (preview) who else "", text, System.currentTimeMillis())); while (it.size > 6) it.removeAt(0) }.toList() }
+        val manager = context.getSystemService(NotificationManager::class.java)
+        // begun anew: what still stands there says how many it were
+        val before = synchronized(lines) { counts[chat] } ?: runCatching { manager.activeNotifications.find { it.tag == null && it.id == chat.hashCode() }?.notification?.number }.getOrNull() ?: 0
+        val count = before + 1; synchronized(lines) { counts[chat] = count }
         val builder = Notification.Builder(context, if (news.silent && !news.mention) QUIET else Toene.channel(context, Toene.of(context, tone, group != null)))
             .setSmallIcon(R.drawable.ic_stat_lichat)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(open(context, chat))
+            .setNumber(count)
         if (net == null) MitteilungEmpfaenger.actions(context, chat, named = preview).forEach { builder.addAction(it) }
         if (Build.VERSION.SDK_INT >= 29) builder.setAllowSystemGeneratedContextualActions(false)
         if (net != null) builder.setSubText(net)          // on the lock screen and without the preview, too
@@ -220,10 +229,10 @@ object Notifications {
             builder.setStyle(style).setContentTitle(group ?: who).setContentText(text)
         } else {
             // Without preview only „Neue Nachricht“ (Michelle S4) – the title says nothing either.
-            builder.setContentTitle(appName(context)).setContentText(if (list.size > 1) "${list.size} neue Nachrichten" else text)
+            builder.setContentTitle(appName(context)).setContentText(if (count > 1) "$count neue Nachrichten" else text)
         }
         val built = builder.build(); synchronized(lines) { shownLast[chat] = built }
-        context.getSystemService(NotificationManager::class.java).notify(chat.hashCode(), built)
+        manager.notify(chat.hashCode(), built)
     }
 
     /** From now on without names and words: what is shown already says no more than a new one would. Also what was there before LiChat began anew. */
@@ -234,10 +243,11 @@ object Notifications {
             if (there.tag == "hinweis") { manager.cancel(there.tag, there.id); continue }
             if (there.tag == ASKING) { manager.notify(there.tag, there.id, askingNote(context, old.contentIntent, null)); continue }
             if (!missed && (there.tag != null || old.category != Notification.CATEGORY_MESSAGE)) continue
-            val chat = synchronized(lines) { lines.keys.find { it.hashCode() == there.id } }; val count = synchronized(lines) { lines[chat]?.size ?: 1 }
+            val chat = synchronized(lines) { lines.keys.find { it.hashCode() == there.id } }; val count = maxOf(old.number, synchronized(lines) { lines[chat]?.size ?: 1 })
             val plain = Notification.Builder(context, old.channelId).setSmallIcon(R.drawable.ic_stat_lichat).setAutoCancel(true).setCategory(old.category).setContentIntent(old.contentIntent).setOnlyAlertOnce(true)
                 .setWhen(old.`when`).setSubText(old.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)).setContentTitle(appName(context))
                 .setContentText(if (missed) old.extras.getCharSequence(Notification.EXTRA_TEXT) else if (count > 1) "$count neue Nachrichten" else "Neue Nachricht")
+            if (!missed) plain.setNumber(count)
             if (missed) plain.setGroup(AnrufDienst.MISSED_ONES) else if (chat != null && Hub.account?.chats?.has(chat) == true) MitteilungEmpfaenger.actions(context, chat, named = false).forEach { plain.addAction(it) }
             if (Build.VERSION.SDK_INT >= 29) plain.setAllowSystemGeneratedContextualActions(false)
             val built = plain.build(); if (!missed && chat != null) synchronized(lines) { lines[chat]?.replaceAll { (_, _, at) -> Triple("", "Neue Nachricht", at) }; shownLast[chat] = built }
@@ -256,7 +266,7 @@ object Notifications {
     /** Answered in the notification: taken away right then, Android would keep it standing until somebody wipes it off. So it comes once more, and
      *  goes a moment later – unless something new has arrived. */
     internal fun answered(context: Context, chat: String) {
-        val old = synchronized(lines) { lines.remove(chat); shownLast[chat]?.also { answering[chat] = it } } ?: return cancel(context, chat, failed = false)
+        val old = synchronized(lines) { lines.remove(chat); counts.remove(chat); shownLast[chat]?.also { answering[chat] = it } } ?: return cancel(context, chat, failed = false)
         again(context, chat)
         Handler(Looper.getMainLooper()).postDelayed({
             if (synchronized(lines) { answering.remove(chat, old); shownLast[chat] === old }) cancel(context, chat, failed = false)
@@ -266,7 +276,7 @@ object Notifications {
     /** The conversation was read (here or on another of my devices): its notification goes. */
     fun cancel(context: Context, chat: String, failed: Boolean = true) {
         if (synchronized(lines) { answering[chat].let { it != null && it === shownLast[chat] } }) return
-        synchronized(lines) { lines.remove(chat); shownLast.remove(chat) }
+        synchronized(lines) { lines.remove(chat); counts.remove(chat); shownLast.remove(chat) }
         context.getSystemService(NotificationManager::class.java).cancel(chat.hashCode())
         cancelHint(context, chat)
         if (failed) MitteilungEmpfaenger.cancelFailed(context, chat)
@@ -345,11 +355,15 @@ class LiChatService : Service() {
     /** 9f07ed48: once an hour, and when a network comes, LiUpdate is asked; it looks every 6 h, fetches over Wi-Fi and says „LiChat … ist bereit“ once per version. */
     private fun updates() {
         while (running) {
-            if (BuildConfig.UPDATE_QUELLE.isNotEmpty() && Settings.updates(this)) runCatching {
-                li.aktualisierung.LiUpdate.imHintergrund()
-            }
-            try { li.aktualisierung.LiUpdate.warten(3600_000) } catch (_: InterruptedException) { return }
+            try { lookForUpdate(this, BuildConfig.UPDATE_QUELLE.isNotEmpty()) } catch (_: InterruptedException) { return }
         }
+    }
+
+    /** One look and the wait after it. Updates off: neither a look nor an ear for the network (3b320b05). */
+    internal fun lookForUpdate(context: Context, there: Boolean, ms: Long = 3600_000) {
+        val on = there && Settings.updates(context)
+        if (on) runCatching { li.aktualisierung.LiUpdate.imHintergrund() }
+        li.aktualisierung.LiUpdate.warten(ms, aufNetz = on)
     }
 
     /** f164: whether a backup is due, and whether none worked for too long. */
@@ -401,11 +415,14 @@ class LiChatService : Service() {
             // someone got through while this waits: go on at once
             account.standing = { synchronized(wake) { networkCame = true; wake.notifyAll() } }
             val waiting = Hub.connected.value
+            if (account.signedOut.now) Hub.problem.value = io.github.veritasx1.lichat.core.SIGNED_OUT          // known from the last time
             try {
+                Sicherungen.devices(this, account)
                 Warnung.look(this, account)          // before the first fetch, and after every one
                 // First without waiting: connected at once, and what was left lying goes out now – not after the
                 // server's 50 s without news (Michelle 27.12.).
                 val news = account.fetch(if (waiting) WAIT_S else 0) { handle(account, it) }
+                account.signedOut.over()
                 if (!Hub.connected.value) {
                     connectedSince = System.currentTimeMillis()
                     setConnected(true)
@@ -421,12 +438,13 @@ class LiChatService : Service() {
                 // Whatever goes wrong here – a server restart, no network, a broken answer – the connection waits and
                 // tries again; it never takes the app down (Michelle 09.10.: „wird wiederholt beendet“).
                 setConnected(false)
-                Hub.problem.value = (e as? LiChatException)?.message ?: "Verbindung unterbrochen – neuer Versuch"
+                Hub.problem.value = account.signedOut.said(e)
                 // The raw cause (address, port) only in the test build's log, never on the screen (8e7a493b).
                 if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) Log.w("LiChat", "Verbindung: ${(e as? LiChatException)?.detail ?: e}")
                 synchronized(wake) {
                     // Someone looks at LiChat: never longer than 5 s; in the background up to a minute (battery).
-                    if (!networkCame) wake.wait(if (Hub.visible) minOf(pause, SEEN_PAUSE) else pause)
+                    // Signed out (81ffc9ff): the server counts every try as a wrong one, so only now and then – and when LiChat is opened or something is sent.
+                    if (!networkCame) wake.wait(if (account.signedOut.now) io.github.veritasx1.lichat.core.SignedOut.PAUSE else if (Hub.visible) minOf(pause, SEEN_PAUSE) else pause)
                     if (networkCame) { networkCame = false; pause = 1_000L } else pause = minOf(pause * 2, 60_000L)
                 }
             }

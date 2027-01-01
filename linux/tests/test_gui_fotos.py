@@ -453,8 +453,8 @@ def main():
     window.stage_paths([files[2]], cid=cid)
     until(lambda: len(window.staged) == 1)
     dialog = window.photo_options(0)
-    settle(0.4)
-    assert window.photo_words.get_mapped() and window.photo_words.get_max_length() == 1500
+    until(lambda: window.photo_words.get_mapped())
+    assert window.photo_words.get_max_length() == 1500
     window.photo_words.set_text("Ein hoher blauer Turm")
     settle(0.3)
     shot(window, "f7b-beschreibung.png")

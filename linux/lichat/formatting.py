@@ -144,14 +144,14 @@ def _format(text):
         n = len(sign)
         i = 0
         while i < len(chars):
-            if not sign_at(i, sign) or not _free(char(i - 1)) or char(i - 1) == sign[0] \
+            if chars[i][0] != sign[0] or not sign_at(i, sign) or not _free(char(i - 1)) or char(i - 1) == sign[0] \
                     or char(i + n) is None or char(i + n).isspace() or char(i + n) == sign[0]:
                 i += 1
                 continue
             j = i + n
             close = None
             while j < len(chars) and chars[j][0] != "\n":
-                if sign_at(j, sign) and not char(j - 1).isspace() and _free(char(j + n)) and char(j + n) != sign[0]:
+                if chars[j][0] == sign[0] and sign_at(j, sign) and not char(j - 1).isspace() and _free(char(j + n)) and char(j + n) != sign[0]:
                     close = j
                     break
                 j += 1

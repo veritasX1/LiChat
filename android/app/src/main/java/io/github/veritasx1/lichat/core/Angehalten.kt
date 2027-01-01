@@ -1,7 +1,7 @@
 package io.github.veritasx1.lichat.core
 
-/** A device nobody confirmed, held until the person decides (Geraeteliste.kt). [by]: who brought it, null: not known. */
-data class Held(val key: String, val name: String, val by: String?)
+/** A device nobody confirmed, held until the person decides (Geraeteliste.kt). [by]: who brought it, null: not known. [me]: under my own name. */
+data class Held(val key: String, val name: String, val by: String?, val me: Boolean = false)
 
 /** What is asked about them; about a single one the sentences of Geraeteliste.kt stay. Names as they are shown, in the order in
  *  which they came. The twin of linux/lichat/geraeteliste.py, both read shared/geraetefrage/faelle.json. */
@@ -21,7 +21,7 @@ internal object HeldWords {
     /** Above the input. [alone]: a conversation of two without any confirmed device of the other person. */
     fun bar(devices: List<Held>, alone: Boolean): String {
         val n = devices.size; val names = devices.map { it.name }.distinct()
-        if (n == 1) return devices[0].by?.let { heldText(it, names[0]) } ?: if (alone) aloneText(names[0]) else insideText(names[0])
+        if (n == 1) return devices[0].by?.let { heldText(it, names[0], devices[0].me) } ?: if (alone && !devices[0].me) aloneText(names[0]) else insideText(names[0], devices[0].me)
         if (alone && names.size == 1 && devices.all { it.by == null })
             return "Dieses Gespräch gehört zu $n Geräten, die ${names[0]} nicht bestätigt hat. LiChat sendet hier nichts. Schreib ${names[0]} in einem neuen Gespräch."
         val what = if (names.size == 1) "$n nicht bestätigte Geräte unter dem Namen von ${names[0]}" else "$n nicht bestätigte Geräte: ${under(devices)}"

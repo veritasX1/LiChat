@@ -14,6 +14,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "linux"))
@@ -466,6 +467,16 @@ class Updates(unittest.TestCase):
         updater._read = lambda name, grade: (updater.switched(), read(name, grade))[1]
         updater.look()
         self.assertIsNone(updater.looked, "umgelegt, während gefragt wurde: gleich noch einmal")
+
+    def test_the_lid_was_closed(self):
+        """cc3665d2: six hours are over, also when the computer slept through them."""
+        updater, real = self.updater(free=lambda: False), time.clock_gettime
+        with mock.patch.object(updater, "search") as search:
+            updater.look(), updater.look()
+            self.assertEqual(search.call_count, 1)
+            with mock.patch.object(time, "clock_gettime", lambda clock: real(clock) + (7 * 3600 if clock == time.CLOCK_BOOTTIME else 0)):
+                updater.look()
+            self.assertEqual(search.call_count, 2)
 
     def test_a_stable_offer_stays_when_it_is_switched_off(self):
         self.offer()

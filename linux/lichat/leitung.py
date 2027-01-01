@@ -6,10 +6,12 @@ No server is asked for anything. Callbacks come on GStreamer's threads.
 
 The line for pictures is agreed on in every call and stays empty until somebody switches a camera on: no second round of descriptions."""
 
+import atexit
 import hashlib
 import re
 import ssl
 import threading
+import time
 from urllib.parse import quote
 
 import gi
@@ -71,6 +73,20 @@ def fingerprint(sdp):
     return found and found[1].replace(":", "").lower()
 
 
+_running = set()                 # the lines whose threads still go
+
+
+def end_all(seconds=4):
+    """Python ends: nothing of GStreamer may call into it any more, or it crashes (6bb0fb6e: a picture of the camera came in between)."""
+    ends = [line.close() for line in list(_running)]
+    until = time.monotonic() + seconds
+    for end in ends:
+        end.join(max(0, until - time.monotonic()))
+
+
+atexit.register(end_all)
+
+
 class Line:
     """way(mid, number, text): where I can be reached · state(CONNECTED | LOST | FAILED) · pictures: (mine, theirs), each with sample()
     and clear(); None: a line for sound only · light(on): my camera gives pictures, or it failed and the call goes on."""
@@ -100,6 +116,9 @@ class Line:
             + (f"rtpvp8pay name=bild pt=96 picture-id-mode=15-bit ! capsfilter caps=\"{VP8}\" ! valve name=bilder drop=true drop-mode=forward-sticky-events ! rtc.sink_1" if pictures else ""))
         named(self.pipe)
         self.rtc, self.out = self.pipe.get_by_name("rtc"), self.pipe.get_by_name("hinaus")
+        # The sound never waits for the pictures. They are shown as they come; held back to match late ones, up to three seconds, it did not fit into
+        # the queue before the loudspeaker any more, and most of it was lost, even long after a busy moment. 0 would mean „without a limit“.
+        self.rtc.get_by_name("rtpbin").set_property("max-ts-offset", 1)
         if relay:          # where the two do not reach each other directly; by TCP as well, some networks let nothing else through
             name, word = (quote(relay[k], safe="") for k in ("name", "wort"))
             for how in ("udp", "tcp"):
@@ -112,6 +131,8 @@ class Line:
         self.rtc.connect("notify::connection-state", self._stands)
         bus = self.pipe.get_bus()
         bus.set_sync_handler(self._bus)
+        self.end = None
+        _running.add(self)
 
     # ---------------------------------------------------------------------------------------- both descriptions
 
@@ -379,15 +400,15 @@ class Line:
         self.pipe.call_async(lambda pipe: None if self.closed else pipe.recalculate_latency())
 
     def close(self):
-        """Not from a callback of the line itself: it would wait for itself."""
-        with self.lock:
-            if self.closed:
-                return
-            self.closed = True
-
+        """Not from a callback of the line itself: it would wait for itself. → the thread that lets go of everything"""
         def end():
             self.pipe.set_state(Gst.State.NULL)
             for one in self.pictures or ():
                 one.clear()
             self.keep.clear()
-        threading.Thread(target=end, name="lichat-auflegen", daemon=True).start()
+            _running.discard(self)
+        with self.lock:
+            if not self.closed:
+                self.closed, self.end = True, threading.Thread(target=end, name="lichat-auflegen", daemon=True)
+                self.end.start()
+            return self.end

@@ -10,6 +10,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
+from .eintrag_view import info_entry  # noqa: E402
 from .konten import is_masto  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -232,7 +233,4 @@ class TonesUI:
 
     def tone_choice(self, cid, popdown):
         tone = known(self.account.tone(cid))
-        button = Gtk.Button(child=Gtk.Label(label=f"Mitteilungston: {name_of(tone) if tone else 'Standard'} …", xalign=0, ellipsize=Pango.EllipsizeMode.END),
-                            css_classes=["flat"], halign=Gtk.Align.START)
-        button.connect("clicked", lambda *_: (popdown(), self.show_tones_of(cid)))
-        return button
+        return info_entry(f"Mitteilungston: {name_of(tone) if tone else 'Standard'} …", lambda: (popdown(), self.show_tones_of(cid)))

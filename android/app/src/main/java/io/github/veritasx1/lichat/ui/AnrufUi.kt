@@ -123,7 +123,7 @@ fun AnrufBild(call: Anruf?, named: Boolean, picture: ByteArray?, problem: String
         val row = Modifier.fillMaxWidth().widthIn(max = 420.dp).padding(bottom = 28.dp)
         when (call?.phase) {
             "klingelt" -> {
-                if (chat) Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).background(Soft).clickable(role = Role.Button, onClick = onWrite).padding(horizontal = 20.dp, vertical = 13.dp)) { BasicText("Nachricht schicken", style = style(16f, 400, Color.White)) }
+                if (chat) Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).background(Soft).clickable(role = Role.Button, onClick = onWrite).padding(horizontal = 20.dp, vertical = 13.dp)) { BasicText("Ablehnen und schreiben", style = style(16f, 400, Color.White)) }
                 if (call.video) BasicText("Mit „Annehmen“ geht deine Kamera an.", style = style(14f, 400, Dim).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 14.dp))
                 // 930e680d: said before it is taken, without another step
                 if (!chosen) BasicText(androidx.compose.ui.platform.LocalContext.current.let { c -> remember(call.name, named) { io.github.veritasx1.lichat.core.Hinweise.rings(c, call.name.takeIf { named }) } }, style = style(14f, 400, Dim).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = if (call.video) 6.dp else 14.dp))

@@ -49,6 +49,7 @@ class Whole(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         store = Store(folder.name)
+        self.addCleanup(store.finish)
         self.device = store.register(store.create_invite(), "erika", b"e" * 32)[0]
         self.second = store.add_device("erika", b"f" * 32)[0]
         for device in (self.device, self.second):

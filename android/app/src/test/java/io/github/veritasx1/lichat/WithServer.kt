@@ -29,6 +29,7 @@ abstract class WithServer {
 
     @Before
     fun start() {
+        root.mkdirs()          // stop() took it along
         val script = """
 import sys, threading
 sys.path.insert(0, "${File(repo, "server").absolutePath}")
@@ -47,9 +48,24 @@ down = [False]          # no answer worth anything until it is over
 busy = [False]          # „wait ten minutes“
 lost = [None]          # taken, but the answer is lost, once
 hold = [None]; held, go = threading.Event(), threading.Event()          # one request stands still before the server sees it
+only = [None]
+not_to = [None]          # a device nothing may be sent to
+no_order = [None]          # the list of changes of these conversations is out of reach
+no_people = [False]          # whoever asks which devices somebody has gets no answer
 def serve(e, s):
     counted.append(e["PATH_INFO"])
     if down[0]:
+        s("503 weg", [("Content-Type", "application/json")]); return [b"{}"]
+    if only[0] and not e["PATH_INFO"].startswith(only[0]):
+        s("503 weg", [("Content-Type", "application/json")]); return [b"{}"]
+    if not_to[0] and e["PATH_INFO"] == "/v1/messages" and e["REQUEST_METHOD"] == "POST":
+        import io
+        body = e["wsgi.input"].read(int(e.get("CONTENT_LENGTH") or 0)); e["wsgi.input"] = io.BytesIO(body)
+        if not_to[0].encode() in body:
+            s("403 nein", [("Content-Type", "application/json")]); return [b'{"fehler": "nein"}']
+    if no_order[0] and e["REQUEST_METHOD"] == "POST" and no_order[0] in e["PATH_INFO"]:
+        no_order.append(1); s("503 weg", [("Content-Type", "application/json")]); return [b"{}"]
+    if no_people[0] and e["PATH_INFO"].startswith("/v1/users/"):
         s("503 weg", [("Content-Type", "application/json")]); return [b"{}"]
     if busy[0] and e["REQUEST_METHOD"] == "POST":
         s("429 zu viel", [("Content-Type", "application/json")]); return [b'{"warten": 600}']
@@ -74,7 +90,7 @@ for line in sys.stdin:
     }
 
     @After
-    fun stop() { server.destroy(); root.deleteRecursively() }
+    fun stop() { server.destroy(); server.waitFor(); root.deleteRecursively() }          // not while it still writes
 
     protected fun serverSide(python: String): String {
         server.outputStream.apply { write((python + "\n").toByteArray()); flush() }

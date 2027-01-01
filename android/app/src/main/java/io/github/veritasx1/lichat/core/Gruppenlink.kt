@@ -145,16 +145,27 @@ class GroupLinks internal constructor(private val a: Account) {
 
     /** Taken back: nobody comes in by it any more, and who waits hears nothing. */
     fun drop(cid: String) {
-        val (gone, waiting) = synchronized(a.lock) {
+        synchronized(a.lock) {
             val gone = links().optJSONObject(cid)
-            val waiting = kept().filter { it.getString("chat") == cid }.map { it.getString("id") }
+            // Written down with it: my other devices would go on letting people in, should it break off now.
+            a.profiles.put("beitritte_weg", JSONArray(a.strings(a.profiles.optJSONArray("beitritte_weg")) + kept().filter { it.getString("chat") == cid }.map { it.getString("id") }))
             links().remove(cid); forgetOf(cid)
+            if (gone != null) a.own.later(JSONObject().put("t", "gruppenlink").put("gruppe", cid).put("weg", true).put("seit", gone.getLong("seit")))
             a.save()
-            gone to waiting
         }
-        if (gone != null) a.tellOwnDevices(JSONObject().put("t", "gruppenlink").put("gruppe", cid).put("weg", true).put("seit", gone.getLong("seit")))
-        waiting.forEach { answer(it) }
-        if (!any) a.server.call("PUT", "/v1/beitritte", JSONObject().put("offen", false))
+        for (step in listOf(a.own::sayLater, ::owedEnds)) try { step() } catch (_: LiChatException) { }          // with the next fetch
+    }
+
+    /** After a link was taken back: who waited there is taken off the server, and without any link nobody can ask any more. */
+    private fun owedEnds() {
+        if (!synchronized(a.lock) { a.profiles.has("beitritte_weg") }) return
+        fun softly(job: () -> Unit) { try { job() } catch (e: LiChatException) { if (!refused(e)) throw e } }
+        for (id in synchronized(a.lock) { a.strings(a.profiles.optJSONArray("beitritte_weg")) }) {
+            softly { answer(id) }
+            synchronized(a.lock) { a.profiles.put("beitritte_weg", JSONArray(a.strings(a.profiles.optJSONArray("beitritte_weg")) - id)); a.save() }
+        }
+        if (!any) softly { a.server.call("PUT", "/v1/beitritte", JSONObject().put("offen", false)) }
+        synchronized(a.lock) { if (a.profiles.optJSONArray("beitritte_weg")?.length() == 0) { a.profiles.remove("beitritte_weg"); a.save() } }
     }
 
     /** To my other devices, once, and again when one is new. With it who was taken out: a new device was not there then. */
@@ -216,6 +227,7 @@ class GroupLinks internal constructor(private val a: Account) {
 
     /** After each fetch. */
     internal fun keep() {
+        try { owedEnds() } catch (_: LiChatException) { }
         joined()
         if (!any) return
         tell()

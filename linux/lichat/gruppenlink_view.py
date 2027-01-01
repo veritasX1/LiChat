@@ -336,4 +336,4 @@ class GroupLinkUI:
         elif what["art"] == "einladung":
             self.show_notice("Das ist eine Einladung für ein neues Konto. Du hast hier schon eines.")
         else:
-            self.show_notice("Ein neues Gerät verbindest du im Menü unter „Meine Geräte …“.")
+            self.show_notice("Ein neues Gerät verbindest du in den Einstellungen unter „Geräte“.")

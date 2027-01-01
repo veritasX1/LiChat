@@ -1,6 +1,7 @@
 package io.github.veritasx1.lichat.ui
 
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,10 @@ fun RowColumn(modifier: Modifier = Modifier, horizontalAlignment: Alignment.Hori
               content: @Composable ColumnScope.() -> Unit) {
     Column(modifier, verticalArrangement, horizontalAlignment, content)
 }
+
+/** Fills the screen and hides all that lies behind. Something named this large is what Android takes away from the space of the others: buttons behind it are
+ *  not offered to accessibility services any more (e2cd8382). First in the row of modifiers, before anything makes it smaller. */
+fun Modifier.wholeScreen(title: String) = fillMaxSize().semantics { paneTitle = title }
 
 /** How long a second tap still belongs to what was there: anywhere, and in the corner where „Fertig“ was and „Anrufen“ is. */
 const val TAP_REST_MS = 450L

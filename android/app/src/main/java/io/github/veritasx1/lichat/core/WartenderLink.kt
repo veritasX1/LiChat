@@ -31,6 +31,7 @@ class WaitingLink(private val folder: File) {
         fun named(text: String): Named? = groupInvited(text)?.let { Named(true, invitedWords(it)) } ?: contactName(text)?.let { Named(false, "Kontakt „$it“") }
 
         /** Opened with LiChat, but nothing it knows. */
-        fun broken(text: String) = Regex("^lichat://(gruppe|kontakt)\\b").containsMatchIn(text) && named(text) == null
+        fun broken(text: String) = Regex("^lichat://(gruppe|kontakt|einladung|koppeln)\\b").containsMatchIn(text) && named(text) == null &&
+            Account.parseInviteUri(text) == null && Account.parseLinkUri(text) == null
     }
 }

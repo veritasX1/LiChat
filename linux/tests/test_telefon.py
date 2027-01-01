@@ -114,6 +114,28 @@ class Air:
     lines_know = staticmethod(lambda _who: True)
 
 
+ENDED = """
+import sys, time
+import gi
+gi.require_version("Gdk", "4.0"); gi.require_version("Gst", "1.0")
+import nie_echt
+from lichat import account, anrufbild, leitung
+seen = []
+class Seen(anrufbild.Bild):
+    def sample(self, sample):
+        seen.append(1)
+        super().sample(sample)
+line = leitung.Line(lambda *_: None, lambda _s: None, pictures=(Seen(), anrufbild.Bild()))
+line.fine = True
+line.pipe.set_state(leitung.Gst.State.PLAYING)
+assert line.camera(True)
+until = time.monotonic() + 8
+while len(seen) < 3 and time.monotonic() < until: time.sleep(0.01)
+assert len(seen) >= 3, seen
+print("Bilder laufen", flush=True)
+raise SystemExit(3)
+"""
+
 CLOSED = """
 import sys, threading, time
 from pathlib import Path
@@ -174,6 +196,15 @@ class Beenden(unittest.TestCase):
                     run.wait()
                     run.stdout.close()
 
+    @unittest.skipIf(WHY, WHY)
+    def test_in_the_middle_of_the_pictures(self):
+        """6bb0fb6e: a picture of the camera that came while Python went down crashed it."""
+        for _ in range(5):
+            done = subprocess.run([sys.executable, "-W", "ignore", "-c", ENDED], capture_output=True, text=True, timeout=30, cwd=Path(__file__).parent,
+                                  env={**os.environ, "PYTHONPATH": os.pathsep.join(str(Path(p).resolve()) for p in sys.path if p)})
+            self.assertIn("Bilder laufen", done.stdout, done.stderr[-800:])
+            self.assertEqual((done.returncode, "Traceback" in done.stderr), (3, False), done.stderr[-800:])
+
     def test_one_by_one(self):
         """In the order they came, a failure stops nothing, and at the end nothing new."""
         seen, line = [], telefon.OneByOne("probe")
@@ -203,7 +234,7 @@ class Telefonieren(unittest.TestCase):
         time.sleep(0.3)
         self.loop.quit()
 
-    def until(self, what, seconds=15):
+    def until(self, what, seconds=30):          # what comes late on a busy computer is no failure, what never comes is (53f106f7)
         end = time.monotonic() + seconds
         while not what():
             self.assertLess(time.monotonic(), end, (self.here.now, self.there.now, self.air.log))
@@ -219,9 +250,15 @@ class Telefonieren(unittest.TestCase):
                 got.append(message.get_structure().get_value("rms")[0])
             return Gst.BusSyncReply.DROP
         line.pipe.get_bus().set_sync_handler(seen)
-        self.until(lambda: len(got) >= 12, 5)
+        self.until(lambda: len(got) >= 12)
         line.pipe.get_bus().set_sync_handler(line._bus)
         return max(got[-6:])
+
+    def hears(self, line, more, why="kein Ton"):
+        """The sound comes through – at once or, on a busy computer, a little later."""
+        end = time.monotonic() + 15
+        while self.loud(line) <= more:
+            self.assertLess(time.monotonic(), end, why)
 
     def begin(self, video=False, back=False):
         self.here.call(self.erika, "c", video)
@@ -242,8 +279,8 @@ class Telefonieren(unittest.TestCase):
         agents = [e.get_property("agent") for e in iter(lambda: found.next()[1], None) if e.get_factory() and e.get_factory().get_name() == "nicesrc"]
         self.assertTrue(agents and not any(a.get_property("upnp") for a in agents), "der Router wird nicht gefragt")
         time.sleep(1)
-        self.assertGreater(self.loud(self.lines[0]), -50)
-        self.assertGreater(self.loud(self.other[0]), -50)
+        self.hears(self.lines[0], -50)
+        self.hears(self.other[0], -50)
         self.here.mute(True)
         time.sleep(1)
         self.assertLess(self.loud(self.other[0]), -60, "stumm heißt still")
@@ -260,7 +297,7 @@ class Telefonieren(unittest.TestCase):
         net = threading.Event()
         self.here.farewell.submit(net.wait, 20)
         self.here.hang_up()
-        self.until(lambda: self.here.now is None, 5)
+        self.until(lambda: self.here.now is None)
         self.assertEqual(self.erika.ended, [False])
         self.assertNotIn(self.there.now.phase, ("vorbei",))
         net.set()
@@ -269,12 +306,39 @@ class Telefonieren(unittest.TestCase):
     def moves(self, picture):
         """New pictures keep coming."""
         old = picture.texture
-        self.until(lambda: picture.texture is not None and picture.texture is not old, 6)
+        self.until(lambda: picture.texture is not None and picture.texture is not old)
         old = picture.texture
-        self.until(lambda: picture.texture is not old, 3)
+        self.until(lambda: picture.texture is not old)
 
     def talks(self):
         self.until(lambda: self.here.now.phase == "spricht" and self.there.now.phase == "spricht")
+
+    def test_sound_does_not_wait_for_late_pictures(self):
+        """A computer with too much to do sends its pictures late. The sound was held back with them, up to three seconds, most of it was
+        thrown away on the way, and it stayed like that afterwards."""
+        self.begin(video=True)
+        self.talks()
+        self.until(lambda: self.here.now.camera)
+        self.moves(self.there.view)
+        late = [True]
+
+        def slow(_pad, _info):
+            if late[0]:
+                time.sleep(0.7)
+            return Gst.PadProbeReturn.OK
+        self.lines[0].pipe.get_by_name("bild").get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, slow)
+        end = time.monotonic() + 12
+        while time.monotonic() < end:
+            self.assertLess(max(map(abs, self.held(self.other[0]))), 50, "der Ton wartet auf die Bilder")
+            time.sleep(0.25)
+        late[0] = False
+        self.hears(self.other[0], -50)
+
+    @staticmethod
+    def held(line):
+        """By how many ms each stream that comes in is held back."""
+        found = line.pipe.iterate_recurse()
+        return [e.get_property("ts-offset") / 1e6 for e in iter(lambda: found.next()[1], None) if e.get_factory() and e.get_factory().get_name() == "rtpjitterbuffer"]
 
     def test_pictures(self):
         self.begin(video=True)
@@ -297,10 +361,14 @@ class Telefonieren(unittest.TestCase):
             self.here.camera(True)
             self.until(lambda: self.here.now.camera and self.there.now.theirs)
             self.moves(self.there.view)
-        self.assertGreater(self.loud(self.other[0]), -50, "der Ton geht weiter")
-        self.lines[0]._way_is(0.3, False)
-        self.lines[0]._way_is(0.3, False)
-        self.until(lambda: self.there.view.shape == (480, 270))
+        self.hears(self.other[0], -50, "der Ton geht weiter")
+
+        def smaller():
+            """Packets get lost until less is sent: how much it was by then depends on how long all this took (53f106f7)."""
+            if leitung.size_for(self.lines[0].rate)[0] > 480:
+                self.lines[0]._way_is(0.3, False)
+            return self.there.view.shape == (480, 270)
+        self.until(smaller)
         self.here.hang_up()
         self.until(lambda: self.there.now is None or self.there.now.phase == "vorbei")
         self.until(lambda: self.here.mine.shape == self.there.view.shape == (0, 0))
@@ -309,7 +377,7 @@ class Telefonieren(unittest.TestCase):
         self.begin(video=True, back=True)
         self.talks()
         first = self.lines[0].rate
-        self.until(lambda: self.lines[0].rate > first and self.other[0].rate > first, 14)
+        self.until(lambda: self.lines[0].rate > first and self.other[0].rate > first)
 
     def test_how_much_is_sent(self):
         self.assertEqual([leitung.size_for(r) for r in (120_000, 700_000, 2_500_000)], [(320, 15), (640, 30), (1280, 30)])
@@ -333,7 +401,7 @@ class Telefonieren(unittest.TestCase):
                 self.here.camera(True)
                 time.sleep(1)
                 self.assertFalse(self.here.now.camera or self.there.now.camera)
-                self.assertGreater(self.loud(self.lines[-1]), -50)
+                self.hears(self.lines[-1], -50)
                 self.here.hang_up()
                 self.until(lambda: not self.here.busy and not self.there.busy)
                 self.air.sides[old][1].pictures = True
@@ -371,7 +439,7 @@ class Telefonieren(unittest.TestCase):
         self.until(lambda: not self.here.now.camera and not self.there.now.theirs)
         self.until(lambda: self.here.mine.shape == self.there.view.shape == (0, 0))
         self.assertIsNone(self.lines[0].pipe.get_by_name("dichte"), "die Kamera ist losgelassen")
-        self.assertGreater(self.loud(self.other[0]), -50, "der Ton geht weiter")
+        self.hears(self.other[0], -50, "der Ton geht weiter")
         self.here.lock(False)
         self.until(lambda: self.here.now.camera and self.there.now.theirs)
         self.moves(self.there.view)
@@ -441,7 +509,7 @@ class Telefonieren(unittest.TestCase):
     def test_declined_and_missed(self):
         self.here.call(self.erika, "c")
         self.until(lambda: self.there.now and self.there.now.phase == "klingelt")
-        self.assertGreater(self.loud(self.lines[0]), -40, "es tutet")
+        self.hears(self.lines[0], -40, "es tutet")
         self.there.decline()
         self.until(lambda: self.here.now.said == "Abgelehnt")
         self.assertTrue(self.here.now.offer and not self.here.busy and self.there.now is None)

@@ -101,7 +101,7 @@ class Side:
 
     def __init__(self, masto):
         self.masto = masto
-        for name in ("title", "display", "unread", "first_unread", "draft", "set_draft", "draft_reply", "set_draft_reply", "has_draft", "mute", "pin", "mark_unread", "archive", "archived", "quiet", "tone", "set_tone",
+        for name in ("title", "display", "unread", "first_unread", "unread_mids", "draft", "set_draft", "draft_reply", "set_draft_reply", "has_draft", "mute", "pin", "mark_unread", "archive", "archived", "quiet", "tone", "set_tone",
                      "delete_chat", "delete_message", "members", "find_message", "edit", "unsend", "mark_read", "draft_photos", "set_draft_photos"):
             setattr(self, name, getattr(masto, name))
         self.full_name, self.fedi_can_write, self.fedi_accept, self.fedi_decline, self.fedi_retry = masto.display, masto.can_write, masto.accept, masto.decline, masto.retry

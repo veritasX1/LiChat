@@ -81,7 +81,7 @@ internal fun StatusBoardPage(board: StatusBoard, busy: Boolean, onCamera: () -> 
     androidx.activity.compose.BackHandler(enabled = writing || drawing.mark != null || drawing.asking != null) { if (writing) board.done() else if (drawing.asking != null) drawing.asking = null else drawing.letGo() }
     var papers by remember { mutableStateOf(false) }          // the backgrounds instead of the colours
     var grid by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.ime))) {
+    Box(Modifier.wholeScreen("Status schreiben").background(Color.Black).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.ime))) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Round(Glyph.Close, "Abbrechen", Modifier, onClick = onClose)
@@ -98,10 +98,12 @@ internal fun StatusBoardPage(board: StatusBoard, busy: Boolean, onCamera: () -> 
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clipToBounds()) {
                 if (writing) Writing(board, Modifier.fillMaxSize()) else MarkupCanvas(drawing, Modifier.fillMaxSize())
             }
-            if (drawing.hasFont) Letters(drawing, Modifier)
-            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (drawing.hasFont) Touch(when (drawing.align) { Align.Left -> Glyph.AlignLeft; Align.Center -> Glyph.AlignCenter; Align.Right -> Glyph.AlignRight }, "Ausrichtung: ${drawing.align.title}") {
+            // beside the fonts, so the colours have their 44 dp and the size enough of a way (e2cd8382)
+            if (drawing.hasFont) Letters(drawing, Modifier) {
+                Touch(when (drawing.align) { Align.Left -> Glyph.AlignLeft; Align.Center -> Glyph.AlignCenter; Align.Right -> Glyph.AlignRight }, "Ausrichtung: ${drawing.align.title}") {
                     drawing.take(Align.entries[(drawing.align.ordinal + 1) % Align.entries.size]) }
+            }
+            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (papers) for ((id, label) in STATUS_STYLES) Dot("Hintergrund $label", id == board.look, ground(id)) { board.take(id); papers = false }
                 else {
                     if (drawing.hasColor) {
@@ -109,7 +111,7 @@ internal fun StatusBoardPage(board: StatusBoard, busy: Boolean, onCamera: () -> 
                         val own = MARKUP_COLORS.indexOf(drawing.color) !in listOf(1, 0, 3)
                         Dot("Andere Farbe", own, if (own) SolidColor(Color(drawing.color)) else Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.85f, 1f) })) { grid = true }
                     }
-                    Box(Modifier.size(width = 40.dp, height = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { papers = true }.semantics { contentDescription = "Hintergrund" }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 44.dp, height = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { papers = true }.semantics { contentDescription = "Hintergrund" }, contentAlignment = Alignment.Center) {
                         Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(ground(board.look)).border(1.dp, Color(0x99FFFFFF), RoundedCornerShape(8.dp)))
                     }
                     if (drawing.hasFont) Thickness(drawing, Modifier.weight(1f).height(48.dp), words = true)

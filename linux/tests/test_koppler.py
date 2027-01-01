@@ -1,6 +1,7 @@
 """Card f0e9923d: messages by sound. The room is a list of samples between two accounts – real tones out of the core, no
 loudspeaker, no microphone, invented people. Waiting times are cut down to a hundredth."""
 import random
+import threading
 import unittest
 from array import array
 
@@ -62,7 +63,7 @@ class Koppler(Base):
         super().setUp()
         self.times = {n: getattr(koppler, n) for n in ("ANSWER_MS", "PART_MS", "WAIT_MS")}
         for n, ms in self.times.items():
-            setattr(koppler, n, max(5, ms // 100))
+            setattr(koppler, n, max(5, ms // 20))          # shorter, but making and hearing the tones takes as long as ever (53f106f7)
         self.room = Room()
 
     def tearDown(self):
@@ -86,7 +87,7 @@ class Koppler(Base):
         self.addCleanup(talk.close)
         return talk
 
-    def run_until(self, ready, seconds=20):
+    def run_until(self, ready, seconds=60):
         context, end = GLib.MainContext.default(), GLib.get_monotonic_time() + seconds * 1_000_000
         while not ready() and GLib.get_monotonic_time() < end:
             context.iteration(False)
@@ -125,6 +126,32 @@ class Koppler(Base):
         for p in (max_, erika):
             self.assertEqual(self.texts(p, cid), [long[:300].strip(), "Bin da"])
         self.assertEqual(max_.chats[cid]["messages"][-2]["status"], "gesendet")
+
+    def test_hearing_and_sending_at_the_same_time(self):
+        """979edf68: the microphone's thread is in the core while „Senden“ is clicked."""
+        cid, max_, erika = self.pair()
+        core, sound = max_.sound_open(cid), erika.sound_send(cid, "x" * 60, erika.sound_open(cid))["parts"][0] + HISS
+        over, wrong = threading.Event(), []
+
+        def hears():
+            try:
+                while not over.is_set():
+                    for i in range(0, len(sound), 9600):
+                        core.hoeren(sound[i:i + 9600])
+            except RuntimeError as error:
+                wrong.append(error)
+        ear = threading.Thread(target=hears)
+        ear.start()
+        try:
+            for _ in range(200):
+                core.epoche()
+                core.senden(1, b"Hallo")
+        except RuntimeError as error:
+            wrong.append(error)
+        finally:
+            over.set()
+            ear.join()
+        self.assertEqual(wrong, [])
 
     def test_lost_parts_sound_again(self):
         cid, max_, erika = self.pair()

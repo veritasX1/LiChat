@@ -1,7 +1,7 @@
 # Einen eigenen LiChat-Server betreiben
 
-Zwischen euren Geräten sitzt ein Server, der die verschlüsselten Nachrichten weiterreicht. Lesen kann er sie
-nicht: Er sieht nur Pakete, die auf den Geräten verschlüsselt wurden. Diese Anleitung richtet ihn auf einem Raspberry Pi
+Zwischen euren Geräten sitzt ein Server, der die verschlüsselten Nachrichten weiterreicht.
+Er bekommt nur Pakete, die schon auf den Geräten verschlüsselt wurden. Diese Anleitung richtet ihn auf einem Raspberry Pi
 oder einem anderen Rechner mit Debian, Ubuntu oder Raspberry Pi OS ein.
 
 Es gibt zwei Wege: den einfachen mit einem einzigen Befehl und den von Hand, wenn auf dem Rechner schon Webseiten laufen oder du alles selbst
@@ -290,7 +290,7 @@ außen alles geht. Bitte in dem Fall jemanden mit einem anderen Server, deinen z
 **Einen Server sperren.** Trag ihn bei `LICHAT_VERBUND_GESPERRT` ein, mehrere mit Komma getrennt, und starte neu. Danach geht nichts mehr dorthin,
 und von dort wird nichts mehr angenommen. Die Sperre gilt auch, wenn der Server auf deiner Liste steht.
 
-**Wer darf eure Leute anschreiben?** Von außen nur, wer ihren Kontakt-Code hat. Alle anderen können über die Adresse eine Anfrage stellen. Sie
+**Wer darf eure Leute anschreiben?** Von außen nur, wer ihren Kontakt-Code hat oder mit ihnen in einer Gruppe ist. Alle anderen können über die Adresse eine Anfrage stellen. Sie
 enthält keinen Text und keinen Link, und jeder kann Anfragen in seiner App abschalten. Je Person sind 20 Anfragen am Tag möglich, von einem
 anderen Server zusammen 200. Eine Person bekommt von einem Server höchstens 10 am Tag und hat höchstens 5 offene von dort. In der App kann sie
 alle von einem Server löschen oder keine mehr von dort annehmen.
@@ -382,7 +382,8 @@ Hast du `LICHAT_WEITERLEITUNG_MBIT` unter 20 gesetzt, häng `--mbit` mit deinem 
 
 ## Was der Server von allein tut
 
-- Abgeholte Nachrichten löscht er sofort.
+- Abgeholte Nachrichten löscht er sofort. Bis ihre verschlüsselten Reste auch aus dem Schreibprotokoll der Datenbank verschwunden sind, dauert es
+  meist höchstens eine Minute.
 - Was für einen anderen Server bestimmt ist, der gerade aus ist, bewahrt er höchstens 30 Tage auf und versucht es immer wieder.
 - Fotos und Dateien von anderen Servern reicht er nur durch. Gespeichert sind sie auf dem Server der Person, die sie gesendet hat.
 - Anfragen von anderen Servern bewahrt er verschlossen auf, bis sie beantwortet sind, höchstens 30 Tage. Danach merkt er sich bis zum Ende dieser
@@ -391,7 +392,7 @@ Hast du `LICHAT_WEITERLEITUNG_MBIT` unter 20 gesetzt, häng `--mbit` mit deinem 
   haben, ungeöffnet nach 14 Tagen. Abgelaufene Einladungen und PINs fallen ebenfalls weg. Der Aufräumlauf startet höchstens einmal
   pro Stunde von selbst.
 - Gegen Missbrauch begrenzt er Registrierungen, Anmeldeversuche, Einladungen, PINs, das Abholen von Schlüsseln und die
-  Größe der Anhänge.
+  Größe der Anhänge. Bei IPv4 zählt er je Adresse, bei IPv6 je Anschluss (/64).
 - Ein Anhang darf ab Werk bis 2 GB groß sein. Alle Anhänge eines Geräts zusammen dürfen 10 GB belegen, und 10 % der Platte bleiben für große
   Anhänge gesperrt. Ändern lässt sich das in `deploy/.env`, danach neu starten:
 

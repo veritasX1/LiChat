@@ -15,6 +15,9 @@ NOT_ALLOWED = "LiChat hat auf diese Datei oder diesen Ordner keinen Zugriff. Pr�
 GONE = "Eine Datei ist nicht mehr da. Vielleicht wurde sie verschoben oder gelöscht. Sieh nach, ob es sie noch gibt, und versuch es noch einmal."
 UNREADABLE = "Die Datei lässt sich gerade nicht lesen oder schreiben. Steckt das Laufwerk noch? Versuch es dann noch einmal."
 
+# The server does not know this device any more (81ffc9ff). Only said, nothing follows from it: a server can be wrong about it.
+SIGNED_OUT = "LiChat ist auf diesem Gerät abgemeldet, zum Beispiel weil du deine Sicherung auf einem anderen Gerät zurückgespielt hast. "\
+             "Deine Nachrichten kannst du hier weiter lesen."
 RING = "Der Schlüsselbund ist gesperrt oder antwortet nicht. Entsperr ihn und versuch es noch einmal. Hilft das nicht, melde dich am Rechner ab und wieder an."
 MEMORY = "Der Arbeitsspeicher ist voll. Schließ andere Programme und versuch es noch einmal."
 FILES = "LiChat darf die Dateien deines Kontos nicht lesen. Prüf die Zugriffsrechte und versuch es noch einmal."
@@ -38,6 +41,8 @@ def said(error):
 
 def known(error):
     """The same, None: nobody has thought of this one."""
+    if getattr(error, "status", 0) == 401 and str(error) == "Server: nicht angemeldet (401)":
+        return SIGNED_OUT
     if isinstance(error, (LiChatError, StickerError)):
         return str(error) or None
     if isinstance(error, ValueError) and not isinstance(error, OSError):

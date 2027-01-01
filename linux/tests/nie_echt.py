@@ -7,6 +7,7 @@ import re
 os.environ.setdefault("LICHAT_KAMERA", "videotestsrc is-live=true")
 os.environ.setdefault("LICHAT_MIKROFON", "audiotestsrc is-live=true wave=silence")
 
+import verschluckt  # noqa: E402,F401  and no error is only printed
 import gi  # noqa: E402
 
 gi.require_version("Gst", "1.0")

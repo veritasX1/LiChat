@@ -114,6 +114,7 @@ fun TonEmpfangen(kind: String, onAccept: (Ton.Heard) -> Unit, onClose: () -> Uni
     LaunchedEffect(Unit) {
         ear.start(heard = {
             if (it.kind == kind) { ear.stop(); heard = it }
+            else if (it.kind.isEmpty()) note = "Gehört, aber das ist kein gültiger Code von LiChat. Hört weiter zu …"
             else note = "Gehört: ${tonKind(it.kind)}. Hier wird ${tonKind(kind)} gebraucht. Hört weiter zu …"
         }, over = { error -> level = 0f; note = error ?: "Nichts gehört. Lauter stellen, näher heran und noch einmal versuchen." }, level = { level = it })
     }
@@ -235,7 +236,7 @@ fun TonAngebot(who: String, onStart: () -> Unit, onRadio: (() -> Unit)? = null, 
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(colors.fill).padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         GlyphIcon(Glyph.Handset, colors.accent, 24.dp)
-        BasicText(if (group) "Kein Netz. Ist jemand aus „$who“ in der Nähe?" else "Kein Netz. Ist $who in der Nähe?", style = style(15f, 400, colors.label), modifier = Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)
+        BasicText(if (group) "Ist jemand aus „$who“ in der Nähe?" else "Ist $who in der Nähe?", style = style(15f, 400, colors.label), modifier = Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite })
         Column(horizontalAlignment = Alignment.End) {
             onRadio?.let { TextButton("Bluetooth", colors.accent, 600, onClick = it) }

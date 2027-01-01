@@ -56,6 +56,7 @@ class Films(unittest.TestCase):
 
     def test_what_arrives_and_the_draft(self):
         server = create_app(str(self.place / "server"))
+        self.addCleanup(server.store.finish)
         quiet = type("Quiet", (WSGIRequestHandler,), {"log_message": lambda *_: None})
         httpd = make_server("127.0.0.1", 0, server, handler_class=quiet)
         threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()

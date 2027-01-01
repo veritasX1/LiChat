@@ -1,0 +1,287 @@
+{
+ "beschreibung": "Zustellschlüssel von Personen auf anderen Servern (715c1e55). Schritte: [selbst, Name, Schlüssel] · [weiter, wer es sagt, Name, Schlüssel] · [abgelehnt, Name, Schlüssel, gibt es einen nächsten?]. „gilt“: womit danach gesendet wird. „höchstens“: Versuche je Paket. Abgelehnt heißt auch: Alle angeschriebenen Geräte sind dort unbekannt.",
+ "höchstens": 5,
+ "faelle": [
+  {
+   "was": "Der erste weitergesagte Schlüssel gilt, bis ihn der Server nicht nimmt",
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "weiter",
+     "moritz",
+     "max@b.example",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   }
+  },
+  {
+   "was": "Nicht angenommen: der nächste",
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "weiter",
+     "moritz",
+     "max@b.example",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     true
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   }
+  },
+  {
+   "was": "Alle nicht angenommen: es geht von vorn los, verworfen wird keiner",
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "weiter",
+     "moritz",
+     "max@b.example",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     true
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     true
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   }
+  },
+  {
+   "was": "Nur einer bekannt: er bleibt",
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     false
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   }
+  },
+  {
+   "was": "Was die Person selbst sagt, gewinnt",
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "selbst",
+     "max@b.example",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "was": "… und danach zählt nichts Weitergesagtes mehr",
+   "schritte": [
+    [
+     "selbst",
+     "max@b.example",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     false
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "was": "Von jedem nur der neueste: niemand füllt die Liste",
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     false
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  {
+   "was": "Der neueste von einer Person verdrängt den nicht, den auch eine andere nannte",
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "weiter",
+     "moritz",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   }
+  },
+  {
+   "was": "Zwei nennen denselben: das ist einer",
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "weiter",
+     "moritz",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     false
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   }
+  },
+  {
+   "was": "Die Ablehnung eines Schlüssels, der nicht mehr gilt, ändert nichts",
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "weiter",
+     "moritz",
+     "max@b.example",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     true
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     true
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   }
+  },
+  {
+   "was": "Schlüssel ohne Vermerk (vor 1.3) gelten als selbst gesagt",
+   "vorher": {
+    "max@b.example": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   },
+   "schritte": [
+    [
+     "weiter",
+     "erika",
+     "max@b.example",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "abgelehnt",
+     "max@b.example",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     false
+    ]
+   ],
+   "gilt": {
+    "max@b.example": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   }
+  }
+ ]
+}

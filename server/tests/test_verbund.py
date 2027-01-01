@@ -112,6 +112,7 @@ class Two(unittest.TestCase):
         for host in (self.a, self.b):
             with contextlib.suppress(Exception):
                 host.stop()
+            host.app.store.finish()          # its thread for the log may still be at work in the folder
             host.dir.cleanup()
 
     def write(self, sender, to, text=b"zu", key=None, devices=None):
@@ -302,6 +303,43 @@ class Delivering(Two):
         self.write(self.max, self.erika)                 # any word from there is enough
         self.empty()
         self.assertEqual(self.mail(self.max), [b"vorher", b"nachher"])
+
+    def test_it_is_back_while_a_try_still_fails(self):
+        """Card 7828e935: its word comes while the try begun before is on its way – the next one follows at once, and only one."""
+        outbox, tries, there = self.a.app.others.outbox, [], []
+        real = outbox.federation.call
+
+        def call(address, what, body, seconds=None):
+            if what != "zustellen":
+                return real(address, what, body, seconds)
+            tries.append(address)
+            if len(tries) == 1:
+                self.write(self.max, self.erika)         # a word from there, in the middle of it
+            if len(tries) == 1 or not there:
+                raise verbund.Unreachable()
+            return real(address, what, body, seconds)
+
+        def quiet():
+            for _ in range(200):
+                if not outbox.busy:
+                    return
+                time.sleep(0.02)
+            self.fail("still trying")
+        with mock.patch.object(outbox.federation, "call", call):
+            self.assertEqual(self.write(self.erika, self.max, b"eins")[1]["wartet"], ["b.example"])
+            quiet()
+            self.assertEqual(len(tries), 2, "one more, then the pause")
+            self.assertEqual(outbox.pump(), [], "left alone for a while")
+            self.assertEqual(outbox.pause["b.example"], 2 * verbund.FIRST_WAIT_S, "the pauses still grow")
+            # the same again, and this time the second try gets through
+            tries.clear(); there.append(True)
+            self.clock.now += 3600
+            for thread in outbox.pump():
+                thread.join()
+            self.empty()
+            self.assertEqual(len(tries), 2)
+        self.assertEqual(self.mail(self.max), [b"eins"])
+        self.assertFalse(outbox.heard)
 
     def test_waits_thirty_days_and_no_longer(self):
         self.b.stop()

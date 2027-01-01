@@ -12,6 +12,7 @@ from gi.repository import Adw, Gtk  # noqa: E402
 
 from lichat import app as app_module, ton  # noqa: E402
 from lichat.account import Account  # noqa: E402
+from lichat.notizen import NOTES, NOTES_TITLE  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
 SHOTS = Path(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
@@ -26,7 +27,7 @@ def walk(widget):
 
 
 def button(root, label):
-    return next(w for w in walk(root) if isinstance(w, Gtk.Button) and w.get_label() == label)
+    return next(w for w in walk(root) if isinstance(w, Gtk.Button) and (w.get_label() == label or any(isinstance(c, Gtk.Label) and c.get_label() == label for c in walk(w))))
 
 
 def picture(win, name):
@@ -93,11 +94,30 @@ def main():
     host.share_buttons[0].emit("clicked")
     settle(0.6)
     chooser, targets = host.forward_dialog
-    assert chooser.get_heading() == "Kontakt senden an" and set(targets) == {with_paul}      # not to erika herself
+    assert chooser.get_heading() == "Kontakt senden an" and targets == [NOTES, with_paul], targets      # „Notiz an mich“ on top (807d3617), not to erika herself
     picture(host, "auswahl.png")
-    button(chooser.get_extra_child(), "paul").emit("clicked")
+    next(b for b in walk(chooser.get_extra_child()) if getattr(b, "target", None) == with_paul).emit("clicked")
+    settle(0.3)
+    assert not any(m.get("text") == link for m in max_.chats[with_paul]["messages"])
+    picture(host, "auswahl-gewaehlt.png")
+    chooser.emit("response", "senden")
+    chooser.force_close()
     settle(1.5)
     assert max_.chats[with_paul]["messages"][-1]["text"] == link
+
+    # and to myself: it lies there, nobody else gets it
+    host.show_contact("erika", False)
+    settle(0.8)
+    host.share_buttons[0].emit("clicked")
+    settle(0.6)
+    chooser, _targets = host.forward_dialog
+    next(b for b in walk(chooser.get_extra_child()) if isinstance(b, Gtk.Button)
+         and any(isinstance(w, Gtk.Label) and w.get_label() == NOTES_TITLE for w in walk(b))).emit("clicked")
+    chooser.emit("response", "senden")
+    chooser.force_close()
+    settle(1.5)
+    assert [m["text"] for m in max_.chats[NOTES]["messages"]] == [link]
+    assert [m["text"] for m in max_.chats[with_paul]["messages"]].count(link) == 1
     host.current = with_paul
     host.show_conversation()
     picture(host, "karte-gesendet.png")

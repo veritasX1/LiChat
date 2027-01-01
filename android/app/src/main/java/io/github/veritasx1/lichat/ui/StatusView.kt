@@ -184,7 +184,7 @@ internal fun StatusViewer(account: Account, version: Int, start: String, onClose
     }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); clock++ } }          // deleted or over meanwhile: gone
 
-    Box(Modifier.fillMaxSize().graphicsLayer { translationY = pulled; alpha = 1f - (pulled / size.height.coerceAtLeast(1f)).coerceIn(0f, 0.6f) }.background(Color.Black)) {
+    Box(Modifier.wholeScreen("Status").graphicsLayer { translationY = pulled; alpha = 1f - (pulled / size.height.coerceAtLeast(1f)).coerceIn(0f, 0.6f) }.background(Color.Black)) {
         Box(Modifier.fillMaxSize()
             .semantics { contentDescription = "Status"; customActions = listOf(CustomAccessibilityAction("Weiter") { go(1); true }, CustomAccessibilityAction("Zurück") { go(-1); true }) }
             .pointerInput(name, entry.id) {
@@ -241,7 +241,8 @@ internal fun StatusViewer(account: Account, version: Int, start: String, onClose
                     val text = answer.trim(); val who = name; val id = entry.id
                     if (text.isEmpty()) return
                     focus.clearFocus()
-                    sendWork(account, { status.chatOf(who).orEmpty() }, { status.answer(who, id, text, defer = true) }) { _, error -> if (error == null) answer = ""; note = error ?: "Gesendet"; Hub.changed() }
+                    var cid = ""
+                    sendWork(account, { cid }, { status.answer(who, id, text, defer = true) { cid = it } }) { _, error -> if (error == null) answer = ""; note = error ?: "Gesendet"; Hub.changed() }
                 }
                 LaunchedEffect(note) { if (note == "Gesendet") { kotlinx.coroutines.delay(1500); note = null } }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0x66000000)).border(1.dp, Color(0x99FFFFFF), RoundedCornerShape(20.dp)).padding(start = 14.dp),
@@ -436,7 +437,7 @@ internal fun StatusMaker(account: Account, version: Int, media: StatusMedia?, pr
         if (media == null) CompositionLocalProvider(LocalPalette provides Palette(dark = true)) {
             StatusBoardPage(board, busy, onCamera, onPick, leave) { Foot() }
         } else
-        Column(Modifier.fillMaxSize().background(colors.grouped).pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.statusBars)) {
+        Column(Modifier.wholeScreen("Neuer Status").background(colors.grouped).pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.statusBars)) {
             BarBox {
                 Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = leave) }
                 BasicText("Neuer Status", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))

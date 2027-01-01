@@ -540,6 +540,7 @@ class Outbox:
         self.busy = {}               # address → the person whose message it was, or None: another try
         self.ready = {}              # the same, for those without a free place yet, in order
         self.once_more = {}          # the same: somebody wrote while it was busy
+        self.heard = set()           # addresses that asked something while a try was on its way
         self.due, self.pause = {}, {}
         self.behind = {}             # mark of a packet → devices whose mailbox is full, for them it waits
         self.taken = {}              # address → how often it took something
@@ -646,8 +647,12 @@ class Outbox:
             thread.start()
 
     def awake(self, address):
-        """That server just asked something: it is there again, no need to wait any longer."""
+        """That server just asked something: it is there again, no need to wait any longer. A try that is on its way may still fail,
+        begun when the server was away: then another one follows at once, not after the pause (card 7828e935)."""
         with self.condition:
+            if address in self.busy:
+                self.heard.add(address)
+                return
             waiting = self.due.pop(address, None) is not None
         if waiting:
             self.go(address)
@@ -734,6 +739,9 @@ class Outbox:
             with self.condition:
                 self.busy.pop(address, None)
                 person = self.once_more.pop(address, None)
+                if address in self.heard:
+                    self.heard.discard(address)
+                    self.due.pop(address, None)
             self._next()
             # something may have come in between the last look and now
             if self.store.outbox_next(address, 1, 1) and address not in self.due:

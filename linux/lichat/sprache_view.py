@@ -13,6 +13,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from . import klartext, textur  # noqa: E402
 from .account import CALLS, unb64  # noqa: E402
+from .notizen import NOTES  # noqa: E402
 from .player import NO_SOUND, Player  # noqa: E402
 from .recorder import TOO_LOUD, Recorder  # noqa: E402
 from .photo_view import in_size  # noqa: E402
@@ -72,6 +73,7 @@ class VoiceUI:
             self.recorder = Recorder()
         self.recorded, self.said_loud = None, False
         self.record_once.set_active(False)
+        self.record_once.set_visible(self.current != NOTES)
         self.pause_voice()                    # it would be in the recording
         if not self.recorder.start():
             self.show_notice("Kein Mikrofon gefunden – ist eines angeschlossen und freigegeben?")

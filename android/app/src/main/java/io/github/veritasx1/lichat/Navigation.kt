@@ -11,11 +11,13 @@ private val Page.sheet get() = this == Page.New || this == Page.NewMasto
 /** Where „Zurück“ leads from a page; null on the list. */
 fun parent(page: Page): Page? = when (page) {
     Page.List -> null
-    is Page.Chat, Page.New, Page.NewMasto, Page.Settings, Page.Requests -> Page.List
-    is Page.Info -> Page.Chat(page.cid)
+    is Page.Chat -> page.from?.let { Page.Info(it) } ?: Page.List
+    is Page.Write -> if (page.quote == null) Page.Info(page.from) else Page.Chat(page.from)
+    Page.New, Page.NewMasto, Page.Settings, Page.Requests -> Page.List
+    is Page.Info -> Page.Chat(page.cid, page.from)
     is Page.Link -> Page.Info(page.cid)
     Page.Look, Page.Seen, Page.Backup -> Page.Settings
-    is Page.Tone -> page.cid?.let { Page.Info(it) } ?: Page.Settings
+    is Page.Tone -> page.cid?.let { Page.Info(it, page.from) } ?: Page.Settings
 }
 
 /** The pages under [page], from the list up – what the back gesture walks through (a new conversation is a sheet, not a page). */

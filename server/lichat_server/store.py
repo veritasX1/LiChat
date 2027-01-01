@@ -44,6 +44,7 @@ COME_IN = 2000               # requests from other servers not looked at yet: no
 # What waits for a full mailbox there counts on its own, else one forgotten phone would close the way to everybody on that server.
 FULL_PACKETS, FULL_BYTES = 500, 8 * 1024 * 1024              # … for one device
 FULL_PACKETS_ALL, FULL_BYTES_ALL = 2500, 32 * 1024 * 1024    # … for all of them there
+LOG_PAUSE, LOG_RETRY = 60, 2         # seconds: what was deleted leaves the log at most this often, and again when somebody was in the way
 LIST_MAX = 4096      # entries of a list of devices: what the apps check at most (geraete.rs)
 INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
@@ -71,6 +72,9 @@ class Store:
         self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.clock = clock
         self.lock = threading.Lock()
+        self.log = threading.Condition()                    # about the four below, never held while anything is done
+        self.log_due = self.log_busy = self.closing = False
+        self.log_emptied = float("-inf")
         # One connection per thread (09.10.: a shared one broke under parallel waiting fetches – „bad parameter or other
         # API misuse“, HTTP 500). WAL lets them read side by side; writes stay in order under self.lock.
         self.path = self.dir / "lichat.db"
@@ -211,12 +215,75 @@ class Store:
 
     def empty_log(self):
         """What was deleted still stands in the write-ahead log until that is written over (secure_delete does not reach it): empty it now.
-        False: somebody was reading just then – the hourly purge does it."""
-        with self.lock, contextlib.closing(sqlite3.connect(self.path, isolation_level=None, timeout=1)) as db:
-            try:
-                return db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
-            except sqlite3.OperationalError:
-                return False
+        False: somebody was reading just then – it is tried again soon."""
+        done = self._empty_log()
+        if not done:
+            self.empty_log_soon()
+        return done
+
+    def _empty_log(self):
+        try:
+            # mode=rw: a folder that is gone gets no new, empty database
+            with contextlib.closing(sqlite3.connect(f"{self.path.absolute().as_uri()}?mode=rw", uri=True, isolation_level=None, timeout=0)) as db:
+                db.execute("PRAGMA wal_checkpoint(PASSIVE)")         # most of it, beside everybody else
+                with self.lock:                                      # the rest takes a moment; nobody is waited for (a255c433)
+                    done = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+        except (sqlite3.Error, OSError):
+            return False
+        if done:
+            self.log_emptied = time.monotonic()
+        return done
+
+    def empty_log_soon(self):
+        """The same beside the requests, at most once a minute. Whoever calls does not wait."""
+        with self.log:
+            self.log_due = True
+            if self.log_busy:
+                return
+            self.log_busy = True
+        try:
+            threading.Thread(target=self._keep_log_empty, daemon=True).start()
+        except RuntimeError:                                         # no thread to be had: the next one tries again
+            self._log_idle()
+
+    def _log_idle(self):
+        with self.log:
+            self.log_busy = False
+            self.log.notify_all()
+
+    def _keep_log_empty(self):
+        """Until nothing is due any more, whether another request comes or not."""
+        try:
+            self._while_log_due()
+        except BaseException:                  # whatever it was: the next one begins anew
+            self._log_idle()
+            raise
+
+    def _while_log_due(self):
+        wait, retry = self.log_emptied + LOG_PAUSE - time.monotonic(), LOG_RETRY
+        while True:
+            with self.log:
+                self.log.wait_for(lambda: self.closing, max(0, wait))
+                self.log_due = False                                 # before: what is deleted meanwhile is due again
+            done = self._empty_log()
+            with self.log:
+                if not self.path.exists() or done and not self.log_due:
+                    self.log_busy = False
+                    self.log.notify_all()
+                    return
+                closing = self.closing
+            wait, retry = (LOG_PAUSE, LOG_RETRY) if done else (retry, min(2 * retry, LOG_PAUSE))         # what keeps failing is not tried all the time
+            if closing:
+                time.sleep(0.2)                                      # no pauses any more, but not without a breath either
+
+    def finish(self):
+        """The server is being stopped: from now on without the minute between, for it may be gone in seconds."""
+        with self.log:
+            self.closing = True
+            self.log.notify_all()
+        self.empty_log()
+        with self.log:
+            self.log.wait_for(lambda: not self.log_busy, 5)
 
     # Invitations ---------------------------------------------------------------------------------
 
@@ -642,7 +709,9 @@ class Store:
     def acknowledge(self, device, ids):
         """Delivered: gone at once (only the device's own messages)."""
         with self.lock:
-            self.db.executemany("DELETE FROM messages WHERE device = ? AND id = ?", [(device, i) for i in ids])
+            gone = self.db.executemany("DELETE FROM messages WHERE device = ? AND id = ?", [(device, i) for i in ids]).rowcount
+        if gone > 0:
+            self.empty_log_soon()
 
     def purge(self):
         """Unfetched messages and attachments older than 30 days and expired invitations go."""
@@ -986,7 +1055,9 @@ class Store:
 
     def outbox_done(self, ids):
         with self.lock:
-            self.db.executemany("DELETE FROM ausgang WHERE id = ?", [(i,) for i in ids])
+            gone = self.db.executemany("DELETE FROM ausgang WHERE id = ?", [(i,) for i in ids]).rowcount
+        if gone > 0:
+            self.empty_log_soon()
 
     def other_servers(self):
         """For the operator: [(address, how much waits for it)]"""
@@ -1031,11 +1102,14 @@ class Store:
                                           "WHERE d.username = ? AND b.bis > ?", (username, self.clock())).fetchone()
             if open_ >= STATUS_OPEN or used + size > STATUS_ALL:
                 raise ValueError("Status")
-        with self.lock:
+
+        def fits():
             if username:
                 room()
             if self.pieces.used(device) + size > self.pieces.limits.device:
                 raise NoRoom("kontingent")
+        with self.lock:
+            fits()
             self.pieces.disk(size, small=True)
         attachment = secrets.token_hex(16)
         folder = self.dir / "anhaenge"
@@ -1053,12 +1127,11 @@ class Store:
             part.unlink(missing_ok=True)
             raise EOFError("unvollständig")
         with self.lock:      # name and row together: „forget_orphans“ in between took a finished upload for an orphan
-            if username:                 # others may have come in meanwhile
-                try:
-                    room()
-                except ValueError:
-                    part.unlink(missing_ok=True)
-                    raise
+            try:
+                fits()                   # others may have come in meanwhile (323e61fa)
+            except ValueError:
+                part.unlink(missing_ok=True)
+                raise
             part.rename(folder / attachment)
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")

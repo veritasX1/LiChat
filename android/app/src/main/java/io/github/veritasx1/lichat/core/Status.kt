@@ -555,10 +555,12 @@ class Status internal constructor(private val a: Account) {
         send()
     }
 
-    /** An ordinary message with „Status“ as its quote – older apps show that too. */
-    fun answer(name: String, id: String, text: String, defer: Boolean = false): JSONObject {
+    /** An ordinary message with „Status“ as its quote – older apps show that too. [into]: told the conversation it was laid down in; asked
+     *  for later, there may be none any more (691d598c: blocked in between, it would wait for ever). */
+    fun answer(name: String, id: String, text: String, defer: Boolean = false, into: (String) -> Unit = {}): JSONObject {
         val cid = chatOf(name)
         if (cid == null || info(name, id) == null) throw LiChatException(GONE)
+        into(cid)
         return a.send(cid, text, quote = JSONObject().put("from", name).put("text", "Status").put("gruppe", "Status"), defer = defer)
     }
 

@@ -49,7 +49,7 @@ I_CAME_BACK = "Du hast LiChat aus einer Sicherung wiederhergestellt."
 # Of a chat, beside what a linked device gets
 CHAT_KEYS = ("title", "bild", "stumm", "angeheftet", "gelesen_mid", "archiviert", "ton", "lesebestaetigungen", "removed", "geloescht", "ordnung", "draussen")
 # Of the profile: what belongs to this device alone (see send_history), and here it does not
-OWN_AGAIN = ("listen", "liste", "geraetename", "zustellung", "zustellschluessel")
+OWN_AGAIN = ("listen", "liste", "geraetename", "zustellung", "zustellschluessel", "zustellung_gehoert")
 
 
 def digits(code):
@@ -158,6 +158,12 @@ def attachment_ids(chats):
             if isinstance(m, dict) and isinstance(m.get("anhang"), dict) and isinstance(m["anhang"].get("id"), str)}
 
 
+def note_files(opened):
+    """Of „Notiz an mich“ (notizen.py)."""
+    notes = opened.history.get("notizen")
+    return attachment_ids({"": notes}) if isinstance(notes, dict) and isinstance(notes.get("messages") or [], list) else set()
+
+
 def room_for(folder, size):
     if shutil.disk_usage(folder).free < size + SPARE:
         raise LiChatError("Dafür ist nicht genug Platz frei")
@@ -177,7 +183,10 @@ class Backup:
             for i, m in enumerate(kept := archive["chats"][cid]["messages"]):          # f145: nothing that vanishes, not even quoted
                 if (m.get("antwort") or {}).get("verschwindet"):
                     kept[i] = {**m, "antwort": {**m["antwort"], "text": ""}}
+        archive["notizen"], self._note_names = self._notes_for_backup()
         archive["profile"].update({k: self.profiles[k] for k in OWN_AGAIN if self.profiles.get(k)})
+        if owed := self.addenda_to_keep(archive["chats"]):
+            archive["profile"]["nachtraege"] = owed
         return archive
 
     def _once_closed(self, message):
@@ -205,8 +214,9 @@ class Backup:
             index = json.loads(json.dumps(store.index()))
         files, missing = [], 0
         if attachments:
-            for name in sorted(attachment_ids(history["chats"])):
-                path = self.folder / "anhaenge" / name
+            names = {**{name: name for name in attachment_ids(history["chats"])}, **self._note_names}
+            for name in sorted(names):
+                path = self.folder / "anhaenge" / names[name]
                 if re.fullmatch(r"[0-9a-f]{16,64}", name) and path.is_file():
                     files.append((name, path, path.stat().st_size))
                 else:
@@ -352,7 +362,7 @@ class Backup:
             chat["messages"] = [m for m in chat.get("messages") or [] if isinstance(m, dict)]
             if not chat.get("removed"):
                 chat["wartet"] = people
-        opened.attachments(folder / "anhaenge", attachment_ids(chats), progress)
+        opened.attachments(folder / "anhaenge", attachment_ids(chats) | note_files(opened), progress)
         answer = as_old("POST", "/v1/devices", {"identity": b64(device.identity_key())})
         own_key = key is None
         key = os.urandom(32) if own_key else key
@@ -365,6 +375,7 @@ class Backup:
         write_private(folder / "account.json", json.dumps({"server": url, "username": name, "device": answer["device"]}, indent=1).encode())      # last: now there is an account
         account = cls(folder, None if own_key else key)
         opened.stickers(account.stickers)
+        account._take_notes(opened.history.get("notizen"))
         account._take_fedi_history(opened.history.get("fediverse"))
         account.save()
         try:
@@ -494,6 +505,8 @@ class Backup:
         old = self.chats.pop(cid)
         chat = self.chats[new]
         chat["messages"] = merged(old["messages"], chat["messages"])
+        for entry in self._addenda(cid):
+            entry["chat"] = new
         for k in CHAT_KEYS:
             if k not in ("removed", "geloescht", "ordnung") and old.get(k) and not chat.get(k):
                 chat[k] = old[k]
@@ -591,9 +604,10 @@ class Backup:
             return False
         self.sync_own_devices()
         device = next((d for d, key in self.directory(self.username).items() if key == new), None)
-        self.own_group()
         if device:
-            self.send_history(device)
+            self.owe_history(device)          # goes out below: that somebody came back is said in any case
+        else:
+            self.own_group()
         with self.lock:
             said = self.profiles.setdefault("zurueck_gesagt", [])
             if b64(new) not in said:             # it asks again every week while somebody has not taken it in: told once
@@ -601,6 +615,7 @@ class Backup:
                 self.profiles["wiederhergestellt"] = {"at": int(time.time()), "geraet": device or ""}
                 self._aside.append({"chat": None, "wiederhergestellt": device or ""})
             self.save()
+        self.history_now()
         return True
 
     def _say_swapped(self, cid, before):
@@ -622,13 +637,16 @@ class Backup:
             raise LiChatError(f"Die Sicherung gehört zu einem anderen Konto ({opened.konto['name']})")
         room_for(self.folder, opened.size())
         chats = {cid: chat for cid, chat in opened.history["chats"].items() if isinstance(chat, dict)}
-        opened.attachments(self.folder / "anhaenge", attachment_ids(chats), progress)
-        count = 0
+        opened.attachments(self.folder / "anhaenge", attachment_ids(chats) | note_files(opened), progress)
         with self.lock:
+            count = self._take_notes(opened.history.get("notizen"))
+            self.profiles.pop("notizen_gefragt", None)          # my other devices may have changed them since
             for cid, chat in chats.items():
                 messages = [m for m in chat.get("messages") or [] if isinstance(m, dict)]
                 people = [p for p in chat.get("personen") or [] if isinstance(p, str)]
                 here = cid if cid in self.chats else next((c for c, own in self.visible_chats().items() if len(people) == 1 and not chat.get("title") and self.person_of(c) == people[0]), None)
+                if cid in self.chats:          # every device says itself whom it does not know (3e347a73): else twice, and as if something new had come
+                    messages = [m for m in messages if not m.get("frage")]
                 if here is None:
                     here = cid
                     self.chats[cid] = {**{k: chat[k] for k in CHAT_KEYS if chat.get(k) is not None}, "title": chat.get("title") or "", "roster": {p: [] for p in people}, "messages": [],

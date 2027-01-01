@@ -1,6 +1,7 @@
 """Entry point, e.g. `gunicorn wsgi:app` behind the reverse proxy, or for a local try:
     LICHAT_DATA=/tmp/lichat python3 wsgi.py   (listens on 127.0.0.1:8090 only)"""
 
+import atexit
 import sys
 import threading
 import time
@@ -26,6 +27,7 @@ def purge_hourly():
 
 
 threading.Thread(target=purge_hourly, daemon=True).start()
+atexit.register(app.store.finish)          # gunicorn waits for the open fetches first: there gunicorn.conf.py is sooner
 
 class ThreadingServer(ThreadingMixIn, WSGIServer):
     """One thread per request: every app keeps a waiting fetch open (GET /v1/messages?warten=…)."""

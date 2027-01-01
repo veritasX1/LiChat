@@ -17,7 +17,7 @@ KEYS = (
                      ("Ausgewähltes Foto ansehen und schließen", "space"))),
     ("Schreiben", (("Senden", "Return"), ("Neue Zeile", "<Shift>Return"), ("Fett", "<Control>b"), ("Kursiv", "<Control>i"), ("Unterstrichen", "<Control>u"),
                    ("Foto oder Datei einfügen", "<Control>v"))),
-    ("Ansicht", (("Schrift größer", "<Control>plus"), ("Schrift kleiner", "<Control>minus"), ("Schrift wie im System", "<Control>0"), ("Menü", "F10"), ("Fenster schließen", "<Control>w"), ("Diese Übersicht", "<Control>question"))),
+    ("Ansicht", (("Schrift größer", "<Control>plus"), ("Schrift kleiner", "<Control>minus"), ("Schrift wie im System", "<Control>0"), ("Menü", "F10"), ("Einstellungen", "<Control>comma"), ("Fenster schließen", "<Control>w"), ("Diese Übersicht", "<Control>question"))),
 )
 
 

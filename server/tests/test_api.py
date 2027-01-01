@@ -47,6 +47,7 @@ class ApiTest(unittest.TestCase):
     def tearDown(self):
         with self.app.purging:      # the hourly clean-up may still run beside the last request
             pass
+        self.app.store.finish()
         self.app.store.db.close()
         self.tmp.cleanup()
 
@@ -899,6 +900,128 @@ class ApiTest(unittest.TestCase):
         """a255c433: deleted messages are overwritten in the database file."""
         self.assertEqual(self.app.store.db.execute("PRAGMA secure_delete").fetchone()[0], 1)
 
+    def test_a_limit_counts_the_network(self):
+        """ddb9b934: with IPv6 one line has 2⁶⁴ addresses."""
+        def register(ip):
+            return self.call("POST", "/v1/register", {"invite": "falsch", "username": "gast", "identity": b64(bytes(32))}, ip=ip)[0]
+        self.assertEqual([register(f"2001:db8:1:1::{n:x}") for n in range(12)], [403] * 10 + [429] * 2)
+        self.assertEqual(register("2001:db8:1:2::1"), 403, "das Netz daneben")
+        self.assertEqual([register(f"::ffff:192.0.2.{n}") for n in range(12)], [403] * 12, "IPv4, als IPv6 geschrieben: jede für sich")
+        self.assertEqual([register(ip) for ip in ("192.0.2.1", "::ffff:192.0.2.1", "64:ff9b::192.0.2.1") * 4][-3:], [429] * 3, "dieselbe, wie auch immer geschrieben")
+        self.assertEqual([register(f"fe80::{n:x}%eth{n}") for n in range(12)], [403] * 10 + [429] * 2, "mit Zone")
+        self.assertEqual([register(ip) for ip in ("unix:", "", "192.0.2.1:80", "%", "ä", "1.2.3", "::g", "[::1]", "a, b", "2001:db8::1/64", "x", "y")], [403] * 10 + [429] * 2, "Unlesbares zählt zusammen")
+        self.app.trusted_proxies = {"127.0.0.1"}
+        self.assertEqual(self.app.address({"REMOTE_ADDR": "127.0.0.1", "HTTP_X_REAL_IP": "2001:db8::7"}), "2001:db8::7")
+
+    def test_wrong_keys_of_a_neighbour_do_not_lock_out(self):
+        """Who shares the network and has a valid key still gets in."""
+        _, erika = self.account("erika")
+        self.assertEqual([self.call("GET", "/v1/messages", token="falsch", ip=f"2001:db8::{n}")[0] for n in range(1, 23)], [401] * 20 + [429] * 2)
+        self.assertEqual(self.call("GET", "/v1/messages", token=erika, ip="2001:db8::99")[0], 200)
+
+    # What was deleted leaves the write-ahead log too (a255c433) -------------------------------------
+
+    MARK = b"PRUEFTEXT-7f3a"
+
+    def left(self):
+        return sum(open(os.path.join(self.tmp.name, n), "rb").read().count(self.MARK) for n in os.listdir(self.tmp.name) if n.startswith("lichat.db"))
+
+    def soon(self, what, seconds=5):
+        end = time.monotonic() + seconds
+        while not what() and time.monotonic() < end:
+            time.sleep(0.02)
+        return what()
+
+    def fetched(self):
+        """A message fetched and acknowledged."""
+        if not hasattr(self, "pair"):
+            self.pair = self.account("erika")[1], *self.account("bernd")
+        erika, device, bernd = self.pair
+        self.call("POST", "/v1/messages", {"to": [device], "blob": b64(self.MARK * 200)}, token=erika)
+        self.assertGreater(self.left(), 0)
+        ids = [m["id"] for m in self.call("GET", "/v1/messages", token=bernd)[1]["messages"]]
+        self.assertEqual(self.call("POST", "/v1/messages/ack", {"ids": ids}, token=bernd)[0], 200)
+
+    def test_nothing_is_left_after_the_ack(self):
+        self.fetched()
+        self.assertTrue(self.soon(lambda: not self.left()), "ohne dass noch eine Anfrage kommt")
+
+    def test_somebody_reading_holds_up_nothing(self):
+        """While a long read goes on: nobody waits for it, and it is tried again by itself."""
+        from lichat_server import store as store_module
+        with mock.patch.object(store_module, "LOG_RETRY", 0.1):
+            self.account("carla")
+            reader = sqlite3.connect(os.path.join(self.tmp.name, "lichat.db"), isolation_level=None)
+            reader.execute("BEGIN")
+            reader.execute("SELECT COUNT(*) FROM messages").fetchone()
+            started = time.monotonic()
+            self.fetched()
+            self.assertFalse(self.app.store.empty_log())
+            self.assertLess(time.monotonic() - started, 0.9)
+            time.sleep(0.4)
+            self.assertGreater(self.left(), 0)
+            reader.execute("COMMIT")
+            reader.close()
+            self.assertTrue(self.soon(lambda: not self.left()), "noch vorgemerkt")
+
+    def test_not_more_than_once_a_minute(self):
+        self.fetched()
+        self.assertTrue(self.soon(lambda: not self.left() and not self.app.store.log_busy))
+        with mock.patch.object(self.app.store, "_empty_log", wraps=self.app.store._empty_log) as emptied:
+            for _ in range(5):
+                self.fetched()
+            time.sleep(0.3)
+            self.assertEqual(emptied.call_count, 0, "die Minute läuft noch")
+            self.assertGreater(self.left(), 0)
+            self.app.store.finish()
+        self.assertEqual(self.left(), 0, "beim Beenden sofort")
+        self.assertFalse(self.app.store.log_busy)
+        self.fetched()
+        self.assertTrue(self.soon(lambda: not self.left()), "was danach noch kommt, ohne Pause")
+
+    def test_an_error_does_not_end_it(self):
+        """Whatever fails, it goes on – at longer and longer intervals; and should the thread end, the next message begins a new one."""
+        from lichat_server import store as store_module
+        store, real, tries = self.app.store, sqlite3.connect, []
+
+        def broken(*args, **more):
+            if more.get("uri"):
+                tries.append(time.monotonic())
+                if len(tries) < 5:
+                    raise (sqlite3.DatabaseError, OSError)[len(tries) % 2]("kaputt")
+            return real(*args, **more)
+        with mock.patch.object(store_module, "LOG_RETRY", 0.05), mock.patch.object(store_module.sqlite3, "connect", broken):
+            self.fetched()
+            self.assertTrue(self.soon(lambda: not self.left()))
+        gaps = [b - a for a, b in zip(tries, tries[1:])]
+        self.assertTrue(all(gap >= least for gap, least in zip(gaps, (0.05, 0.1, 0.2, 0.4))), gaps)
+        self.assertTrue(self.soon(lambda: not store.log_busy))
+        store.log_emptied = float("-inf")
+        with mock.patch.object(store, "_empty_log", side_effect=ZeroDivisionError), mock.patch.object(threading, "excepthook"):
+            self.fetched()
+            self.assertTrue(self.soon(lambda: not store.log_busy))
+        self.fetched()
+        self.assertTrue(self.soon(lambda: not self.left()), "der nächste fängt neu an")
+
+    def test_told_to_stop(self):
+        """gunicorn waits for the open fetches; the log is emptied as soon as the signal comes, and what it does itself still happens."""
+        import signal
+        from types import SimpleNamespace
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        settings, seen, old = runpy.run_path(os.path.join(root, "server", "gunicorn.conf.py")), [], signal.getsignal(signal.SIGTERM)
+        try:
+            signal.signal(signal.SIGTERM, lambda *_: seen.append("gunicorn"))
+            log = logging.getLogger("lichat-test")
+            settings["post_worker_init"](SimpleNamespace(log=SimpleNamespace(error_log=log), wsgi=self.app))
+            self.app.store.log_emptied = time.monotonic()
+            self.fetched()
+            self.assertGreater(self.left(), 0)
+            os.kill(os.getpid(), signal.SIGTERM)
+            self.assertTrue(self.soon(lambda: not self.left()))
+            self.assertEqual(seen, ["gunicorn"])
+        finally:
+            signal.signal(signal.SIGTERM, old)
+
     # Messages ------------------------------------------------------------------------------------
 
     def test_message_round_trip_and_deleted_after_ack(self):
@@ -1233,6 +1356,33 @@ class ApiTest(unittest.TestCase):
             stop.set()
             cleaner.join()
         self.assertEqual(broken, [])
+
+    def test_uploads_at_the_same_moment(self):
+        """All of them see an empty box before the first byte (323e61fa): together they get no more in than one after the other."""
+        store = self.app.store
+        device = self.account("erika")[0]
+        store.pieces.limits.device = 1500
+        together, ended = threading.Barrier(5), []
+
+        class Slow(io.BytesIO):
+            def read(self, *size):
+                together.wait(10)
+                return super().read(*size)
+
+        def upload():
+            try:
+                store.keep_attachment(device, Slow(b"x" * 1000), 1000)
+                ended.append("da")
+            except ValueError as error:
+                ended.append(getattr(error, "why", error))
+        uploads = [threading.Thread(target=upload) for _ in range(5)]
+        for each in uploads:
+            each.start()
+        for each in uploads:
+            each.join()
+        self.assertEqual(sorted(ended), ["da"] + ["kontingent"] * 4)
+        self.assertEqual(store.pieces.used(device), 1000)
+        self.assertEqual(len(list((store.dir / "anhaenge").iterdir())), 1, "nothing left of the others")
 
     def test_status_ends_after_a_day(self):
         """7fb41993: not a second longer, counted by this server's clock; the file goes with the next clean-up."""

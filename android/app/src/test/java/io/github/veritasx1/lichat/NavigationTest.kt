@@ -22,6 +22,8 @@ class NavigationTest {
         assertEquals(Page.List, parent(Page.Chat("a")))
         assertEquals(Page.Chat("a"), parent(Page.Info("a")))
         assertEquals(Page.List, parent(Page.New))
+        assertEquals(Page.Info("a"), parent(Page.Write("max", "a")))
+        assertEquals("privately: back into the group's conversation", Page.Chat("a"), parent(Page.Write("max", "a", "{}")))
         assertEquals(Page.List, parent(Page.Requests))
     }
 }

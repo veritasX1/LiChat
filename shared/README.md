@@ -13,6 +13,8 @@
   geschieht, gelesen von den Tests für Android und Ubuntu.
 - `nachreichen/faelle.json` – Testfälle für die Warteschlange bei vollem Postfach (Karte 5c213791): was neben einem Paket steht, damit es nach
   Schlüsselwechseln neu geschrieben werden kann, gelesen von den Tests für Android und Ubuntu.
+- `zustellung/faelle.json` – Testfälle für Zustellschlüssel, die andere weitersagen (Karte 715c1e55): welcher gilt und was nach einer Ablehnung
+  geschieht, gelesen von den Tests für Android und Ubuntu.
 - `updates/faelle.json` – Testfälle für Updates (Karte 486923f5): welche Art ein Update ist und welche Version angeboten wird, mit und ohne
   Vorschau, gelesen von den Tests für Android und Ubuntu.
 - `schriften/` – die sechs Schriften für Texte auf Fotos und Videos (Karte 4785b820), alle unter der SIL Open Font License, die Lizenz liegt

@@ -1,9 +1,18 @@
 package io.github.veritasx1.lichat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.veritasx1.lichat.core.Account
 import io.github.veritasx1.lichat.core.KeyVault
@@ -257,8 +266,8 @@ httpd.serve_forever()
         val now = androidx.compose.runtime.mutableStateOf<Anruf?>(null); val named = androidx.compose.runtime.mutableStateOf(true); val done = mutableListOf<String>()
         show { AnrufBild(now.value, named.value, null, null, named.value, { done += if (it) "an mit Bild" else "an" }, { done += "ab" }, { done += "aus" }, { done += "stumm $it" }, { done += it }, { done += "schreiben" }, { done += "sprechen" }) }
         val call = Anruf("1", "c", "Max Mustermann", false, "klingelt", "Sprachanruf")
-        now.value = call; shot("anruf-1-klingelt"); compose.onNodeWithContentDescription("Annehmen").performClick(); compose.onNodeWithContentDescription("Ablehnen").performClick(); compose.onNodeWithText("Nachricht schicken").performClick()
-        named.value = false; shot("anruf-2-gesperrt"); assertFalse(there("Max Mustermann")); assertFalse(there("Nachricht schicken")); named.value = true
+        now.value = call; shot("anruf-1-klingelt"); compose.onNodeWithContentDescription("Annehmen").performClick(); compose.onNodeWithContentDescription("Ablehnen").performClick(); compose.onNodeWithText("Ablehnen und schreiben").performClick()
+        named.value = false; shot("anruf-2-gesperrt"); assertFalse(there("Max Mustermann")); assertFalse(there("Ablehnen und schreiben")); named.value = true
         now.value = call.copy(phase = "ruft", said = "Wird angerufen …", out = true); shot("anruf-3-ruft")
         now.value = call.copy(phase = "spricht", said = "", muted = true, since = android.os.SystemClock.elapsedRealtime()); compose.mainClock.autoAdvance = false; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); repeat(5) { compose.mainClock.advanceTimeByFrame(); Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }; if (out != null) captureScreenRoboImage("$out/anruf-4-spricht.png")
         compose.onNodeWithContentDescription("Stumm").performClick(); compose.onNodeWithContentDescription("Lautsprecher").performClick(); compose.onNodeWithContentDescription("Auflegen").performClick()
@@ -429,5 +438,26 @@ httpd.serve_forever()
         compose.onNodeWithText("Weiter bearbeiten").performClick(); until { !there("Markierungen verwerfen?") }; assertEquals(1, left); assertEquals(1, d.marks.size)
         compose.onNodeWithContentDescription("Abbrechen").performClick(); until { there("Verwerfen") }; compose.onNodeWithText("Verwerfen").performClick(); compose.waitForIdle(); assertEquals(2, left)
         d.undo(); compose.onNodeWithContentDescription("Abbrechen").performClick(); compose.waitForIdle(); assertEquals("taken back: nothing to lose", 3, left)
+    }
+
+    /** e2cd8382: what lies behind is not offered to accessibility services, and every colour takes 44 dp – also on a narrow screen. */
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h740dp-420dpi")
+    fun markingHidesWhatLiesBehind() {
+        val d = Drawing(android.graphics.BitmapFactory.decodeByteArray(photo, 0, photo.size)); var over by mutableStateOf(false); lateinit var view: android.view.View
+        show {
+            view = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(60.dp).clickable { }.semantics { contentDescription = "Foto 1 entfernen" })
+                if (over) MarkupScreen(d, onCancel = { }) {}
+            }
+        }
+        org.robolectric.Shadows.shadowOf(compose.runOnIdle { view.context.getSystemService(android.view.accessibility.AccessibilityManager::class.java) }).setEnabled(true)
+        fun offered(name: String) = compose.onNodeWithContentDescription(name).fetchSemanticsNode().id.let { id -> compose.runOnIdle { view.accessibilityNodeProvider.createAccessibilityNodeInfo(id) } } != null
+        assertTrue("seen as long as nothing covers it", offered("Foto 1 entfernen"))
+        over = true; compose.waitForIdle()
+        assertFalse("behind", offered("Foto 1 entfernen")); assertTrue(offered("Abbrechen")); assertTrue(offered("Rot"))
+        for (name in listOf("Schwarz", "Weiß", "Rot", "Gelb", "Grün", "Blau", "Andere Farbe")) compose.onNodeWithContentDescription(name).assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Strichdicke").assertWidthIsAtLeast(120.dp).assertIsDisplayed(); shot("markieren-schmal")
     }
 }

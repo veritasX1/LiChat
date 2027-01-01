@@ -185,6 +185,48 @@ class UpdateTest {
         LiUpdate.imHintergrund(); assertTrue(LiUpdate.zustand.bereit)
     }
 
+    /** How often [round] ends within a second, while Android tells every callback about the network there is – as it does right after registering. */
+    private fun rounds(round: () -> Unit): Int {
+        val ended = AtomicInteger()
+        val told = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>()))
+        val loop = thread { try { while (true) { round(); ended.incrementAndGet() } } catch (_: InterruptedException) { } }
+        val until = System.nanoTime() + 1_000_000_000
+        while (System.nanoTime() < until) { shadowOf(cm).networkCallbacks.toList().forEach { c -> if (told.add(c)) c.onCapabilitiesChanged(net, leads(true)) }; Thread.sleep(2) }
+        loop.interrupt(); loop.join(5_000); assertTrue(!loop.isAlive); assertTrue("hört nicht weiter zu", shadowOf(cm).networkCallbacks.isEmpty())
+        return ended.get()
+    }
+    private fun setUpUpdates() = LiUpdate.einrichten(context, source, "LiChat", android.R.drawable.ic_menu_add, android.content.Intent(), { false }, { false })
+
+    /** 3b320b05: with updates off the wait ended at once, again and again. */
+    @Test
+    fun restsWhileUpdatesAreOff() {
+        setUpUpdates(); Settings.setUpdates(context, false); val service = LiChatService()
+        assertEquals(0, rounds { service.lookForUpdate(context, true, 60_000) }); assertEquals("fragt niemanden", 0, asked.get())
+    }
+
+    @Test
+    fun turnedOnItLooksAtOnce() {
+        setUpUpdates(); LiUpdate.umgeschaltet(); refuses = 503; Settings.setUpdates(context, false); val service = LiChatService()
+        val loop = thread { try { while (true) service.lookForUpdate(context, true, 60_000) } catch (_: InterruptedException) { } }
+        Thread.sleep(300); assertEquals(0, asked.get()); Settings.setUpdates(context, true)
+        val until = System.nanoTime() + 5_000_000_000; while (asked.get() == 0 && System.nanoTime() < until) Thread.sleep(10)
+        loop.interrupt(); loop.join(10_000); assertTrue("sieht sofort nach", asked.get() > 0)
+    }
+
+    /** Nobody looked before the wait – as while an update is under way. */
+    @Test
+    fun restsWithoutALookBefore() {
+        LiUpdate::class.java.getDeclaredField("netzDabei").apply { isAccessible = true }.set(LiUpdate, null)          // left there by another case
+        setUpUpdates(); assertEquals(0, rounds { LiUpdate.warten(60_000) })
+    }
+
+    /** Android tells an app that may not use the network just now that there is none, and the callback all the same. */
+    @Test
+    fun theSameNetworkEndsItOnlyOnce() {
+        setUpUpdates(); network(false); refuses = 503
+        assertTrue(rounds { LiUpdate.imHintergrund(); LiUpdate.warten(60_000) } <= 1)
+    }
+
     private fun cases(what: String) = org.json.JSONObject(File(File(System.getProperty("lichat.server")).parentFile, "shared/updates/faelle.json").readText()).getJSONArray(what).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
 
     /** 486923f5: the same cases as on Ubuntu. */

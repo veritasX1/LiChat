@@ -99,6 +99,7 @@ object ClipMaker {
 
     /** Not on the main thread. */
     fun prepare(context: Context, uri: Uri, marks: android.graphics.Bitmap? = null): Clip {
+        context.opened(uri).close()                  // gone or not allowed: its own words
         val broken = "Dieses Video lässt sich nicht lesen"
         val (size, whole) = MediaMetadataRetriever().let { r ->
             try {

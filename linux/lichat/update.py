@@ -47,6 +47,11 @@ NO_ROOM = "Für das Update ist nicht genug Speicher frei."
 NOT_REACHED = "Der Server für Updates ist nicht erreichbar."
 
 
+def running():
+    """As in status.py, here without the rest of LiChat: time.monotonic() stands still while the computer sleeps (cc3665d2)."""
+    return time.clock_gettime(getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC))
+
+
 class UpdateError(Exception):
     """Why it did not work, in words for the person – never a path or a technical message. [command]: what they can do about it in the terminal."""
     command = None
@@ -303,7 +308,7 @@ class Update:
         self.ended = False
         self._fetching = threading.Lock()
         self._tapped = False
-        self.looked = None                       # time.monotonic() of the last look
+        self.looked = None                       # running() of the last look
 
     @property
     def possible(self):
@@ -639,8 +644,8 @@ class Update:
         """At the start and every 6 h, and fetched beforehand where the network costs nothing. → (offer, ready), None: nothing to say."""
         if self._tapped or not self.possible:
             return None
-        if self.looked is None or time.monotonic() - self.looked >= APART_S:
-            self.looked = now = time.monotonic()          # before: a switch turned while it asks sets it back, and that must stay
+        if self.looked is None or running() - self.looked >= APART_S:
+            self.looked = now = running()          # before: a switch turned while it asks sets it back, and that must stay
             try:
                 self.search()
             except UpdateError:

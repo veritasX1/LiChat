@@ -67,10 +67,13 @@ class Radio:
             except OSError:
                 return
             line = self.client.makefile("rb")
-            while (byte := line.read(1)):
-                if byte != b"\x94" or line.read(1) != b"\xc3":
-                    continue
-                self.told(fields(line.read(int.from_bytes(line.read(2), "big"))))
+            try:
+                while (byte := line.read(1)):
+                    if byte != b"\x94" or line.read(1) != b"\xc3":
+                        continue
+                    self.told(fields(line.read(int.from_bytes(line.read(2), "big"))))
+            except ConnectionResetError:
+                pass          # LiChat hung up with something unread: gone, as any other end; the radio takes the next
             self.client = None
 
     def told(self, message):

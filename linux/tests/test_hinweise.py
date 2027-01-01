@@ -43,6 +43,7 @@ class Names(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         app = create_app(str(self.root / "server"))
+        self.addCleanup(app.store.finish)
         httpd = make_server("127.0.0.1", 0, app, handler_class=Quiet)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(lambda: (httpd.shutdown(), httpd.server_close()))

@@ -168,6 +168,18 @@ for line in sys.stdin:
         assertTrue("nothing in a conversation", moritz.visibleChats().all { c -> moritz.chat(c).getJSONArray("messages").let { l -> (0 until l.length()).all { l.getJSONObject(it).optString("text") == "Hallo" || l.getJSONObject(it).optBoolean("system") } } })
     }
 
+    /** 691d598c: blocked between laying the answer down and sending it – it does not wait for ever. */
+    @Test
+    fun an_answer_and_a_block_in_between() {
+        val (erika, max) = friends("max")
+        val id = erika.status.publish("Guten Morgen"); round(max); max.status.open("erika", id)
+        var cid = ""; val laid = max.status.answer("erika", id, "Oh", defer = true) { cid = it }
+        assertEquals("wartet", laid.getString("status"))
+        max.block("erika"); assertNull(max.status.chatOf("erika"))
+        runCatching { max.sendQueued(cid, laid) }
+        assertFalse("wartet" == max.findMessage(cid, laid.getString("mid"))!!.optString("status"))
+    }
+
     @Test
     fun choice_and_limits() {
         val (erika, max, moritz) = friends("max", "moritz")
@@ -421,12 +433,12 @@ for line in sys.stdin:
         val picture = b64(photo())
         for (missing in listOf(listOf(erika, laptop, tablet), listOf(laptop))) {
             without(*missing.toTypedArray())
-            synchronized(laptop.lock) { laptop.profiles.put("me", JSONObject.NULL); listOf("name", "status_meine", "lesebestaetigungen", "blockiert", "status_auswahl").forEach { laptop.profiles.remove(it) }; laptop.save() }
+            synchronized(laptop.lock) { laptop.profiles.put("me", JSONObject.NULL); listOf("name", "status_meine", "lesebestaetigungen", "blockiert", "status_auswahl").forEach { laptop.profiles.remove(it) }; laptop.profiles.put("kontakte", JSONObject().put("moritz", JSONObject().put("verifiziert", true).put("seit", 1))); laptop.save() }
             synchronized(erika.lock) { erika.profiles.put("me", picture).put("name", JSONObject().put("vorname", "Erika").put("nachname", "Mustermann")).put("lesebestaetigungen", false).put("blockiert", JSONObject().put("moritz", 1)); erika.save() }
             val id = erika.status.publish("Guten Morgen", choice = StatusChoice("nur", setOf("max"))); erika.status.setChoice(StatusChoice("nur", setOf("max")))
             assertNull(laptop.ownGroupId()); round(laptop, erika, tablet, times = 6)
             assertEquals(picture, laptop.profiles.optString("me")); assertEquals("Mustermann", laptop.profiles.getJSONObject("name").getString("nachname"))
-            assertFalse(laptop.profiles.getBoolean("lesebestaetigungen")); assertTrue(laptop.blocked.has("moritz"))
+            assertFalse(laptop.profiles.getBoolean("lesebestaetigungen")); assertTrue(laptop.blocked.has("moritz")); assertFalse("3f182326", laptop.profiles.getJSONObject("kontakte").getJSONObject("moritz").getBoolean("verifiziert"))
             assertTrue(id in laptop.status.mine().map { it.id }); assertEquals(StatusChoice("nur", setOf("max")), laptop.status.choice)
             for ((n, a) in listOf(erika, laptop, tablet, laptop).withIndex()) { a.readReceipts = n % 2 == 0; round(erika, laptop, tablet, times = 1); assertEquals(listOf(n % 2 == 0), listOf(erika, laptop, tablet).map { it.readReceipts }.distinct()) }
         }

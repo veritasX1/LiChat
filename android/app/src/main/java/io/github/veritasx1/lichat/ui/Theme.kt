@@ -61,7 +61,7 @@ fun strongContrast(context: android.content.Context): Boolean = runCatching {
 val APPEARANCES = listOf("auto" to "Automatisch", "hell" to "Hell", "dunkel" to "Dunkel")
 
 /** Colors and type like Messages on iOS 18 (no Liquid Glass): Apple's system colors, blue bubbles for LiChat, grey for
- *  the others, Inter (close to SF Pro) – the values of ~/Team/LI-GESTALTUNG.md. With another combination ground, bars and
+ *  the others, Inter (close to SF Pro). With another combination ground, bars and
  *  cells are mixed from its ground and the others' bubble, as in linux/lichat/farben.py; warning red, switch green and the
  *  ⊕ menu stay (on a foreign palette the red only moves as far as it must to be readable). */
 class Palette(val dark: Boolean, private val shades: Shades? = null, private val foreign: Boolean = false, private val otherNet: Boolean = false,
@@ -87,7 +87,8 @@ class Palette(val dark: Boolean, private val shades: Shades? = null, private val
     val surfaces = listOf(background, grouped, cell, theirs, bar).let { all -> all + listOf(background, grouped, cell).map { over(fill, it) } }
 
     val label = pick(if (dark) Color.White else Color.Black) { readable(it.text, surfaces) }.let(::clear)
-    val secondary = pick(if (dark) Color(0x99EBEBF5) else Color(0x993C3C43)) { quieter(label, it.ground, surfaces) }.let(::clear)
+    // Olaf 31.12.2026 (f94a5d02): the quiet text and the red are a little darker than the iPhone's, or small letters stay below 4.5:1.
+    val secondary = pick(if (dark) Color(0x99EBEBF5) else Color(0xFF6D6D72)) { quieter(label, it.ground, surfaces) }.let(::clear)
     val tertiary = pick(if (dark) Color(0x4DEBEBF5) else Color(0x4D3C3C43)) { label.copy(alpha = 0.3f) }.let(::clear)
     /** The words in an empty field. */
     val placeholder = if (tinted) secondary else tertiary
@@ -106,7 +107,7 @@ class Palette(val dark: Boolean, private val shades: Shades? = null, private val
     /** ✓✓ „gelesen“: a grey accent (Graphit) would look like „zugestellt“, so there it stays blue. */
     val read = if (tinted && maxOf(accent.red, accent.green, accent.blue) - minOf(accent.red, accent.green, accent.blue) < 0.16f)
         clear(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)) else accent
-    val red = (if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)).let { if (foreign) readable(it, surfaces) else clear(it) }
+    val red = (if (dark) Color(0xFFFF453A) else if (foreign) Color(0xFFFF3B30) else Color(0xFFD70015)).let { if (foreign) readable(it, surfaces) else clear(it) }
     val green = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
     val orange = if (dark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
     /** A pressed row. */

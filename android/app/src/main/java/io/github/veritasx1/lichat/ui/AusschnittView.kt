@@ -39,7 +39,7 @@ fun CropScreen(key: Any, read: () -> ByteArray, onProblem: (Throwable) -> Unit, 
     var crop by rememberSaveable(key.toString(), stateSaver = KEPT) { mutableStateOf(Crop()) }
     LaunchedEffect(key) { try { photo = withContext(Dispatchers.IO) { read().let { it to Pictures.forMarkup(it) } } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { onProblem(e) } }
     androidx.activity.compose.BackHandler(onBack = onCancel)
-    Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.systemBars), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.wholeScreen("Ausschnitt").background(Color.Black).windowInsetsPadding(WindowInsets.systemBars), horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText("Bewegen und skalieren", style = style(17f, 600, Color.White), modifier = Modifier.padding(16.dp).semantics { heading() })
         val shown = photo
         if (shown == null) Box(Modifier.weight(1f)) else CropCanvas(shown.second, crop, { crop = it(crop) }, Modifier.weight(1f).fillMaxWidth().clipToBounds())

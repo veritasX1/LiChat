@@ -1,0 +1,1161 @@
+{
+ "hinweis": "„Notiz an mich“ (807d3617): beide Systeme lesen diese Datei. einordnen: was hier ist, was kommt, was danach da ist, in dieser Reihenfolge. jetzt: die Uhr in Millisekunden. Noch einmal dasselbe einordnen ändert nichts. Jeder nicht leere Anhang hier liegt auch als Datei hier. mid: 1 bis 64 Zeichen aus 0-9 und a-f. summe: SHA-256 (hex) über die Zeilen mid|stand|g, nach mid sortiert, mit Zeilenumbruch verbunden; g = 1 für gelöscht oder endgültig weg.",
+ "jetzt": 1798700000000,
+ "einordnen": [
+  {
+   "name": "neu",
+   "hier": {
+    "messages": [],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "doppelt",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "höherer Stand gewinnt",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Brot"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Brot"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "niedrigerer Stand ändert nichts",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Brot"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Brot"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "die ganze Notiz zählt: hier Text geändert, dort später eine Reaktion",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1005,
+      "text": "Brot"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1006,
+      "text": "Milch",
+      "reaktion": "👍"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1006,
+      "text": "Milch",
+      "reaktion": "👍"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "Gleichstand: gelöscht gewinnt",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Zucker"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "geloescht": 200
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "geloescht": 200
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "Gleichstand: gelöscht bleibt gelöscht",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "geloescht": 200
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Zucker"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "geloescht": 200
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "Gleichstand: sonst der größere Text nach UTF-8-Bytes",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Z"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "ä"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "ä"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "Gleichstand: UTF-8-Bytes, nicht UTF-16",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "ｚ"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "😀"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "😀"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "gelöscht",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Milch",
+      "geloescht": 200
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Milch",
+      "geloescht": 200
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "zurückgeholt",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Milch",
+      "geloescht": 200
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1002,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1002,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "endgültig weg",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1001
+    }
+   },
+   "ergebnis": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1001
+    }
+   }
+  },
+  {
+   "name": "endgültig weg mit demselben Stand (30 Tage um)",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Milch",
+      "geloescht": 200
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1001
+    }
+   },
+   "ergebnis": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1001
+    }
+   }
+  },
+  {
+   "name": "endgültig weg kommt nicht zurück",
+   "hier": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1001
+    }
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1001
+    }
+   }
+  },
+  {
+   "name": "nach dem Vermerk geändert: kommt zurück, der Vermerk fällt weg",
+   "hier": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1001
+    }
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1002,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1002,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "älterer Vermerk nimmt nichts weg",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1002,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1001
+    }
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1002,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "von zwei Vermerken gilt der höhere",
+   "hier": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1001
+    }
+   },
+   "kommt": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1005
+    }
+   },
+   "ergebnis": {
+    "messages": [],
+    "weg": {
+     "0123456789abcdef": 1005
+    }
+   }
+  },
+  {
+   "name": "Reihenfolge: at, dann mid",
+   "hier": {
+    "messages": [
+     {
+      "mid": "1111111111111111",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "00000000000000aa",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     },
+     {
+      "mid": "0123456789abcdef",
+      "at": 50,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 50,
+      "stand": 1000,
+      "text": "Milch"
+     },
+     {
+      "mid": "00000000000000aa",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     },
+     {
+      "mid": "1111111111111111",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "Unbekanntes fällt weg, die Notiz bleibt",
+   "hier": {
+    "messages": [],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "neu": 1,
+      "status": "wartet",
+      "from": "max"
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "falsche Art eines Feldes: nur das Feld fällt weg",
+   "hier": {
+    "messages": [],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "reaktion": 5,
+      "geloescht": "ja",
+      "bearbeitet": [
+       "alt"
+      ]
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "keine Notiz: übergangen, die andere gilt",
+   "hier": {
+    "messages": [],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "kurz",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     },
+     {
+      "mid": "ababababababababababababababababababababababababababababababababab",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     },
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 0,
+      "text": "Milch"
+     },
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": true,
+      "text": "Milch"
+     },
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1.5,
+      "text": "Milch"
+     },
+     {
+      "mid": "0123456789abcdef",
+      "at": 1,
+      "stand": 5
+     },
+     "Milch",
+     null,
+     {
+      "mid": "1111111111111111",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {
+     "kurz": 5,
+     "0123456789abcdef": "1",
+     "00000000000000aa": 0
+    }
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "1111111111111111",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "stand bis einen Tag voraus gilt, mehr nicht",
+   "hier": {
+    "messages": [],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1798786400000,
+      "text": "Milch"
+     },
+     {
+      "mid": "1111111111111111",
+      "at": 100,
+      "stand": 1798786400001,
+      "text": "Milch"
+     }
+    ],
+    "weg": {
+     "00000000000000aa": 1798786400001
+    }
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1798786400000,
+      "text": "Milch"
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "Anhang ohne Platz auf dem Server",
+   "hier": {
+    "messages": [],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "Anhang nicht wohlgeformt: diese Notiz übergehen",
+   "hier": {
+    "messages": [],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "../x",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     },
+     {
+      "mid": "1111111111111111",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "kurz",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     },
+     {
+      "mid": "00000000000000aa",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": "Bild"
+     },
+     {
+      "mid": "aa",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "schluessel": "AAAA",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [],
+    "weg": {}
+   }
+  },
+  {
+   "name": "derselbe Anhang behält seine Kennung, er liegt hier",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Brot",
+      "anhang": {
+       "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Brot",
+      "anhang": {
+       "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "die neue Kennung ist leer: die alte bleibt",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Milch",
+      "anhang": {
+       "id": "",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1001,
+      "text": "Milch",
+      "anhang": {
+       "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   }
+  },
+  {
+   "name": "hier fehlt die Kennung: sie kommt auch bei gleichem Stand dazu",
+   "hier": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   },
+   "kommt": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   },
+   "ergebnis": {
+    "messages": [
+     {
+      "mid": "0123456789abcdef",
+      "at": 100,
+      "stand": 1000,
+      "text": "Milch",
+      "anhang": {
+       "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "name": "Bild.jpg",
+       "mime": "image/jpeg",
+       "groesse": 5,
+       "art": "bild"
+      }
+     }
+    ],
+    "weg": {}
+   }
+  }
+ ],
+ "summe": [
+  {
+   "name": "leer",
+   "messages": [],
+   "weg": {},
+   "summe": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "name": "eine",
+   "messages": [
+    {
+     "mid": "0123456789abcdef",
+     "at": 100,
+     "stand": 1000,
+     "text": "Milch"
+    }
+   ],
+   "weg": {},
+   "summe": "46d57837995bed3be8d3cf383ded04d66ca62cee8c97dbe7d13b8d8969356af7"
+  },
+  {
+   "name": "gelöscht",
+   "messages": [
+    {
+     "mid": "0123456789abcdef",
+     "at": 100,
+     "stand": 1000,
+     "text": "Milch",
+     "geloescht": 200
+    }
+   ],
+   "weg": {},
+   "summe": "2ebc0287d6afb7e648c5d001a791b84ab809b1a2e276fd4fe35d194d2f633bc7"
+  },
+  {
+   "name": "endgültig weg zählt wie gelöscht",
+   "messages": [],
+   "weg": {
+    "0123456789abcdef": 1000
+   },
+   "summe": "2ebc0287d6afb7e648c5d001a791b84ab809b1a2e276fd4fe35d194d2f633bc7"
+  },
+  {
+   "name": "nach mid sortiert, Vermerke dazwischen",
+   "messages": [
+    {
+     "mid": "1111111111111111",
+     "at": 100,
+     "stand": 1000,
+     "text": "Milch"
+    },
+    {
+     "mid": "00000000000000aa",
+     "at": 100,
+     "stand": 7,
+     "text": "Milch"
+    }
+   ],
+   "weg": {
+    "0123456789abcdef": 1001
+   },
+   "summe": "554360577720a2c083223faf64dca02f089ef005579f3a2904b26fd71e7cd308"
+  }
+ ]
+}

@@ -124,7 +124,7 @@ internal class Behind(private val a: Account) {
          *  itself be waiting for that key at the other end, and with it taken over I could not write before their key is here. */
         private val KEYS = setOf("zustellung", "schluessel")
         /** What goes out after a fetch and nobody waits for. Anything else is something a person did. */
-        internal val BY_ITSELF = setOf("quittung", "profile", "name", "geraete", "adressen", "verschwinden_kann", "status_gesehen")
+        internal val BY_ITSELF = setOf("quittung", "profile", "name", "geraete", "adressen", "verschwinden_kann", "status_gesehen", "nochmal")
         private const val BREAK_MS = 75_000L
         private const val ELSEWHERE_MS = 3_000L
         private const val UNSURE_MS = 60_000L

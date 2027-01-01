@@ -28,6 +28,7 @@ class PollUI:
     """Mixed into app.Window – uses its account, worker, show_notice, show_conversation."""
 
     poll_focus = poll_maker = poll_votes = None
+    polls_going = ()                    # what was clicked there is on its way right now
 
     # ------------------------------------------------------------------------------------------ the card
 
@@ -64,6 +65,8 @@ class PollUI:
                           tooltip_text="Zeigen, wer was gewählt hat")
         seen.connect("clicked", lambda *_: self.show_votes(cid, mid))
         card.append(seen)
+        if untold := self.poll_untold(cid, message):
+            card.append(self._poll_line(untold, "lichat-poll-small"))
         if self.poll_focus and self.poll_focus[0] == mid:
             # The card was built anew because of a click on it: the keyboard stays where it was.
             number, self.poll_focus = self.poll_focus[1], None
@@ -72,6 +75,21 @@ class PollUI:
             GLib.idle_add(self.fill_votes)
         # wrapped answers would ask for one long line
         return Adw.Clamp(child=card, maximum_size=WIDTH + 20, tightening_threshold=WIDTH + 20, margin_top=2, halign=Gtk.Align.END if mine else Gtk.Align.START)
+
+    def poll_untold(self, cid, message):
+        """41729119: said below the card, once a try did not get through."""
+        waits = self.account.still_here(cid, message["mid"]) if message.get("mid") and message["mid"] not in self.polls_going else ()
+        return "Das Ende ist noch nicht bei den anderen." if "umfrage_ende" in waits else "Deine Stimme ist noch nicht bei den anderen." if "stimme" in waits else None
+
+    def poll_goes(self, mid, job, done):
+        self.polls_going = (*self.polls_going, mid)
+
+        def over(_answer, error):
+            going = list(self.polls_going)
+            going.remove(mid)
+            self.polls_going = tuple(going)
+            done(error)
+        self.worker.do(job, over)
 
     @staticmethod
     def _poll_line(text, *css):
@@ -90,13 +108,13 @@ class PollUI:
             return
         self.poll_focus = mid, number
         self.set_focus(None)                # off the button before it goes
-        self.show_conversation()            # shows at once, the network takes its time
 
-        def done(_answer, error):
+        def done(error):
             self.show_notice(error)
             if error:
                 self.show_conversation()
-        self.worker.do(lambda: account.send_vote(cid, mid, vote), done)
+        self.poll_goes(mid, lambda: account.send_vote(cid, mid, vote), done)
+        self.show_conversation()            # shows at once, the network takes its time
 
     # ------------------------------------------------------------------------------------------ who chose what
 
@@ -153,8 +171,8 @@ class PollUI:
 
         def answered(_d, response):
             if response == "ok":
-                self.worker.do(lambda: account.end_poll(cid, mid, changed=lambda: GLib.idle_add(lambda: (self.show_conversation(), False)[1])),
-                               lambda _r, error: (self.show_notice(error), self.show_conversation()))
+                self.poll_goes(mid, lambda: account.end_poll(cid, mid, changed=lambda: GLib.idle_add(lambda: (self.show_conversation(), False)[1])),
+                               lambda error: (self.show_notice(error), self.show_conversation()))
         dialog.connect("response", answered)
         self.poll_ending = dialog
         dialog.present(self)

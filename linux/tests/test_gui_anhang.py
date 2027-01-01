@@ -112,6 +112,8 @@ def main():
         return real(method, path, data, *args, **more)
     erika.server._raw = raw
     win.send_attachment(film)
+    until(lambda: win.staged, 20)
+    win.send()
     until(lambda: bars() and "gesendet" in bars()[0].get_tooltip_text() and bars()[0].get_fraction() > 0.1, 20)
     assert win.uploader is not None and not win.uploader.busy, "photos have their thread"
     win.input.set_text("Kommt gleich")
@@ -127,6 +129,8 @@ def main():
     # Stopped on the way up: the bubble goes
     count = len(erika.chats[cid]["messages"])
     win.send_attachment(film)
+    until(lambda: win.staged, 20)
+    win.send()
     until(lambda: button("Abbrechen"), 20)
     button("Abbrechen").emit("clicked")
     until(lambda: len(erika.chats[cid]["messages"]) == count and not bars(), 20)

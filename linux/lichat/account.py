@@ -56,6 +56,8 @@ Profile pictures (Michelle B7) travel only inside the conversations, end-to-end 
 """
 
 import base64
+import contextlib
+import errno
 import hashlib
 import io
 import re
@@ -94,6 +96,7 @@ PICTURE_PX = 512
 PICTURE_MAX = 150 * 1024   # a received picture larger than this is not kept
 ATTACHMENT_MAGIC = b"LICHATA1"
 ATTACHMENT_MAX = 100 * 1024 * 1024 - 64
+HISTORY_LATEST_S = 86_400            # my history to a new device of mine: at the latest once a day until it went out
 TOO_LARGE = "Anhang zu groß (höchstens 100 MB)"
 DISK_SPARE = 200 * 1024 * 1024          # stays free on this computer's disk
 ALTERED = "Anhang beschädigt oder verändert"
@@ -157,6 +160,10 @@ class HistoryBroken(LiChatError):
     """The history from my other device is not what was announced – trying again does not help."""
 
 
+class HistoryTooBig(LiChatError):
+    """The server never takes my history – trying again does not help."""
+
+
 FRESH_S = 75        # a mailbox seen this long ago is up to date: one waiting fetch (50 s) and some air
 
 
@@ -165,8 +172,17 @@ def refused(error):
     return isinstance(error, LiChatError) and 400 <= error.status < 500 and error.status not in (401, 408, 429)
 
 
-def said_no(path, text, status, names=None):
-    """What the server answered, for the person. About another server it is a whole sentence already – no „Server:“, no number (3fb44499)."""
+TROUBLE = "Der Server hat gerade eine Störung. Versuche es in ein paar Minuten noch einmal."
+
+
+def said_no(path, text, status, names=None, reason=""):
+    """What the server answered, for the person. About another server it is a whole sentence already – no „Server:“, no number (3fb44499).
+    [text] empty: no answer of a LiChat server, only [reason] („Service Unavailable“, from what stands in front of it; 5c5a0aab)."""
+    if status >= 500 and text in ("", "Fehler im Server"):
+        no = LiChatError(TROUBLE, names, status=status)
+        no.detail = f"{status} {text or reason}"
+        return no
+    text = text or str(reason)
     whole = (path.startswith("/v1/fern/") or text.endswith(".")) and text[:1].isupper() and " " in text
     return LiChatError(f"{text.rstrip('.')}." if whole else f"Server: {text} ({status})", names, status=status)
 
@@ -534,16 +550,28 @@ AHEAD_S, AHEAD_DAYS, AHEAD_MAX, AHEAD_BYTES, AHEAD_BYTES_ALL = 60, 14, 200, 512 
 def write_set(folder, files):
     """Several files of one state, all of them or none (715c1e55): first each lies whole beside its old one, then the mark says so, then
     they take their places. Ended before the mark: all as it was. After it: finish_set() goes on. The mark names what it is about
-    (SHA-256) – a file beside from another time takes no place."""
+    (SHA-256) – a file beside from another time takes no place. None instead of the data: that one stays as it lies (still_lies). It is one of the
+    set all the same, the mark names it too: new keys must never come to lie beside a history another LiChat wrote meanwhile (d4840b5a)."""
     finish_set(folder)
     before = {name: _sum_of(folder / name) for name, _ in files}
     for name, data in files:
-        write_down(folder / (name + ".neu"), data)
-    sums = {name: hashlib.sha256(data).hexdigest() for name, data in files}
+        if data is not None:
+            write_down(folder / (name + ".neu"), data)
+    sums = {name: before[name] if data is None else hashlib.sha256(data).hexdigest() for name, data in files}
+    known = {str(folder / name): _sums.pop(str(folder / name), None) for name, _ in files}          # until all have their places
     write_private(folder / SET_MARK, json.dumps({**sums, "vorher": before}).encode())
     folder_down(folder)
-    _take_places(folder, [name for name, _ in files])
-    _sums.update({str(folder / name): (_stat_of(folder / name), sums[name]) for name, _ in files})
+    _take_places(folder, [name for name, data in files if data is not None])
+    _sums.update({str(folder / name): (_stat_of(folder / name), sums[name]) if data is not None else known[str(folder / name)] for name, data in files})
+
+
+def still_lies(path):
+    """It is what write_set() put there last, in this LiChat: nobody wrote, moved or damaged it since."""
+    try:
+        known = _sums.get(str(path))
+        return known is not None and known[0] == _stat_of(path)
+    except FileNotFoundError:
+        return False
 
 
 _sums = {}               # path → (what stat says, SHA-256): what I wrote last need not be read again
@@ -551,7 +579,7 @@ _sums = {}               # path → (what stat says, SHA-256): what I wrote last
 
 def _stat_of(path):
     s = path.stat()
-    return s.st_ino, s.st_size, s.st_mtime_ns
+    return s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
 
 
 def _sum_of(path):
@@ -607,11 +635,11 @@ class _Stay(urllib.request.HTTPRedirectHandler):
         old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
         upgraded = (old.scheme, new.scheme) == ("http", "https")
         if new.hostname != old.hostname or not upgraded and (new.scheme, new.port) != (old.scheme, old.port):
-            raise LiChatError(ELSEWHERE)
+            raise LiChatError(REDIRECTED)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-ELSEWHERE = "Dein Server leitet LiChat an eine andere Adresse um. Dorthin wird nichts gesendet."
+REDIRECTED = "Dein Server leitet LiChat an eine andere Adresse um. Dorthin wird nichts gesendet."
 _own_server = urllib.request.build_opener(_Stay)
 
 
@@ -710,7 +738,7 @@ class Server:
                 message = json.loads(error.read()).get("error", "")
             except ValueError:
                 message = ""
-            raise said_no(path, message or error.reason, error.code) from None
+            raise said_no(path, str(message or ""), error.code, reason=error.reason) from None
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:     # the last: broken off in the middle
             raise unreachable(error) from None
 
@@ -729,7 +757,7 @@ class Server:
             except ValueError:
                 answer = {}
             names = [n for n in answer.get("vorschlaege") or [] if isinstance(n, str)][:3]
-            no = said_no(path, str(answer.get("error") or error.reason), error.code, names)
+            no = said_no(path, str(answer.get("error") or ""), error.code, names, error.reason)
             no.grund = answer["grund"] if isinstance(answer.get("grund"), str) else ""
             no.warten = min(max(answer["warten"], 1), 86400) if type(answer.get("warten")) is int else 60
             raise no from None
@@ -742,6 +770,9 @@ def invite_code(plain):
     return "-".join(plain[i:i + 4] for i in range(0, len(plain), 4))
 
 
+# What a link may name as its server and its code (1ede65eb): both are shown, so neither may be a sentence. shared/links/faelle.json, the same on Android.
+LINK_SERVER = re.compile(r"(https?://(\[[0-9A-Fa-f:.]{2,45}\]|(?:[^\W_]|[.-]){1,253})(:[0-9]{1,5})?/?)?")
+LINK_CODE = re.compile(r"[A-Za-z0-9-]{4,40}")
 LINK_NAME = re.compile(r"[a-z0-9._-]{2,32}(@[a-z0-9.-]{3,253}(:[0-9]{1,5})?)?")          # in a contact link; the same on Android
 ASIDE = "beiseite "
 LOCK_FILE = ".sperre"           # empty; trying to open makes it anew
@@ -791,7 +822,7 @@ class NewLink:
         answer = self.server.call("POST", "/v1/kopplung", {"nachweis": hashlib.sha256(self.secret.encode()).hexdigest()})
         if answer.get("fassung") != 2:
             raise LiChatError(Account.LINK_TOO_OLD)
-        self.code, self.opened = answer["code"], time.monotonic()
+        self.code, self.opened = answer["code"], running()
         self.device = self.username = self.number = None
 
     @property
@@ -803,7 +834,7 @@ class NewLink:
 
     def gone(self):
         """The code is gone although an existing device had taken it: it said no – or its ten minutes are over."""
-        return Account.LINK_REJECTED if time.monotonic() - self.opened < 590 else Account.LINK_EXPIRED
+        return Account.LINK_REJECTED if running() - self.opened < 590 else Account.LINK_EXPIRED
 
     def agree(self, wait=600, poll=1.0, stopped=lambda: False):
         """Step 2: waits until an existing device took the code, then returns the number both show now."""
@@ -881,23 +912,43 @@ from .fern import digest, FULL_BOX, GONE, NOT_READY, OLD_CODE, Elsewhere, NoRoom
 from .anfragen import Requests  # noqa: E402
 from . import fremdtext, sprache, umfrage, vorschau  # noqa: E402
 from .fedi import HERE as FEDI_HERE, OWN as FEDI_OWN, Fediverse, is_fedi_id, only_lichat  # noqa: E402
-from .status import OWN as STATUS_OWN, SHARED as STATUS_SHARED, STAYS_HERE as STATUS_HERE, Status  # noqa: E402
+from .status import OWN as STATUS_OWN, SHARED as STATUS_SHARED, STAYS_HERE as STATUS_HERE, Status, running  # noqa: E402
 from .hinweis import Hints  # noqa: E402
 from .anrufe import Phone, missed  # noqa: E402
 from .stuecke import LargeMixin  # noqa: E402
 from .rollen import ABLE, ONLY_ADMINS, Roles  # noqa: E402
 from . import gruppenlink  # noqa: E402
 from .verschwinden import Vanishing, limit as vanish_limit  # noqa: E402
+from . import langtext, nachfragen  # noqa: E402
 from .sicherung import RETURN, Backup, merged  # noqa: E402
 from .aufholen import Behind, NotYet  # noqa: E402
 from .ablage import LaidDown  # noqa: E402
-from .nachtraege import Addenda  # noqa: E402
+from .nachtraege import OPENED, POLL_OVER, VOTE, Addenda  # noqa: E402
+from .frueh import Early, in_rounds  # noqa: E402
+from .notizen import KINDS as NOTE_KINDS, MISSING, NOT_AS_NOTE, NOT_HERE, NOTES, Notes  # noqa: E402
+
+
+class OneAtATime:
+    """What listens in the core, for more than one thread: the microphone (or the radio) has its own, and while a piece is heard the core takes no other
+    call – „Already mutably borrowed“ (979edf68). Whoever comes second waits for that piece, about a millisecond."""
+
+    def __init__(self, core):
+        self._core, self._turn = core, threading.Lock()
+
+    def __getattr__(self, name):
+        job = getattr(self._core, name)
+
+        def in_turn(*args):
+            with self._turn:
+                return job(*args)
+        return in_turn
 
 
 @only_lichat
-class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hints, Phone, LargeMixin, Backup, Roles, Vanishing, gruppenlink.GroupLinks, LaidDown, Addenda):
+class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hints, Phone, LargeMixin, Backup, Roles, Vanishing, gruppenlink.GroupLinks, LaidDown, Addenda, Early, nachfragen.Again, Notes):
     """An account in [folder]. Use Account.register(…) once, then Account(folder) to open it. [key]: the sealing key
     from the keyring (the app); without it the key file in the folder (lichat-cli)."""
+    _read_whole = False             # nothing read yet; with Mastodon alone (konten.Alone) there never is anything
 
     def __init__(self, folder, key=None):
         self.folder = Path(folder)
@@ -936,6 +987,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self._seen = self._disk_mark()
         self._owe_packages = 0      # welcomes whose key package still has to be replaced
         self._laid_setup()         # what I sent and whose turn has not come (ablage.py)
+        self._notes_setup()        # „Notiz an mich“ (notizen.py)
         self._addenda_setup()      # what I changed about it and the others have not heard yet (nachtraege.py)
         self._pause = Behind(self) # after a break: are all changes of the group here? (16be33a8)
         self.uploads = {}           # mid → share sent (0…1) while an attachment goes up (cf647f61)
@@ -960,7 +1012,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self.standing = None        # set by whoever keeps the standing connection and tells its news; called when I am back sooner than it noticed
         self._up_to_date = None     # when the mailbox was last seen to its end (time.time()); None: not since the last break
         self.crowded = 0            # seconds until the next look, when my server has no room for one more waiting fetch
-        self._lists_due, self._lists_pause = set(), {}        # whose list is still to be looked at; name or server → not before (monotonic)
+        self._list_keys = None          # with whom my own list was asked for last, while there is none
+        self._lists_due, self._lists_pause = set(), {}        # whose list is still to be looked at; name or server → not before (running)
         self._list_asked = 0        # when my list of devices was last compared with the server's
         self._address_asked = 0     # when my server was last asked for its address (adressen.py)
         self._addresses_taken = self._leaves_renewed = 0
@@ -968,16 +1021,25 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self._supply_asked = 0
         self._owe_whole = 0         # of _owe_packages: those with the whole address
         self._address_later = {}    # chat → when changing over to the address did not work there
-        self._ahead_next = {}       # chat → when to look again for the change its packets wait for (monotonic)
+        self._ahead_next = {}       # chat → when to look again for the change its packets wait for (running)
         self._ahead_since = None    # since when the packet being read has waited
         self._leaf_later = {}       # the same for the roles (rollen.py)
         self._own_making, self._own_group_tried = threading.Lock(), 0
+        self._history_sending = threading.Lock()          # „Verbinden“ and a fetch beside it
+        self._own_asked = {}        # group of my devices → the keys the directory was asked about, and until when that will do (monotonic)
+        self._own_later = {}        # a group that may be my devices' → when to ask again whose it is (monotonic)
+        self._own_telling = threading.Lock()          # what waited goes out in one turn (_tell_waiting)
+        self._linking = None        # the key of the device being linked right now
+        self._off = (None, {})      # what _taken_off found, and for which list
+        self._came_back = set()     # those of them that stood on it again
         self._own_tried = 0         # when a device of mine was last taken into the conversations it is missing in
+        self._off_tried = (None, 0)  # which were off my list when one of them was last taken out of my conversations, and when
         self._older_own = {}        # another device of mine → when it was too old for a conversation
         self._bare = set()          # joined, but no list of devices yet
         self._owe_roster = set()    # chats whose list of devices has gaps
         self._refused_turn = threading.Lock()          # one at a time goes through what did not fit (fern.py)
-        self._made, self._renewals = {}, {}            # packet → (chat, what is in it, how often what waits there had been written again); chat → how often
+        self._made, self._renewals = {}, {}            # packet → (chat, what is in it, how often what waits there had been written again, who can read it); chat → how often
+        self._given = {}                             # device → when it got something again (nachfragen.py)
         self._unordered = set()     # chats whose next change goes without the server's list (it does not fit this device)
 
     def _put_right(self):
@@ -1211,7 +1273,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         key = b64(request["identity"])
         self._confirmed_keys()
         with self.lock:
-            before = list(self.profiles["geraete_ok"])
+            before, self._linking = list(self.profiles["geraete_ok"]), key
             self.profiles["geraete_ok"] = sorted(set(before) | {key})
             self.save()
         path = f"/v1/kopplung/{urllib.parse.quote(request['code'])}"
@@ -1224,13 +1286,16 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             with self.lock:
                 self.profiles["geraete_ok"] = before
                 self.save()
+            self._linking = None
             raise
+        self.owe_history(device)              # Olaf: „synchronisieren sich einmal und bleiben dann synchronisiert“
         try:
             self.sync_own_devices()
         except LiChatError:                   # the rest follows by itself (_keep_own_devices); what comes now must not be lost with it
             self._own_tried = time.time() - 3300
-        self.own_group()                      # my devices' private group (holds the new one now)
-        self.send_history(device)             # Olaf: „synchronisieren sich einmal und bleiben dann synchronisiert“
+        finally:
+            self._linking = None
+        self.history_now()
         return device
 
     def _confirmed_keys(self):
@@ -1243,16 +1308,16 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         return self.profiles["geraete_ok"]
 
     def _my_keys(self):
-        """The devices that belong into my conversations: confirmed here, or in my devices' own group (confirmed on another
-        one of mine). What the server lists beyond that is never taken in – it could name a device of its own."""
+        """The devices that belong into my conversations: confirmed here, or on my signed list (confirmed on another one of mine). Neither
+        what the server lists beyond that nor who is in a group counts – only a device just linked, which has no list yet, goes by the
+        group it was taken into (_judge_own)."""
         keys = {unb64(k) for k in self._confirmed_keys()}
-        cid = self.own_group_id()
-        if cid and cid in {bytes(c).hex() for c in self.device.conversations()}:
-            keys |= {bytes(k) for k in self.device.device_keys(bytes.fromhex(cid), self.username)}
+        if self._not_listed_yet():
+            keys |= {unb64(k) for chat in list(self.chats.values()) if not chat.get("removed") for k in chat.get("verbuergt") or []}
         known = self._known_list(self.username)
         if known:
             keys |= {bytes(d) for d in known[4]}
-        return keys
+        return keys - self._taken_off().keys()
 
     # ------------------------------------------------------------------------------------------ my devices' own group
     # A conversation of my devices only (marked „intern“, never shown): the history goes through it once when a device is
@@ -1261,16 +1326,28 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     HISTORY_MAGIC = b"LICHATV1"
 
     def own_groups(self):
-        """Usually one. Two when two devices without one began at the same time, or when one did not know the group the others had."""
-        return [cid for cid, chat in self.chats.items() if chat.get("intern") and not chat.get("removed")]
+        """Usually one. Two when two devices without one began at the same time, or when one did not know the group the others had. Only those
+        that hold nothing but my devices: until then nothing goes into the others (_clear_own)."""
+        with self.lock:
+            return [cid for cid, chat in self.chats.items() if chat.get("intern") and not chat.get("removed") and not self._not_mine_in(cid)]
+
+    def _own_unclear(self):
+        """A group of my devices with somebody in it I do not know (yet)."""
+        with self.lock:
+            return [cid for cid, chat in self.chats.items() if chat.get("intern") and not chat.get("removed") and self._not_mine_in(cid)]
 
     def own_group_id(self):
         """The latest: whoever began it had no other and took in everyone."""
         return (self.own_groups() or [None])[-1]
 
     def visible_chats(self):
-        """The conversations people see (without my devices' own group)."""
-        return {cid: chat for cid, chat in self.chats.items() if not chat.get("intern") and not chat.get("anfrage")}      # fedi.py: requests stand apart
+        """The conversations people see (without my devices' own group, and one that may be it, _judge_own)."""
+        return {cid: chat for cid, chat in self.chats.items() if not chat.get("intern") and not chat.get("anfrage")      # fedi.py: requests stand apart
+                and not (chat.get("eigen_offen") and self._only_me_so_far(chat))}
+
+    def _only_me_so_far(self, chat):
+        """Nothing was said in it, and nobody else is known to be in it."""
+        return not chat["messages"] and not set(chat["roster"]) - {self.username}
 
     def own_group(self):
         """My devices' own group – made when there is a second device and none yet (sync_own_devices keeps it complete)."""
@@ -1279,7 +1356,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def _own_group(self):
         cid = self.own_group_id()
-        if cid:
+        if cid or self._own_unclear():
             return cid
         listed = self.directory(self.username)
         packages, devices = [], []
@@ -1325,6 +1402,33 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             if payload.get("key") == "gelesen_mid" and payload.get("value"):
                 self._fedi_tell({"t": "fedi_gelesen", "adresse": chat["adresse"], "wer": chat["wer"], "mid": payload["value"]})
             return
+        with self.lock:
+            waits = bool(self._own_unclear() or self.profiles.get("eigen_wartet"))
+            if waits:              # said once it is settled, and in its turn (_tell_waiting)
+                self._say_later(payload)
+                self.save()
+        try:
+            if not waits:
+                try:
+                    return self._to_own_groups(payload)
+                except LiChatError as error:
+                    if refused(error):
+                        raise
+                    with self.lock:          # it holds here: the others hear of it once there is a way (_tell_waiting)
+                        self._say_later(payload)
+                        self.save()
+                    return
+            self._tell_waiting()
+        except LiChatError:
+            pass                   # kept: with the next fetch
+
+    def _say_later(self, payload):
+        """Under the lock; saved by whoever calls. Of what only the last word counts, an earlier one waits no longer."""
+        what = lambda p: (p.get("t"), p.get("chat"), p.get("key"), p.get("name")) if p.get("t") in ("gespraech", "stumm", "blockiert", "kontaktbild", "name", "profile") else None
+        waiting = [p for p in self.profiles.get("eigen_wartet") or [] if what(p) is None or what(p) != what(payload)]
+        self.profiles["eigen_wartet"] = [*waiting, payload][-200:]
+
+    def _to_own_groups(self, payload):
         for cid in self.own_groups():
             if self.targets(cid):
                 self._group_message(cid, payload)
@@ -1332,13 +1436,22 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     # What my devices tell each other goes out when it changes. A device that was not in the group then never heard it (28.12.: linking had
     # broken off before the group was made). So each asks once, with what it has itself; the others answer. Only gaps are filled.
 
+    def _own_others(self):
+        """The keys of my other devices, as far as they are confirmed (under the lock). A device just linked knows them from the group first."""
+        known, groups = self._known_list(self.username), self._groups()
+        keys = {b64(k) for k in known[4]} if known else set(self.profiles.get("geraete_ok") or [])
+        if not known:
+            keys |= {b64(k) for cid in self.own_groups() if cid in groups for k in self.device.device_keys(bytes.fromhex(cid), self.username)}
+        return keys - {b64(self.device.identity_key())}
+
     def _keep_own_state(self):
         """After each fetch, and in this order: a group, the question, the answers."""
         with self.lock:
-            known = self._known_list(self.username)
-            others = ({b64(k) for k in known[4]} if known else set(self.profiles.get("geraete_ok") or [])) - {b64(self.device.identity_key())}
+            others = self._own_others()
             fresh = abs(time.time() - (self.profiles.get("gekoppelt") or 0)) < 600          # the device that let me in is just making it
         if not others or self.profiles.get("verlauf_offen"):
+            return
+        if self._own_unclear():
             return
         if not self.own_group_id():
             if fresh or time.time() - self._own_group_tried < 3600:
@@ -1393,6 +1506,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         for name in part("blockiert", list):
             if isinstance(name, str) and name not in self.blocked:
                 self.blocked[name] = int(time.time())
+                self.not_checked(name)
                 self._status_block(name)
         for cid, kept in part("gespraeche", dict).items():
             chat = self.chats.get(cid)
@@ -1428,13 +1542,14 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def _history(self):
         """What a new device of mine gets, and a backup (sicherung.py). Under the lock."""
         return {"chats": {c: {**{k: chat.get(k) for k in ("title", "bild", "stumm", "verschwinden", "verschwinden_kann")}, "messages": [m for m in chat["messages"] if not m.get("morse")]}
-                          for c, chat in self.visible_chats().items() if c != CALLS and not is_fedi_id(c)},
+                          for c, chat in self.visible_chats().items() if c not in (CALLS, NOTES) and not is_fedi_id(c)},
+                "notizen": self.notes_all(),          # by itself: LiChat 1.1 would take it for a group
                 "fediverse": self._fedi_history(),
                 "profile": {k: v for k, v in self.profiles.items() if k not in (
                     "sicherung", "rueckkehr", "rueckkehrer", "wiederhergestellt", "gekoppelt", "geraete_ok", "geraetename", "verlauf_offen", "ausstehend", "erledigt", "aenderungen", "nachgeholt",
                     "verfrueht", "voraus", "zugestellt_offen", "gelesen_offen", "bild_offen", "nachtraege", "kennungen", "koppler", "koppler_an", "listen", "listen_streit", "liste", "liste_fremd", "geraete_fehlen", "fraglich", "listen_fragen", "geraete_weg",
                     "adressen", "adresse_vorrat", "vorrat_kann", "ganz_kann", "adresse_fremd", "vorrat_ganz", "zustellung_neu", "zustellung_warten", "anfrage_neu",
-                    "anfrage_warten", "lesemarken", "ohne_schluessel", "ausstehend_was", "nicht_gepasst", "fern_personen", "stand_gefragt", "stand_schuldig", "anhang_grenze", "konto_loeschen", *STATUS_HERE,
+                    "anfrage_warten", "lesemarken", "ohne_schluessel", "ausstehend_was", "nicht_gepasst", "fern_personen", "stand_gefragt", "stand_schuldig", "verlauf_schuldig", "eigen_wartet", "geraete_unbestaetigt", "geraete_unbestaetigt_offen", "liste_fremd_gelesen", "geraete_zurueck_gesehen", "geraete_durch", "eigen_neu", "beitritte_weg", "notizen_gefragt", "notizen_schuldig", "notizen_da", "notizen_gebeten", "anhang_grenze", "konto_loeschen", *nachfragen.HERE, *STATUS_HERE,
                     *FEDI_HERE)}}
 
     def send_history(self, device):
@@ -1450,11 +1565,87 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         key, nonce = os.urandom(32), os.urandom(12)
         sealed = nonce + AESGCM(key).encrypt(nonce, data, self.HISTORY_MAGIC)
         if len(sealed) > ATTACHMENT_MAX:
-            raise LiChatError("Der Verlauf ist zu groß für eine Übertragung")
-        attachment = json.loads(self.server.raw("PUT", "/v1/anhaenge", sealed))["id"]
+            raise HistoryTooBig("Der Verlauf ist zu groß für eine Übertragung")
+        try:
+            attachment = json.loads(self.server.raw("PUT", "/v1/anhaenge", sealed))["id"]
+        except LiChatError as error:
+            if error.status == 413:
+                raise HistoryTooBig(str(error)) from error
+            raise
         self._group_message(cid, {"t": "verlauf", "fuer": device, "id": attachment, "schluessel": b64(key),
                                   "sha256": hashlib.sha256(sealed).hexdigest()})
         return True
+
+    def owe_history(self, device):
+        """a7b6ed98: that device is in and lacks my history. Written down before it goes out, so that neither a break nor the end of
+        LiChat loses it. {device: {"ab": not before, "mal": how often tried}}, only on this device."""
+        with self.lock:
+            self._history_as_now()
+            self.profiles.setdefault("verlauf_schuldig", {})[device] = {"ab": 0, "mal": 0}
+            self.save()
+
+    def _history_as_now(self):
+        """LiChat 1.2 and 1.3 wrote it down as [[device, key]] (under the lock)."""
+        owed = self.profiles.get("verlauf_schuldig")
+        if isinstance(owed, list):
+            self.profiles["verlauf_schuldig"] = {entry[0]: {"ab": 0, "mal": 0} for entry in owed}
+
+    def history_now(self):
+        """Right away; what fails follows with a later fetch."""
+        try:
+            self._owed_history()
+        except (LiChatError, ValueError, OSError):
+            pass
+
+    def history_owed(self, device):
+        return device in (self.profiles.get("verlauf_schuldig") or {})
+
+    def _owed_history(self):
+        """What a device of mine still has to get from here. Only to one that is confirmed and stands in my own group."""
+        if not self.profiles.get("verlauf_schuldig"):
+            return
+        with self.lock:
+            self._history_as_now()
+        if not self._history_sending.acquire(blocking=False):
+            return          # it is just going out – also when that itself fetches first (_catch_up_first)
+        try:
+            self._send_owed_history()
+        finally:
+            self._history_sending.release()
+
+    def _send_owed_history(self):
+        now = time.time()
+        due = [d for d, e in dict(self.profiles.get("verlauf_schuldig") or {}).items() if not 0 < e["ab"] - now <= HISTORY_LATEST_S]
+        if not due:
+            return
+        listed = self.directory(self.username)
+        for device in due:
+            if device not in listed or listed[device] not in self._my_keys():
+                self._history_settled(device)          # signed out meanwhile, or never let in
+                continue
+            with self.lock:          # counted first: whatever happens now, the next try waits
+                owed = self.profiles["verlauf_schuldig"][device]
+                owed.update(ab=int(now + min(HISTORY_LATEST_S, 60 * 4 ** min(owed["mal"], 8))), mal=owed["mal"] + 1)
+                self.save()
+            try:
+                cid = self.own_group()
+                if cid not in self._groups() or listed[device] not in {bytes(k) for k in self.device.device_keys(bytes.fromhex(cid), self.username)} \
+                        or device not in self.targets(cid) or not self.send_history(device):
+                    continue          # not in there yet (_keep_own_devices)
+            except HistoryTooBig as error:
+                with self.lock:
+                    self._aside.append({"chat": None, "problem": f"Dein neues Gerät bekommt den Verlauf nicht: {error}", "zeigen": True})
+            except (LiChatError, ValueError, OSError):
+                continue
+            self._history_settled(device)
+
+    def _history_settled(self, device):
+        with self.lock:
+            owed = self.profiles.get("verlauf_schuldig") or {}
+            owed.pop(device, None)
+            if not owed:
+                self.profiles.pop("verlauf_schuldig", None)
+            self.save()
 
     def _history_due(self):
         """The history a new device still has to fetch. Its key came in a packet that can be read only once, so it is kept
@@ -1503,19 +1694,24 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 if m.get("status") == "wartet":
                     m["status"] = "gesendet"       # the other device was still sending it – it does that, not this one
             self._once_each(chat)
+        self._take_notes(archive.get("notizen"))
         self._take_fedi_history(archive.get("fediverse"))
         profile = archive.get("profile", {})
         for key, value in profile.items():
-            if key in ("people", "names", "kontakte") and isinstance(value, dict):
+            if key == "kontakte" and isinstance(value, dict):
+                self.profiles[key] = {**value, **(self.profiles.get(key) or {})}          # what I decided here holds
+            elif key in ("people", "names") and isinstance(value, dict):
                 self.profiles.setdefault(key, {}).update(value)
             elif key not in self.profiles or self.profiles.get(key) in (None, {}, ""):
                 self.profiles[key] = value
         return [{"chat": None, "synced": True}]
 
     def my_devices(self):
-        """My devices: [{device, since, this, name}] – the time each signed in; a name only for this one (it stays here)."""
-        listed = self.server.call("GET", "/v1/devices")["devices"]
-        return [{"device": d["device"], "since": d.get("created", 0), "this": d["device"] == self.device_id,
+        """My devices: [{device, since, this, name, bestaetigt}] – the time each signed in; a name only for this one (it stays here)."""
+        listed, keys = self.server.call("GET", "/v1/devices")["devices"], self.directory(self.username)
+        with self.lock:
+            sure = {d: self._confirmed_number(k) for d, k in keys.items()}
+        return [{"device": d["device"], "since": d.get("created", 0), "this": d["device"] == self.device_id, "bestaetigt": sure.get(d["device"], True),
                  "name": self.profiles.get("geraetename", "") if d["device"] == self.device_id else ""} for d in listed]
 
     def remove_my_device(self, device):
@@ -1528,11 +1724,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def sync_own_devices(self):
         """Every conversation holds exactly my devices from the directory: new ones are added (MLS), signed-out ones
-        taken out. Cheap when nothing changed (one directory call). Returns how many conversations changed."""
+        taken out. Cheap when nothing changed (one directory call). Returns how many conversations changed. One that fails keeps
+        none of the others waiting; it is told at the end."""
         self.own_list()              # first the list others check, then the invitations
         listed = self.directory(self.username)
         mine = self._my_keys()
-        changed = 0
+        changed, failed = 0, None
         for cid in list(self.chats):
             chat = self.chats[cid]
             if chat.get("removed") or cid not in {bytes(c).hex() for c in self.device.conversations()}:
@@ -1541,8 +1738,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 changed += self._sync_one(cid, listed, mine)
             except LiChatError as error:
                 if refused(error) or not self._is_far(cid):
-                    raise
+                    failed = failed or error
+                    continue
                 self._own_tried = time.time() - 3300        # another server is out of reach: once more in five minutes, the rest goes on
+                self._off_tried = (self._off_tried[0], time.time() - 3300)
+        if failed:
+            raise failed
         return changed
 
     def _sync_one(self, cid, listed, mine):
@@ -1550,8 +1751,13 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         have = set(chat["roster"].get(self.username, []))
         missing = sorted(d for d in set(listed) - have if listed[d] in mine)
         known = self._known_list(self.username)
-        stay = set(listed.values()) | {bytes(k) for k in (known[4] if known else [])}     # on my list: not the server's to take out (715c1e55)
+        stay = (set(listed.values()) | {bytes(k) for k in (known[4] if known else [])}) - self._taken_off().keys()     # on my list: not the server's to take out (715c1e55)
+        if chat.get("intern"):
+            stay &= mine
         gone_keys = [bytes(k) for k in self.device.device_keys(bytes.fromhex(cid), self.username) if bytes(k) not in stay]
+        if chat.get("intern"):
+            with self.lock:
+                self._tell_unconfirmed(set(gone_keys) & set(listed.values()))
         numbers = (self.profiles.get("kennungen") or {}).get(self.username, {})
         def signed_out(cid=cid):
             conversation = bytes.fromhex(cid)
@@ -1596,19 +1802,34 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def _keep_own_devices(self):
         """After each fetch: a device of mine that is missing somewhere comes in by itself – its LiChat was too old for a conversation
-        when it was linked, or there was no connection. Looked for without the server; tried once an hour, or when that device
-        says that it is up to date (_heard_address)."""
-        if time.time() - self._own_tried < 3600:
-            return
+        when it was linked, or there was no connection. And one that is off my list goes out of every conversation it is still in.
+        Looked for without the server; tried once an hour, at once when that device says that it is up to date (_heard_address) or
+        when another one came off my list."""
         with self.lock:
+            off = frozenset(self._taken_off())
+            look_missing = time.time() - self._own_tried >= 3600
+            look_off = off and (off != self._off_tried[0] or time.time() - self._off_tried[1] >= 3600)
+            if not look_missing and not look_off:
+                return
             known = self._known_list(self.username)
-            mine = {bytes(k) for k in known[4]} if known else {unb64(k) for k in self.profiles.get("geraete_ok") or []}
+            # confirmed here and not on the list yet: writing it had failed
+            mine = ({bytes(k) for k in (known[4] if known else [])} | {unb64(k) for k in self.profiles.get("geraete_ok") or []}) - off
             groups = self._groups()
-            missing = any(mine - {bytes(k) for k in self.device.device_keys(bytes.fromhex(cid), self.username)}
-                          for cid, chat in self.chats.items() if cid in groups and not chat.get("removed") and chat["roster"])
+            here = [{bytes(k) for k in self.device.device_keys(bytes.fromhex(cid), self.username)}
+                    for cid, chat in self.chats.items() if cid in groups and not chat.get("removed") and chat["roster"]]
+            missing = look_missing and any(mine - keys for keys in here)
+            too_many = look_off and any(off & keys for keys in here)
+        if too_many:
+            self._off_tried = (off, time.time())
         if missing:
             self._own_tried = time.time()
-            self.sync_own_devices()
+        if missing or too_many:
+            try:
+                self.sync_own_devices()
+            except Exception:
+                if too_many:            # broken off: once more in five minutes
+                    self._off_tried = (off, time.time() - 3300)
+                raise
 
     @property
     def username(self):
@@ -1635,11 +1856,18 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         self._load()
 
     def _load(self):
+        self._written = None
         self._read_whole = False        # an error on the way: what is in memory may be ahead of the disk, so read again next time
         finish_set(self.folder)
         device = lichat_core.Device.load((self.folder / "state.bin").read_bytes(), self.key)
         chats = self._unseal("chats.bin", CHATS_MAGIC, {})
-        self.profiles = self._unseal("profile.bin", PROFILE_MAGIC, {"me": None, "people": {}})
+        self.profiles = self._unseal("profile.bin", PROFILE_MAGIC, {"me": None, "people": {}, "nur_verglichen": True})
+        if not self.profiles.get("nur_verglichen"):
+            # Until 1.2 a pasted link counted like a scanned one (3f182326). Nobody can tell them apart now: taken back once, on this device
+            # only. Saved together with whatever is saved next, so a start that breaks off does it again, and one that was saved never does.
+            for name in self.contacts:
+                self.not_checked(name)
+            self.profiles["nur_verglichen"] = True
         self.device, self.chats = device, chats          # all three or none, as they were saved
         self._find_laid()
         self._read_whole = True
@@ -1666,20 +1894,26 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         body = sealed[len(magic):]
         return json.loads(AESGCM(self.key).decrypt(body[:12], body[12:], magic))
 
-    def _sealed(self, magic, data):
+    def _sealed(self, magic, plain):
         nonce = os.urandom(12)
-        plain = json.dumps(data, ensure_ascii=False).encode("utf-8", "replace")
         return magic + nonce + AESGCM(self.key).encrypt(nonce, plain, magic)
 
     def _seal(self, name, magic, data):
-        write_private(self.folder / name, self._sealed(magic, data))
+        write_private(self.folder / name, self._sealed(magic, json.dumps(data, ensure_ascii=False).encode("utf-8", "replace")))
 
     def save(self):
         """The core's state first, then the chats – both before anything is acknowledged on the server. All three or none
-        (write_set): a state ahead of its chats would lose the messages in between."""
-        files = (("state.bin", bytes(self.device.save(self.key))), ("chats.bin", self._sealed(CHATS_MAGIC, self.chats)),
-                 ("profile.bin", self._sealed(PROFILE_MAGIC, self.profiles)))
+        (write_set): a state ahead of its chats would lose the messages in between. The core's state is always written; a history or a profile that is
+        the same as last time stays as it lies, with a long history that is most of the work (d4840b5a)."""
+        finish_set(self.folder)             # before looking: it may still put one of them in its place
+        files, now, last = [("state.bin", bytes(self.device.save(self.key)))], {}, getattr(self, "_written", None) or {}
+        self._written = None                # whatever happens on the way: next time all of it
+        for name, magic, data in (("chats.bin", CHATS_MAGIC, self.chats), ("profile.bin", PROFILE_MAGIC, self.profiles)):
+            plain = json.dumps(data, ensure_ascii=False).encode("utf-8", "replace")
+            now[name] = hashlib.sha256(self.key + plain).digest()          # only here in memory
+            files.append((name, None if last.get(name) == now[name] and still_lies(self.folder / name) else self._sealed(magic, plain)))
         write_set(self.folder, files)
+        self._written = now
 
     # ------------------------------------------------------------------------------------------ conversations
 
@@ -2072,7 +2306,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             raise LiChatError(f"{username} ist nicht in diesem Gespräch")
         return chosen
 
-    def _group_message(self, cid, payload, line=None, status=None, leaving=False):
+    def _group_message(self, cid, payload, line=None, status=None, leaving=False, still=None):
+        """[still]: asked once more when all I had missed is here; no: nothing goes out → False."""
         chat = self.chats[cid]
         if chat.get("removed") and not leaving:
             raise LiChatError("Du bist nicht mehr in diesem Gespräch")
@@ -2082,6 +2317,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             chat = self.chats[cid]
             if chat.get("removed") and not leaving:            # that is what I had missed
                 raise LiChatError("Du bist nicht mehr in diesem Gespräch")
+            if still is not None and not still():
+                return False
             if line:
                 self._system(chat, line)
             packet = self._encrypted(cid, payload)
@@ -2089,22 +2326,19 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             targets = self.targets(cid)
         if targets:                  # the last one in a group writes to nobody any more
             self._post(targets, b64(MLS + bytes(packet)), status)
+        return True
 
     def rename(self, cid, title):
         """The group's name – only inside the conversation, never on the server."""
         self._must(cid, "benennen")
         title = str(title).strip()[:80]
-        self.chats[cid]["title"] = title
-        self._group_message(cid, {"t": "titel", "titel": title},
-                            f"Du hast die Gruppe „{title}“ genannt." if title else "Du hast den Gruppennamen entfernt.")
+        self._share(cid, "titel", title, f"Du hast die Gruppe „{title}“ genannt." if title else "Du hast den Gruppennamen entfernt.")
 
     def set_group_picture(self, cid, path, crop=Crop()):
         """The group's picture (512 px, without EXIF) – end-to-end like everything else; None removes it."""
         self._must(cid, "benennen")
         picture = b64(self.prepare_picture(path, crop)) if path else ""
-        self.chats[cid]["bild"] = picture or None
-        self._group_message(cid, {"t": "gruppenbild", "bild": picture},
-                            "Du hast das Gruppenbild geändert." if picture else "Du hast das Gruppenbild entfernt.")
+        self._share(cid, "gruppenbild", picture or None, "Du hast das Gruppenbild geändert." if picture else "Du hast das Gruppenbild entfernt.")
 
     def out_of(self, by):
         """Why nothing can be written here any more; [by] is „removed“ of the conversation."""
@@ -2233,7 +2467,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         """A pasted or scanned text: {"art": "kontakt", "server", "name", "fp"} | {"art": "einladung", "server", "code"} | None."""
         text = str(text).strip()
         match = re.match(r"^(https?://[^/\s]+)/e/([A-Za-z0-9-]{4,40})/?$", text)
-        if match:
+        if match and LINK_SERVER.fullmatch(match.group(1)):
             return {"art": "einladung", "server": match.group(1), "code": match.group(2).upper()}
         match = re.match(r"^https?://[^/\s]+/g#([A-Za-z0-9_-]+)$", text) or re.match(r"^lichat://gruppe/?\?d=([A-Za-z0-9_-]+)$", text)
         if match:
@@ -2243,9 +2477,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         if parsed.scheme != "lichat":
             return None
         query = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
-        if parsed.netloc == "einladung" and query.get("code"):
+        if not LINK_SERVER.fullmatch(query.get("server", "")) or parsed.netloc != "kontakt" and not LINK_CODE.fullmatch(query.get("code", "")):
+            return None
+        if parsed.netloc == "einladung":
             return {"art": "einladung", "server": query.get("server", ""), "code": query["code"].upper()}
-        if parsed.netloc == "koppeln" and query.get("code"):
+        if parsed.netloc == "koppeln":
             return {"art": "koppeln", "server": query.get("server", ""), "code": query["code"].upper()}
         if parsed.netloc == "kontakt" and LINK_NAME.fullmatch(query.get("name", "").lower()):          # only names (1ede65eb)
             return {"art": "kontakt", "server": query.get("server", ""), "name": query["name"].lower(), "fp": query.get("weiter") or query.get("fp", ""),
@@ -2258,7 +2494,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def contacts(self):
         return self.profiles.setdefault("kontakte", {})
 
-    def add_contact(self, username, fingerprint=None, seen=True, source=None, konto=None):
+    def not_checked(self, username):
+        """Whatever I compared once does not hold any more (under the lock; the caller saves)."""
+        if username in self.contacts:
+            self.contacts[username] = {**self.contacts[username], "verifiziert": False}
+
+    def add_contact(self, username, fingerprint=None, seen=False, source=None, konto=None):
         """Adds a contact – verified when the fingerprint from their QR matches the directory now. Not [seen], only heard
         (327fac86): it must match as well, but anybody could have played it – not verified. [konto]: the beginning of that
         person's list of devices, in their own code – it holds when they have other devices by now, and seen with my own eyes it
@@ -2276,15 +2517,20 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             verified = known[0][:16].hex() == konto and not self.differs(username)
         else:
             verified = bool(fingerprint) and self.fingerprint(list(listed.values())) == fingerprint
+        if not seen and self.differs(username):
+            verified = False          # other devices than I know, and only somebody's word for them (3f182326)
         if fingerprint and not verified:
-            raise LiChatError(f"Der Schlüssel von {username} passt nicht {source or ('zum QR-Code' if seen else 'zum Ton')} – Kontakt nicht übernommen")
+            raise LiChatError(f"Der Schlüssel von {username} passt nicht {source or ('zum QR-Code' if seen else 'zum Link')} – Kontakt nicht übernommen"
+                              + (". Hat diese Person LiChat neu eingerichtet, öffne euer Gespräch und wähle „Neu bestätigen …“" if not seen and self.differs(username) else ""))
         with self.lock:
             known = self.contacts.get(username, {})
             self.contacts[username] = {"verifiziert": (verified and seen) or known.get("verifiziert", False), "seit": known.get("seit", int(time.time()))}
             self.save()
         return self.contacts[username]
 
-    def add_contact_link(self, text, seen=True, source=None):
+    def add_contact_link(self, text, seen=False, source=None):
+        """[seen]: scanned from that person's own screen – only who calls this knows. A link that was pasted may come from anybody (3f182326):
+        it adds the contact, but proves nothing and settles nothing."""
         link = self.parse_link(text)
         if not link or link["art"] != "kontakt":
             raise LiChatError("Das ist kein LiChat-Kontakt")
@@ -2367,12 +2613,14 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     @staticmethod
     def heard_link(heard):
-        """What the core heard, as the link it was."""
+        """What the core heard, as the link it was; None if that is no link LiChat makes – anybody can play a sound (1ede65eb)."""
         kind, server, text, fp = heard
         server = urllib.parse.quote(server, safe="")
         if kind == 2:
-            return f"lichat://kontakt?server={server}&name={text}&fp={bytes(fp).hex()}"
-        return f"lichat://{'einladung' if kind == 1 else 'koppeln'}?server={server}&code={invite_code(text)}"
+            link = f"lichat://kontakt?server={server}&name={urllib.parse.quote(text, safe='')}&fp={bytes(fp).hex()}"
+        else:
+            link = f"lichat://{'einladung' if kind == 1 else 'koppeln'}?server={server}&code={urllib.parse.quote(invite_code(text), safe='')}"
+        return link if Account.parse_link(link) else None
 
     def mark_listened(self, cid, attachment):
         """A voice message heard (1a682a79): Signal's dot beside its time goes. Only here, not told to anyone."""
@@ -2443,18 +2691,48 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 self.save()
         return gone
 
+    @staticmethod
+    def _come_back(chat):
+        """A new message brings a deleted conversation back – what was there stays in „Zuletzt gelöscht“."""
+        for m in chat["messages"]:
+            m.setdefault("geloescht", chat["geloescht"] if chat["geloescht"] > 1 else int(time.time()))
+        chat.pop("geloescht", None)
+
+    def _chats_alone(self, user):
+        """The conversations with just this person that still go on, the one used last first."""
+        found = [cid for cid, chat in self.visible_chats().items() if not chat.get("removed") and not chat.get("title")
+                 and [u for u in chat.get("roster", {}) if u != self.username] == [user] and not self._left_behind(cid)]
+        return sorted(found, key=lambda cid: max((m.get("at") or 0 for m in self.chats[cid]["messages"] if not m.get("system") and not m.get("geloescht")), default=0),
+                      reverse=True)
+
+    def chat_there(self, user):
+        """The conversation there is to see with just this person, or None. Asks nobody and begins nothing (b8779b32)."""
+        return next((cid for cid in self._chats_alone(user) if not self.chats[cid].get("geloescht")), None)
+
     def chat_with(self, user):
-        """The conversation with just this person: the one there is, else a new one (a code scanned → straight into it)."""
-        for cid, chat in self.visible_chats().items():
-            others = sorted({u for u in chat.get("roster", {}) if u != self.username})
-            if not chat.get("removed") and not chat.get("title") and others == [user] and not self._left_behind(cid):
-                if not self._known_list(user):
-                    self._look(user)        # perhaps set up anew: then this conversation asks
-                return cid
-        return self.start([user])
+        """The conversation with just this person: the one there is, else a new one (a code scanned → straight into it). One I deleted goes on, for the
+        others it never ended; what was in it stays deleted."""
+        cid = self.chat_there(user) or next(iter(self._chats_alone(user)), None)
+        if cid is None:
+            return self.start([user])
+        with self.lock:
+            if self.chats[cid].get("geloescht"):
+                self._come_back(self.chats[cid])
+                self.save()
+        if not self._known_list(user):
+            self._look(user)        # perhaps set up anew: then this conversation asks
+        return cid
+
+    def chat_with_all(self, typed):
+        """With all of these, as typed: one person alone gets the conversation there is, more of them a new group. My own name does not count."""
+        names = {self.name_of_address(n) if "@" in n else n for n in typed}
+        if names == {self.username}:
+            return self.notes_open()
+        people = sorted(names - {self.username})
+        return self.chat_with(people[0]) if len(people) == 1 else self.start(people)
 
     def _check_names(self, names):
-        """A name nobody has (Olaf 10.10.: „Server: unbekannt (404)“ for „erika“ – she is erika.berg): plainly, with a guess."""
+        """A name nobody has („erika“, and she is erika.muster): plainly, with a guess instead of „Server: unbekannt (404)“."""
         for missing in names:
             if not self.directory(missing):
                 if far(missing):
@@ -2556,11 +2834,15 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         text = text.strip()
         if not text:
             raise LiChatError("Leere Nachricht")
+        if cid != NOTES and not langtext.fits(text):          # a note that large goes to my devices as an attachment (notizen.py)
+            raise LiChatError(langtext.TOO_LONG)
         if self.chats[cid].get("wartet") is not None:
             raise LiChatError(self.waiting_text(cid))
         if self.chats[cid].get("removed"):
             raise LiChatError("Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." if cid == CALLS
                               else self.out_of(self.chats[cid]["removed"]))
+        if cid == NOTES and (later is not None or poll):
+            raise LiChatError(NOT_AS_NOTE)
         at = int(time.time())
         if later is not None and later <= at:
             raise LiChatError("Der Zeitpunkt ist schon vorbei")
@@ -2583,6 +2865,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             message["antwort"] = payload["antwort"] = answer
         if self.vanish_after(cid):
             message["frist"] = self.vanish_after(cid)
+        if cid == NOTES:
+            self._as_note(message)
         if defer:
             self._lay(cid, message, text, begun, reply_to, quote)
             if changed:
@@ -2596,6 +2880,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             changed()
         if later is not None:
             return message
+        if cid == NOTES:
+            return self.notes_soon()
         return self._deliver(cid, message, payload)
 
     def _answer_to(self, cid, reply_to, quote):
@@ -2645,7 +2931,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 and not message.get("geloescht") and message.get("status") not in ("wartet", "fehler", "geplant"))
 
     def choose(self, cid, mid, number):
-        """An answer clicked: chosen, or no longer. It counts here at once → the vote that send_vote then sends."""
+        """An answer clicked: chosen, or no longer. It counts here at once, and is written down (nachtraege.py) → the vote that send_vote then sends."""
         with self.lock:
             message = self._mine(cid, mid)
             if not self.can_vote(cid, message):
@@ -2656,18 +2942,14 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             chosen = chosen ^ {number} if message["umfrage"]["mehrfach"] else {number} - chosen
             vote = {"at": umfrage.vote_time(message, self.username, time.time()), "wahl": sorted(chosen)}
             umfrage.take_vote(message, self.username, vote)
+            self._add(cid, {"t": VOTE, "mid": mid, **vote})
             return vote
 
     def send_vote(self, cid, mid, vote):
-        try:
-            self._group_message(cid, {"t": "stimme", "mid": mid, **vote})
-        except Exception:
-            with self.lock:             # nobody else has it: then it does not count here either
-                votes = (self.find_message(cid, mid) or {}).get("stimmen", {}).get(self.username, [])
-                if vote in votes:
-                    votes.remove(vote)
-                self.save()
-            raise
+        """[vote] is from choose(), which may not wait for the disk: here it gets there, then it goes out."""
+        with self.lock:
+            self.save()
+        self.send_addenda(cid, mid, VOTE)
 
     def can_end_poll(self, cid, message):
         return message.get("from") == self.username and self.can_vote(cid, message)
@@ -2679,17 +2961,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             if not self.can_end_poll(cid, message):
                 raise LiChatError("Diese Umfrage lässt sich nicht beenden")
             end = message["umfrage_ende"] = umfrage.made_end(message, time.time())
+            self._add(cid, {"t": POLL_OVER, "mid": mid, **end})
+            self.save()
         if changed:
             changed()
-        try:
-            self._group_message(cid, {"t": "umfrage_ende", "mid": mid, **end})
-        except Exception:
-            with self.lock:
-                message = self.find_message(cid, mid) or {}
-                if message.get("umfrage_ende") == end:
-                    message.pop("umfrage_ende")
-                self.save()
-            raise
+        self.send_addenda(cid, mid, POLL_OVER)
 
     def send_due(self, now=None, changed=None):
         """f020: what was planned and is due now goes out, oldest first – with the time it really leaves."""
@@ -2739,10 +3015,14 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 reactions[self.username] = emoji
             else:
                 reactions.pop(self.username, None)
-            if target.get("status") != "geplant":
+            if cid == NOTES:
+                self._touch(target)
+            elif target.get("status") != "geplant":
                 self._add(cid, {"t": "reaktion", "mid": mid, "emoji": emoji, "at": int(time.time())})
             self.save()
-        if not defer:
+        if cid == NOTES:
+            self.notes_soon()
+        elif not defer:
             self.send_addenda(cid, mid)
 
     # ------------------------------------------------------------------------------------------ mentions (d54175ed)
@@ -2770,13 +3050,15 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def can_edit(self, message, now=None):
         now = now or time.time()
+        if message.get("stand"):                # a note: always
+            return bool(message.get("text"))
         return (message.get("from") == self.username and not message.get("netz") and bool(message.get("text")) and not message.get("zurueckgerufen") and not message.get("morse")
                 and message.get("mid") and not message.get("umfrage") and now - message.get("at", 0) <= EDIT_WINDOW
                 and len(message.get("bearbeitet", [])) < EDIT_MAX)
 
     def can_unsend(self, message, now=None):
         now = now or time.time()
-        return (message.get("from") == self.username and not message.get("netz") and message.get("mid") and not message.get("zurueckgerufen") and not message.get("morse")
+        return (message.get("from") == self.username and not message.get("netz") and not message.get("stand") and message.get("mid") and not message.get("zurueckgerufen") and not message.get("morse")
                 and now - message.get("at", 0) <= UNSEND_WINDOW)
 
     def edit(self, cid, mid, text, defer=False):
@@ -2785,6 +3067,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         text = text.strip()
         if not text:
             raise LiChatError("Leere Nachricht – zum Entfernen „Senden widerrufen“")
+        if cid != NOTES and not langtext.fits(text):
+            raise LiChatError(langtext.TOO_LONG)
         with self.lock:
             message = self._mine(cid, mid)
             if not self.can_edit(message):
@@ -2794,10 +3078,15 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 return                      # nothing new, and the others would not take it for something new either
             now = int(time.time())
             self._apply_edit(message, text, now)
-            if message.get("status") != "geplant":          # else it leaves with the new words
+            if cid == NOTES:
+                message["bearbeitet"] = message["bearbeitet"][-EDIT_MAX:]
+                self._touch(message)
+            elif message.get("status") != "geplant":          # else it leaves with the new words
                 self._add(cid, {"t": "bearbeiten", "mid": mid, "text": text, "at": now})
             self.save()
-        if not defer:
+        if cid == NOTES:
+            self.notes_soon()
+        elif not defer:
             self.send_addenda(cid, mid)
 
     # ------------------------------------------------------------------------------------------ message actions (49bec05f)
@@ -2841,9 +3130,9 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         """f046: one message pinned at the top for everyone in the chat; None takes it off."""
         if mid and self.find_message(cid, mid) is None:
             raise LiChatError("Nachricht nicht gefunden")
-        self.chats[cid]["nachricht_angeheftet"] = mid or None
-        self._group_message(cid, {"t": "anheften", "mid": mid or ""},
-                            "Du hast eine Nachricht angeheftet." if mid else "Du hast die angeheftete Nachricht gelöst.")
+        if cid == NOTES:
+            raise LiChatError(NOT_AS_NOTE)
+        self._share(cid, "anheften", mid or None, "Du hast eine Nachricht angeheftet." if mid else "Du hast die angeheftete Nachricht gelöst.")
 
     def pinned_message(self, cid):
         mid = (self.chats.get(cid) or {}).get("nachricht_angeheftet")
@@ -2951,6 +3240,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         if message.get("frist"):
             payload["frist"] = message["frist"]            # f145, for every kind and every further try
         try:
+            if not langtext.fits(message.get("text") or ""):          # laid down before there was a limit: it can never leave
+                raise LiChatError(langtext.TOO_LONG)
             self.up_to_date(cid)
             if not self.targets(cid):
                 # Just joined: the welcome is there, the roster (who has which devices) comes with the next fetch.
@@ -3085,7 +3376,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 sent += self.retry(cid, message["mid"], changed) is not None
             except LiChatError:
                 pass
-        return sent + self._send_addenda()[0] + self.fedi_resend(now, changed)
+        return sent + self._send_addenda()[0] + self.send_notes(quiet=True) + self.fedi_resend(now, changed)
 
     RESEND_AFTER = (15, 60, 300, 900)
     _not_before = 0                         # my server said how long to wait: not tried earlier, but then at once
@@ -3096,7 +3387,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         connected; tries at once, then after 15 s, 1, 5 and 15 minutes. A message that failed newly starts this anew. As on Android."""
         now = int(time.time()) if now is None else now
         waiting = frozenset([m["mid"] for _, m in self._failed(now)] + [mid for _, _, mid in self._fedi_failed(now)]
-                            + [(e["chat"], *e["nachricht"].values()) for e in self._addenda_ready()])
+                            + [(e["chat"], *(e["nachricht"].get(k) for k in ("mid", "t", "at"))) for e in self._addenda_ready()] + self.notes_waiting())
         if now < self._not_before:
             return 0
         before, tries, due = self._again
@@ -3221,7 +3512,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             self._keep_sound_keys()
             epochs = [self._sound_epoch(cid, e) for e in self.profiles["koppler"][cid]["epochen"]]
         try:
-            return lichat_core.Koppler(epochs, self.device.identity_key(), way == "ton")
+            return OneAtATime(lichat_core.Koppler(epochs, self.device.identity_key(), way == "ton"))
         except ValueError as error:
             raise LiChatError(str(error)) from error
 
@@ -3438,6 +3729,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def mark_read(self, cid):
         """The chat is on screen: it counts as read up to its last message (on all my devices – card 300129f8), and with
         read receipts on (for this chat – 3c0400ad) the others learn which of their messages were read."""
+        if cid == NOTES:
+            return                  # all of it is mine
         self._read_up_to(cid)
         if is_fedi_id(cid) or not self.receipts_for(cid) or self._guarded(cid):
             return
@@ -3661,13 +3954,16 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         count = sum(1 for m in after if m.get("from") not in ("", self.username) and (not m.get("system") or missed(m, self.username)))
         return max(count, 1 if chat.get("ungelesen") else 0)
 
-    def first_unread(self, cid):
-        """The mid of the first unread message (for „↑ Zur ersten ungelesenen“), or None."""
+    def unread_mids(self, cid):
+        """What „↑ 3 ungelesene Nachrichten“ means, in order: the same as [unread] counts."""
         chat = self.chats[cid]
         index = self._read_index(chat)
-        if index is None:
-            return None
-        return next((m.get("mid") for m in chat["messages"][index + 1:] if not m.get("geloescht") and m.get("from") not in ("", self.username) and m.get("mid")), None)
+        return [] if index is None else [m["mid"] for m in chat["messages"][index + 1:] if m.get("mid") and not m.get("geloescht")
+                                         and m.get("from") not in ("", self.username) and (not m.get("system") or missed(m, self.username))]
+
+    def first_unread(self, cid):
+        """The mid of the first unread message (for „↑ Zur ersten ungelesenen“), or None."""
+        return next(iter(self.unread_mids(cid)), None)
 
     # blocking and filters (1f800b4f)
 
@@ -3680,6 +3976,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         with self.lock:
             if on:
                 self.blocked[username] = int(time.time())
+                self.not_checked(username)
             else:
                 self.blocked.pop(username, None)
             self.save()
@@ -3716,11 +4013,15 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     # „Zuletzt gelöscht“ (a0ceee6e) – only on this device, 30 days, then gone
 
     def delete_chat(self, cid):
+        if cid == NOTES:
+            return self._notes_delete()
         self._chat_setting(cid, "geloescht", int(time.time()), tell=False)
         if self.is_fedi(cid):
             self._fedi_say(cid, "geloescht")
 
     def delete_message(self, cid, mid):
+        if cid == NOTES:
+            return self._notes_delete(mid)
         with self.lock:
             message = self._mine(cid, mid)
             message["geloescht"] = int(time.time())
@@ -3740,6 +4041,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def restore(self, cid, mid=None):
         """Back from „Zuletzt gelöscht“: the conversation, or one message."""
+        if cid == NOTES:
+            return self._notes_restore(mid)
         with self.lock:
             if mid is None:
                 self.chats[cid].pop("geloescht", None)
@@ -3751,23 +4054,50 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def purge(self, cid=None, mid=None, now=None):
         """Gone for good: what was deleted 30 days ago (or now, when asked). A conversation stays a member of its group
-        (empty and hidden) – a new message brings it back."""
-        now = now or time.time()
-        limit = now - self.DELETED_DAYS * 86400
+        (empty and hidden) – a new message brings it back. What was attached goes from the disk, too."""
+        limit, over = (now or time.time()) - self.DELETED_DAYS * 86400, []
         with self.lock:
             for c, chat in self.chats.items():
                 if cid and c != cid:
                     continue
+                if c == NOTES:
+                    over += self._notes_purge(bool(cid), mid, limit)
+                    continue
                 old = chat.get("geloescht")
-                if old and (cid or old < limit) and mid is None:
-                    chat["messages"] = []
+                whole = bool(old and (cid or old < limit) and mid is None)
+                due = [m for m in chat["messages"] if whole or m.get("geloescht") and (
+                    (mid and m.get("mid") == mid) or (not mid and (cid or m["geloescht"] < limit)))]
+                if whole and (due or old != 1):
                     chat["geloescht"] = 1          # hidden, nothing left to restore
-                    for begun in ("entwurf", "entwurf_antwort", "entwurf_zitat"):       # as on Android
+                    for begun in ("entwurf", "entwurf_antwort", "entwurf_zitat", "frueh"):       # as on Android
                         chat.pop(begun, None)
                     self.set_draft_photos(c, [])
-                chat["messages"] = [m for m in chat["messages"] if not (m.get("geloescht") and (
-                    (mid and m.get("mid") == mid) or (not mid and (cid or m["geloescht"] < limit))))]
-            self.save()
+                    over.append(None)
+                if due:
+                    self._marker_stays(chat, {m["mid"] for m in due if m.get("mid")})
+                    chat["messages"] = [m for m in chat["messages"] if not any(m is one for one in due)]
+                    over += due
+            if over or cid:
+                self.save()
+            ids = {(m.get("anhang") or {}).get("id") for m in over if m} - {None}
+            if ids:             # only now: had it not been kept, they would still be needed
+                for name in ids - {(m.get("anhang") or {}).get("id") for chat in self.chats.values() for m in chat["messages"]}:
+                    self._forget_sealed(name)
+        if cid == NOTES:
+            self.notes_soon()
+
+    _purged = None                          # when it was looked through last
+
+    def purge_due(self, now=None):
+        """„Zuletzt gelöscht“ empties itself: looked through after the start, then once a day. By the clock here and that of my server – one that is
+        far ahead must not take anything away."""
+        now = min(time.time(), self.status_now()) if now is None else now
+        if self._purged is None or abs(now - self._purged) >= 86400:
+            self._purged = now
+            try:
+                self.purge(now=now)
+            except OSError:
+                self._purged = None         # not kept, no room on the disk: with the next fetch
 
     # Whose receipt counts for one of my messages (4e727b92): who was there when it went out, and still is. Only once somebody comes in later it is noted,
     # message["an"]; checked against shared/haken/faelle.json, as the twin in Account.kt.
@@ -3997,6 +4327,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             video = kind == "video" or kind == "datei" and mime.startswith("video/")
             suffix, mime = ("mp4", "video/mp4") if video else ("m4a", "audio/mp4")
             name = "Video.mp4" if video else "Sprachnachricht.m4a" if name == "Sprachnachricht.m4a" else "Aufnahme.m4a"          # recorded here, or a file somebody chose
+            if not video and (sound := self._own_format(data)):
+                # MP3, Ogg, WAV and FLAC stay what they are, without a question (7a56fb6b)
+                folder, clean_one, ending, mime = sound
+                with folder:
+                    return self._send_sealed(cid, clean_one if isinstance(data, Path) else clean_one.read_bytes(), f"Aufnahme.{ending}", mime, kind, duration, preview, once, secret,
+                                             changed, caption, album, defer, wave, forwarded, pack, effect, round_, reply_to, quote)
             if isinstance(data, Path):
                 with plain_folder(data.stat().st_size) as folder:
                     clean_one = Path(folder) / f"aus.{suffix}"
@@ -4013,6 +4349,25 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         return self._send_sealed(cid, data, name, mime, kind, duration, preview, once, secret, changed, caption, album, defer, wave, forwarded, pack, effect, round_, reply_to, quote, words)
 
     @staticmethod
+    def _own_format(data):
+        """(folder to leave, the clean recording in it, ending, type), or None: not one of the formats of tonspur.py."""
+        from . import tonspur
+        size = data.stat().st_size if isinstance(data, Path) else len(data)
+        with contextlib.ExitStack() as held:
+            folder = Path(held.enter_context(plain_folder(size if isinstance(data, Path) else 2 * size)))
+            source, target = data if isinstance(data, Path) else folder / "ein", folder / "aus"
+            if source is not data:
+                source.write_bytes(data)
+            try:
+                made = tonspur.clean(source, target)
+            except tonspur.Unclear as error:
+                raise CannotClean(f"Aufnahme lässt sich nicht ohne Metadaten verschicken: {error}") from None
+            except OSError as error:
+                raise LiChatError("Zum Bereinigen von Videos und Aufnahmen fehlt ffmpeg" if isinstance(error, FileNotFoundError) else "Auf diesem Rechner ist dafür nicht genug Platz frei"
+                                  if error.errno == errno.ENOSPC else "Die Aufnahme lässt sich nicht lesen") from None
+            return (held.pop_all(), target, *made) if made else None
+
+    @staticmethod
     def _seen_film(path, duration):
         """The small picture in the bubble and the length, as Android sends them."""
         from . import film
@@ -4022,6 +4377,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def _send_sealed(self, cid, data, name, mime, kind, duration, preview, once, secret, changed, caption, album, defer, wave, forwarded, pack, effect, round_,
                      reply_to=None, quote=None, words=""):
         """What is left without metadata: sealed, shown, sent."""
+        if cid == NOTES and once:
+            raise LiChatError(NOT_AS_NOTE)
         size = data.stat().st_size if isinstance(data, Path) else len(data)
         if once and kind not in ("bild", "sprache") or secret and kind != "bild":
             raise LiChatError("Das geht mit dieser Art Anhang nicht")
@@ -4081,6 +4438,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             message["antwort"] = answer
         if self.vanish_after(cid):
             message["frist"] = self.vanish_after(cid)
+        if cid == NOTES:
+            self._as_note(message)
         if defer:
             self._lay(cid, message, message["text"], None, reply_to, quote)
             return message          # an album shows up whole once its first photo goes up – not growing bubble by bubble
@@ -4090,6 +4449,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             self.save()
         if changed:
             changed()
+        if cid == NOTES:
+            return self.notes_soon()
         return self._upload(cid, message, changed)
 
     @property
@@ -4216,10 +4577,17 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def _sealed_here(self, info, progress=None, cancelled=None):
         """The sealed file, fetched if it is not here yet. Only what matches the sender's SHA-256 is kept."""
+        if info["id"].startswith(MISSING):
+            raise LiChatError(NOT_HERE)
         path = self.folder / "anhaenge" / info["id"]
         if not path.exists():
             path.parent.mkdir(exist_ok=True, mode=0o700)
-            self._fetch_sealed(info, path, progress, cancelled)
+            try:
+                self._fetch_sealed(info, path, progress, cancelled)
+            except LiChatError as error:
+                if error.status in (404, 410) and self._note_file_gone(info):
+                    raise LiChatError(NOT_HERE) from None
+                raise
         return path
 
     def _forget_sealed(self, attachment):
@@ -4242,7 +4610,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         """The one-time picture's bytes – only in memory, once: afterwards it is marked opened here, my other devices drop
         it, the sender sees „Geöffnet“ and the server deletes it when every other person has opened it."""
         data = self.fetch_once(cid, mid)
-        self.once_opened(cid, mid)
+        try:
+            self.once_opened(cid, mid)
+        except LiChatError:
+            pass                    # written down, it goes out later; what is loaded is shown all the same (731254d6)
         return data
 
     def fetch_once(self, cid, mid):
@@ -4273,22 +4644,23 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 return False
             message["geoeffnet"] = int(time.time())
             forget_words(message)
+            self._add(cid, {"t": OPENED, "mid": mid, "at": message["geoeffnet"]})
             self.save()
         return True
 
     def once_opened(self, cid, mid):
-        """Opened: said to the server, my other devices and the sender."""
+        """Opened: said to the server, my other devices and the sender – now, or when there is a way again (nachtraege.py)."""
         self.mark_opened(cid, mid)
-        info = self.find_message(cid, mid)["anhang"]
-        try:
-            self.server.call("POST", self._kept_at(info, "/gesehen"), {})
-        except LiChatError:
-            pass                    # it lapses after 14 days anyway
-        self._group_message(cid, {"t": "einmal_geoeffnet", "mid": mid})
+        self.send_addenda(cid, mid, OPENED)
 
     def report_screenshot(self, cid, mid):
         """The phone saw a screenshot while a one-time picture was open: a fixed line for everyone in the chat."""
-        self._group_message(cid, {"t": "bildschirmfoto", "mid": mid}, "Du hast ein Bildschirmfoto vom Einmal-Bild gemacht.")
+        with self.lock:
+            self._still_inside(cid)
+            self._add(cid, {"t": "bildschirmfoto", "mid": mid, "at": int(time.time())})
+            self._system(self.chats[cid], "Du hast ein Bildschirmfoto vom Einmal-Bild gemacht.")
+            self.save()
+        self.send_addenda(cid, mid, "bildschirmfoto")
 
     def media(self, cid):
         """The info's overview like on the iPhone (43358d35): photos and videos, links, documents, voice messages – sent and
@@ -4338,7 +4710,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def members(self, cid):
         """The people in it – each once, however many devices they have (Michelle 8534fe11: Olaf's second device made his
         chat with Michelle look like a group of three)."""
-        if self.chats.get(cid, {}).get("removed"):
+        if self.chats.get(cid, {}).get("removed") or cid == NOTES:
             return [self.username]
         if self.chats.get(cid, {}).get("wartet") is not None:
             return [self.username, *self.chats[cid]["wartet"]]
@@ -4365,6 +4737,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             self._up_to_date = None
             raise
         self._up_to_date = time.time()
+        self.purge_due()
         self._pause.fetched()
         news += self._history_due()
 
@@ -4385,11 +4758,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             news, self._aside = news + self._aside, []
         return news
 
-    def _catch_up_first(self):
+    def _catch_up_first(self, now=False):
         """Before the first message after a break (a9694da5): meanwhile someone may have come in or linked a device, and what is
         written for the old round never reaches them. The news wait in _aside: the standing connection tells them, or the next fetch, and
-        the console at its end (lichat-cli)."""
-        if not self._pause.stale() and (not self.standing or self._up_to_date and abs(time.time() - self._up_to_date) < FRESH_S) or self._pause._busy():
+        the console at its end (lichat-cli). [now]: however short the break was."""
+        if not now and not self._pause.stale() and (not self.standing or self._up_to_date and abs(time.time() - self._up_to_date) < FRESH_S) or self._pause._busy():
             return
         news = self.fetch()
         with self.lock:
@@ -4415,7 +4788,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             self._follow_up()
 
     def _follow_up(self):
-        for step in (self._owed_ahead, self._keep_coming_back, self._phone_answer, self._keep_sound_keys, self._owed_vanish_words, self._owed_changes, self._owed_rosters, self._owed_numbers, self._owed_returns, self._owed_packages, self._check_supply, self._owed_removals, self._send_out, self._owed_receipts, self._owed_reads, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._keep_own_state, self._keep_addresses, self._keep_roles, self._keep_elsewhere, self._keep_joins, self._keep_status, self._keep_fedi):
+        for step in (self._owed_ahead, self._keep_coming_back, self._phone_answer, self._keep_sound_keys, self._owed_vanish_words, self._owed_changes, self._owed_rosters, self._owed_numbers, self._owed_returns, self._owed_packages, self._check_supply, self._owed_removals, self._send_out, self._owed_receipts, self._owed_reads, self._owed_pictures, self._keep_lists, self._keep_own_devices, self._clear_own, self._renew_told, self._tell_waiting, self._owed_history, self._keep_own_state, self._keep_notes, self._keep_addresses, self._keep_roles, self._keep_elsewhere, self._owed_link_ends, self._keep_joins, self._keep_status, self._keep_fedi, self._ask_for_lost, self._give_again):
             try:
                 step()
             except (LiChatError, ValueError, OSError):
@@ -4536,10 +4909,12 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         if cid not in self._groups():
             raise LiChatError("Du bist nicht mehr in diesem Gespräch")       # taken out, as it turned out just now
         if self.chats[cid].get("intern"):
+            if self._not_mine_in(cid):
+                raise LiChatError(self.BUSY)             # nothing goes in there until it is settled (_clear_own)
             # Every packet says what this group is: the one that said so first may have been lost, and it would stand in the list, empty.
             payload = {**payload, "intern": True, **({"devices": self.chats[cid]["roster"]} if payload.get("t") == "stand" else {})}
         packet = self.device.encrypt(bytes.fromhex(cid), self._payload(self._outward(cid, payload)))
-        self._made[b64(MLS + bytes(packet))] = (cid, payload, self._renewals.get(cid, 0))          # until it is on its way (_post)
+        self._made[b64(MLS + bytes(packet))] = (cid, payload, self._renewals.get(cid, 0), self._keys_now(cid) if nachfragen.counts(payload) else [])          # until it is on its way (_post)
         while len(self._made) > 2000:
             self._made.pop(next(iter(self._made)))
         return packet
@@ -4626,7 +5001,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         with self.lock:
             answer = self.server.call("GET", "/v1/messages")
             self._heard_time(answer.get("zeit"))
-            waiting, self._asked, self._joining = answer["messages"], answer.get("anfragen"), answer.get("beitritte")
+            waiting, self._asked, self._joining = self._in_rounds(answer["messages"]), answer.get("anfragen"), answer.get("beitritte")
             news, joined, done, more = [], 0, [], False
             handled = set(self.profiles.get("erledigt") or [])
             owed = bool(self.profiles.get("verlauf_offen"))      # one the server could not give before holds up nothing
@@ -4663,7 +5038,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                             self._waited_for(cid)
                             news.append({"chat": cid, "joined": True})
                         self._note_strangers(cid)
-                        news.extend(self._early_ones(cid))
+                        if not self.chats[cid].get("eigen_offen"):
+                            news.extend(self._early_ones(cid))
+                    elif tag == MLS and (cid := self._own_open(blob)):
+                        self._keep_early_packet(cid, blob)               # behind those that wait already
+                        news.extend(self._own_settled(cid))
                     elif tag == MLS:
                         news.extend(self._receive(blob))
                     elif tag == RETURN:
@@ -4699,6 +5078,18 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 more = False        # they come once more and are only acknowledged then
         return news, more
 
+    @staticmethod
+    def _in_rounds(items):
+        """The mailbox, what was written earlier in a conversation first (frueh.py)."""
+        found = []
+        for item in items:
+            try:
+                blob = unb64(item["blob"]) if item.get("art") is None else b""
+                found.append(lichat_core.Device.about(blob[1:]) if blob[:1] == MLS else "einladung" if blob[:1] == WELCOME else "anderes")
+            except Exception:
+                found.append("unklar")
+        return [items[place] for place in in_rounds(found)]
+
     def _know(self, blob):
         """Read already: the same packet once more (sent again because an answer got lost) is no news and no riddle."""
         self.profiles["nachgeholt"] = (self.profiles.get("nachgeholt") or [])[-499:] + [hashlib.sha256(blob).hexdigest()[:32]]
@@ -4725,12 +5116,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             cid = bytes(conversation).hex()
             if cid not in self._groups():
                 # Someone wrote before the invitation got here (whoever sent it was cut off): read once it does.
-                early = [e for e in self.profiles.get("verfrueht") or [] if e["at"] > time.time() - 7 * 86400]
-                self.profiles["verfrueht"] = early[-99:] + [{"chat": cid, "blob": b64(blob), "at": int(time.time())}]
+                self._keep_early_packet(cid, blob)
                 return []
             if epoch <= self.device.turn(bytes(conversation))[1]:
                 raise
-            if time.monotonic() < self._ahead_next.get(cid, 0):
+            if running() < self._ahead_next.get(cid, 0):
                 return self._keep_ahead(cid, blob)
             before, self._ahead_below = self._ahead_below, epoch          # what waits comes first, but no change from here on
             try:
@@ -4738,7 +5128,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             except LiChatError:
                 # No way to the list right now. Left unacknowledged, the packet would be back at once, round after round, and one server out
                 # of reach would hold up every conversation – so it waits here (715c1e55).
-                self._ahead_next[cid] = time.monotonic() + AHEAD_S
+                self._ahead_next[cid] = running() + AHEAD_S
                 if self.device.turn(bytes(conversation))[1] < epoch:
                     return self._keep_ahead(cid, blob)
                 caught = 1
@@ -4752,11 +5142,26 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             received = self._read(blob[1:])
         self._know(blob)
         # (a change that comes in here takes the place of one of mine under way: _settle sees the new epoch)
-        news = self._take(received, lichat_core.Device.about(blob[1:])[1])
+        news = self._now_it_is_here(bytes(received["conversation"]).hex(), self._take_again(received, lichat_core.Device.about(blob[1:])[1]))
         if received["kind"] == "changed":
             self.chats.get(bytes(received["conversation"]).hex(), {}).pop("voraus_voll", None)
         news += self._ahead_now(bytes(received["conversation"]).hex(), changes=False)          # the next packet in the mailbox may be from this round
         return news
+
+    def _keep_early_packet(self, cid, blob):
+        early = [e for e in self.profiles.get("verfrueht") or [] if e["at"] > time.time() - 7 * 86400]
+        self.profiles["verfrueht"] = early[-99:] + [{"chat": cid, "blob": b64(blob), "at": int(time.time())}]
+
+    def _own_open(self, blob):
+        """The conversation of this packet, as long as it is not settled whose devices are in it: a packet can be read only once."""
+        cid = bytes(lichat_core.Device.conversation_of(blob[1:])).hex()
+        return cid if (self.chats.get(cid) or {}).get("eigen_offen") else None
+
+    def _own_settled(self, cid):
+        """Asks once more (under the lock); once it is settled, what waited is read, in its order. → news"""
+        if time.monotonic() < self._own_later.get(cid, 0) or self._judge_own(cid) is None:
+            return []
+        return self._early_ones(cid)
 
     def _keep_ahead(self, cid, blob):
         """A packet that waits for a change. Without room for it the conversation says so – once, until the change is there. → news"""
@@ -4826,7 +5231,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
 
     def _owed_ahead(self):
         for cid in dict.fromkeys(e["chat"] for e in self.profiles.get("voraus") or []):
-            if time.monotonic() < self._ahead_next.get(cid, 0):
+            if running() < self._ahead_next.get(cid, 0):
                 continue
             with self.lock:
                 news = self._ahead_ones(cid)
@@ -4844,6 +5249,9 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         news = []
         for item in early:
             if item["chat"] == cid:
+                if self.chats.get(cid, {}).get("eigen_offen"):          # open again after one of them: the rest waits on
+                    self.profiles["verfrueht"].append(item)
+                    continue
                 try:
                     news += self._receive(unb64(item["blob"]))
                 except Exception:
@@ -4853,6 +5261,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
     def _take(self, received, epoch=None):
         cid = bytes(received["conversation"]).hex()
         chat = self.chats.setdefault(cid, {"title": "", "roster": {}, "messages": []})
+        if chat.get("intern") and chat.get("removed") and chat.get("vergessen"):
+            return []                # never was my devices' group
         if received["kind"] == "removed":
             if chat.get("removed") == self.username:
                 return []      # I left myself – the commit only confirms it
@@ -4887,11 +5297,13 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             data = None
         if not isinstance(data, dict):
             return [{"chat": cid, "problem": f"unlesbare Nachricht von {sender}"}]
-        data = self._inward(cid, data)
+        data = self._inward(cid, data, sender)
         if chat.get("intern") or data.get("intern"):
             # My devices' own group: only I may write in it (MLS says who sent it).
             if sender != self.username:
                 return [{"chat": cid, "problem": "fremde Nachricht in der Gerätegruppe – verworfen"}]
+            if not self._said_by_mine(cid, bytes(received.get("key") or b"")):
+                return []
             chat["intern"] = True
             if data.get("t") == "roster":
                 chat["roster"] = {self.username: list((data.get("devices") or {}).get(self.username, []))}
@@ -4959,6 +5371,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             if data.get("t") == "blockiert" and isinstance(data.get("name"), str):
                 if data.get("an"):
                     self.blocked[data["name"]] = int(time.time())
+                    self.not_checked(data["name"])
                     self._status_block(data["name"])
                 else:
                     self.blocked.pop(data["name"], None)
@@ -4973,9 +5386,14 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             if data.get("t") == "profile":
                 self.profiles["me"] = data.get("bild") or None
                 return [{"chat": None, "settings": True}]
+            if data.get("t") in NOTE_KINDS:
+                return self._heard_note(data)
             return []
-        if sender in self.blocked and data.get("t") in ("text", "anhang", "reaktion", "tippt", "kopplung", "anruf", "bearbeiten", "zurueckrufen", "profile", "name"):
+        if sender in self.blocked and data.get("t") in ("text", "anhang", "reaktion", "tippt", "kopplung", "anruf", "bearbeiten", "zurueckrufen", "profile", "name", "nochmal"):
             return []          # blocked (1f800b4f): nothing from them, no receipt, no notification
+        if data.get("t") == "nochmal":
+            self._asked_again(cid, sender, received.get("key") or b"", data)
+            return []
         if data.get("t") in STATUS_SHARED:
             return self._heard_status(cid, sender, data)
         if data.get("t") in ("text", "anhang") and isinstance(data.get("mid"), str):
@@ -4986,10 +5404,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                     self._owe_delivered.setdefault(cid, []).append(data["mid"])
                 return []
         if chat.get("geloescht") and data.get("t") in ("text", "anhang"):
-            # A new message brings a deleted conversation back – what was there stays in „Zuletzt gelöscht“.
-            for m in chat["messages"]:
-                m.setdefault("geloescht", chat["geloescht"] if chat["geloescht"] > 1 else int(time.time()))
-            chat.pop("geloescht", None)
+            self._come_back(chat)
         if data.get("t") == "roster":
             devices = data.get("devices") or {}
             if not isinstance(devices, dict):
@@ -5032,7 +5447,11 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             self._who_is_in(chat, devices)
             chat["roster"] = devices
             if not known or self.may(cid, "benennen", sender):
-                chat["title"] = str(data.get("title") or chat["title"])
+                title = str(data.get("title") or chat["title"])
+                if waiting := self._addenda(cid, kind="titel"):          # nobody named it with this: my new name still goes out
+                    waiting[0]["vorher"] = title
+                else:
+                    chat["title"] = title
             if (self.profiles["me"] or self.profiles.get("name")) and sender != self.username:
                 self._owe_mine(cid)
             return news
@@ -5041,6 +5460,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             return []
         if data.get("t") == "titel":
             title = str(data.get("titel") or "")[:80]
+            if self._mine_stays(cid, "titel", title) or (chat.get("title") or "") == title:          # the same once more: its answer was lost
+                return []
             chat["title"] = title
             line = self._system(chat, f"{self.display(sender)} hat die Gruppe „{title}“ genannt." if title else f"{self.display(sender)} hat den Gruppennamen entfernt.")
             return [{"chat": cid, "system": line["text"]}]
@@ -5052,6 +5473,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                 raw = b"?"
             if raw and (len(raw) > PICTURE_MAX or not raw.startswith(b"\xff\xd8\xff")):
                 return [{"chat": cid, "problem": f"Gruppenbild von {sender} nicht übernommen"}]
+            if data.get("bisher") is not True and self._mine_stays(cid, "gruppenbild", picture or None):
+                return []
             same, chat["bild"] = (chat.get("bild") or "") == picture, picture or None
             if same or data.get("bisher") is True:
                 return []
@@ -5108,7 +5531,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         if data.get("t") == "einmal_geoeffnet":
             target = next((m for m in chat["messages"] if m.get("mid") == data.get("mid") and (m.get("anhang") or {}).get("einmal")), None)
             if target is None:
-                return []
+                return self._before_it(cid, received, str(data.get("mid", ""))) if self.find_message(cid, data.get("mid")) is None else []
             if sender == self.username:          # opened on another of my devices: gone here too
                 target["geoeffnet"] = int(time.time())
                 forget_words(target)
@@ -5128,7 +5551,10 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         if data.get("t") == "anheften":
             # f046: one message pinned at the top of the chat, for everyone; "" takes it off
             mid = str(data.get("mid") or "")
+            self._early_pin_over(chat)
             if mid and not any(m.get("mid") == mid for m in chat["messages"]):
+                return self._before_it(cid, received, mid)
+            if self._mine_stays(cid, "anheften", mid or None) or (chat.get("nachricht_angeheftet") or "") == mid:
                 return []
             chat["nachricht_angeheftet"] = mid or None
             who = "Du hast" if sender == self.username else f"{self.display(sender)} hat"
@@ -5137,6 +5563,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
         if data.get("t") == "reaktion":
             mid, emoji = str(data.get("mid", "")), str(data.get("emoji") or "").strip()
             target = next((m for m in chat["messages"] if m.get("mid") == mid and not m.get("anruf")), None)
+            if target is None and self.find_message(cid, mid) is None:
+                return self._before_it(cid, received, mid)
             if target is None or (emoji and not single_emoji(emoji)):
                 return []           # no text dressed up as a reaction („Gelesen“, „OK“)
             reactions = target.setdefault("reaktionen", {})
@@ -5161,6 +5589,8 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             mid = str(data.get("mid", ""))
             target = next((m for m in chat["messages"] if m.get("mid") == mid and not m.get("anruf")), None)
             at = self._when(data)
+            if target is None and self.find_message(cid, mid) is None:
+                return self._before_it(cid, received, mid)
             if target is None or target.get("from") != sender or target.get("zurueckgerufen"):
                 return []
             if data["t"] == "bearbeiten":
@@ -5328,6 +5758,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
             cid = bytes(lichat_core.Device.conversation_of(body)).hex() if tag == MLS else None
         except Exception:
             cid = None
+        self._notes_unreadable(cid)
         if cid in self.chats:
             refused_one = self.chats[cid].get("abgelehnt")
             if refused_one and refused_one["von"] in self.members(cid):
@@ -5336,6 +5767,7 @@ class Account(DeviceLists, Addresses, Elsewhere, Requests, Status, Fediverse, Hi
                     return None
                 refused_one["zeile"] = int(time.time())
             line = self._system(self.chats[cid], self.UNREADABLE)
+            self._note_unread(cid, body, line)
             return {"chat": cid, "system": line["text"]}
         return {"chat": None, "problem": f"Paket verworfen: {error}"}
 

@@ -124,22 +124,22 @@ class RollenTest : WithServer() {
 
     @Test
     fun leaving() {
-        val (cid, people) = group("erika", "max", "erika")
-        val (erika, max, erika) = people
+        val (cid, people) = group("erika", "max", "adele")
+        val (erika, max, adele) = people
         erika.roles.set(cid)
-        settled(erika, max, erika)
-        assertEquals("erika" to null, erika.roles.successor(cid) to max.roles.successor(cid))
+        settled(erika, max, adele)
+        assertEquals("adele" to null, erika.roles.successor(cid) to max.roles.successor(cid))
         erika.leave(cid, "max")
-        settled(erika, max, erika)                     // erika takes her out and is no administrator
+        settled(adele, max, erika)                     // adele takes her out and is no administrator
         assertEquals(listOf("erika hat dir die Verwaltung der Gruppe gegeben.", "erika hat das Gespräch verlassen."), lines(max, cid).takeLast(2))
         assertFalse(lines(erika, cid).any { "nicht mehr" in it })
-        assertEquals(listOf("erika", "max") to listOf("max"), erika.members(cid).sorted() to erika.roles.of(cid)!!.admins)
-        assertFalse(erika.chat(cid).has("abschiede"))
+        assertEquals(listOf("adele", "max") to listOf("max"), adele.members(cid).sorted() to adele.roles.of(cid)!!.admins)
+        assertFalse(adele.chat(cid).has("abschiede"))
         assertNull(erika.turnOf(cid))
         max.leave(cid)
-        settled(erika, max)
-        assertEquals(listOf("erika") to listOf("erika"), erika.members(cid) to erika.roles.of(cid)!!.admins)
-        erika.leave(cid)                               // the last one
+        settled(adele, max)
+        assertEquals(listOf("adele") to listOf("adele"), adele.members(cid) to adele.roles.of(cid)!!.admins)
+        adele.leave(cid)                               // the last one
     }
 
     @Test
@@ -151,29 +151,29 @@ class RollenTest : WithServer() {
         erika.leave(cid); max.leave(cid)              // has not heard of it yet
         settled(bernd, erika, max)
         assertEquals(listOf("bernd") to listOf("bernd"), bernd.members(cid) to bernd.roles.of(cid)!!.admins)
-        val (erika, clara) = person("erika") to person("clara")
-        val other = erika.start(listOf("clara", "bernd"), "Skat")
-        settled(erika, clara, bernd)
-        erika.roles.set(other)
-        settled(erika, clara, bernd)
-        clara.leave(other); erika.leave(other, "clara")
-        settled(bernd, clara, bernd, erika, bernd, clara)
+        val (adele, clara) = person("adele") to person("clara")
+        val other = adele.start(listOf("clara", "bernd"), "Skat")
+        settled(adele, clara, bernd)
+        adele.roles.set(other)
+        settled(adele, clara, bernd)
+        clara.leave(other); adele.leave(other, "clara")
+        settled(bernd, clara, bernd, adele, bernd, clara)
         assertEquals(listOf("bernd") to listOf("bernd"), bernd.members(other) to bernd.roles.of(other)!!.admins)
     }
 
     /** An administrator takes them out then, and nobody believes a goodbye of somebody else. */
     @Test
     fun no_goodbye_that_counts() {
-        val (cid, people) = group("erika", "max", "erika")
-        val (erika, max, erika) = people
+        val (cid, people) = group("erika", "max", "adele")
+        val (erika, max, adele) = people
         erika.roles.set(cid)
-        settled(erika, max, erika)
-        for (odd in listOf(b64(erika.device.goodbye(cid.unhex())), "???", 5, JSONObject.NULL)) max.groupMessage(cid, JSONObject().put("t", "verlassen").put("abschied", odd), null)
-        erika.fetch()
-        assertFalse(erika.chat(cid).has("abschiede"))
-        assertEquals(3, erika.members(cid).size)
-        settled(erika, erika, max)
-        assertEquals(listOf("erika", "erika"), erika.members(cid).sorted())
+        settled(erika, max, adele)
+        for (odd in listOf(b64(adele.device.goodbye(cid.unhex())), "???", 5, JSONObject.NULL)) max.groupMessage(cid, JSONObject().put("t", "verlassen").put("abschied", odd), null)
+        adele.fetch()
+        assertFalse(adele.chat(cid).has("abschiede"))
+        assertEquals(3, adele.members(cid).size)
+        settled(erika, adele, max)
+        assertEquals(listOf("adele", "erika"), adele.members(cid).sorted())
     }
 
     @Test

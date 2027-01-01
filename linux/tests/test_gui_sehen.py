@@ -117,14 +117,18 @@ def main():
     papers = [Path(SCRATCH) / "Kündigung Erika.pdf", Path(SCRATCH) / "Befund Erika.pdf"]
     for paper in papers:
         paper.write_bytes(b"%PDF-1.4 Muster")
-        win.send_attachment(paper, cid=cid)
+    win.stage_paths(papers, cid=cid)
+    until(lambda: len(win.staged) == 2, 10)
+    assert win.seen_question is None, "gefragt wird erst beim Senden"
+    win.input.set_text("Zur Durchsicht")
+    win.send()
     asked("wer sie verfasst hat", "Dokument.pdf")
     settle(0.4)
     shot(win, "sehen-dateiname.png")
     answer("nein")
     assert erika.file_names is None and not [m for m in erika.chats[cid]["messages"] if m.get("anhang")]
-    for paper in papers:
-        win.send_attachment(paper, cid=cid)
+    assert len(win.staged) == 2 and win.input.get_text() == "Zur Durchsicht", "abgebrochen: alles liegt noch da"
+    win.send()
     asked()
     answer("ohne")
     until(lambda: len([m for m in erika.chats[cid]["messages"] if m.get("anhang")]) == 2, 10)
@@ -132,6 +136,7 @@ def main():
     settle(0.5)
     max_.fetch()
     assert [m["anhang"]["name"] for m in max_.chats[cid]["messages"] if m.get("anhang")] == ["Dokument.pdf"] * 2
+    assert [m.get("text") or "" for m in max_.chats[cid]["messages"] if m.get("anhang")] == ["", "Zur Durchsicht"] and not win.staged and not win.input.get_text()
 
     # calls: what they learn before the first of one's own; „Mehr dazu“; off says so
     went.clear()

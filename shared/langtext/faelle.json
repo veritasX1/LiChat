@@ -1,0 +1,25 @@
+{
+ "worum": "198a12be: was in eine Nachricht passt und in welche Abschnitte ein langer Text zerfällt. Text = Stücke [Zeichen, wie oft].",
+ "gewicht": [
+  {"name": "einfach knapp darunter", "text": [["a", 200000]], "gewicht": 200000, "passt": true},
+  {"name": "einfach darüber", "text": [["a", 200001]], "gewicht": 200001, "passt": false},
+  {"name": "Umlaute knapp darunter", "text": [["ü", 100000]], "gewicht": 200000, "passt": true},
+  {"name": "Umlaute darüber", "text": [["ü", 100001]], "gewicht": 200002, "passt": false},
+  {"name": "Emojis knapp darunter", "text": [["😀", 50000]], "gewicht": 200000, "passt": true},
+  {"name": "Emojis darüber", "text": [["😀", 50001]], "gewicht": 200004, "passt": false},
+  {"name": "Zeichen mit Umschreibung", "text": [["\"", 10], ["\n", 10], ["/", 1], ["\u2028", 1], ["\u0001", 1]], "gewicht": 54, "passt": true},
+  {"name": "leer", "text": [], "gewicht": 0, "passt": true}
+ ],
+ "abschnitte": [
+  {"name": "kurz", "text": [["abc ", 10]], "links": [], "groesse": 3000, "erwartet": [[0, 40]]},
+  {"name": "genau eine Blase", "text": [["a", 3000]], "links": [], "groesse": 3000, "erwartet": [[0, 3000]]},
+  {"name": "ohne Leerzeichen", "text": [["a", 7000]], "links": [], "groesse": 3000, "erwartet": [[0, 3000], [3000, 6000], [6000, 7000]]},
+  {"name": "an der Zeile", "text": [["a", 95], ["\n", 1], ["b ", 3], ["c", 50]], "links": [], "groesse": 100, "erwartet": [[0, 96], [96, 152]]},
+  {"name": "am Wort", "text": [["a", 90], [" ", 1], ["b", 50]], "links": [], "groesse": 100, "erwartet": [[0, 91], [91, 141]]},
+  {"name": "Link über der Grenze bleibt ganz", "text": [["a", 90], [" ", 1], ["h", 40], [" ", 1], ["z", 20]], "links": [[91, 131]], "groesse": 100, "erwartet": [[0, 91], [91, 152]]},
+  {"name": "Link am Anfang, länger als ein Abschnitt", "text": [["h", 150], [" ", 1], ["z", 20]], "links": [[0, 150]], "groesse": 100, "erwartet": [[0, 150], [150, 171]]},
+  {"name": "Link länger als zwei Abschnitte", "text": [["h", 250]], "links": [[0, 250]], "groesse": 100, "erwartet": [[0, 100], [100, 250]]},
+  {"name": "Akzent bleibt beim Buchstaben", "text": [["a", 99], ["é", 1], ["b", 5]], "links": [], "groesse": 100, "erwartet": [[0, 99], [99, 106]]},
+  {"name": "leer", "text": [], "links": [], "groesse": 100, "erwartet": []}
+ ]
+}

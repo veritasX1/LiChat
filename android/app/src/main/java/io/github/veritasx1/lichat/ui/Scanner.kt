@@ -89,7 +89,7 @@ fun QrScanner(onResult: (String?) -> Unit) {
     }
 
     BackHandler { finish(null) }
-    Box(Modifier.fillMaxSize().background(Color.Black).clickable(enabled = false) {}) {
+    Box(Modifier.wholeScreen("Code scannen").background(Color.Black).clickable(enabled = false) {}) {
         AndroidView({ preview }, Modifier.fillMaxSize())
         Box(Modifier.align(Alignment.Center).size(240.dp).border(3.dp, Color.White, RoundedCornerShape(24.dp)))
         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(8.dp)) {

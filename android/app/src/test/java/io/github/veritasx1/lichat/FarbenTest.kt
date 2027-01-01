@@ -65,7 +65,8 @@ class FarbenTest {
             assertEquals(if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF), mine)
             assertEquals(mine, accent); assertEquals(accent, read); assertEquals(Color.White, onMine)
             assertEquals(if (dark) Color(0xFF26252A) else Color(0xFFE9E9EB), theirs)
-            assertEquals(if (dark) Color(0x99EBEBF5) else Color(0x993C3C43), secondary)
+            assertEquals(if (dark) Color(0x99EBEBF5) else Color(0xFF6D6D72), secondary); assertEquals(if (dark) Color(0xFFFF453A) else Color(0xFFD70015), red)
+            for (ground in listOf(background, grouped, cell, bar)) for (text in listOf(secondary, red)) assertTrue("$dark", contrast(over(text, ground), ground) >= 4.5f)          // f94a5d02
             assertEquals(tertiary, placeholder)
             assertEquals(Color.White.copy(alpha = 0.85f), quiet(true, 0.85f))
             assertEquals(Color.White.copy(alpha = 0.18f), patch(true, 0.18f))

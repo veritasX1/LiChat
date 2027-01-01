@@ -13,6 +13,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from .account import Account  # noqa: E402
+from .geraeteliste import CAME_BACK, MINE  # noqa: E402
 from .sicherung import ENDING, digits, shown_code  # noqa: E402
 from .stuecke import size_text  # noqa: E402
 
@@ -24,7 +25,7 @@ BACK = ("Du bekommst dein Konto mit dem Verlauf zurück. Danach nehmen dich dein
         "aber noch nicht schreiben.")
 WHICH = ("erste", "zweite", "dritte", "vierte", "fünfte")
 ANEW = "Das hilft, wenn dort ebenfalls niemand mehr im Gespräch ist, zum Beispiel weil LiChat neu eingerichtet wurde. Der Verlauf zieht mit um."
-LATE, OTHER = "lichat-sicherung", "lichat-wiederhergestellt"
+LATE, OTHER, DEVICES = "lichat-sicherung", "lichat-wiederhergestellt", "lichat-geraete"
 
 
 def day(at, now=None):
@@ -89,7 +90,7 @@ class BackupUI:
     backup_new = backup_file = None  # (code, key, salt) while it is shown – kept nowhere; the file chosen to be read
     backup_group_asked = 0           # which group is typed back beside the last one
     backup_typed = ""                # stays when the page is drawn anew, because the daily one has just ended
-    backup_dialog = blocked_dialog = return_dialog = None
+    backup_dialog = blocked_dialog = return_dialog = warning_dialog = None
     backup_bars = ()
 
     def backup_setup(self):
@@ -102,6 +103,7 @@ class BackupUI:
         self.show_blocked_item()
         GLib.idle_add(self.ask_return)
         GLib.idle_add(self.ask_missing)
+        GLib.idle_add(self.warn_of_devices)
 
     def backup_net(self):
         """Not where every byte is paid for: the folder may be one that goes on to somewhere else."""
@@ -495,6 +497,42 @@ class BackupUI:
             self.ask_return()
         if any("geraet_fehlt" in item for item in news):
             self.ask_missing()
+        if any(item.get("geraete_hinweis") for item in news):
+            self.backup_tell(DEVICES, "Hinweis zu deinen Geräten", "Öffne LiChat, um ihn zu lesen.")
+            self.warn_of_devices()
+        for item in news:
+            if item.get("zeigen"):
+                self.show_notice(item["problem"])
+
+    # ------------------------------------------------------------------------------------------ a device nobody confirmed, a list not of my devices
+
+    def warn_of_devices(self):
+        """One after the other, and again at the next start, until it is closed or the reason is gone."""
+        account = self.only_lichat() if self.account is not None else None
+        texts = account.device_warnings() if account else []
+        if not texts or self.warning_dialog is not None:
+            return False
+        text = texts[0]
+        dialog = self.warning_dialog = Adw.AlertDialog(heading={MINE: "Fremde Geräteliste", CAME_BACK: "Abgemeldetes Gerät"}.get(text, "Nicht bestätigtes Gerät"), body=text)
+        dialog.add_response("zu", "Schließen")
+        if text not in (MINE, CAME_BACK):
+            dialog.add_response("geraete", "Geräte anzeigen")
+            dialog.set_default_response("geraete")
+        dialog.set_close_response("zu")
+
+        def answered(_d, answer):
+            self.warning_dialog = None
+
+            def done(_r, error):
+                self.show_notice(error)
+                if not error and not self.warn_of_devices() and not account.device_warnings() and self.get_application():
+                    self.get_application().withdraw_notification(DEVICES)
+            self.worker.do(lambda: account.device_warning_read(text), done)
+            if answer == "geraete":
+                self.show_devices()
+        dialog.connect("response", answered)
+        dialog.present(self)
+        return False
 
     # ------------------------------------------------------------------------------------------ the server does not name a device of mine any more
 

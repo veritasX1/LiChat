@@ -420,7 +420,7 @@ class Fediverse internal constructor(private val a: Account) {
     }
 
     private fun owe(payload: JSONObject) {
-        if (a.ownGroupId() == null) return
+        if (a.ownGroupId() == null && !a.own.unclear()) return
         var owed = list("fedi_offen")
         fun same(p: JSONObject) = listOf("t", "adresse", "wer").all { p.optString(it) == payload.optString(it) }
         if (payload.getString("t") == "fedi_gelesen") owed = owed.filter { !same(it) }        // only the last one counts

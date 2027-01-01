@@ -44,6 +44,34 @@ class NichtsVerlorenTest : WithServer() {
         finishTogether(f, names); assertEquals("alt state.bin", File(f, "state.bin").readText()); assertEquals(names.toSet(), f.list()!!.toSet())
     }
 
+    /** d4840b5a: an unchanged history is not written again – and is one of the set all the same, wherever it ends. */
+    @Test
+    fun what_is_the_same_stays_as_it_lies() {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; erika.send(cid, "eins"); erika.save(); val chats = File(erika.folder, "chats.bin")
+        val was = chats.readBytes(); erika.save(); assertEquals(listOf("state.bin"), erika.wrote); assertArrayEquals(was, chats.readBytes()); assertFalse(File(erika.folder, "stand.fertig").exists())
+        erika.setDraft(cid, "angefangen"); assertEquals(listOf("state.bin", "chats.bin"), erika.wrote)
+        chats.setLastModified(1_700_000_000_000); erika.save(); assertTrue("somebody touched it", "chats.bin" in erika.wrote); erika.save(); assertEquals(listOf("state.bin"), erika.wrote)
+        chats.writeBytes(was); erika.save(); assertTrue("somebody else wrote it", "chats.bin" in erika.wrote); assertEquals("angefangen", again(erika).draft(cid))
+        val fresh = again(erika); fresh.save(); assertTrue("all of it after a start", fresh.wrote.containsAll(names))
+        // it cannot be brought to its end: nothing is taken for written
+        assertTrue(File(fresh.folder, "state.bin.neu").mkdirs() && File(fresh.folder, "state.bin.neu/im Weg").createNewFile())
+        try { fresh.save(); fail("muss scheitern") } catch (_: Exception) { }
+        File(fresh.folder, "state.bin.neu").deleteRecursively(); fresh.save(); assertTrue(fresh.wrote.containsAll(names))
+        val back = again(fresh); round(max, back); back.send(cid, "zwei"); max.fetch(); assertEquals(listOf("eins", "zwei"), texts(max, cid))
+    }
+
+    /** The mark is there, the history was left out: it goes on – unless another history lies there by now. */
+    @Test
+    fun ended_with_a_history_left_out() {
+        val old = names.map { it to "alt $it".toByteArray() }; val new = "neu state.bin".toByteArray()
+        for (other in listOf(false, true)) {
+            val f = File(root, "aus$other").apply { mkdirs() }; writeTogether(f, old)
+            File(f, "state.bin.neu").writeBytes(new); File(f, "stand.fertig").writeText((listOf("state.bin" to new) + old.drop(1)).joinToString("\n") { (n, d) -> "$n ${sum(d)}" })
+            if (other) File(f, "chats.bin").writeText("fremd")
+            finishTogether(f, names); assertEquals(if (other) "alt state.bin" else "neu state.bin", File(f, "state.bin").readText()); assertEquals(names.toSet(), f.list()!!.toSet())
+        }
+    }
+
     /** The core's state is there, the message is not yet: read again after the start. */
     @Test
     fun a_message_fetched_when_the_app_ended() {

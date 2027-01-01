@@ -130,7 +130,9 @@ fun StartScreen(waiting: io.github.veritasx1.lichat.core.WaitingLink.Named? = nu
     }
     Section(null) {
         Way(Glyph.Envelope, "Ich habe eine Einladung", "Du hast einen Link oder Code bekommen. Was ihr euch in LiChat schreibt, ist verschlüsselt: Nur ihr könnt es lesen.", Beginning.Invitation)
-        Line(58)
+    }
+    // 86741e56: the invitation is what nearly everybody has
+    Section("Andere Möglichkeiten") {
         Way(Glyph.Person, "Ich habe ein Mastodon-Konto", "Schreib privat mit Leuten auf Mastodon. Das ist unverschlüsselt: Die beteiligten Server können mitlesen.", Beginning.Mastodon)
         Line(58)
         Way(Glyph.Gear, "Eigenen Server einrichten", "Für dich, deine Familie oder deinen Verein. Eine Anleitung führt dich Schritt für Schritt.", Beginning.Server)
@@ -318,13 +320,14 @@ fun MastoChat(masto: Masto, cid: String, version: Int, problem: String?, onBack:
             Foto(JSONObject().put("id", "$mid $i").put("nr", i).put("name", "Foto.jpg").put("mime", "image/jpeg"), von = masto.display(m.optString("from")), zeit = m.optLong("at"), worte = a.optString("alt").trim(), klein = FullImages.cache.get(name)) } to open.indexOf(index).coerceAtLeast(0)
     }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.statusBars)) {
-            Box(Modifier.fillMaxWidth().background(colors.bar)) {
+        val room = roomHere()
+        Column(Modifier.fillMaxSize().then(room.measured).background(colors.background).windowInsetsPadding(WindowInsets.statusBars)) {
+            if (!room.crowded) Box(Modifier.fillMaxWidth().background(colors.bar)) {
                 Row(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onBack).semantics { contentDescription = "Zurück" }
                     .padding(horizontal = 6.dp, vertical = 10.dp)) { GlyphIcon(Glyph.Back, colors.accent, 24.dp) }
                 Column(Modifier.align(Alignment.Center).padding(horizontal = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Details", onClick = onInfo).padding(vertical = 6.dp, horizontal = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(title, null, 36.dp)
+                    if (!room.slim) Avatar(title, null, 36.dp)
                     BasicText(title, style = style(13f, 600, colors.label), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                     if (people.size == 1 && people[0].name.isNotEmpty()) BasicText(people[0].address, style = style(11f, 400, colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     OpenLine()

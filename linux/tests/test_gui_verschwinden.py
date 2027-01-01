@@ -133,7 +133,7 @@ def main():
     settle(0.5)
     assert not [w for w in walk(win.title_box) if isinstance(w, Gtk.Image)]
     entry = win.vanish_entry(two, lambda: None)
-    assert entry.get_label() == "Verschwindende Nachrichten: Aus …"
+    assert "Verschwindende Nachrichten: Aus …" in [w.get_label() for w in walk(entry) if isinstance(w, Gtk.Label)]
     win.show_vanish(two)
     settle(0.6)
     assert list(win.vanish_choices) == list(verschwinden.CHOICES) and win.vanish_choices[0].get_active()

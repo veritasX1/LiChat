@@ -64,7 +64,7 @@ PASSING = ("tippt", "anruf", "kopplung")                   # worth nothing later
 
 
 def digest(text):
-    return hashlib.sha256((text or "").encode()).hexdigest()[:32]
+    return hashlib.sha256((text or "").encode("utf-8", "surrogatepass")).hexdigest()[:32]          # half an emoji stops nothing
 
 
 def far(name):
@@ -101,6 +101,40 @@ def hashed(key):
     return hashlib.sha256(bytes.fromhex(key)).hexdigest()
 
 
+# Delivery keys of people elsewhere (715c1e55; the cases for both apps: shared/zustellung/faelle.json). [keys]: {name: the one in use}. [heard]:
+# {name: {who said it: key}}, only for keys others in a group passed on – a name that is not in it told me themselves (or by their code).
+
+MOST_TRIES = 5                 # keys for one packet
+
+
+def key_said(keys, heard, name, key):
+    """By the person: that counts, whatever others say."""
+    keys[name] = key
+    heard.pop(name, None)
+
+
+def key_told(keys, heard, teller, name, key):
+    """By somebody else: only as long as the person has not. One of each teller, the newest: nobody can fill the list."""
+    if name in keys and name not in heard:
+        return
+    told = heard.setdefault(name, {})
+    told[teller] = key
+    if keys.get(name) not in told.values():
+        keys[name] = key
+
+
+def key_refused(keys, heard, name, key):
+    """Their server does not take [key]: the next one somebody told is in use → whether there is one. Nothing is thrown away: a server that takes
+    nothing at all right now refuses the right one, too."""
+    if keys.get(name) != key:
+        return name in keys                    # moved on already
+    told = list(dict.fromkeys((heard.get(name) or {}).values()))
+    if key not in told or len(told) < 2:
+        return False
+    keys[name] = told[(told.index(key) + 1) % len(told)]
+    return True
+
+
 class NoRoom(LiChatError):
     """Somebody has it on none of their devices; the others got it."""
 
@@ -129,6 +163,10 @@ class Elsewhere:
     @property
     def _their_keys(self):
         return self.profiles.setdefault("zustellschluessel", {})
+
+    @property
+    def _heard_keys(self):
+        return self.profiles.setdefault("zustellung_gehoert", {})
 
     def _is_far(self, cid):
         """A conversation with somebody on another server – or begun by somebody there who has left since: its order is still kept there."""
@@ -207,7 +245,54 @@ class Elsewhere:
         if not key:
             together = any(name in self.chats.get(cid, {}).get("roster", {}) or name in self.members(cid) for cid in self._groups())
             raise LiChatError(KEY_COMES.format(name=self.display(name))) if together else CodeNeeded(name)
-        return self.server.call("POST", f"/v1/fern/{what}", {"name": name, "schluessel": key, **more})
+        tried = set()
+        while True:
+            tried.add(key)
+            try:
+                return self.server.call("POST", f"/v1/fern/{what}", {"name": name, "schluessel": key, **more})
+            except LiChatError as error:
+                if error.status != 404 or len(tried) >= MOST_TRIES:
+                    raise
+                with self.lock:
+                    more_of_them = key_refused(self._their_keys, self._heard_keys, name, key)
+                    key = self._their_keys.get(name)
+                    self.save()
+                if not more_of_them or key in tried:
+                    raise
+
+    def _hand_over(self, here, parts, blob):
+        """A packet to my server → its answer. Where a key was not taken that I only heard from others, at once with the next one."""
+        answer = self.server.call("POST", "/v1/messages", {"to": here, "blob": blob, **({"fern": parts} if parts else {})})
+        tried = {}
+        for _ in range(MOST_TRIES - 1):
+            # „unknown“ for all of them: the key is somebody else's there
+            no, unknown, again = set(answer.get("abgelehnt") or []), set(answer.get("unknown") or []), {}
+            with self.lock:
+                for part in parts:
+                    devices = [f"{d}@{part['adresse']}" for d in part["to"]]
+                    if not (set(devices) <= no or set(devices) <= unknown):
+                        continue
+                    for device in devices:
+                        name = self._whose(device)
+                        if name not in self._heard_keys:
+                            continue
+                        used = tried.setdefault(name, set())
+                        used.add(part["schluessel"])
+                        if key_refused(self._their_keys, self._heard_keys, name, part["schluessel"]) and self._their_keys[name] not in used:
+                            again.setdefault((part["adresse"], self._their_keys[name]), []).append(device.partition("@")[0])
+                if again:
+                    self.save()
+            if not again:
+                break
+            parts = [{"adresse": a, "schluessel": k, "to": d} for (a, k), d in again.items()]
+            once_more = {f"{d}@{p['adresse']}" for p in parts for d in p["to"]}
+            try:
+                new = self.server.call("POST", "/v1/messages", {"to": [], "blob": blob, "fern": parts})
+            except LiChatError:
+                break                            # the others have it: what the first answer said stands
+            answer = {**answer, **{k: [d for d in answer.get(k) or [] if d not in once_more] + (new.get(k) or []) for k in ("unknown", "full", "abgelehnt")},
+                      "wartet": sorted({*(answer.get("wartet") or []), *(new.get("wartet") or [])})}
+        return answer
 
     def _not_checked(self, name, error):
         """Why nothing can be written in a group I just came into: the list of somebody's devices is not to be had."""
@@ -266,6 +351,8 @@ class Elsewhere:
         waits = self._send_kept()   # what waited goes first
         if made and self._renewals.get(made[0], 0) != made[2]:         # and was written after it: the core reads only five packets back
             blob, made = self._in_its_place(blob, made, to)
+        with self.lock:
+            self._note_sent(blob, made)
         here, there = split_far(to)
         here_in = (made[0] if made else self._about_packet(blob)[0]) if waits else None
         behind = {d for e in self.profiles.get("ohne_schluessel") or [] if e.get("chat") not in waits or e["chat"] == here_in for d in e["to"]}
@@ -273,7 +360,7 @@ class Elsewhere:
         parts, no_key, nobody = self._parts(there, behind) if there else ([], [], [])
         answer = {"unknown": [], "full": []}
         if first or parts:
-            answer = self.server.call("POST", "/v1/messages", {"to": first, "blob": blob, **({"fern": parts} if there else {})})
+            answer = self._hand_over(first, parts, blob)
             held += self._no_room(answer, first, parts)
         left_out = []
         if no_key or held:
@@ -492,7 +579,7 @@ class Elsewhere:
                         if entry.get("status"):
                             entry["teil"] = True            # some of their devices may have it from here on
                         try:
-                            answer = self.server.call("POST", "/v1/messages", {"to": first, "blob": entry["blob"], **({"fern": parts} if parts else {})})
+                            answer = self._hand_over(first, parts, entry["blob"])
                             server = answer.get("wartet") or []
                             still += self._no_room(answer, first, parts)
                         except LiChatError as error:
@@ -539,7 +626,7 @@ class Elsewhere:
 
     def _in_its_place(self, blob, made, to):
         """Made before what waited was written again: once more, behind it. → the packet to send, and what is in it."""
-        cid, payload, _ = made
+        cid, payload = made[:2]
         with self.lock:
             if self._changing(cid):
                 return blob, made
@@ -668,7 +755,7 @@ class Elsewhere:
             except Exception:
                 done = False                     # with the next one; nothing else is held up
                 break
-            self._made.pop(blob, None)
+            self._note_sent(blob, self._made.pop(blob, None))
             self._count_missed(cid, now - set(each["to"]))
             each.update(blob=blob, epoche=epoch)
             each.pop("neu")
@@ -762,16 +849,16 @@ class Elsewhere:
             return {**payload, "antwort": {**quote, "from": self._whole_name(quote["from"])}}
         return payload
 
-    def _inward(self, cid, data):
+    def _inward(self, cid, data, sender):
         order = data.get("ordnung")
         joining = self.chats[cid].get("ordnung_offen") and isinstance(order, str)        # nobody from elsewhere may be left in it
         if not self._is_far(cid) and not (data.get("t") == "roster" and joining):
             return data
         if data.get("t") == "schluessel":
-            self._told_keys(cid, data)
+            self._told_keys(cid, data, sender)
         if data.get("t") == "roster":
             devices = data.get("devices")
-            self._told_keys(cid, data)
+            self._told_keys(cid, data, sender)
             return {**data, "devices": self._from_wire(cid, devices) if isinstance(devices, dict) else {}}
         if data.get("t") == "umfrage_ende" and isinstance(data.get("stand"), dict):
             home = "@" + (self.device.home or "")
@@ -787,12 +874,12 @@ class Elsewhere:
         keys = {self._whole_name(n): mine if n == self.username else self._their_keys.get(n) for n in names}
         return {n: k for n, k in keys.items() if k}
 
-    def _told_keys(self, cid, data):
+    def _told_keys(self, cid, data, sender):
         """Delivery keys of the others in a group, by whoever brought us together: only as long as they have not told me themselves."""
         keys, members = data.get("schluessel"), self.members(cid)
         for name, key in keys.items() if isinstance(keys, dict) else ():
             if name in members and far(name) and isinstance(key, str) and KEY.fullmatch(key):
-                self._their_keys.setdefault(name, key)
+                (key_said if name == sender else functools.partial(key_told, teller=sender))(self._their_keys, self._heard_keys, name=name, key=key)
 
     def _pass_on_keys(self):
         """I brought somebody in and learned another one's key only afterwards (two people were taken in at the same moment, by two
@@ -970,7 +1057,7 @@ class Elsewhere:
         elif name != sender:
             return                    # only about themselves
         if far(name):
-            self._their_keys[name] = key
+            key_said(self._their_keys, self._heard_keys, name, key)
 
     def new_delivery_key(self):
         """Whoever has the old one can write to me for a few more days, then no longer – everybody I write with gets the new one."""
@@ -997,6 +1084,7 @@ class Elsewhere:
             else:
                 self._their_keys.pop(name, None)
             raise
+        self._heard_keys.pop(name, None)
         if before != link["zustell"]:
             self._tell_own_devices({"t": "zustellung", "name": name, "schluessel": link["zustell"]})
         return name

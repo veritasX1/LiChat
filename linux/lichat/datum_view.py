@@ -7,6 +7,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+from .eintrag_view import info_entry  # noqa: E402
+
 
 STRIP = 64                 # px
 
@@ -37,9 +39,7 @@ class DateUI:
     date_dialog = None
 
     def date_button(self, popdown):
-        button = Gtk.Button(label="Zu Datum springen …", css_classes=["flat"])
-        button.connect("clicked", lambda *_: (popdown(), self.ask_date()))
-        return button
+        return info_entry("Zu Datum springen …", lambda: (popdown(), self.ask_date()))
 
     def day_in_view(self):
         """Of the uppermost message that can be seen; a strip of the one before, as a jump leaves it, does not count."""
