@@ -353,7 +353,7 @@ httpd.serve_forever()
         show { StatusMaker(erika, 0, StatusMedia(photo, null), null, null, {}, {}) { closed = true } }
         compose.onNodeWithText("Text und mehr …").performClick(); until { compose.onAllNodesWithContentDescription("Dein Text").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Dein Text").performTextInput("Endlich am Meer"); compose.onNodeWithText("Hinzufügen").performClick(); compose.waitForIdle()
-        compose.onNodeWithContentDescription("Plakat").performScrollTo().performClick(); compose.onNodeWithContentDescription("Fläche").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Plakat").performScrollTo().performClick(); compose.onNodeWithContentDescription("Mit Hintergrund").performScrollTo().performClick()
         shot("status-7-texte"); compose.onNodeWithContentDescription("Fertig").performClick(); compose.waitForIdle(); shot("status-7-texte-fertig")
         compose.onNodeWithText("Text und mehr …").performClick(); compose.waitForIdle()
         compose.onNodeWithContentDescription("Rückgängig").performClick(); compose.onNodeWithContentDescription("Abbrechen").performClick(); until { there("Verwerfen") }; compose.onNodeWithText("Verwerfen").performClick(); compose.waitForIdle()          // given up: it stays as it was

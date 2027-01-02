@@ -28,28 +28,28 @@
     },
     {
      "id": "meshtastic",
-     "titel": "Meshtastic im Gespräch",
+     "titel": "Funkgerät im Gespräch",
      "wahl": "schalter",
      "text": "Alle Funkgeräte in Reichweite sehen die Nummer deines Funkgeräts{nummer}, wann du sendest und wie lang es ist. Andere leiten es weiter, auch über Kilometer."
     },
     {
      "id": "rundruf_meshtastic",
-     "titel": "Rundruf über Meshtastic",
+     "titel": "Rundruf per Funkgerät",
      "wahl": "schalter",
      "text": "Alle Funkgeräte in Reichweite sehen die Nummer deines Funkgeräts{nummer}, wann du sendest und wie lang es ist. Andere leiten es weiter, auch über Kilometer. Einen Rundruf können alle lesen.",
-     "ohne": "Ohne Meshtastic"
+     "ohne": "Ohne Funkgerät"
     },
     {
      "id": "toene",
      "titel": "Töne",
      "wahl": "keine",
-     "text": "Alle in Hörweite hören, dass du etwas sendest. Lesen kann es nur dieses Gespräch."
+     "text": "Alle in Hörweite hören, dass du etwas sendest. Lesen kann es nur, wer in diesem Gespräch ist."
     },
     {
      "id": "licht",
      "titel": "Licht",
      "wahl": "keine",
-     "text": "Alle, die den Bildschirm sehen, merken, dass du etwas sendest. Lesen kann es nur dieses Gespräch."
+     "text": "Alle, die den Bildschirm sehen, merken, dass du etwas sendest. Lesen kann es nur, wer in diesem Gespräch ist."
     },
     {
      "id": "morsen",
@@ -100,7 +100,7 @@
     },
     {
      "id": "mastodon",
-     "titel": "Mastodon-Konto",
+     "titel": "Mastodon-Account",
      "wahl": "keine",
      "text": "Nachrichten sind dort nicht verschlüsselt: Dein Anbieter und der Anbieter der anderen Person können sie lesen. Dein Profil dort ist öffentlich."
     },
@@ -195,7 +195,7 @@
      "id": "geraete",
      "titel": "Deine Geräte",
      "wahl": "keine",
-     "text": "Wie viele Geräte du hast und hattest, sehen alle, mit denen du schreibst, und jedes Konto auf deinem Server kann es abrufen. Die Namen deiner Geräte sehen sie nicht."
+     "text": "Wie viele Geräte du hast und hattest, sehen alle, mit denen du schreibst, und jeder Account auf deinem Server kann es abrufen. Die Namen deiner Geräte sehen sie nicht."
     },
     {
      "id": "andere_server",

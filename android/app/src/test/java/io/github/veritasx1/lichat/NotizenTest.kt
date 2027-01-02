@@ -56,7 +56,7 @@ class NotizenTest : WithServer() {
         assertEquals(listOf("Milch und Brot", ""), notes(erika)); assertEquals("notiz", erika.tick(NOTES, m).first); assertTrue(erika.canEdit(m)); assertFalse(erika.canUnsend(m)); assertEquals(0, erika.unread(NOTES))
         assertArrayEquals(ByteArray(3000) { 7 }, erika.openAttachment(messages(erika, NOTES)[1].getJSONObject("anhang")))
         assertEquals(NOTES, erika.chatWithAll(listOf("Erika"))); assertEquals(emptyList<String>(), erika.others(NOTES)); assertEquals("", erika.safetyCode(NOTES))
-        fails { erika.send(NOTES, "später", later = System.currentTimeMillis() / 1000 + 9000) }
+        fails { erika.send(NOTES, "früher", later = System.currentTimeMillis() / 1000 - 1) }
         assertFalse("nothing owed to anybody", erika.profiles.optJSONObject(Notes.KEY)?.has("offen") == true)
     }
 
@@ -79,6 +79,56 @@ class NotizenTest : WithServer() {
         phone.deleteMessage(NOTES, mid); phone.purge(NOTES, mid); settle(phone, tablet); assertEquals(0, messages(tablet, NOTES).size); same(phone, tablet)
     }
 
+    /** 6c497e8d, Olaf: as much as in every other conversation – and my other device has the same. */
+    @Test
+    fun everything_another_conversation_has() {
+        val (phone, tablet) = two(); fun there(a: Account, mid: String) = messages(a, NOTES).single { it.optString("mid") == mid }
+        val loud = phone.send(NOTES, "Geschafft", effect = "konfetti", silent = true).getString("mid"); settle(phone, tablet)
+        assertEquals("konfetti" to true, there(tablet, loud).let { it.optString("effekt") to it.optBoolean("lautlos") })
+        val photo = phone.withEffect(phone.sendAttachment(NOTES, ByteArray(900) { 3 }, "Foto.jpg", "image/jpeg", "bild", defer = true), "knall").getString("mid"); settle(phone, tablet)
+        assertEquals("knall", there(tablet, photo).optString("effekt"))
+        // pinned: the last one, on both
+        phone.pinMessage(NOTES, loud); settle(phone, tablet); tablet.pinMessage(NOTES, photo); settle(tablet, phone)
+        assertEquals(listOf(photo, photo), listOf(phone, tablet).map { it.pinnedMessage(NOTES)?.optString("mid") })
+        phone.pinMessage(NOTES, null); settle(phone, tablet); assertNull(tablet.pinnedMessage(NOTES)); same(phone, tablet)
+        // a poll: my choice and its end
+        val poll = phone.sendPoll(NOTES, "Wohin?", listOf("Berge", "Meer"), false).getString("mid"); settle(phone, tablet)
+        tablet.vote(NOTES, poll, listOf(1)); settle(tablet, phone); assertEquals(mapOf("erika" to listOf(1)), phone.pollResult(there(phone, poll)))
+        phone.vote(NOTES, poll, listOf(0)); phone.endPoll(NOTES, poll); settle(phone, tablet)
+        assertEquals(mapOf("erika" to listOf(0)), tablet.pollResult(there(tablet, poll))); assertFalse(tablet.canVote(NOTES, there(tablet, poll)))
+        assertEquals(emptyList<Any>(), phone.messageInfo(NOTES, poll)); same(phone, tablet)
+        assertFalse("nothing owed to anybody else", phone.chat(NOTES).has("nachtraege"))
+    }
+
+    /** „Später senden“ to myself: each of my devices tells me at that time, an older LiChat would take it for a plain note. */
+    @Test
+    fun a_note_for_later() {
+        val (phone, tablet) = two(); val now = System.currentTimeMillis() / 1000; val told = mutableListOf<String>()
+        phone.onReminder = { told += "phone ${it.getString("text")}" }; tablet.onReminder = { told += "tablet ${it.getString("text")}" }
+        val mid = phone.send(NOTES, "Oma anrufen", later = now + 3 * 86_400).getString("mid"); phone.send(NOTES, "jetzt"); settle(phone, tablet)
+        for (a in listOf(phone, tablet)) { assertEquals(listOf("jetzt", "Oma anrufen"), notes(a)); assertEquals("geplant" to now + 3 * 86_400, a.tick(NOTES, messages(a, NOTES).last())); assertEquals(0, a.sendDue(now + 100)) }
+        assertTrue("for 1.4 from today", phone.notes.all()!!.getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }.single { it.getString("mid") == mid }.getLong("at") <= now + 5)
+        phone.edit(NOTES, mid, "Oma besuchen"); settle(phone, tablet); assertEquals("geplant", tablet.tick(NOTES, messages(tablet, NOTES).last()).first)
+        assertEquals(1, phone.sendDue(now + 3 * 86_400)); assertEquals(1, tablet.sendDue(now + 3 * 86_400 + 60)); assertEquals(0, phone.sendDue(now + 4 * 86_400))
+        assertEquals(listOf("phone Oma besuchen", "tablet Oma besuchen"), told); settle(phone, tablet); same(phone, tablet)
+        assertEquals(messages(phone, NOTES).map { it.optLong("at") }, messages(tablet, NOTES).map { it.optLong("at") }); assertEquals("notiz", tablet.tick(NOTES, messages(tablet, NOTES).last()).first)
+        // now instead of later: the other one does not remind me any more
+        val soon = tablet.send(NOTES, "Blumen", later = now + 9000).getString("mid"); settle(tablet, phone); tablet.sendPlannedNow(NOTES, soon); settle(tablet, phone)
+        assertEquals(0, phone.sendDue(now + 9001)); assertEquals(2, told.size)
+        val gone = phone.send(NOTES, "doch nicht", later = now + 9000).getString("mid"); phone.deleteMessage(NOTES, gone); settle(phone, tablet); assertEquals(0, phone.sendDue(now + 9001) + tablet.sendDue(now + 9001))
+    }
+
+    @Test
+    fun seen_once_and_gone_everywhere() {
+        val (phone, tablet) = two(); val data = ByteArray(700) { 9 }
+        val mid = phone.sendAttachment(NOTES, data, "Foto.jpg", "image/jpeg", "bild", preview = byteArrayOf(1), once = true, defer = true).getString("mid"); settle(phone, tablet)
+        fun m(a: Account) = messages(a, NOTES).single { it.optString("mid") == mid }
+        fun file(a: Account) = File(File(a.folder, "anhaenge"), m(a).getJSONObject("anhang").getString("id"))
+        assertEquals(listOf("neu", "neu"), listOf(phone, tablet).map { it.onceState(m(it)) }); assertFalse(m(tablet).getJSONObject("anhang").has("vorschau"))
+        assertArrayEquals(data, tablet.openOnce(NOTES, mid)); assertFalse(file(tablet).exists()); fails { tablet.openOnce(NOTES, mid) }
+        settle(tablet, phone); assertEquals("geoeffnet", phone.onceState(m(phone))); assertFalse(file(phone).exists()); fails { phone.openOnce(NOTES, mid) }; same(phone, tablet)
+    }
+
     /** The new device fetches before our own group is made: it must not take itself for the only one (Michelle 31.12.). */
     @Test
     fun a_very_long_one_holds_up_nobody() {
@@ -91,7 +141,7 @@ class NotizenTest : WithServer() {
     @Test
     fun just_linked_and_quicker_than_the_group() {
         val phone = person("erika"); val new = NewLink(url); var request: Account.LinkRequest? = null; val ask = Thread { request = phone.requestLink(new.code, 10, 50) }.apply { start() }
-        new.agree(10, 50); ask.join(); serverSide("hold.__setitem__(0, '/v1/messages')"); val confirm = Thread { phone.confirmLink(request!!, 10, 50) }.apply { start() }
+        new.agree(10, 50); new.confirmNumber(); ask.join(); serverSide("hold.__setitem__(0, '/v1/messages')"); val confirm = Thread { phone.confirmLink(request!!, 10, 50) }.apply { start() }
         val folder = File(root, "erika-tablet"); val tablet = Account.linkFinish(folder, new, "Tablet", 10, 50) { KeyVault.Plain.create(folder) }
         assertEquals("True", serverSide("held.wait(10)")); tablet.fetch(); assertNull("nobody vouches yet", tablet.lists.known("erika")); tablet.openNotes(); tablet.send(NOTES, "zu früh")
         serverSide("go.set()"); confirm.join(); tablet.fetch(); tablet.fetch(); assertNotNull("the list is here, today", tablet.lists.known("erika"))

@@ -340,11 +340,11 @@ def main():
     _dialog, made, shapes, grounds, backdrop = window.photo_sticker_dialog
     until(lambda: "quadrat" in made)
     toggles = [w for w in walk(shapes) if isinstance(w, Gtk.ToggleButton)]
-    assert [t.get_label() for t in toggles][:3] == ["Quadrat", "Kreis", "Freistellen"]
+    assert [t.get_label() for t in toggles][:3] == ["Quadratisch", "Rund", "Freigestellt"]
     toggles[2].set_active(True)
     until(lambda: "freistellen" in made, 30)
     settle(0.3)
-    assert dialog.get_body() != "Das Bild hat ein falsches Karo statt Durchsichtigkeit – entfernen?"
+    assert dialog.get_body() != "Das Karomuster gehört zum Bild. Mit „Ohne Karomuster“ verschwindet es, das ist schon gewählt."
     dialog_shot(window, f"s08-aus-foto{dark}.png")
     [w for w in walk(grounds) if isinstance(w, Gtk.ToggleButton)][2].set_active(True)
     assert backdrop.has_css_class("lichat-sticker-bg-dunkel")
@@ -383,8 +383,8 @@ def main():
     settle(0.4)
     shot(window, f"s10-gesendet{dark}.png")
 
-    # a saved picture with a burnt-in checkerboard: found, „Karo entfernen“ chosen by itself
-    if any(t.get_label() == "Karo entfernen" for t in toggles):
+    # a saved picture with a burnt-in checkerboard: found, „Ohne Karomuster“ chosen by itself
+    if any(t.get_label() == "Ohne Karomuster" for t in toggles):
         fake = Image.new("RGB", (640, 640))
         cells = ImageDraw.Draw(fake)
         for y in range(0, 640, 16):
@@ -395,7 +395,7 @@ def main():
         karo_dialog = window.photo_sticker(files / "karo.png")
         _d, karo_made, _s, _g, _b = window.photo_sticker_dialog
         until(lambda: "karo" in karo_made, 60)
-        assert karo_dialog.get_body() == "Das Bild hat ein falsches Karo statt Durchsichtigkeit – entfernen?"
+        assert karo_dialog.get_body() == "Das Karomuster gehört zum Bild. Mit „Ohne Karomuster“ verschwindet es, das ist schon gewählt."
         settle(0.3)
         dialog_shot(window, f"s08c-karo-erkannt{dark}.png")
         assert Image.open(io.BytesIO(karo_made["karo"])).getpixel((30, 30))[3] == 0, "Karo durchsichtig"
@@ -429,6 +429,8 @@ def main():
     window.remove_pack(erika.stickers.index()["pakete"][0])
     settle(0.2)
     dialog_shot(window, f"s12-paket-entfernen{dark}.png")
+    assert window.sticker_dialog.get_default_response() == "abbrechen"
+    assert window.sticker_dialog.get_body().startswith(("LiChat löscht den Sticker darin", "LiChat löscht alle ")), window.sticker_dialog.get_body()
     window.sticker_dialog.emit("response", "ja")
     window.sticker_dialog.force_close()
     settle(0.3)

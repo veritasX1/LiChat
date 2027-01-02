@@ -149,6 +149,19 @@ def main():
     data, seconds, _bars = win.recorded
     assert 1.8 < seconds < 2.8 and abs(length(data) - seconds) < 0.4, (seconds, length(data))
     win.end_recording(send=False)
+
+    # cb527b9b – closing the window while recording: the microphone stops (no window, no microphone) and what was caught is kept, like ■
+    win.record()
+    settle(1.2)
+    assert win.recorder_running()
+    win.close()
+    settle(1.5)
+    assert not win.recorder_running(), "the microphone must not run on without a window"
+    assert win.recorded is not None, "what was recorded is kept, not thrown away"
+    win.present()
+    win.open_chat(with_max)
+    win.end_recording(send=False)
+
     recorder = Recorder()                       # ended while it rests: the file is whole as well
     assert recorder.start()
     settle(0.9)

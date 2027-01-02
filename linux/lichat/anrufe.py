@@ -173,6 +173,8 @@ class Phone:
     def phone_call(self, cid, sdp, relay=None, picture=None):
         """Rings at the other side → the call's id. Addresses do not go along (phone_ways, once it is taken). [picture]: None – this device
         has no pictures, True – a video call."""
+        if self.profiles.get("rueckkehr_offen"):
+            raise LiChatError(self.RETURN_LOCKED)      # no new call while coming back – abort before a call half-forms
         sdp = without_addresses(sdp)
         if not good_sdp(sdp):
             raise LiChatError("Der Anruf ist nicht möglich")

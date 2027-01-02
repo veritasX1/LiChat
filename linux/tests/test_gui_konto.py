@@ -61,7 +61,7 @@ def main():
     settle(0.5)
     menu = window.main_menu
     last = menu.get_n_items() - 1
-    assert menu.get_item_attribute_value(last, "label", None).get_string() == "Konto löschen …" and window.lookup_action("kontoloeschen")
+    assert menu.get_item_attribute_value(last, "label", None).get_string() == "Account löschen …" and window.lookup_action("kontoloeschen")
     window.lookup_action("kontoloeschen").activate(None)
     settle(0.5)
     with mock.patch.object(app_module.Window, "masto", True):               # the longest: with a Mastodon account, on one's own server

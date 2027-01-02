@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -83,7 +84,7 @@ fun motionAllowed(): Boolean {
     }
 }
 
-/** Knall (thrown in, a shake), Laut (big, then back), Sanft (small, slowly grown) – while [playing] (mid, counter). */
+/** „Nachdrücklich“ (knall: thrown in, a shake), „Betont“ (laut: big, then back), „Behutsam“ (sanft: small, slowly grown) – while [playing] (mid, counter). */
 fun Modifier.bubbleEffect(kind: String?, mid: String): Modifier = composed {
     val playing = Effects.bubble?.takeIf { it.first == mid }
     val scale = remember { Animatable(1f) }
@@ -192,6 +193,12 @@ val EFFECT_GROUPS = listOf(
     "Bildschirm" to listOf("konfetti", "ballons", "liebe", "feuerwerk"),
     "Text" to listOf("gross", "klein", "schuetteln", "nicken", "zittern"))
 
+/** 1f153144: for photos and stickers – nothing to cover and no letters to shake. */
+internal val MEDIA_GROUPS = EFFECT_GROUPS.take(2).map { (name, kinds) -> name to kinds.filter { it in io.github.veritasx1.lichat.core.MEDIA_EFFECTS } }
+
+/** „Nachdrücklich senden“, but „Mit Konfetti senden“. */
+internal fun effectSend(kind: String) = io.github.veritasx1.lichat.core.EFFECTS[kind].let { if (kind in EFFECT_GROUPS[0].second || kind == "gross" || kind == "klein") "$it senden" else "Mit $it senden" }
+
 /** How many pages dark up to the edges are open; MainActivity sets the bars, for one place alone may do so. */
 object DarkPages { var open by androidx.compose.runtime.mutableIntStateOf(0) }
 
@@ -201,11 +208,12 @@ internal fun LightBars() = androidx.compose.runtime.DisposableEffect(Unit) { Dar
 
 /** f012–f014: choose an effect with a live preview of my own message, then send it with ↑ (✕ or „zurück“ cancels). */
 @Composable
-fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
+fun EffectSheet(text: String, picture: android.graphics.Bitmap? = null, media: Boolean = false, onSend: (String) -> Unit, onCancel: () -> Unit) {
+    val groups = if (media) MEDIA_GROUPS else EFFECT_GROUPS
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
     var group by androidx.compose.runtime.remember { mutableStateOf(0) }
-    var chosen by androidx.compose.runtime.remember { mutableStateOf(EFFECT_GROUPS[0].second[0]) }
+    var chosen by androidx.compose.runtime.remember { mutableStateOf(groups[0].second[0]) }
     var replay by androidx.compose.runtime.remember { mutableStateOf(1) }
     fun choose(kind: String) {
         chosen = kind; replay++
@@ -221,7 +229,7 @@ fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().semantics { heading() }.padding(bottom = 12.dp))
             // Blase | Bildschirm | Text
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0x33FFFFFF)).padding(2.dp)) {
-                EFFECT_GROUPS.forEachIndexed { k, (name, kinds) ->
+                groups.forEachIndexed { k, (name, kinds) ->
                     // three fit side by side up to 130 % type, beyond that they stay that size instead of breaking „Bildschirm“ (3a46c0cb)
                     val type = androidx.compose.ui.platform.LocalDensity.current.fontScale
                     androidx.compose.foundation.text.BasicText(name, style = style(15f * minOf(1f, 1.3f / type), if (group == k) 600 else 400, Color.White)
@@ -236,21 +244,27 @@ fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
             // the preview: my own message with the chosen effect
             androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                // „Unsichtbare Tinte“ here as it will arrive: covered, a tap shows the text for a moment
+                // „Verdeckt“ here as it will arrive: covered, a tap shows the text for a moment
                 var peeking by androidx.compose.runtime.remember(chosen, replay) { mutableStateOf(false) }
                 LaunchedEffect(peeking) { if (peeking) { kotlinx.coroutines.delay(3000); peeking = false } }
                 val ink = if (chosen == "tinte") rememberInk(peeking) else null
-                androidx.compose.foundation.text.BasicText(text, style = style(17f, 400, if (ink == null || ink.letters) colors.onMine else Color.Transparent), maxLines = 6,
+                if (media) androidx.compose.foundation.layout.Column(Modifier.bubbleEffect(chosen, "vorschau").clip(RoundedCornerShape(18.dp)).background(if (text.isEmpty()) Color.Transparent else colors.mine)
+                    .semantics(mergeDescendants = true) { contentDescription = "Vorschau: Foto${if (text.isEmpty()) "" else ", $text"}, ${io.github.veritasx1.lichat.core.EFFECTS[chosen]}" }) {
+                    picture?.let { androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.heightIn(max = 220.dp).clip(RoundedCornerShape(18.dp))) }
+                        ?: androidx.compose.foundation.layout.Box(Modifier.size(140.dp).background(Color(0x33FFFFFF)), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Photo, Color.White, 48.dp) }
+                    if (text.isNotEmpty()) androidx.compose.foundation.text.BasicText(text, style = style(17f, 400, colors.onMine), maxLines = 3, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                }
+                else androidx.compose.foundation.text.BasicText(text, style = style(17f, 400, if (ink == null || ink.letters) colors.onMine else Color.Transparent), maxLines = 6,
                     onTextLayout = { ink?.layout = it },
                     modifier = Modifier.bubbleEffect(chosen, "vorschau").textEffect(chosen)
                         .clip(RoundedCornerShape(18.dp)).background(colors.mine)
                         .then(if (ink != null) Modifier.clickable { peeking = !peeking } else Modifier).padding(horizontal = 12.dp, vertical = 7.dp)
                         .then(if (ink != null) Modifier.ink(ink, listOf(androidx.compose.ui.text.TextRange(0, text.length)), colors.onMine) else Modifier)
-                        .semantics { contentDescription = "Vorschau: $text mit ${io.github.veritasx1.lichat.core.EFFECTS[chosen]}" })
+                        .semantics { contentDescription = "Vorschau: $text, ${io.github.veritasx1.lichat.core.EFFECTS[chosen]}" })
             }
             androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().heightIn(max = maxOf(room - 140.dp, room / 2))
                 .verticalScroll(androidx.compose.runtime.key(group) { androidx.compose.foundation.rememberScrollState() })) {
-            EFFECT_GROUPS[group].second.forEach { kind ->
+            groups[group].second.forEach { kind ->
                 androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(if (kind == chosen) Color(0x33FFFFFF) else Color.Transparent)
                     .clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { choose(kind) }.padding(horizontal = 14.dp, vertical = 11.dp)
@@ -267,7 +281,7 @@ fun EffectSheet(text: String, onSend: (String) -> Unit, onCancel: () -> Unit) {
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 androidx.compose.foundation.layout.Box(Modifier.size(44.dp).clip(CircleShape).background(colors.mine)
                     .clickable(role = androidx.compose.ui.semantics.Role.Button) { onSend(chosen) }
-                    .semantics { contentDescription = "Mit ${io.github.veritasx1.lichat.core.EFFECTS[chosen]} senden" },
+                    .semantics { contentDescription = effectSend(chosen) },
                     contentAlignment = Alignment.Center) { GlyphIcon(Glyph.ArrowUp, colors.onMine, 22.dp) }
             }
         }

@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /** It goes out by itself and can wait: changes of the group are still on their way to me. Stays owed. */
-internal class NotYet : LiChatException("Die Gruppe wird gerade geändert. Versuch es gleich noch einmal")
+internal class NotYet : LiChatException("Die Gruppe wird gerade geändert. Versuch es gleich noch einmal.")
 
 /**
  * After a break (16be33a8): before the first packet in a conversation the server is asked once whether this device has every change of the group.

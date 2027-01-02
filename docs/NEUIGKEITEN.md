@@ -2,6 +2,36 @@
 
 Hier steht zu jeder veröffentlichten Fassung, was neu war und was behoben wurde, das Neueste zuerst. Es sind die Texte, die auch bei der Fassung selbst auf [GitHub](https://github.com/veritasX1/LiChat/releases) stehen. Fassungsnummern, die fehlen, haben wir nur intern gebaut.
 
+## 1.5 – Januar 2027
+
+**Sicherheit**
+- Verbindest du zwei Geräte, vergleichst du auf beiden eine Zahl und bestätigst sie auf beiden. Erst dann gleichen sie deine Nachrichten ab. Beide Geräte brauchen dafür LiChat 1.5.
+- Stellst du LiChat aus einer Sicherung wieder her, fragt es zuerst, welche der angemeldeten Geräte deine sind. Bis du geantwortet hast, kannst du lesen, aber nichts senden.
+
+**Vor dem Update**
+- Mach eine Sicherung. Unter Android: Einstellungen › Sicherung, unter Ubuntu: Menü › Sicherung.
+- Hast du gerade erst ein Gerät verbunden, lass beide Geräte vorher einmal online sein, bis der Verlauf da ist.
+- Betreibst du einen eigenen Server? Er kann auf 1.4 bleiben. Am Server hat sich in 1.5 nichts geändert.
+
+**Neu**
+- Android: „Notiz an mich“ kann jetzt alles, was andere Gespräche auch können. Du kannst zum Beispiel antworten, Umfragen anlegen und dich später an eine Notiz erinnern lassen.
+- Android: Nachrichteneffekte wie Konfetti gehen auch mit Fotos und Stickern.
+- Android: Halte einen Sticker gedrückt, den du bekommen hast, um ihn zu deinen zu legen.
+- Android: Sendest du einen Sticker mit Effekt, siehst du vorher, wie er aussieht. „Wackelpudding“ zittert schneller.
+- Android: Hast du eine ganze Nachricht mit einem Einladungslink kopiert, findet LiChat den Link darin.
+
+**Behoben**
+- Android: Selfies stehen nicht mehr auf dem Kopf, und Fotos liegen in der Vorschau nicht mehr quer.
+- Bricht die Verbindung ab, während du ein Gespräch anlegst, kommt die Einladung trotzdem an. Bisher konnten die anderen deine Nachrichten in diesem Gespräch dann nicht lesen.
+- Android: Ist der Speicher voll, geht beim Senden kein Text und keine Aufnahme mehr verloren.
+- Android: Bearbeitest du eine ältere Nachricht, bleibt der Text erhalten, den du gerade angefangen hattest.
+- Android: Geht LiChat während einer Sprachaufnahme in den Hintergrund oder kommt ein Anruf, endet die Aufnahme und wartet im Gespräch.
+- Ubuntu: Schließt du das Fenster während einer Sprachaufnahme, endet sie.
+- Viele Sätze in der App und in der Hilfe sind kürzer und klarer.
+
+**Gut zu wissen**
+- Hast du mit 1.4 ein Gespräch angelegt, in dem die anderen nichts von dir bekommen, leg es neu an. LiChat kann solche Gespräche nicht sicher erkennen.
+
 ## 1.4 – Januar 2027
 
 Die Fassungen 1.2 und 1.3 sind nicht erschienen. Was darin neu war, steht hier mit.

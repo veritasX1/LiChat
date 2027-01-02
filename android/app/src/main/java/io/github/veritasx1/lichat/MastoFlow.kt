@@ -184,18 +184,18 @@ class MastoFlow(private val context: Context, private val vault: KeyVault) {
         li.material.LiErscheinen(asked, li.material.LiAuftrittArt.DIALOG) { account ->
             val before = m?.me?.address
             MastoCard("Bist du das?", "Im Browser ist ${account.me.address} angemeldet. " + if (before != null && before != account.me.address)
-                "Bisher war es hier $before. Nimmst du das neue Konto, wird das alte abgemeldet, und seine Gespräche verschwinden von diesem Gerät. Bei deinem Anbieter bleiben sie."
+                "Bisher warst du hier mit $before angemeldet. Nimmst du den neuen Account, wird der alte abgemeldet, und seine Gespräche verschwinden von diesem Gerät. Bei deinem Anbieter bleiben sie."
                 else "Eingegeben hattest du ${account.otherThanTyped ?: "eine andere Adresse"}.", problem, busy, listOf("${account.me.address} verwenden" to { answer(true) })) { if (!busy) answer(false) }
         }
         li.material.LiErscheinen(if (m == null) null else card, li.material.LiAuftrittArt.DIALOG) { which ->
             val what = which.substringAfter(':', "")
             fun shut() { card = null; onlyHere = false; problem = null }
             if (m != null) when (which.substringBefore(':')) {
-                "abmelden" -> MastoCard("Vom Mastodon-Konto abmelden?", if (onlyHere) "Dein Mastodon-Server ist nicht zu erreichen, der Zugriff ist dort noch erlaubt. Du kannst dich nur hier abmelden und den Zugriff später dort selbst entziehen: Einstellungen › Konto › Autorisierte Anwendungen."
-                    else "LiChat gibt den Zugriff zurück und löscht die Gespräche von diesem Gerät. Bei deinem Anbieter bleiben sie.", problem, busy,
+                "abmelden" -> MastoCard("Vom Mastodon-Account abmelden?", if (onlyHere) "Dein Mastodon-Server ist nicht zu erreichen, der Zugriff ist dort noch erlaubt. Du kannst dich jetzt hier abmelden. Den Zugriff nimmst du LiChat später selbst bei Mastodon weg: Einstellungen › Konto › Autorisierte Anwendungen."
+                    else "LiChat kann dann nicht mehr auf deinen Mastodon-Account zugreifen. Die Gespräche verschwinden von diesem Gerät, bei deinem Anbieter bleiben sie.", problem, busy,
                     listOf((if (onlyHere) "Noch einmal versuchen" else "Abmelden") to { leave(m, false, go) }) + if (onlyHere) listOf("Nur hier abmelden" to { leave(m, true, go) }) else emptyList(), onClose = ::shut)
-                "blockieren" -> MastoCard("$what blockieren?", "Das gilt in deinem ganzen Mastodon-Konto, nicht nur in LiChat.", null, busy, listOf("Blockieren" to { shut(); work { m.block(what, true) } }), onClose = ::shut)
-                "anfrage" -> MastoCard("Blockieren?", m.people(what).joinToString(", ") { it.address } + "\n\nDas gilt in deinem ganzen Mastodon-Konto, nicht nur in LiChat.", null, busy, listOf("Blockieren" to { shut()
+                "blockieren" -> MastoCard("$what blockieren?", "Das gilt in deinem ganzen Mastodon-Account, nicht nur in LiChat.", null, busy, listOf("Blockieren" to { shut(); work { m.block(what, true) } }), onClose = ::shut)
+                "anfrage" -> MastoCard("Blockieren?", m.people(what).joinToString(", ") { it.address } + "\n\nDas gilt in deinem ganzen Mastodon-Account, nicht nur in LiChat.", null, busy, listOf("Blockieren" to { shut()
                     work { val who = m.people(what).map { it.address }; who.forEach { m.block(it, true) }; m.decline(what) } }), onClose = ::shut)
                 "loeschen" -> MastoCard("Gespräch löschen?", "Es verschwindet von diesem Gerät. Bei deinem Anbieter und bei den anderen bleibt es bestehen. Kommt etwas Neues, erscheint es wieder, ohne das Alte.", null, busy,
                     listOf("Löschen" to { shut(); work { m.deleteChat(what) }; Notifications.cancel(context, what); go(Page.List) }), onClose = ::shut)

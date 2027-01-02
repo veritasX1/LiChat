@@ -58,10 +58,10 @@ dann trag für die Adresse nur IPv4 ein.
 **Große Anhänge** gehen ohne weitere Einstellung: bis 2 GB je Datei und zusammen 10 GB je Gerät. Ist weniger als ein Zehntel der Platte frei, nimmt der
 Server keine großen Anhänge mehr an. `sudo lichat-server status` sagt es dir.
 
-**Die Sicherung** läuft jeden Tag um 3 Uhr, sieben werden aufgehoben. Darin sind Konten, Geräte, Einstellungen und die Schlüssel des Servers, aber keine
+**Die Sicherung** läuft jeden Tag um 3 Uhr, sieben werden aufgehoben. Darin sind Accounts, Geräte, Einstellungen und die Schlüssel des Servers, aber keine
 Nachrichten oder Anhänge, die noch auf Abholung warten. Sie liegt auf derselben Platte wie der Server. Sichere deshalb ab und zu auch auf einen USB-Stick.
 
-Beim Zurückspielen auf demselben Rechner bleiben entfernte Geräte entfernt und gelöschte Konten gelöscht, ihre Namen bekommt niemand neu.
+Beim Zurückspielen auf demselben Rechner bleiben entfernte Geräte entfernt und gelöschte Accounts gelöscht, ihre Namen bekommt niemand neu.
 Benutzte Einladungen gelten nicht noch einmal, und Betreiber bleibt, wer es zuletzt war.
 
 **Neuer Rechner?** Steck den USB-Stick an und starte `sudo LiChat/lichat-server einrichten --aus /media/…/lichat-sicherung-…`, mit dem Datum aus dem Dateinamen.
@@ -166,12 +166,12 @@ Registrieren kann sich nur, wer eine Einladung hat. Die erste ist für dich selb
 sudo docker exec lichat-server python3 -m lichat_server.admin betreiber-einladung
 ```
 
-Wer sich damit anmeldet, ist Betreiber dieses Servers. Sie gilt einmal und einen Tag. Hast du schon ein Konto, geht es
+Wer sich damit anmeldet, ist Betreiber dieses Servers. Sie gilt einmal und einen Tag. Hast du schon einen Account, geht es
 auch nachträglich: `… admin betreiber dein.name`
 
 **Wer darf einladen?** Auf einem neuen Server nur der Betreiber, in der App unter „Neue Nachricht“ > „Jemanden einladen“. In seinen
 Einstellungen steht unter „Dein Server“ der Schalter „Nur der Betreiber lädt ein“. Ist er aus, können alle einladen, die den
-Server nutzen. Hatte dein Server schon Konten, als diese Funktion dazukam, bleibt es dort dabei, dass alle einladen können, bis du umstellst. Beim Umstellen
+Server nutzen. Hatte dein Server schon Accounts, als diese Funktion dazukam, bleibt es dort dabei, dass alle einladen können, bis du umstellst. Beim Umstellen
 gelten Einladungen nicht mehr, die andere verschickt haben und die noch offen sind.
 
 Du kannst Einladungen auch am Server erzeugen:
@@ -290,7 +290,7 @@ außen alles geht. Bitte in dem Fall jemanden mit einem anderen Server, deinen z
 **Einen Server sperren.** Trag ihn bei `LICHAT_VERBUND_GESPERRT` ein, mehrere mit Komma getrennt, und starte neu. Danach geht nichts mehr dorthin,
 und von dort wird nichts mehr angenommen. Die Sperre gilt auch, wenn der Server auf deiner Liste steht.
 
-**Wer darf eure Leute anschreiben?** Von außen nur, wer ihren Kontakt-Code hat oder mit ihnen in einer Gruppe ist. Alle anderen können über die Adresse eine Anfrage stellen. Sie
+**Wer darf eure Leute anschreiben?** Von außen nur, wer ihren Kontakt hat (gescannt oder als Link) oder mit ihnen in einer Gruppe ist. Alle anderen können über die Adresse eine Anfrage stellen. Sie
 enthält keinen Text und keinen Link, und jeder kann Anfragen in seiner App abschalten. Je Person sind 20 Anfragen am Tag möglich, von einem
 anderen Server zusammen 200. Eine Person bekommt von einem Server höchstens 10 am Tag und hat höchstens 5 offene von dort. In der App kann sie
 alle von einem Server löschen oder keine mehr von dort annehmen.
@@ -388,7 +388,7 @@ Hast du `LICHAT_WEITERLEITUNG_MBIT` unter 20 gesetzt, häng `--mbit` mit deinem 
 - Fotos und Dateien von anderen Servern reicht er nur durch. Gespeichert sind sie auf dem Server der Person, die sie gesendet hat.
 - Anfragen von anderen Servern bewahrt er verschlossen auf, bis sie beantwortet sind, höchstens 30 Tage. Danach merkt er sich bis zum Ende dieser
   Zeit nur, dass schon gefragt wurde.
-- Nicht abgeholte Nachrichten und Anhänge löscht er nach 30 Tagen. Ein Einmal-Bild ist weg, sobald alle es geöffnet
+- Nicht abgeholte Nachrichten und Anhänge löscht er nach 30 Tagen. Ein Foto, das man nur einmal ansehen kann, ist weg, sobald alle es geöffnet
   haben, ungeöffnet nach 14 Tagen. Abgelaufene Einladungen und PINs fallen ebenfalls weg. Der Aufräumlauf startet höchstens einmal
   pro Stunde von selbst.
 - Gegen Missbrauch begrenzt er Registrierungen, Anmeldeversuche, Einladungen, PINs, das Abholen von Schlüsseln und die

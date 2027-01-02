@@ -52,7 +52,7 @@ def main():
         assert not os.path.exists(ROOM), "vor dem Klick kommt kein Ton"
         tone.button.emit("clicked")
         until(lambda: tone.button.get_sensitive() and tone.button.get_label() != before, 30)
-        assert tone.button.get_label().startswith("Noch einmal akustisch "), tone.note.get_label()
+        assert tone.button.get_label().startswith("Noch einmal per Ton "), tone.note.get_label()
         size = os.path.getsize(ROOM)
         assert size > 96000, tone.note.get_label()
         import wave
@@ -79,7 +79,7 @@ def main():
     picture(host, "einladen.png")
     new = window("erika")
     new.show_invitation()
-    button(new.get_content(), "Einladung akustisch empfangen").emit("clicked")
+    button(new.get_content(), "Einladung per Ton empfangen").emit("clicked")
     settle(1)
     picture(new, "hoert.png")
     ask = hear(new)
@@ -136,13 +136,15 @@ def main():
     host.show_devices()
     settle(0.4)
     host.link_dialog = None
-    button(host.devices_dialog.get_extra_child(), "Akustisch empfangen").emit("clicked")
+    button(host.devices_dialog.get_extra_child(), "Per Ton empfangen").emit("clicked")
     button(hear(host), "Weiter").emit("clicked")
     until(lambda: host.link_dialog is not None, 30)
     settle(0.6)
     assert host.link_dialog.get_extra_child().get_label() == second.link_code.get_label(), "beide zeigen dieselbe Zahl"
     assert len(max_.my_devices()) == 1 and second.account is None
-    button(host.link_dialog, "Verbinden").emit("clicked")
+    button(host.link_dialog, "Ja, gleiche Zahl").emit("clicked")
+    until(lambda: second.link_ok.get_visible(), 20)
+    second.link_ok.emit("clicked")          # on the new one too
     until(lambda: second.account is not None, 40)
     print("ok Gerät")
 

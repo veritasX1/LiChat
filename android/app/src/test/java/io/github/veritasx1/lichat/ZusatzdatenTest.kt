@@ -90,6 +90,9 @@ class ZusatzdatenTest {
         val stickers = cases.getJSONObject("sticker")
         for (name in stickers.keys()) if (name.startsWith("webm")) { val c = Sticker.webm(bytes(stickers.getJSONObject(name).getString("vorher"))); assertNotNull(name, c); assertFalse(name, c!!.seeThrough) }
         val broken = cases.getJSONObject("kaputt"); for (name in broken.keys()) if (!name.startsWith("tgs")) assertNull(name, Sticker.webm(bytes(broken.getString(name))))
+        // nested far deeper than any film: null from the second reader too, which does not rely on the cleaning before it
+        var deep = ByteArray(0); repeat(20_000) { deep = byteArrayOf(0xE0.toByte(), 0x10, (deep.size ushr 16).toByte(), (deep.size ushr 8).toByte(), deep.size.toByte()) + deep }
+        assertNull(io.github.veritasx1.lichat.core.WebmClip.of(deep))
         for (cut in 1 until sample.size step 97) Sticker.webm(sample.copyOf(cut))          // whatever comes: an answer, no crash
         val noise = java.util.Random(7); repeat(400) { Sticker.webm(sample.copyOf().also { d -> repeat(3) { d[noise.nextInt(d.size)] = noise.nextInt(256).toByte() } }) }
         fun near(want: Int, got: Int) = (0..24 step 8).all { Math.abs((want ushr it and 255) - (got ushr it and 255)) <= 2 }

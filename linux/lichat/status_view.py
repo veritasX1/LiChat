@@ -58,7 +58,8 @@ class StatusUI:
     def fill_status_row(self):
         account = self.account
         if account.profiles.get("status_server") and not self.status_in_menu:
-            at = next(i for i in range(self.main_menu.get_n_items()) if self.main_menu.get_item_attribute_value(i, "action", None).get_string() == "win.koppler")
+            actions = [(a := self.main_menu.get_item_attribute_value(i, "action", None)) and a.get_string() for i in range(self.main_menu.get_n_items())]      # the menu „Eigene Sticker behalten“ has none
+            at = actions.index("win.koppler")
             self.main_menu.insert(at, "Status …", "win.status")
             self.status_in_menu = True
         shown = account.status_shown and self.filter == "alle" and not self.search.get_text().strip()
@@ -413,7 +414,8 @@ class StatusViewer:
             self.lasts = content["dauer"] or CLIP_S
         picture = Gtk.Picture.new_for_paintable(paint)
         if paint is None:
-            self.media = Player(self.file, picture.set_paintable)
+            self.media = Player(self.file, picture.set_paintable, on_refused=lambda words: self.put(
+                Gtk.Label(label=words, wrap=True, hexpand=True, css_classes=["lichat-status-caption"])))
             self.media.set_playing(not self.held)
         picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         picture.set_hexpand(True)
@@ -520,7 +522,7 @@ class StatusViewer:
         if not account.read_receipts:
             dialog.set_body("Deine Lesebestätigungen sind aus. Deshalb zeigt LiChat nicht, wer ihn gesehen hat.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        for heading, lines in (("Gesehen", seen if account.read_receipts else []), ("Kann ihn sehen", rest), ("Nicht erreicht", [account.display(n) for n in status["nicht"]])):
+        for heading, lines in (("Gesehen", seen if account.read_receipts else []), ("Kann ihn sehen", rest), ("Nicht zugestellt", [account.display(n) for n in status["nicht"]])):
             if lines:
                 box.append(Gtk.Label(label=heading, xalign=0, css_classes=["lichat-name"], margin_top=6))
                 for line in lines:
@@ -540,6 +542,7 @@ class StatusViewer:
         ask.add_response("loeschen", "Status löschen")
         ask.set_response_appearance("loeschen", Adw.ResponseAppearance.DESTRUCTIVE)
         ask.set_close_response("abbrechen")
+        ask.set_default_response("abbrechen")          # Enter never removes anything
 
         def answered(_ask, response):
             self.hold("löschen", False)
@@ -730,6 +733,7 @@ class StatusMaker:
 
     def say(self, text):
         self.note.set_label(text or HONEST)
+        self.win.offer(text)
         if text:
             self.note.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
 
@@ -882,7 +886,7 @@ class StatusMaker:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             self.preview.set_paintable(None)
-            self.media = Player(self.file, self.preview.set_paintable, sound=False, loop=True)
+            self.media = Player(self.file, self.preview.set_paintable, sound=False, loop=True, on_refused=self.say)
             self.media.play()
         else:
             self.preview.set_paintable(None)

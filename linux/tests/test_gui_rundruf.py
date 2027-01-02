@@ -115,7 +115,7 @@ def main():
     until(lambda: any("DABEI" in m["text"].upper() for m in max_.chats[CALLS]["messages"]), 5)
     settle(0.6)
     marks = [w.get_label() for w in walk(win.bubbles) if isinstance(w, Gtk.Label)]
-    for mark in ("Rundruf mit Tönen, unverschlüsselt · Absender nicht geprüft", "Gemorst, unverschlüsselt · Absender nicht geprüft",
+    for mark in ("Rundruf per Ton, unverschlüsselt · Absender nicht geprüft", "Gemorst, unverschlüsselt · Absender nicht geprüft",
                  "Rundruf per Bluetooth, unverschlüsselt · Absender nicht geprüft", "Rundruf auf allen Wegen, unverschlüsselt", "Rundruf auf allen Wegen, unverschlüsselt, abgebrochen"):
         assert mark in marks, (mark, marks)
     picture(win, "ruf-gespraech.png")

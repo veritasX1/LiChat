@@ -10,7 +10,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from .rollen import OLDER_MANY, OLDER_ONES, and_  # noqa: E402
 
 ABOUT = "Zurzeit dürfen hier alle alles ändern. Mit Verwaltern können nur noch sie Personen entfernen. Was die anderen dürfen, stellst du danach ein."
-SECOND = "Ernenne am besten noch jemanden: Verliert der einzige Verwalter sein Gerät, kann niemand die Verwaltung übernehmen."
+SECOND = "Mach am besten noch jemanden zum Verwalter: Verliert der einzige Verwalter sein Gerät, kann niemand mehr Personen entfernen oder die Rechte ändern."
 GIVE_UP = "Danach kannst du hier keine Personen mehr entfernen und die Rechte nicht mehr ändern. Zurück bekommst du das nur von einem anderen Verwalter."
 END = "Danach dürfen wieder alle Personen hinzufügen und entfernen und Name und Bild ändern."
 
@@ -80,7 +80,7 @@ class RolesUI:
             if old:
                 names = ["Dein anderes Gerät" if n == me else self.account.display(n) for n in old]
                 text((OLDER_ONES if len(names) == 1 else OLDER_MANY).format(names=and_(names)), "error")
-            begin = Gtk.Button(label="Verwalter werden", css_classes=["suggested-action", "pill"], halign=Gtk.Align.CENTER, sensitive=not old)
+            begin = Gtk.Button(label="Selbst Verwalter werden", css_classes=["suggested-action", "pill"], halign=Gtk.Align.CENTER, sensitive=not old)
             begin.connect("clicked", lambda *_: self.roles_job(lambda a, cid: a.set_roles(cid)))
             page.append(begin)
             return
@@ -96,7 +96,7 @@ class RolesUI:
             row = Adw.ActionRow(title="Ich" if name == me else GLib.markup_escape_text(shown), subtitle="Verwalter" if name in admins else "")
             row.set_tooltip_text(self.account.full_name(name))
             if mine and (name not in admins or len(admins) > 1):
-                label = "Zum Verwalter machen" if name not in admins else "Verwaltung abgeben" if name == me else "Verwaltung entziehen"
+                label = "Zum Verwalter machen" if name not in admins else "Verwaltung abgeben" if name == me else "Nicht mehr Verwalter"
                 button = Gtk.Button(label=label, css_classes=["flat"], valign=Gtk.Align.CENTER)
                 button.update_property([Gtk.AccessibleProperty.LABEL], [label if name == me else f"{shown}: {label}"])
                 button.connect("clicked", lambda _b, who=name, was=name in admins: self.roles_person(who, was))
@@ -115,8 +115,8 @@ class RolesUI:
             rights.append(switch)
         page.append(rights)
         if mine:
-            end = Gtk.Button(label="Verwaltung aufheben", css_classes=["flat", "lichat-remove"], halign=Gtk.Align.START)
-            end.connect("clicked", lambda *_: self.ask_out("Verwaltung aufheben?", END, "Aufheben", lambda: self.roles_job(lambda a, cid: a.end_roles(cid))))
+            end = Gtk.Button(label="Gruppe ohne Verwalter …", css_classes=["flat", "lichat-remove"], halign=Gtk.Align.START)
+            end.connect("clicked", lambda *_: self.ask_out("Gruppe ohne Verwalter?", END, "Ohne Verwalter", lambda: self.roles_job(lambda a, cid: a.end_roles(cid))))
             page.append(end)
 
     def roles_person(self, name, was):

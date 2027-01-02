@@ -46,7 +46,7 @@ class WartenderLinkTest : WithServer() {
         val folder = Hub.folder(app); io.github.veritasx1.lichat.core.Account.register(folder, url, serverSide("store.create_invite()"), "erika") { KeyVault.Plain.create(folder) }; Hub.account = null
         val chats = File(folder, "chats.bin"); val good = chats.readBytes(); chats.writeBytes(ByteArray(3)); val key = File(folder, "key").readBytes()
         compose.setContent { LiChatApp(mutableStateOf(null), KeyVault.Plain, incoming = incoming) }
-        until("LiChat kann dein Konto gerade nicht öffnen"); until("Es ist noch da."); assertFalse(there("Willkommen")); shot("5-nicht-offen")
+        until("LiChat kann deinen Account gerade nicht öffnen"); until("Es ist noch da."); assertFalse(there("Willkommen")); shot("5-nicht-offen")
         assertThrows(io.github.veritasx1.lichat.core.LiChatException::class.java) { KeyVault.Plain.create(folder) }
         assertThrows(io.github.veritasx1.lichat.core.LiChatException::class.java) { io.github.veritasx1.lichat.core.Account.register(folder, url, "x", "max") { KeyVault.Plain.create(folder) } }
         assertArrayEquals(key, File(folder, "key").readBytes())
@@ -63,15 +63,15 @@ class WartenderLinkTest : WithServer() {
         // the last one is the one that waits
         open(contact); until("Kontakt „lena“"); until("kannst du die Person hinzufügen"); shot("2-kontakt")
         // put where the invitation belongs
-        tap("Ich habe eine Einladung"); until("Bei LiChat anmelden"); assertFalse(there("keine Einladung zu LiChat"))
+        tap("Ich habe eine Einladung"); until("Neuer Account"); assertFalse(there("keine Einladung zu LiChat"))
         compose.onNodeWithContentDescription("Einladung").performTextInput(link.link); until("Das ist ein Gruppenlink, keine Einladung zu LiChat."); shot("3-feld")
         assertEquals(link.link, kept.readText()); assertFalse(there(link.link))
         // the whole invitation pasted: only the name is left
         compose.onNodeWithContentDescription("Einladung").performTextInput("lichat://einladung?server=${Uri.encode(url)}&code=${serverSide("store.create_invite()")}"); until("Einladung erkannt")
-        compose.onNodeWithContentDescription("Vorname").performScrollTo().performTextInput("Erika"); compose.onNodeWithText("Anmelden").performScrollTo(); tap("Anmelden")
-        until("Um Aufnahme bitten"); until("Kegeln"); shot("4-gefragt"); assertFalse(kept.exists())
+        compose.onNodeWithContentDescription("Vorname").performScrollTo().performTextInput("Erika"); compose.onNodeWithText("Account erstellen").performScrollTo(); tap("Account erstellen")
+        until("Um Beitritt bitten"); until("Kegeln"); shot("4-gefragt"); assertFalse(kept.exists())
         people[0].fetch(); assertEquals("nichts geht hinaus, bevor man es will", 0, people[0].links.joins.size)
-        tap("Um Aufnahme bitten"); compose.waitUntil(20_000) { compose.waitForIdle(); people[0].fetch(); people[0].links.joins.size == 1 }
+        tap("Um Beitritt bitten"); compose.waitUntil(20_000) { compose.waitForIdle(); people[0].fetch(); people[0].links.joins.size == 1 }
         assertEquals("erika", people[0].links.joins.single().name)
     }
 

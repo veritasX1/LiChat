@@ -416,7 +416,7 @@ object Sticker {
     private fun checked(entries: List<Pair<String, ByteArray>>, packed: Int): List<Pair<String, ByteArray>> {
         val total = entries.sumOf { it.second.size.toLong() }
         if (entries.size > ARCHIVE_FILES || total > ARCHIVE_TOTAL) throw StickerException("Das Archiv ist zu groß für ein Sticker-Paket")
-        if (packed > 0 && total > ARCHIVE_RATIO.toLong() * packed && total > 10L * 1024 * 1024) throw StickerException("Das Archiv packt sich verdächtig stark aus – nicht übernommen")
+        if (packed > 0 && total > ARCHIVE_RATIO.toLong() * packed && total > 10L * 1024 * 1024) throw StickerException("Das Archiv wäre ausgepackt verdächtig groß. LiChat hat es nicht übernommen.")
         return entries
     }
 
@@ -872,6 +872,9 @@ class StickerStore(val folder: File, private val key: ByteArray, private val now
         setShelf("pakete", packs)
         save()
     }
+
+    /** Whether [data] is among „Meine“ already. */
+    fun kept(data: ByteArray): Boolean = runCatching { Sticker.id(Sticker.clean(data).first) }.getOrNull()?.let { sid -> shelf("meine").objects().any { it.getString("id") == sid } } == true
 
     /** „Zu meinen Stickern“ – a received sticker, for good (until removed). */
     fun keep(data: ByteArray, emoji: String = "", pack: JSONObject? = null): String {

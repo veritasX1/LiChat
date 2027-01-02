@@ -147,6 +147,24 @@ class TwoPeople(Base):
         self.assertEqual(Account(erika.folder).server.token, again.server.token, "beim nächsten Start der neue")
         self.assertIn('"token"', backup)
 
+    def test_somebody_cannot_be_added(self):
+        """A wrong key and no key are two things, both with the name people see; and a sign-in that is gone."""
+        erika, bernd = self.person("erika"), self.person("bernd")
+        erika.profiles.setdefault("names", {})["bernd"] = {"vorname": "Bernd", "nachname": "Beispiel"}
+        other = bernd.device.key_packages(1)[0]
+        device = next(iter(erika.directory("bernd")))
+        own = next(iter(erika.directory("erika")))
+        for packages, text in (([(device, b"Unsinn")], "Bernd Beispiel wurde nicht hinzugefügt. Der Schlüssel"), ([("fremd", bytes(other))], "Bernd Beispiel wurde nicht hinzugefügt. Der Schlüssel"),
+                               ([], "Bernd Beispiel lässt sich gerade nicht hinzufügen. Bitte Bernd Beispiel, LiChat einmal zu öffnen")):
+            with mock.patch.object(erika, "_packages_of", return_value=packages), self.assertRaisesRegex(LiChatError, "^" + text):
+                erika.start(["bernd"])
+            self.assertEqual(erika.chats, {})
+        with mock.patch.object(erika, "_packages_of", return_value=[(own, b"Unsinn")]), self.assertRaisesRegex(LiChatError, "^Dein Gerät wurde nicht hinzugefügt"):
+            erika._claim(["erika"])
+        (erika.folder / "token.bin").unlink()
+        with self.assertRaisesRegex(LiChatError, "Melde ihn auf einem anderen Gerät unter „Geräte“ ab"):
+            Account(erika.folder)
+
     def test_wrong_key_does_not_open(self):
         erika = self.person("erika")
         (erika.folder / "key").write_bytes(os.urandom(32))
@@ -220,7 +238,7 @@ class Groups(Base):
         gone = next(m for m in bernd.chats[cid]["messages"] if m.get("mid") == oops)
         self.assertTrue(gone["zurueckgerufen"])
         self.assertEqual(gone["text"], "")
-        self.assertEqual(Account.describe(gone), "Nachricht widerrufen")
+        self.assertEqual(Account.describe(gone), "Nachricht zurückgezogen")
         self.assertTrue(bernd.chats[cid]["messages"][-1]["antwort"]["zurueckgerufen"])
         self.assertNotIn("falscher Chat", json.dumps(bernd.chats, ensure_ascii=False))
         self.assertNotIn("falscher Chat", json.dumps(erika.chats, ensure_ascii=False))
@@ -349,7 +367,7 @@ class Groups(Base):
             heard = [h for i in range(0, len(room), 3000) if (h := ear.hoeren(room[i:i + 3000]))]
             self.assertEqual([Account.parse_link(Account.heard_link(h)) for h in heard],
                              [{**Account.parse_link(link), **({"code": c} if (c := Account.parse_link(link).get("code")) else {})}])
-        for heard in ((2, "Dein Konto wird gesperrt", "erika", b"1"), (2, "https://chat.example", "erika&weiter=1", b"1"), (1, "Ruf uns an", "AB2CDE3F", b""), (0, "https://chat.example", "Bitte anrufen", b"")):
+        for heard in ((2, "Dein Account wird gesperrt", "erika", b"1"), (2, "https://chat.example", "erika&weiter=1", b"1"), (1, "Ruf uns an", "AB2CDE3F", b""), (0, "https://chat.example", "Bitte anrufen", b"")):
             self.assertIsNone(Account.heard_link(heard), heard)          # 1ede65eb: played by anybody, shown to nobody
         for bad in ("https://example.org", "lichat://kontakt?name=erika&fp=00", "lichat://koppeln?code=ABCD-EF23"):
             with self.assertRaises(LiChatError):
@@ -1815,11 +1833,75 @@ class Devices(Base):
         thread = threading.Thread(target=accept)
         thread.start()
         number = new.agree(poll=0.05, wait=20)
+        new.confirm_number()                    # the human confirms the number on the new device too
         second = Account.link_finish(self.root / "geraete" / f"{account.username}-{name}", new, name, poll=0.05, wait=20)
         thread.join(10)
         self.assertEqual((result["number"], result["device"]), (number, second.device_id))
         self.assertRegex(number, r"^\d{3} \d{3}$")
         return second
+
+    def raw(self, sender, target, cid, payload):
+        """A packet encrypted by one device, delivered only to one other device's address (like Android's raw)."""
+        packet = sender.device.encrypt(bytes.fromhex(cid), sender._payload(payload))
+        sender.server.call("POST", "/v1/messages", {"to": [target.device_id], "blob": b64(MLS + bytes(packet))})
+
+    def broken(self, number, arrives, job):
+        """[job] with the connection gone from the [number]th packet on; [arrives]: that one got there, its answer did not. → how many were tried"""
+        real = account_module.Server
+        tried, call = [0], real.call
+
+        def cut(server, method, path, body=None, **how):
+            tried[0] += method == "POST" and path == "/v1/messages"
+            if tried[0] == number and arrives:
+                call(server, method, path, body, **how)
+            if tried[0] >= number:
+                raise LiChatError(account_module.NO_WAY)
+            return call(server, method, path, body, **how)
+        with mock.patch.object(real, "call", cut):
+            job()
+        return tried[0]
+
+    def test_a_break_while_people_come_in_loses_nobody(self):
+        """bc96474d: the conversation was on the disk, its invitation was not. Nobody in it ever read a word, and „gesendet“ stood there."""
+        people = [self.person(n) for n in ("erika", "max", "lena")]
+        erika, max_, lena = people
+        laptop = self.link(erika, "Laptop")
+        for _ in range(4):
+            for a in (erika, laptop):
+                a.fetch()
+        for adding in (False, True):
+            for number in (1, 2):
+                for arrives in (False, True):
+                    with self.subTest(adding=adding, number=number, arrives=arrives):
+                        cid = []
+                        if adding:
+                            cid.append(erika.start(["max"], "Verein"))
+                        self.assertGreaterEqual(self.broken(number, arrives, lambda: erika.add(cid[0], ["lena"]) if adding else cid.append(
+                            erika.start(["max", "lena"], "Verein"))), number)
+                        erika = self.reopen(erika)
+                        erika.send(cid[0], "Hallo")
+                        for _ in range(4):
+                            for a in (erika, laptop, max_, lena):
+                                a.fetch()
+                        self.assertEqual([[m.get("text") for m in a.chats[cid[0]]["messages"]].count("Hallo") for a in (max_, lena)], [1, 1])
+                        self.assertNotIn("ausstehend", {k: v for k, v in erika.profiles.items() if v})
+                        erika.send(cid[0], "für alle")
+                        laptop.fetch()
+                        self.assertIn("für alle", [m.get("text") for m in laptop.chats[cid[0]]["messages"]])
+
+    def test_an_invitation_the_server_refuses_is_an_error(self):
+        erika, _ = self.person("erika"), self.person("max")
+        real = account_module.Server
+        call = real.call
+
+        def no(server, method, path, body=None, **how):
+            if method == "POST" and path == "/v1/messages":
+                raise LiChatError("Das nimmt der Server nicht an", status=403)
+            return call(server, method, path, body, **how)
+        with mock.patch.object(real, "call", no), self.assertRaises(LiChatError) as said:
+            erika.start(["max"])
+        self.assertEqual(said.exception.status, 403)
+
 
     def agreed(self, account, server_of_account=None):
         """A new device and [account] up to the number, nothing confirmed yet."""
@@ -1833,9 +1915,11 @@ class Devices(Base):
         thread.start()
         try:
             new.agree(poll=0.05, wait=5)
+            new.confirm_number()            # so these tests reach the server-side checks, not the number gate
         finally:
             thread.join(10)
         return new, result
+
 
     def test_linked_with_many_conversations(self):
         """28.12.: from the eleventh conversation on it broke off („zu viele Abrufe“) – and the history never came."""
@@ -1883,8 +1967,9 @@ class Devices(Base):
         self.assertEqual((len(erika.my_devices()), len(erika.profiles["geraete_ok"]), erika.own_group_id()), (1, 1, None))
 
     def test_the_number_is_the_same_everywhere(self):
-        """The same example stands in Kotlin's AccountTest."""
-        self.assertEqual(Account.link_number("AB2C-DE3F", "erika", bytes(range(32)), "11" * 32, "22" * 32), "808 354")
+        """The same example stands in Kotlin's AccountTest (fassung 3, Vorsatz „LiChat-Kopplung-3“)."""
+        self.assertEqual(Account.link_number("AB2C-DE3F", "erika", bytes(range(32)), "11" * 32, "22" * 32), "007 657")
+
 
     def test_a_server_in_between_is_noticed(self):
         """The key comes over the server: exchanged on the way it is refused, or the numbers differ."""
@@ -1930,8 +2015,11 @@ class Devices(Base):
                 self.assertNotIn(device, account.chats[conversation]["roster"]["erika"])
                 self.assertEqual(len(account.device.device_keys(bytes.fromhex(conversation), "erika")), 2)
         # a list from before this fix: whoever was signed in by then stays
-        del erika.profiles["geraete_ok"]
+        for key in ("geraete_ok", "liste", "listen"):
+            erika.profiles.pop(key, None)
+        erika.info.pop("geraeteliste")
         self.assertEqual(len(erika._confirmed_keys()), 3)
+        self.assertTrue(json.loads((Path(erika.folder) / "account.json").read_text())["geraeteliste"])          # once: from here on a missing one is lost
 
     def test_old_server_is_never_used_the_old_way(self):
         erika = self.person("erika")
@@ -2297,6 +2385,20 @@ class Devices(Base):
         self.assertFalse(phone.has_contact_picture("bernd"))
         self.assertEqual(phone.picture("bernd"), shared)
 
+    def test_effects_keep_their_marks(self):
+        """New names for how a message arrives (01.01.2027), the marks in the messages stay: an older LiChat on the other side knows only those."""
+        names = {"knall": "Nachdrücklich", "laut": "Betont", "sanft": "Behutsam", "tinte": "Verdeckt", "konfetti": "Konfetti", "ballons": "Ballons",
+                 "liebe": "Liebe", "feuerwerk": "Feuerwerk", "gross": "Größer", "klein": "Kleiner", "schuetteln": "Schütteln", "nicken": "Nicken", "zittern": "Zittern"}
+        self.assertEqual(account_module.EFFECTS, names)
+        erika, bernd = self.person("erika"), self.person("bernd")
+        cid, sent = erika.chat_with("bernd"), []
+        with mock.patch.object(account_module.json, "dumps", side_effect=lambda value, *a, _real=json.dumps, **k: (sent.append(value), _real(value, *a, **k))[1]):
+            for key in names:
+                erika.send(cid, f"mit {key}", effect=key)
+        self.assertEqual({v["text"]: v.get("effekt") for v in sent if isinstance(v, dict) and v.get("t") == "text"}, {f"mit {key}": key for key in names})
+        bernd.fetch()
+        self.assertEqual([m.get("effekt") for m in bernd.chats[cid]["messages"] if m.get("text", "").startswith("mit ")], list(names))
+
     def test_once_picture_opened_once_then_gone_everywhere(self):
         """fe9f2029: no preview, opened once on one of my devices, gone on the others and – once everyone opened it – on the server."""
         erika, phone, erna = self.person("erika"), self.person("bernd"), self.person("erna")
@@ -2310,7 +2412,7 @@ class Devices(Base):
         self.assertEqual(erika.once_state(mine), "eigen")
         self.assertFalse((erika.folder / "anhaenge" / mine["anhang"]["id"]).exists(), "auch beim Absender nichts behalten")
         news = [n for n in phone.fetch() if n.get("anhang")]
-        self.assertEqual(news[0]["text"], "Foto · Einmal-Ansicht")
+        self.assertEqual(news[0]["text"], "Foto · Nur einmal ansehen")
         self.assertNotIn("vorschau", news[0]["anhang"])
         laptop.fetch()
         mid = mine["mid"]
@@ -2332,7 +2434,7 @@ class Devices(Base):
         self.assertFalse(server_file.exists(), "alle haben es gesehen: vom Server gelöscht")
         # a screenshot while it was open: a fixed line for everyone
         erna.report_screenshot(cid, mid)
-        self.assertIn("Erna hat ein Bildschirmfoto vom Einmal-Bild gemacht.".replace("Erna", erna.display("erna")),
+        self.assertIn("Erna hat ein Bildschirmfoto von einem Foto gemacht, das man nur einmal ansehen kann.".replace("Erna", erna.display("erna")),
                       [n.get("system") for n in erika.fetch()])
         # unopened for 14 days: lapsed
         erika.send_attachment(cid, photo, "IMG.jpg", "image/jpeg", "bild", once=True)
@@ -2419,7 +2521,7 @@ class TwoProcesses(Base):
 
 
 class LockLetsGo(Base):
-    """0dfe02d9: whatever goes wrong at the lock, the next one gets it – a thread waiting for ever stood behind „Konto löschen“."""
+    """0dfe02d9: whatever goes wrong at the lock, the next one gets it – a thread waiting for ever stood behind „Account löschen“."""
 
     def setUp(self):
         super().setUp()
@@ -2584,6 +2686,25 @@ class Cli(Base):
                                 capture_output=True, text=True, env=env, timeout=60, input=typed)
         return result.returncode, result.stdout + result.stderr
 
+    def _koppeln_reply(self, feed):
+        """Drives the „koppeln“ console command to the number, then lets the new device answer [feed] (None = close stdin, EOF).
+        A is an Account here, calling only request_link (it returns with the number); nothing is confirmed. → the command's output."""
+        erika = self.person("erika")
+        env = dict(os.environ, XDG_DATA_HOME=str(self.root / "cli"))
+        second = subprocess.Popen([sys.executable, str(ROOT / "linux" / "lichat-cli"), "--profil", "erika2", "koppeln", self.url, "Laptop"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        code = second.stdout.readline().split(":")[1].split()[0]
+        thread = threading.Thread(target=lambda: erika.request_link(code, poll=0.05, wait=20))
+        thread.start()
+        if feed is None:
+            second.stdin.close()                 # EOF: no answer
+        else:
+            second.stdin.write(feed); second.stdin.flush()
+        out = second.communicate(timeout=30)[0]
+        thread.join(10)
+        return second.returncode, out, erika
+
+
     def test_warten_survives_a_server_restart(self):
         """Michelle: after a server restart (502) „warten“ ended – an instance was deaf. Now it keeps listening."""
         self.run_cli("erika", "register", self.url, self.app.store.create_invite(), "erika")
@@ -2644,8 +2765,8 @@ class Cli(Base):
         bernd.send(cid, "Danach")
         code, out = self.run_cli("erika", "abholen")
         self.assertEqual(code, 0, out)
-        self.assertIn("Einmal-Bild geöffnet", out)
-        self.assertIn("Bildschirmfoto vom Einmal-Bild", out)
+        self.assertIn("Foto, das nur einmal zu sehen ist, geöffnet", out)
+        self.assertIn("Bildschirmfoto von einem Foto", out)
         self.assertIn("bernd: Danach", out)
         self.assertIn("(geöffnet von bernd)", self.run_cli("erika", "verlauf", chat)[1], "beim Absender sichtbar")
 
@@ -2665,9 +2786,11 @@ class Cli(Base):
         # koppeln / geraet-hinzufuegen / geraete (da5cbfcb): a second device for erika from the console
         env = dict(os.environ, XDG_DATA_HOME=str(self.root / "cli"), LICHAT_SOFORT="1")
         second = subprocess.Popen([sys.executable, str(ROOT / "linux" / "lichat-cli"), "--profil", "erika2", "koppeln", self.url, "Laptop"],
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         first_line = second.stdout.readline()
         code = first_line.split(":")[1].split()[0]
+        second.stdin.write("ja\n")            # the human compares the number and types „ja“ on the new device (no skip switch)
+        second.stdin.flush()
         self.assertIn("in allen Gesprächen", self.run_cli("erika", "geraet-hinzufuegen", code, typed="ja\n")[1])
         self.assertIn("Gekoppelt als erika", second.communicate(timeout=30)[0])
         self.assertEqual(self.run_cli("erika", "geraete")[1].count("seit "), 2)
@@ -2683,7 +2806,7 @@ class Cli(Base):
         self.assertIn("bernd hat bearbeitet: Grillen um 7", self.run_cli("erika", "abholen")[1])
         self.assertIn("(bearbeitet)", self.run_cli("erika", "verlauf", chat)[1])
         self.assertIn("widerrufen", self.run_cli("bernd", "widerrufen", chat)[1])
-        self.assertIn("bernd hat eine Nachricht widerrufen", self.run_cli("erika", "abholen")[1])
+        self.assertIn("bernd hat eine Nachricht zurückgezogen", self.run_cli("erika", "abholen")[1])
         # warten: ends as soon as something comes (here: bernd writes while erika waits).
         import threading as _t
         later = _t.Timer(1.5, lambda: self.run_cli("bernd", "senden", chat, "Bist", "du", "da?"))
@@ -2705,8 +2828,7 @@ class Cli(Base):
         self.assertEqual((out_dir / "Dokument.txt").read_bytes(), b"Kohle \x00 Wurst")
         code, out = self.run_cli("erna", "ich")
         self.assertEqual(code, 1)
-        self.assertIn("Noch kein Konto", out)
-
+        self.assertIn("Noch kein Account", out)
 
 
 class UnreachableTest(unittest.TestCase):
@@ -2720,7 +2842,6 @@ class UnreachableTest(unittest.TestCase):
         with self.assertRaises(LiChatError) as caught:
             account_module.Server("https://gibt-es-nicht.invalid").raw("GET", "/v1/health")
         self.assertEqual(str(caught.exception), "Server nicht gefunden. Besteht eine Internetverbindung?")
-
 
 
 class ChangesInOrder(Base):

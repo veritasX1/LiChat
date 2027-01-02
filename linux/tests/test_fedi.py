@@ -218,7 +218,7 @@ class Fedi(test_account.Base):
     def test_refused_for_good(self):
         cid = self.begin()
         self.bridge.refuse = self.bridge.no("neues_konto")
-        with self.assertRaisesRegex(LiChatError, "anderes Konto"):
+        with self.assertRaisesRegex(LiChatError, "ein anderer Account"):
             self.erika.fedi_send(cid, "eins")
         self.assertTrue(self.erika.chats[cid]["weg"])
         self.bridge.refuse = None

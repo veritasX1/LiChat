@@ -24,7 +24,7 @@ HEX32, ONCE = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{16}")
 KEEP_ASKED_S = 30 * ONE_DAY              # as long as the server keeps it
 TITLE, SHOWN = 80, 40
 OLD_SERVER = "Für Einladungslinks braucht dein Server erst eine neuere Fassung."
-THEIR_OLD_SERVER = "Der Server von {name} kann noch keine Bitten um Aufnahme annehmen."
+THEIR_OLD_SERVER = "Der Server von {name} kann noch keine Bitten um Beitritt annehmen."
 WRONG_SERVER = "Diese Gruppe ist auf einem anderen LiChat-Server ({server}), mit dem deiner nicht verbunden ist."
 NOT_THEM = "Die Bitte passt nicht zu {name}. LiChat nimmt sie nicht an."
 

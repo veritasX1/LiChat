@@ -58,7 +58,7 @@ def main():
     picture(win, "licht-bereit.png")
     win.input.set_text("x" * 41)
     win.sound_send.emit("clicked")
-    assert "Zu lang für die Lichtkopplung" in win.sound_note.get_label()
+    assert "Zu lang für Licht" in win.sound_note.get_label()
     win.input.set_text("Hallo")
     win.sound_send.emit("clicked")
     settle(0.6)
@@ -76,7 +76,7 @@ def main():
     until(lambda: win.sound_note.get_label() == licht.READY, 15)
     settle(0.4)
     assert [m["text"] for m in max_.chats[cid]["messages"] if m.get("text")] == ["Hallo", "Ja"]
-    assert len([w for w in walk(win) if isinstance(w, Gtk.Label) and w.get_label() == "Per Lichtkopplung"]) == 2
+    assert len([w for w in walk(win) if isinstance(w, Gtk.Label) and w.get_label() == "Per Licht" and w.has_css_class("lichat-forwarded")]) == 2          # at the messages; the bar has that name too
     picture(win, "licht-gespraech.png")
     win.leave_sound()
     settle(0.2)

@@ -12,13 +12,13 @@ from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 from .account import Account, write_private  # noqa: E402
 from .formatting import contact_name, group_invited, invited_words  # noqa: E402
 
-ABOUT = "Wer den Link öffnet, kann um Aufnahme bitten. Schick ihn nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben. Im Link stehen der Name der Gruppe, dein Name und dein Server."
+ABOUT = "Wer den Link öffnet, kann um Beitritt bitten. Schick ihn nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben. Im Link stehen der Name der Gruppe, dein Name und dein Server."
 CONFIRM = "Du entscheidest bei jeder Person. Wer schon einmal entfernt wurde, muss immer warten."
 TAKE_BACK = "Wer den Link hat, kommt damit nicht mehr in die Gruppe. Offene Bitten verfallen. Wer schon dabei ist, bleibt."
 WHO_WAITS = "Den Namen wählt jeder selbst, verlass dich auf die Adresse darunter. Wer abgelehnt wird, erfährt davon nichts."
 
 # 3f42b407: a link into a group or to a contact, but no account yet
-NEEDS_ACCOUNT = "Dafür brauchst du ein LiChat-Konto. Bitte die Person, die dir den Link geschickt hat, um eine Einladung. "
+NEEDS_ACCOUNT = "Dafür brauchst du einen LiChat-Account. Bitte die Person, die dir den Link geschickt hat, um eine Einladung. "
 AFTERWARDS = {"gruppe": "Nach dem Anmelden siehst du die Gruppe von selbst.", "kontakt": "Nach dem Anmelden kannst du die Person hinzufügen."}
 NO_INVITATION = {"gruppe": "Das ist ein Gruppenlink, keine Einladung zu LiChat. ", "kontakt": "Das ist ein Kontakt, keine Einladung zu LiChat. "}
 UNKNOWN = "Der Link ist unvollständig, oder LiChat kennt ihn nicht."
@@ -143,7 +143,7 @@ class GroupLinkUI:
             if join["draussen"]:
                 one.append(small("Wurde dort schon einmal entfernt.", "error"))
             line = Gtk.Box(spacing=6, margin_top=4)
-            for label, look, job in (("Aufnehmen", ["suggested-action"], lambda j=join["id"]: account.accept_join(j) and None),
+            for label, look, job in (("Zustimmen", ["suggested-action"], lambda j=join["id"]: account.accept_join(j) and None),
                                      ("Löschen", ["flat"], lambda j=join["id"]: account.decline_join(j)),
                                      ("Blockieren", ["flat", "lichat-remove"], lambda j=join["id"]: account.decline_join(j, block=True))):
                 button = Gtk.Button(label=label, css_classes=look)
@@ -176,7 +176,7 @@ class GroupLinkUI:
             look.set_label(label)
 
     def offer_group(self, text):
-        """What the link says, and „Um Aufnahme bitten“ – nothing leaves before that."""
+        """What the link says, and „Um Beitritt bitten“ – nothing leaves before that."""
         account = self.account
 
         def looked(link, error):
@@ -193,9 +193,9 @@ class GroupLinkUI:
                 heading=f"In die Gruppe „{link['gruppe']}“?" if link["gruppe"] else "In diese Gruppe?",
                 body=(f"Eingeladen hat {inviter}. " if link["geprueft"] else f"Als einladende Person steht {inviter} im Link. Das kann LiChat nicht prüfen. ")
                      + "Mit deiner Bitte gehen dein Name und deine Adresse mit. In der Gruppe sehen dich dann alle, die dabei sind."
-                     + ("\n\nDu hast schon gebeten und wartest auf Aufnahme." if link["wartet"] else ""))
+                     + ("\n\nDu hast schon gebeten und wartest auf Zustimmung." if link["wartet"] else ""))
             ask.add_response("nein", "Abbrechen")
-            ask.add_response("ja", "Noch einmal bitten" if link["wartet"] else "Um Aufnahme bitten")
+            ask.add_response("ja", "Noch einmal bitten" if link["wartet"] else "Um Beitritt bitten")
             ask.set_response_appearance("ja", Adw.ResponseAppearance.SUGGESTED)
             ask.set_close_response("nein")
             ask.set_default_response("nein")
@@ -214,12 +214,12 @@ class GroupLinkUI:
             self.group_look(*look)
         """The line above the conversations while I wait somewhere."""
         waiting = self.account.joining
-        self.joining_button.set_label(f"Wartet auf Aufnahme: {waiting[0]['gruppe'] or 'Gruppe'}" if len(waiting) == 1 else f"Wartet auf Aufnahme in {len(waiting)} Gruppen")
+        self.joining_button.set_label(f"Wartet auf Zustimmung: {waiting[0]['gruppe'] or 'Gruppe'}" if len(waiting) == 1 else f"Wartet auf Zustimmung in {len(waiting)} Gruppen")
         self.joining_button.set_visible(bool(waiting) and self.filter == "alle")
 
     def show_joining(self):
         account = self.account
-        dialog = self.joining_dialog = Adw.AlertDialog(heading="Wartet auf Aufnahme", body="Wirst du aufgenommen, erscheint die Gruppe in deiner Liste. Eine Ablehnung erfährst du nicht.")
+        dialog = self.joining_dialog = Adw.AlertDialog(heading="Wartet auf Zustimmung", body="Stimmt jemand zu, erscheint die Gruppe in deiner Liste. Eine Ablehnung erfährst du nicht.")
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         for one in account.joining:
             line = Gtk.Box(spacing=8)
@@ -334,6 +334,6 @@ class GroupLinkUI:
         elif what["art"] == "kontakt":
             self.offer_contact(text)
         elif what["art"] == "einladung":
-            self.show_notice("Das ist eine Einladung für ein neues Konto. Du hast hier schon eines.")
+            self.show_notice("Das ist eine Einladung für einen neuen Account. Du hast hier schon einen.")
         else:
             self.show_notice("Ein neues Gerät verbindest du in den Einstellungen unter „Geräte“.")

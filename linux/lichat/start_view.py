@@ -19,8 +19,8 @@ GUIDE = "https://lisoftware.de/lichat/server.html"
 INVALID = "Einladung ungültig"                    # what the server says for: unknown, used, mistyped
 WRONG = "Diese Einladung gilt nicht. Vielleicht ist sie abgelaufen, schon benutzt oder nicht ganz richtig abgetippt. Prüf den Code oder bitte um eine neue Einladung."
 NO_SERVER = "Diesen Server erreicht LiChat gerade nicht. Prüf die Adresse und deine Internetverbindung und versuch es noch einmal."
-RIGHTS = ("Mastodon kennt kein Recht nur für private Nachrichten. LiChat darf deshalb alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, "
-          "Bilder hochladen und Konten blockieren. Es nutzt das nur für private Nachrichten.")
+RIGHTS = ("Bei Mastodon lässt sich der Zugriff nicht auf private Nachrichten beschränken. LiChat darf deshalb alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, "
+          "Bilder hochladen und Accounts blockieren. Es nutzt das nur für private Nachrichten.")
 BROWSER = "Gleich öffnet sich dein Browser. Dort meldest du dich wie gewohnt an und erlaubst LiChat den Zugriff. Dein Kennwort erfährt LiChat nicht."
 NEXT, AGAIN = "Weiter", "Noch einmal versuchen"
 PLAIN = Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.LOWERCASE
@@ -73,7 +73,7 @@ def way(icon, title, text):
 
 
 class MastoSignIn(Gtk.Box):
-    """The page „Dein Mastodon-Konto“: at the first start, and in a dialog later on. [done](masto) once it counts. [close]() ends what runs."""
+    """The page „Dein Mastodon-Account“: at the first start, and in a dialog later on. [done](masto) once it counts. [close]() ends what runs."""
 
     def __init__(self, folder, keys, done, typed=""):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -181,19 +181,20 @@ class MastoSignIn(Gtk.Box):
         other = masto.asks == "anderes_konto"
         old = Masto.all(self.folder, self.keys) if other else []
         dialog = Adw.AlertDialog(heading=f"Als {masto.me} anmelden?", body=(
-            f"Auf diesem Gerät ist {old[0].me} angemeldet. LiChat meldet dieses Konto hier ab und entfernt seine Gespräche von diesem Gerät. Beim Anbieter bleiben sie bestehen."
+            f"Auf diesem Gerät ist {old[0].me} angemeldet. LiChat meldet diesen Account hier ab und entfernt seine Gespräche von diesem Gerät. Beim Anbieter bleiben sie bestehen."
             if old else f"Eingegeben hast du {masto.typed}. Im Browser angemeldet ist aber {masto.me}."))
         dialog.add_response("nein", "Abbrechen")
         dialog.add_response("ja", "Anmelden")
         dialog.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE if old else Adw.ResponseAppearance.SUGGESTED)
         dialog.set_close_response("nein")
+        dialog.set_default_response("nein" if old else "ja")
 
         def answered(_dialog, answer):
             if answer == "ja":
                 Worker.wait(masto.keep, lambda _r, error: self.ready(error) if error else self.finished(masto))
             else:
                 Worker.wait(masto.refuse, lambda *_: None)
-                self.ready("" if other else "Melde dich im Browser zuerst dort ab, dann kannst du das andere Konto wählen.")
+                self.ready("" if other else "Melde dich im Browser zuerst dort ab, dann kannst du den anderen Account wählen.")
         dialog.connect("response", answered)
         self.question = dialog                 # for the GUI test
         dialog.present(self)
@@ -248,7 +249,7 @@ class StartUI:
             e.has_focus() and e.get_text() != Account.suggest_username(self.f_first.get_text(), self.f_last.get_text()))))
         for entry in (self.f_first, self.f_last, self.f_name):
             entry.connect("activate", lambda *_: self.sign_in())
-        self.setup_note, self.setup_button = problem(), main_button("Anmelden", self.sign_in)
+        self.setup_note, self.setup_button = problem(), main_button("Account erstellen", self.sign_in)
         self.setup_missing, self.signing_in = words(), False
         for entry in (self.f_server, self.f_invite, self.f_name):
             entry.connect("changed", lambda *_: self.show_missing())
@@ -256,7 +257,7 @@ class StartUI:
         self.setup_suggestions = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, halign=Gtk.Align.CENTER, max_children_per_line=3, column_spacing=6, visible=False)
 
     def show_missing(self):
-        """Why „Anmelden“ is grey (86741e56)."""
+        """Why „Account erstellen“ is grey (86741e56)."""
         missing = [name for name, there in (("Server", complete_server(self.f_server.get_text())), ("Einladung", self.f_invite.get_text().strip()),
                                             ("Benutzername", Account.suggest_username(self.f_name.get_text()))) if not there]
         self.setup_button.set_sensitive(not missing and not self.signing_in)
@@ -290,7 +291,7 @@ class StartUI:
 
     def show_unopened(self):
         """There is an account, it only does not open right now (the keyring is locked, a file cannot be read): why, and what helps."""
-        box = column("LiChat kann dein Konto gerade nicht öffnen", "Es ist noch da.")
+        box = column("LiChat kann deinen Account gerade nicht öffnen", "Er ist noch da.")
         self.open_why = problem()
         box.append(self.open_why)
         again = Gtk.Button(label="Noch einmal versuchen", css_classes=["lichat-blue"], halign=Gtk.Align.CENTER)
@@ -305,7 +306,7 @@ class StartUI:
 
     def ask_new_setup(self):
         ask = self.new_setup_dialog = Adw.AlertDialog(heading="LiChat neu einrichten?", body=(
-            "Mit deiner Sicherung bekommst du dein Konto zurück. Ohne sie brauchst du eine neue Einladung und kommst an dein bisheriges Konto nicht mehr heran. "
+            "Mit deiner Sicherung bekommst du deinen Account zurück. Ohne sie brauchst du eine neue Einladung und kommst an deinen bisherigen Account nicht mehr heran. "
             "Seine Dateien werden nicht gelöscht, nur beiseitegelegt."))
         ask.add_response("nein", "Abbrechen")
         ask.add_response("ja", "Neu einrichten")
@@ -321,7 +322,7 @@ class StartUI:
             except Exception as error:               # nothing is lost: account.json is still in its place
                 print(f"Fehler: Beiseitelegen – {type(error).__name__}", file=sys.stderr, flush=True)
                 failed = problem()
-                say(failed, "Das ging gerade nicht. Dein Konto ist noch da.")
+                say(failed, "Das ging gerade nicht. Dein Account ist noch da.")
                 self.open_again.get_parent().append(failed)
                 return
             self.begin()
@@ -338,7 +339,7 @@ class StartUI:
         ways, others = (Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"]) for _ in range(2))
         for there, icon, title, text in (
                 (self.show_invitation, "mail-unread-symbolic", "Ich habe eine Einladung", "Du hast einen Link oder Code bekommen. Was ihr euch in LiChat schreibt, ist verschlüsselt: Nur ihr könnt es lesen."),
-                (self.show_mastodon, "avatar-default-symbolic", "Ich habe ein Mastodon-Konto", "Schreib privat mit Leuten auf Mastodon. Das ist unverschlüsselt: Die beteiligten Server können mitlesen."),
+                (self.show_mastodon, "avatar-default-symbolic", "Ich habe einen Mastodon-Account", "Schreib privat mit Leuten auf Mastodon. Das ist unverschlüsselt: Die beteiligten Server können mitlesen."),
                 (self.show_own_server, "network-server-symbolic", "Eigenen Server einrichten", "Für dich, deine Familie oder deinen Verein. Eine Anleitung führt dich Schritt für Schritt.")):
             row = Gtk.ListBoxRow(child=way(icon, title, text))
             row.update_property([Gtk.AccessibleProperty.LABEL], [title])
@@ -398,7 +399,7 @@ class StartUI:
         box.append(self.invite_note)
         self.invite_button = main_button(AGAIN if said == NO_SERVER else NEXT, self.check_invitation)
         box.append(self.invite_button)
-        box.append(link("Einladung akustisch empfangen", lambda: self.listen("einladung", self, self.heard_invitation)))
+        box.append(link("Einladung per Ton empfangen", lambda: self.listen("einladung", self, self.heard_invitation)))
         box.append(words("Das andere Gerät spielt dafür ein paar Töne ab. Halte beide nah aneinander."))
         if self.account is not None:                       # Mastodon came first: the start page is not shown any more
             box.append(link("Aus einer Sicherung wiederherstellen", self.show_restore))
@@ -531,7 +532,7 @@ class StartUI:
     # ------------------------------------------------------------------------------------------ Mastodon, and one's own server
 
     def show_mastodon(self):
-        box = column("Dein Mastodon-Konto", "Wie lautet deine Mastodon-Adresse?")
+        box = column("Dein Mastodon-Account", "Wie lautet deine Mastodon-Adresse?")
         page = MastoSignIn(self.folder, self.key_store, self.masto_signed_in)
         box.append(page)
         self.show_page(box, self.show_setup, page.address)

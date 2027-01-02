@@ -28,7 +28,7 @@ class Licht:
     """[device]: look(morse, seen, failed) · blink(times, done(error)) · dark() · stop() – Rechner below, or a test's."""
     way, tries, finds = "licht", 2, False
     searching = ready = READY
-    rest = "Zehn Minuten Ruhe – die Kamera ist wieder aus."
+    rest = "Zehn Minuten war es still. Die Kamera ist wieder aus."
 
     def __init__(self, device, tell, blinking):
         self.device, self.tell, self.blinking = device, tell, blinking
@@ -208,7 +208,7 @@ class Morsen:
 
         def enough():
             self.quiet = 0
-            self._fail("Zehn Minuten Ruhe – das Mikrofon ist wieder aus." if self.tone else Licht.rest)
+            self._fail("Zehn Minuten war es still. Das Mikrofon ist wieder aus." if self.tone else Licht.rest)
             return False
         if self.core:
             self.quiet = GLib.timeout_add_seconds(self.REST_S, enough)

@@ -144,7 +144,14 @@ class AnrufActivity : ComponentActivity() {
         if (missing.isEmpty()) go(true) else { wanted = go; microphone.launch(missing.toTypedArray()) }
     }
 
-    private fun accept(video: Boolean) = allowed(video) { eye -> Telefon.accept(video && eye); if (video && !eye) problem.value = NO_EYE }
+    /** What I say would go to devices I have not looked at: that page comes first. */
+    private fun devicesFirst(why: String): Boolean {
+        if (Hub.account?.own?.returning != true) return false
+        problem.value = why; Hub.askDevices = true
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        return true
+    }
+    private fun accept(video: Boolean) = if (devicesFirst("Zum Annehmen sieh erst deine Geräte durch.")) Unit else allowed(video) { eye -> Telefon.accept(video && eye); if (video && !eye) problem.value = NO_EYE }
     private fun camera(on: Boolean) { if (!on) Telefon.camera(false) else allowed(true) { eye -> if (eye) Telefon.camera(true) else problem.value = NO_EYE } }
 
     /** The camera is on only while one looks at the call. */
@@ -157,7 +164,8 @@ class AnrufActivity : ComponentActivity() {
         setIntent(Intent(this, AnrufActivity::class.java))          // turned or brought back: not once more
         // 930e680d: the notification has no room for what others learn; until a choice is made the page says it, and it goes on ringing
         if (action == "annehmen" && Hinweise.calls(this) == "direkt") accept(false)
-        if (action == "anrufen" && cid != null) { val account = Hub.account ?: return; expecting = true; told { allowed(video) { eye -> if (video && !eye) { problem.value = NO_EYE; if (Telefon.now == null) wait = true } else Telefon.call(this, account, cid, video) } } }
+        if (action == "anrufen" && cid != null) { if (devicesFirst(io.github.veritasx1.lichat.core.CONFIRM_FIRST)) return finish()
+            val account = Hub.account ?: return; expecting = true; told { allowed(video) { eye -> if (video && !eye) { problem.value = NO_EYE; if (Telefon.now == null) wait = true } else Telefon.call(this, account, cid, video) } } }
     }
 
     private var asking by mutableStateOf<(() -> Unit)?>(null)

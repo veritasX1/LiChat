@@ -133,6 +133,7 @@ def main():
     scanned = threading.Thread(target=lambda: max_.confirm_link(max_.request_link(new.uri, poll=0.05), poll=0.05))
     scanned.start()
     new.agree(poll=0.05, wait=20)
+    new.confirm_number()
     phone = Account.link_finish(Path(SCRATCH) / "telefon", new, "Telefon", poll=0.05, wait=20)
     scanned.join(10)
     phone.fetch(), erika.fetch()

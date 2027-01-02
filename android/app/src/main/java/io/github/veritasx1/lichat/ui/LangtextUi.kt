@@ -30,7 +30,7 @@ fun TooLongAsk(onFile: (() -> Unit)?, onCancel: () -> Unit) {
         Column(Modifier.width(270.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell)) {
             BasicText("Der Text ist zu lang für eine Nachricht", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center),
                 modifier = Modifier.fillMaxWidth().padding(top = 18.dp, start = 16.dp, end = 16.dp).semantics { heading() })
-            BasicText(if (onFile != null) "Du kannst ihn als Textdatei senden." else "Kürze ihn, bitte.", style = style(13f, 400, colors.label).copy(textAlign = TextAlign.Center),
+            BasicText(if (onFile != null) "Du kannst ihn als Textdatei senden." else "Bitte kürze ihn.", style = style(13f, 400, colors.label).copy(textAlign = TextAlign.Center),
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp))
             @Composable
             fun choice(words: String, weight: Int, action: () -> Unit) {

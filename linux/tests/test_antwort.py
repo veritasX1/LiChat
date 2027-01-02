@@ -96,7 +96,7 @@ class Answers(test_account.Base):
         once = self.last(self.erika)
         self.bernd.fetch()
         self.bernd.send_attachment(self.cid, photo(), "b.jpg", "image/jpeg", "bild", reply_to=once["mid"])
-        self.assertEqual(self.arrived()[0]["antwort"]["text"], "Foto · Einmal-Ansicht")
+        self.assertEqual(self.arrived()[0]["antwort"]["text"], "Foto · Nur einmal ansehen")
 
     def test_sent_again(self):
         """Not sent, LiChat closed: the answer is still with it, whether the bytes are up already or not."""

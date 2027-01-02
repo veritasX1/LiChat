@@ -44,7 +44,7 @@ from .ink import InkBubble, seconds_shown  # noqa: E402
 from .photo_view import PhotoUI, in_size, or_not_clean  # noqa: E402
 from .einladen_view import InviteUI  # noqa: E402
 from .fedi_view import FediUI, OPEN_LINE  # noqa: E402
-from . import fehlertext, gruppenlink, oeffnen, rundruf_view  # noqa: E402
+from . import fehlertext, fehlt, gruppenlink, oeffnen, rundruf_view  # noqa: E402
 from .hinweis_view import WAYS as HINT_WAYS, HintUI  # noqa: E402
 from .konten import is_masto  # noqa: E402
 from .nachtraege import STILL_HERE  # noqa: E402
@@ -57,7 +57,7 @@ from .kamera_view import CameraUI  # noqa: E402
 from .rund_view import RoundUI  # noqa: E402
 from .sprache_view import VoiceUI  # noqa: E402
 from .status_view import StatusUI  # noqa: E402
-from .update_view import UpdateUI  # noqa: E402
+from .update_view import Command, UpdateUI  # noqa: E402
 from .anruf_view import PhoneUI  # noqa: E402
 from .ausschnitt import Crop  # noqa: E402
 from .zuschneiden_view import CutUI  # noqa: E402
@@ -599,7 +599,7 @@ class Composer(Gtk.Overlay):
                     "activate": (GObject.SignalFlags.RUN_FIRST, None, ())}
     LINES = 6
     FORMATS = (("fett", "Fett", "*"), ("kursiv", "Kursiv", "_"), ("unter", "Unterstrichen", "__"),
-               ("durch", "Durchgestrichen", "~"), ("code", "Code", "`"), ("spoiler", "Spoiler (unsichtbare Tinte)", "||"))
+               ("durch", "Durchgestrichen", "~"), ("code", "Code", "`"), ("spoiler", "Verdeckt", "||"))
     KEYS = {Gdk.KEY_b: "*", Gdk.KEY_i: "_", Gdk.KEY_u: "__"}
 
     def __init__(self, placeholder, css_classes, input_hints):
@@ -695,7 +695,8 @@ class Composer(Gtk.Overlay):
         return self.view.grab_focus()
 
 
-SHARE_WAYS = (("Kontakt akustisch teilen", True), ("Kontakt teilen …", False))
+WAYS_HERE, WAYS_ALL = "Nur für dieses Gespräch", "Für alle in der Nähe, unverschlüsselt"          # the same as on Android (56ed8ad4)
+SHARE_WAYS = (("Kontakt per Ton teilen", True), ("Kontakt teilen …", False))
 
 
 class Worker:
@@ -789,6 +790,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.worker = Worker()
         self.uploader = Worker()          # attachments: up one after the other, beside the texts
         self.keeper, self.packer = Worker(), Worker()          # what is sent is kept there before it waits for its turn: texts, attachments (2801e61c)
+        self.offered = None               # a command for what is missing here, being shown
         self.account = account
         self.current = None        # the chosen conversation (hex id)
         self.spoilers, self.spoilers_in, self.inks = {}, None, {}      # uncovered now: message id → its timer; in this chat
@@ -849,6 +851,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         for maker in self.camera_dialogs():
             maker.dialog.force_close()            # no camera without a window
         self.pause_voice()            # nothing plays on without a window to stop it in
+        if self.recorder_running():   # cb527b9b: no window, no microphone – stop recording like ■ does and keep what was captured
+            self.recording_pressed()
         if self.account is not None and self.settings["hintergrund"]:
             self.set_visible(False)
             self.give_back()
@@ -1023,7 +1027,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             return Account(self.folder, key)
         except Exception as error:           # whatever it is (a file, the memory, the keyring): the account is still there
             self.unopened = fehlertext.not_opened(error)
-            print(f"Fehler: Konto öffnen – {type(error).__name__}", file=sys.stderr, flush=True)
+            print(f"Fehler: Account öffnen – {type(error).__name__}", file=sys.stderr, flush=True)
             return None
 
     def show_link_setup(self):
@@ -1045,6 +1049,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         box.append(self.link_note)
         show = Gtk.Button(label="Code anzeigen", css_classes=["lichat-blue"], halign=Gtk.Align.CENTER)
         box.append(show)
+        # the human confirms the number on this device too, before it signs in.
+        self.link_ok = Gtk.Button(label="Ja, gleiche Zahl", css_classes=["lichat-blue"], halign=Gtk.Align.CENTER, visible=False)
+        box.append(self.link_ok)
         back = Gtk.Button(label="Abbrechen", css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER)
         back.connect("clicked", lambda *_: (setattr(self, "linking", None), hasattr(self, "link_tone") and self.link_tone.quiet(), self.show_setup()))
         box.append(back)
@@ -1090,7 +1097,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 return getattr(self, "linking", None) != code
 
             def compare(number, error):
-                """6c9e0340: both devices show the same number – „Verbinden“ is pressed on the other one."""
+                """both devices show the same number; the human confirms it here („Ja, gleiche Zahl“) and there too."""
                 if stopped():
                     return
                 if error:
@@ -1101,14 +1108,36 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 self.link_tone.set_visible(False)
                 self.link_code.set_label(number)
                 self.link_code.update_property([Gtk.AccessibleProperty.LABEL], [f"Prüfzahl {number}"])
-                self.link_note.set_label(f"Konto: {link.username}\n\nZeigt dein anderes Gerät dieselbe Zahl, wähle dort „Verbinden“. "
-                                         "Ist die Zahl anders oder das Konto nicht deins, brich hier ab.")
-                Worker.wait(lambda: Account.link_finish(folder, link, "Ubuntu", (lambda: store.create(folder)) if store else None, stopped=stopped), finished)
+                self.link_note.set_label(f"Account: {link.username}\n\nSteht diese Zahl auch auf deinem anderen Gerät? "
+                                         "Ist die Zahl anders oder der Account nicht deiner, brich hier ab.")
+                go = threading.Event()
+
+                def run():
+                    # Wait for „Ja, gleiche Zahl“ here; meanwhile notice if the other device said no or the code ran out.
+                    while getattr(self, "linking", None) == code:
+                        if go.wait(0.4):
+                            return Account.link_finish(folder, link, "Ubuntu", (lambda: store.create(folder)) if store else None, stopped=stopped)
+                        Account.link_state(link.server, link.code, link.gone)       # raises if the code is gone
+                    return None
+
+                def confirmed(*_):
+                    self.link_ok.set_visible(False)
+                    self.link_ok.set_sensitive(False)
+                    link.confirm_number()
+                    self.link_note.set_label(f"Account: {link.username}\n\nTipp jetzt auch auf deinem anderen Gerät auf „Ja, gleiche Zahl“.")
+                    go.set()
+                if getattr(self, "_link_ok_handler", None):
+                    self.link_ok.disconnect(self._link_ok_handler)
+                self._link_ok_handler = self.link_ok.connect("clicked", confirmed)
+                self.link_ok.set_sensitive(True)
+                self.link_ok.set_visible(True)
+                Worker.wait(run, finished)
 
             def finished(account, error):
                 if getattr(self, "linking", None) != code:
                     return
                 self.linking = None
+                self.link_ok.set_visible(False)
                 if error:                       # used up, however it ended – a new one is one click away
                     self.link_tone.quiet()
                     box.remove(self.link_tone)
@@ -1181,7 +1210,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         dialog = Adw.AlertDialog(heading="Geräte",
                                  body="Ein neues Gerät bekommt deinen Verlauf und liest mit, was danach kommt. "
                                       "Gerätenamen bleiben auf dem Gerät, der Server kennt sie nicht. "
-                                      "Wie viele Geräte du hast und hattest, kann jedes Konto auf deinem Server abrufen.")
+                                      "Wie viele Geräte du hast und hattest, kann jeder Account auf deinem Server abrufen.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.append(rows)
@@ -1191,7 +1220,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         code = Gtk.Entry(placeholder_text="Code vom neuen Gerät", margin_top=8)
         add = Gtk.Button(label="Gerät hinzufügen", css_classes=["suggested-action"])
         note = Gtk.Label(wrap=True, xalign=0, css_classes=["lichat-subtitle"])
-        hear = Gtk.Button(label="Akustisch empfangen", css_classes=["flat"])
+        hear = Gtk.Button(label="Per Ton empfangen", css_classes=["flat"])
         hear.connect("clicked", lambda *_: self.listen("koppeln", dialog, lambda uri: (code.set_text(uri), link())))
         box.append(code)
         box.append(add)
@@ -1217,9 +1246,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 if not d["this"]:
                     out = Gtk.Button(label="Abmelden", css_classes=["flat", "lichat-destructive"])
 
-                    def ask(button, device=d["device"]):
+                    def ask(button, device=d["device"], about=about):
                         if button.get_label() == "Abmelden":
                             button.set_label("Wirklich abmelden?")
+                            about.append(Gtk.Label(label="Es bekommt nichts Neues mehr. Was schon darauf ist, bleibt dort lesbar.", xalign=0, wrap=True, css_classes=["lichat-subtitle"]))
                             return
                         self.worker.do(lambda: (account.remove_my_device(device), account.my_devices())[1], show)
                     out.connect("clicked", ask)
@@ -1266,8 +1296,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         dialog.present(self)
         self.devices_dialog = dialog
 
-    def tone_button(self, make_link, hint="Alle in Hörweite können mithören.", label="Akustisch senden"):
-        """„Akustisch senden“ (327fac86): plays once per click, never by itself. [make_link] runs in the worker."""
+    def tone_button(self, make_link, hint="Alle in Hörweite können mithören.", label="Per Ton senden"):
+        """„Per Ton senden“ (327fac86): plays once per click, never by itself. [make_link] runs in the worker."""
         from .ton import Player
         player = Player()
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER)
@@ -1301,14 +1331,14 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         return box
 
     def listen(self, kind, parent, accept):
-        """„Akustisch empfangen“ (327fac86): the microphone until a link was heard, at most a minute. What was heard is only
+        """„Per Ton empfangen“ (327fac86): the microphone until a link was heard, at most a minute. What was heard is only
         shown – accept(link) comes after a click, whoever played it."""
         from .ton import LISTEN_S, Listener
         if self.phone_holds_mic():
             return
         ear = Listener()
-        dialog = Adw.AlertDialog(heading="Kontakt akustisch empfangen" if kind == "kontakt" else "Akustisch empfangen", body="Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf "
-                                 f"„{'Akustisch teilen' if kind == 'kontakt' else 'Akustisch senden'}“. Das Mikrofon ist höchstens {LISTEN_S} Sekunden an, nichts wird aufgenommen.")
+        dialog = Adw.AlertDialog(heading="Kontakt per Ton empfangen" if kind == "kontakt" else "Per Ton empfangen", body="Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf "
+                                 f"„{'Per Ton teilen' if kind == 'kontakt' else 'Per Ton senden'}“. Das Mikrofon ist höchstens {LISTEN_S} Sekunden an, nichts wird aufgenommen.")
         level = Gtk.LevelBar(max_value=1.0, css_classes=["lichat-level"], margin_top=6, margin_bottom=6)
         for name in (Gtk.LEVEL_BAR_OFFSET_LOW, Gtk.LEVEL_BAR_OFFSET_HIGH, Gtk.LEVEL_BAR_OFFSET_FULL):
             level.remove_offset_value(name)
@@ -1346,12 +1376,12 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         server = what["server"].removeprefix("https://")
         heading, body, yes = {
             "einladung": ("Einladung gehört", f"Server: {server}\n\nStimmt der Server? Danach gibst du deinen Namen ein.", "Übernehmen"),
-            "kontakt": ("Kontakt gehört", f"Benutzername: {what.get('name')}{'@' + what['adresse'] if what.get('adresse') else ''}\nServer: {server}\n\nEin akustisch empfangener Kontakt gilt noch nicht als geprüft. "
+            "kontakt": ("Kontakt gehört", f"Benutzername: {what.get('name')}{'@' + what['adresse'] if what.get('adresse') else ''}\nServer: {server}\n\nEin per Ton empfangener Kontakt gilt noch nicht als geprüft. "
                                           "Vergleicht dafür im Gespräch den Sicherheitscode.", "Hinzufügen und schreiben"),
-            "koppeln": ("Neues Gerät gehört", f"Server: {server}\n\nEin Gerät möchte sich mit deinem Konto verbinden. Als Nächstes vergleichst du eine Zahl.", "Weiter"),
+            "koppeln": ("Neues Gerät gehört", f"Server: {server}\n\nEin Gerät möchte sich mit deinem Account verbinden. Als Nächstes vergleichst du eine Zahl.", "Weiter"),
         }[what["art"]]
         if not by_sound:
-            heading, body = "Kontakt hinzufügen?", body.replace("Ein akustisch empfangener Kontakt gilt", "Ein weitergegebener Kontakt gilt")
+            heading, body = "Kontakt hinzufügen?", body.replace("Ein per Ton empfangener Kontakt gilt", "Ein weitergegebener Kontakt gilt")
         ask = Adw.AlertDialog(heading=heading, body=body)
         ask.add_response("nein", "Abbrechen")
         ask.add_response("ja", yes)
@@ -1363,13 +1393,13 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.heard_dialog = ask
 
     def ask_link(self, request, parent, answer):
-        """The number both devices show, „Verbinden“ only by hand – Enter and closing mean no."""
+        """The number both devices show, „Ja, gleiche Zahl“ (as on the new one, and on Android) only by hand – Enter and closing mean no."""
         ask = Adw.AlertDialog(heading="Neues Gerät verbinden?",
                               body="Vergleiche die Zahl mit der auf dem neuen Gerät. Stimmt sie überein, bekommt es deinen ganzen Verlauf. "
                                    "Zeigt es eine andere oder keine Zahl, gehört der Code nicht zu deinem Gerät.")
         ask.set_extra_child(Gtk.Label(label=request["number"], css_classes=["lichat-code"], selectable=False))
-        ask.add_response("nein", "Nicht verbinden")
-        ask.add_response("ja", "Verbinden")
+        ask.add_response("nein", "Nein")
+        ask.add_response("ja", "Ja, gleiche Zahl")
         ask.set_response_appearance("ja", Adw.ResponseAppearance.SUGGESTED)
         ask.set_close_response("nein")
         ask.set_default_response("nein")
@@ -1490,7 +1520,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         menu.append("Tastaturkurzbefehle", "win.kurzbefehle")
         menu.append("Über LiChat", "win.ueber")
         menu.append("LiChat beenden", "win.beenden")
-        menu.append("Konto löschen …", "win.kontoloeschen")
+        menu.append("Account löschen …", "win.kontoloeschen")
         for name in ("hintergrund", "vorschau", "fotos_hoch"):
             action = Gio.SimpleAction.new_stateful(name, None, GLib.Variant.new_boolean(self.settings[name]))
             action.connect("change-state", self.on_setting)
@@ -1571,7 +1601,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         # Filter like the Mac's „Darstellung › Filter“ (1f800b4f, a0ceee6e).
         self.filter = "alle"
         filters = Gio.Menu()
-        for key, label in (("alle", "Alle"), ("bekannt", "Bekannte Absender"), ("unbekannt", "Unbekannte Absender"),
+        for key, label in (("alle", "Alle"), ("bekannt", "Bekannte"), ("unbekannt", "Unbekannte"),
                            ("ungelesen", "Ungelesen"), ("archiviert", "Archiviert"), ("geloescht", "Zuletzt gelöscht")):
             filters.append(label, f"win.filter::{key}")
         filter_action = Gio.SimpleAction.new_stateful("filter", GLib.VariantType.new("s"), GLib.Variant.new_string("alle"))
@@ -1601,6 +1631,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.list = Gtk.ListBox(css_classes=["lichat-list"], selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.set_tab_behavior(Gtk.ListTabBehavior.ITEM)          # Tab goes on to what comes next; the arrow keys open another conversation (c3946af2)
         self.list.connect("row-selected", self.on_row)
+        self.list.connect("row-activated", lambda *_: self.write_here())          # a click or Return; the arrow keys stay in the list
         self.list_rows = {}               # built anew with another account: the rows of the old list are none of this one
         sidebar.append(Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
 
@@ -1621,7 +1652,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.pin_bar = Gtk.Box(spacing=8, css_classes=["lichat-pinbar"], visible=False)
         self.pin_label = Gtk.Button(css_classes=["flat"], hexpand=True)
         self.pin_label.connect("clicked", lambda *_: self.to_pinned())
-        unpin = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"], tooltip_text="Lösen")
+        unpin = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"], tooltip_text="Nicht mehr anheften")
         unpin.connect("clicked", lambda *_: self.pin(self.current, None))
         self.pin_bar.append(self.pin_label)
         self.pin_bar.append(unpin)
@@ -1690,11 +1721,11 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.sound_offer.append(Gtk.Image(icon_name="lichat-akustik-symbolic", pixel_size=20, css_classes=["lichat-sound-sign"]))
         self.sound_offer_text = Gtk.Label(xalign=0, hexpand=True, wrap=True, accessible_role=Gtk.AccessibleRole.STATUS)
         self.sound_offer.append(self.sound_offer_text)
-        by_radio = Gtk.Button(label="Bluetooth", css_classes=["flat", "lichat-sound-sign"], valign=Gtk.Align.CENTER)
+        by_radio = Gtk.Button(label="Per Bluetooth", css_classes=["flat", "lichat-sound-sign"], valign=Gtk.Align.CENTER)
         by_radio.connect("clicked", lambda *_: self.talk_by_sound(True))
         self.sound_offer.append(by_radio)
         self.sound_offer_radio = by_radio          # not in groups
-        offer = Gtk.Button(label="Akustikkopplung", css_classes=["flat", "lichat-sound-sign"], valign=Gtk.Align.CENTER)
+        offer = Gtk.Button(label="Per Ton", css_classes=["flat", "lichat-sound-sign"], valign=Gtk.Align.CENTER)
         offer.connect("clicked", lambda *_: self.talk_by_sound())
         self.sound_offer.append(offer)
         self.pane.append(self.sound_offer)
@@ -1794,7 +1825,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.sending = sending
         options = Gio.Menu()
         effects = Gio.Menu()
-        # grouped like the iPhone (Michelle): Blase, Bildschirm, Text
+        # grouped like the iPhone: Blase, Bildschirm, Text
         for title, keys in (("Blase", ("knall", "laut", "sanft", "tinte")), ("Bildschirm", sorted(SCREEN_EFFECTS, key=list(EFFECTS).index)),
                             ("Text", sorted(TEXT_EFFECTS, key=list(EFFECTS).index))):
             section = Gio.Menu()
@@ -1837,7 +1868,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def on_filter(self, action, value):
         action.set_state(value)
         self.filter = value.get_string()
-        labels = {"bekannt": "Bekannte Absender", "unbekannt": "Unbekannte Absender", "ungelesen": "Ungelesen", "archiviert": "Archiviert", "geloescht": "Zuletzt gelöscht"}
+        labels = {"bekannt": "Bekannte", "unbekannt": "Unbekannte", "ungelesen": "Ungelesen", "archiviert": "Archiviert", "geloescht": "Zuletzt gelöscht"}
         self.filter_label.set_label(labels.get(self.filter, ""))
         self.filter_label.set_visible(self.filter != "alle")
         self.fill_list()
@@ -1876,6 +1907,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         dialog.add_response("ja", "Endgültig löschen")
         dialog.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_close_response("abbrechen")
+        dialog.set_default_response("abbrechen")          # Enter never removes anything
         dialog.connect("response", lambda _d, answer: self.worker.do(job, lambda *_: self.after_list_change(cid)) if answer == "ja" else None)
         self.purge_dialog = dialog          # for the GUI test
         dialog.present(self)
@@ -1896,7 +1928,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                            ("Endgültig löschen …", lambda: self.account.purge(cid))]
             else:
                 archived = self.account.archived(cid)
-                entries = ([] if archived else [("Loslösen" if chat.get("angeheftet") else "Anheften", lambda: self.account.pin(cid, not chat.get("angeheftet")))]) + [
+                entries = ([] if archived else [("Nicht mehr anheften" if chat.get("angeheftet") else "Anheften", lambda: self.account.pin(cid, not chat.get("angeheftet")))]) + [
                            ("Als gelesen markieren" if self.account.unread(cid) else "Als ungelesen markieren",
                             lambda: self.account.mark_read(cid) if self.account.unread(cid) else self.account.mark_unread(cid)),
                            ("Hinweise einblenden" if chat.get("stumm") else "Hinweise ausblenden", lambda: self.account.mute(cid, not chat.get("stumm"))),
@@ -2025,7 +2057,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             preview = ("Videoanruf" if last["anruf"].get("art") == "bild" else "Sprachanruf") if last.get("anruf") and self.phone_rings(last) else last["text"] if last.get("system") else ("Du: " if cid != NOTES and last["from"] == account.username else "") + Account.describe(last)
         # f003: something begun there – „Entwurf:“ in red and what it says, like WhatsApp and Telegram (not while open)
         if cid != self.current and self.filter != "geloescht" and account.has_draft(cid):
-            draft = " ".join(account.draft(cid).split())          # one line, breaks as spaces (Michelle)
+            draft = " ".join(account.draft(cid).split())          # one line, breaks as spaces
         writing = None
         if typists:
             group = len(account.members(cid)) > 2 or bool(chat.get("title"))
@@ -2285,7 +2317,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         others = [u for u in chat["roster"] if u != self.account.username]
         if len(others) > 1:
             self.title_box.append(Gtk.Label(label=f"{len(others) + 1} Personen", css_classes=["lichat-subtitle"]))
-        group = len(chat["teilnehmer"]) > 1 if is_masto(cid) else not fedi and (len(others) > 1 or bool(chat.get("title")))     # a chat with a name is a group too (Michelle)
+        group = len(chat["teilnehmer"]) > 1 if is_masto(cid) else not fedi and (len(others) > 1 or bool(chat.get("title")))     # a chat with a name is a group too
         previous = None
         # „↑ Zur ersten ungelesenen“ (300129f8): worked out before this view counts as read.
         opened = self.shown_unread_for != cid
@@ -2407,11 +2439,11 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if stamp:
             block.append(Gtk.Label(label=stamp, css_classes=["lichat-stamp"]))
         if m.get("zurueckgerufen"):
-            # Called back (iOS „Senden widerrufen“): a grey line where the bubble was.
+            # Called back (iOS „Undo Send“): a grey line where the bubble was.
             who = "Du hast" if mine else f"{self.account.display(m['from'])} hat"
-            said = "Nachricht gelöscht" if m.get("netz") else f"{who} eine Nachricht widerrufen."
+            said = "Nachricht gelöscht" if m.get("netz") else f"{who} eine Nachricht zurückgezogen."
             if mine and "zurueckrufen" in self.account.still_here(cid, m["mid"]):
-                said = "Widerruf noch nicht bei den anderen."          # they can still read it (4332da11)
+                said = "Noch nicht bei allen zurückgezogen."          # they can still read it (4332da11)
             block.append(Gtk.Label(label=said, css_classes=["lichat-unsent"],
                                           halign=Gtk.Align.END if mine else Gtk.Align.START))
             return
@@ -2421,13 +2453,13 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if quoted:
             # The message this answers, small above the bubble (Olaf 09.10., card a7d9d987).
             who = "Du" if quoted.get("from") == self.account.username else self.account.display(quoted.get("from", ""))
-            said = "Nachricht widerrufen" if quoted.get("zurueckgerufen") else quoted.get("text", "") or (verschwinden.GONE if quoted.get("verschwindet") else "")
+            said = "Nachricht zurückgezogen" if quoted.get("zurueckgerufen") else quoted.get("text", "") or (verschwinden.GONE if quoted.get("verschwindet") else "")
             where = f" in „{quoted['gruppe']}“" if quoted.get("gruppe") else ""
             block.append(Gtk.Label(label=f"↩ {who}{where}: {said}", css_classes=["lichat-quote"], wrap=True,
                                           max_width_chars=44, lines=2, ellipsize=Pango.EllipsizeMode.END, xalign=0,
                                           halign=Gtk.Align.END if mine else Gtk.Align.START))
         if m.get("ton") or m.get("funk") or m.get("licht") or m.get("mesh"):
-            block.append(Gtk.Label(label="∿ Akustikkopplung" if m.get("ton") else "Per Bluetooth" if m.get("funk") else "Per Meshtastic" if m.get("mesh") else "Per Lichtkopplung", css_classes=["lichat-forwarded"],
+            block.append(Gtk.Label(label="∿ Per Ton" if m.get("ton") else "Per Bluetooth" if m.get("funk") else "Per Funkgerät" if m.get("mesh") else "Per Licht", css_classes=["lichat-forwarded"],
                                           halign=Gtk.Align.END if mine else Gtk.Align.START))
         if m.get("morse"):
             block.append(Gtk.Label(label=(rundruf_view.MARKS.get(m.get("rundruf")) or "Gemorst") + ", unverschlüsselt" + (", abgebrochen" if m.get("abgebrochen") else "" if mine else " · Absender nicht geprüft"),
@@ -2711,7 +2743,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 if self.account.may(cid, "hinzufuegen"):
                     box.append(adding)
                     box.append(info_entry("Einladungslink …", lambda: (button.popdown(), self.show_group_link(cid))))
-                box.append(info_entry("Verwalter und Rechte …" if roles else "Verwalter einsetzen …", lambda: (button.popdown(), self.show_roles(cid))))
+                box.append(info_entry("Verwalter und Rechte …" if roles else "Selbst Verwalter werden …", lambda: (button.popdown(), self.show_roles(cid))))
             # In a group a muted chat still notifies for @me / @alle (iOS, card d54175ed).
             mute = Gtk.CheckButton(label="Nur bei Erwähnung benachrichtigen" if group else "Mitteilungen stummschalten",
                                    active=bool(self.account.chats[cid].get("stumm")))
@@ -2743,17 +2775,17 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         box.append(Gtk.Label(label="Sicherheitscode", css_classes=["lichat-subtitle"], xalign=0, margin_top=8))
         code = self.account.safety_code(cid).split()
         box.append(Gtk.Label(label=" ".join(code[:4]) + "\n" + " ".join(code[4:]), css_classes=["lichat-code"], selectable=True))
-        box.append(Gtk.Label(label="Vergleicht den Code auf allen Geräten – gleich heißt: niemand liest mit.", wrap=True,
+        box.append(Gtk.Label(label="Vergleicht den Sicherheitscode auf allen Geräten. Ist er überall gleich, liest niemand mit.", wrap=True,
                              max_width_chars=34, css_classes=["lichat-subtitle"], xalign=0))
         button.set_popover(Gtk.Popover(child=box))
 
     def fill_contact_menu(self, button):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=8, margin_bottom=8, margin_start=8, margin_end=8)
-        mine = Gtk.Button(label="Meinen Kontakt teilen", css_classes=["flat"])
+        mine = Gtk.Button(label="Mein Kontakt", css_classes=["flat"])
         mine.connect("clicked", lambda *_: (button.popdown(), self.show_my_code()))
         box.append(mine)
         box.append(self.invite_entry(lambda: (button.popdown(), self.show_invite())))
-        hear = Gtk.Button(label="Kontakt akustisch empfangen", css_classes=["flat"])
+        hear = Gtk.Button(label="Kontakt per Ton empfangen", css_classes=["flat"])
         hear.connect("clicked", lambda *_: (button.popdown(), self.listen("kontakt", self, lambda link: self.open_chat_with(
             lambda: self.account.add_contact_link(link, seen=False, source="zum Ton")[0]))))
         box.append(hear)
@@ -2816,7 +2848,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def offer_to_ask(self, name):
         """Somebody on another server whose code I do not have: they can be asked (anfragen.py)."""
         dialog = Adw.AlertDialog(heading="Anfrage senden?",
-                                 body=f"Du hast noch keinen Kontakt-Code von {name}. Du kannst fragen, ob ihr euch schreiben könnt.\n\n"
+                                 body=f"Du hast den Kontakt von {name} noch nicht. Du kannst fragen, ob ihr euch schreiben könnt.\n\n"
                                       "Mit der Anfrage gehen deine Adresse und dein Name mit, aber keine Nachricht. Du erfährst nur etwas, wenn sie angenommen wird.")
         dialog.add_response("nein", "Abbrechen")
         dialog.add_response("ja", "Anfrage senden")
@@ -2838,8 +2870,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         """The line above the conversations while somebody waits for an answer – no sound, no notification."""
         self.offer_fedi()
         if self.account.connected and not self.requests_in_menu:
-            before = next(i for i in range(self.main_menu.get_n_items())
-                          if self.main_menu.get_item_attribute_value(i, "action", None).get_string() == "win.koppler")
+            before = next(i for i in range(self.main_menu.get_n_items())          # the menu „Eigene Sticker behalten“ has no action
+                          if (a := self.main_menu.get_item_attribute_value(i, "action", None)) and a.get_string() == "win.koppler")
             self.main_menu.insert(before, "Anfragen von anderen Servern annehmen", "win.anfragen")
             self.main_menu.insert(before + 1, "Anfragen und gesperrte Server …", "win.anfragenliste")
             self.requests_in_menu = True
@@ -3153,7 +3185,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                         came.set_visible(True)
                 Worker.wait(lambda: account.invite_used_by(played["code"]), told)
             return not came.get_visible()
-        tone = self.tone_button(link_to_play, "Akustisch gilt die Einladung nur 10 Minuten. Alle in Hörweite können sie mithören.")
+        tone = self.tone_button(link_to_play, "Per Ton gilt die Einladung nur 10 Minuten. Alle in Hörweite können sie mithören.")
         box.append(tone)
         box.append(came)
         self.invite_tone, self.invite_came = tone, came
@@ -3195,7 +3227,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
     def show_contact(self, user=None, play=False):
         """A contact on every way (89aae55d, 47363330): the QR code a phone scans, into a conversation here, as sound, as a
-        link – mine with a PIN on request, or [user]'s. [play]: „Kontakt akustisch teilen“ was the click, the tones start."""
+        link – mine with a PIN on request, or [user]'s. [play]: „Kontakt per Ton teilen“ was the click, the tones start."""
         from .qrcodegen import QrCode
         account = self.account
 
@@ -3204,8 +3236,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         name = account.display(user) if user else ""
         dialog = Adw.AlertDialog(heading=f"Kontakt von {name}" if user else "Mein Kontakt", body=(
             f"Geteilt werden nur Benutzername ({account.full_name(user)}), Server und Fingerabdruck. Beim Empfänger gilt der Kontakt als ungeprüft."
-            if user else f"{account.full_name(account.username)} – wer den Code mit LiChat scannt, landet direkt im Gespräch mit dir. Er enthält deinen Benutzernamen, den Server und Prüfcodes "
-                 "deiner Schlüssel. Schreibt dein Server mit anderen Servern, steht auch der Schlüssel darin, mit dem dir Personen von dort schreiben können."))
+            if user else f"{account.full_name(account.username)} – wer deinen Kontakt mit LiChat scannt, landet direkt im Gespräch mit dir. Er enthält deinen Benutzernamen, den Server und "
+                 "Prüfsummen deiner Schlüssel. Schreibt dein Server mit anderen Servern, steht auch der Schlüssel darin, mit dem dir Personen von dort schreiben können."))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         area = Gtk.DrawingArea(content_width=220, content_height=220, halign=Gtk.Align.CENTER, css_classes=["lichat-qr"])
         pin_label = Gtk.Label(label="", css_classes=["title-1"], selectable=True)
@@ -3216,7 +3248,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         send.connect("clicked", lambda b: (dialog.close(), self.pick_chat("Kontakt senden an", lambda cid: self.keep_and_send(
             cid, lambda: account.send(cid, b.link, defer=True), lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation())), without=user)))
         copy.connect("clicked", lambda b: (self.get_clipboard().set(b.link), b.set_label("Link kopiert")))
-        tone = self.tone_button(make, label="Akustisch teilen")
+        tone = self.tone_button(make, label="Per Ton teilen")
         box.append(area)
         box.append(link_label)
         box.append(send)
@@ -3337,7 +3369,19 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.notice.remove_css_class("lichat-notice-info")       # a problem is red again (show_info makes it grey)
         self.notice.set_label(text or "")
         self.notice.set_visible(bool(text))
+        self.offer(text)
         self.notice_in, self.notice_at, self.notice_net = (self.current, self.composing), time.monotonic(), text in UNREACHABLE
+
+    def offer(self, text):
+        """What was said is something missing on this computer: the command for it, to copy, as for phone calls."""
+        if text not in fehlt.HELP or self.offered is not None:
+            return
+        heading, body, command = fehlt.HELP[text]
+        self.offered = Adw.AlertDialog(heading=heading, body=f"{text} {body}")
+        self.offered.set_extra_child(Command(command))
+        self.offered.add_response("zu", "Schließen")
+        self.offered.connect("closed", lambda *_: setattr(self, "offered", None))
+        self.offered.present(self)
 
     # ------------------------------------------------------------------------------------------ server work
 
@@ -3510,6 +3554,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if self.offline:
             self.offline = False
             self.offer_sound()
+        self.ask_mine_once()
         self.tell(news)
 
     def tell(self, news):
@@ -3548,7 +3593,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         """A GNOME notification. By default only „Neue Nachricht“ (Michelle S4) – sender and text only when switched on."""
         note = Gio.Notification.new("LiChat")
         if self.settings["vorschau"]:
-            who = self.account.display(item["from"])     # the display name, not the user name (Michelle)
+            who = self.account.display(item["from"])     # the display name, not the user name
             if self.account.is_fedi(item["chat"]):
                 who = f"{self.account.title(item['chat'])} ({who})"        # anybody can call themselves what they like
             shown = preview_text(item["text"])         # no signs, a spoiler stays covered (f009)
@@ -3605,7 +3650,16 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.current = cid
             self.fill_list()
             self.show_conversation()
+            self.write_here()
         self.present()
+
+    def write_here(self):
+        """Opened to write: the next key goes into the input (5a2f1570), but never past an open dialog."""
+        def go():
+            if self.get_visible_dialog() is None and self.input.get_mapped() and self.input.is_sensitive():
+                self.input.grab_focus()
+            return False
+        GLib.idle_add(go)          # the click itself puts the focus on the row
 
     def on_setting(self, action, value):
         action.set_state(value)
@@ -3702,7 +3756,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             item("Weiterleiten …", lambda: self.ask_forward(cid, message))
         pinned = (self.account.pinned_message(cid) or {}).get("mid") == message.get("mid")
         if cid != NOTES:
-            item("Lösen" if pinned else "Anheften", lambda: self.pin(cid, None if pinned else message["mid"]))
+            item("Nicht mehr anheften" if pinned else "Anheften", lambda: self.pin(cid, None if pinned else message["mid"]))
         starred = bool(message.get("markiert"))
         item("Markierung entfernen" if starred else "Markieren",
              lambda: self.worker.do(lambda: self.account.star(cid, message["mid"], not starred), lambda *_: self.show_conversation()))
@@ -3723,7 +3777,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             change.connect("clicked", lambda *_: (popover.popdown(), self.start_edit(message)))
             box.append(change)
         if self.account.can_unsend(message):
-            back = Gtk.Button(label="Senden widerrufen", css_classes=["flat", "lichat-destructive"])
+            back = Gtk.Button(label="Nachricht zurückziehen", css_classes=["flat", "lichat-destructive"])
             back.connect("clicked", lambda *_: (popover.popdown(), self.unsend(cid, message["mid"])))
             box.append(back)
         hang(popover, widget)
@@ -4104,7 +4158,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
     def show_about(self):
         about = Adw.AboutDialog(application_name="LiChat", version=VERSION, developer_name="LiSoftware",
                                 website="https://lisoftware.de/lichat/", license_type=Gtk.License.GPL_3_0_ONLY,
-                                comments="Ende-zu-Ende verschlüsselt (MLS), auf deinem eigenen Server.",
+                                comments="Ende-zu-Ende-verschlüsselt (MLS), auf deinem eigenen Server.",
                                 application_icon="io.github.veritasx1.LiChat")
         here = Path(__file__).resolve().parents
         for file in (here[1] / "LIZENZEN-DRITTER.txt", here[2] / "shared" / "lizenzen" / "LIZENZEN-DRITTER.txt"):          # installed; from the sources (161e53c3)
@@ -4114,7 +4168,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         self.about_dialog = about
         about.present(self)
 
-    INK_WORDS = "unsichtbare Tinte, zum Aufdecken anklicken"
+    INK_WORDS = "verdeckt, zum Aufdecken anklicken"
 
     def cover_for_reader(self, label, message):
         """Michelle: a covered spoiler must not be read aloud – until uncovered the screen reader hears what it is."""
@@ -4401,9 +4455,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         state = self.account.once_state(message)
         if state == "eigen":
             seen = message.get("geoeffnet_von") or {}
-            note = "Geöffnet" if seen else "Einmal-Ansicht"
+            note = "Geöffnet" if seen else "Nur einmal ansehen"
         else:
-            note = {"neu": "Antippen zum Ansehen" if ONCE_ON_DESKTOP else "Nur auf dem Handy ansehen",
+            note = {"neu": "Zum Ansehen antippen" if ONCE_ON_DESKTOP else "Nur auf dem Handy ansehen",
                     "geoeffnet": "Geöffnet", "abgelaufen": "Abgelaufen"}[state]
         label = Gtk.Label(label=f"◉  Foto\n{note}", xalign=0, css_classes=["lichat-bubble", "lichat-mine" if mine else "lichat-theirs"])
         button = Gtk.Button(child=label, css_classes=["lichat-attachment", "flat"])
@@ -4414,14 +4468,14 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.show_notice(error)
             self.show_conversation()
             if data:
-                self.show_picture(data, "Einmal-Bild", words)     # in memory only; gone with the window
+                self.show_picture(data, "Foto", words)     # in memory only; gone with the window
         account = self.account
 
         def clicked(*_):
             if state != "neu":
                 return
             if not ONCE_ON_DESKTOP:
-                self.show_notice("Einmal-Bilder lassen sich nur auf dem Handy ansehen – hier kann nichts Bildschirmfotos verhindern.")
+                self.show_notice("Dieses Foto kannst du nur einmal ansehen, und nur auf dem Handy. Hier könnte LiChat Bildschirmfotos nicht verhindern.")
                 return
             self.worker.do(lambda: account.open_once(cid, mid), opened)
         button.connect("clicked", clicked)
@@ -4456,7 +4510,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if info.get("rund") and message is not None:
             return self.round_bubble(message, mine, box)
         hidden = info.get("geheim") and info.get("id") not in self.revealed
-        button = Gtk.Button(css_classes=["lichat-attachment", "flat"], tooltip_text="Antippen zum Aufdecken" if hidden else info.get("name"))
+        button = Gtk.Button(css_classes=["lichat-attachment", "flat"], tooltip_text="Zum Aufdecken antippen" if hidden else info.get("name"))
         if kind in ("bild", "video") and info.get("vorschau") and hidden:
             try:
                 texture = self.pixelated(unb64(info["vorschau"]))
@@ -4464,9 +4518,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 scale = min(240 / max(texture.get_width(), 1), 240 / max(texture.get_height(), 1))
                 picture.set_size_request(int(texture.get_width() * scale), int(texture.get_height() * scale))
                 frame = Gtk.Overlay(child=picture, css_classes=["lichat-photo"], overflow=Gtk.Overflow.HIDDEN)
-                frame.add_overlay(Gtk.Label(label="Geheimbild", css_classes=["lichat-play"], halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER))
+                frame.add_overlay(Gtk.Label(label="Verdecktes Video" if kind == "video" else "Verdecktes Foto", css_classes=["lichat-play"], halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER))
                 button.set_child(frame)
-                button.update_property([Gtk.AccessibleProperty.LABEL], ["Geheimbild anzeigen"])          # in words only once it shows
+                button.update_property([Gtk.AccessibleProperty.LABEL], ["Verdecktes Video anzeigen" if kind == "video" else "Verdecktes Foto anzeigen"])          # in words only once it shows
                 button.connect("clicked", lambda *_: self.reveal(info.get("id")))
                 box.append(button)
                 return box
@@ -4630,7 +4684,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
 
         def job():
             size = max(0, info["groesse"]) if type(info.get("groesse")) is int else 0
-            return account.fetch_shown(info, klartext.private(size) / f"{info['id'][:8]}-{str(info.get('name') or 'anhang').replace('/', '_')}", self.upload_moved)
+            return account.fetch_shown(info, klartext.private(size) / klartext.name(info.get('name'), info['id']), self.upload_moved)
 
         def done(path, error):
             self.show_notice(error)
@@ -4673,6 +4727,10 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             row.connect("clicked", lambda *_: (popover.popdown(), action()))
             entries.append(row)
             return row
+
+        def heading(text):
+            entries.append(Gtk.Label(label=text, xalign=0, wrap=True, max_width_chars=30, margin_top=8, margin_start=6, css_classes=["lichat-plus-about"],
+                                     accessible_role=Gtk.AccessibleRole.HEADING))
         if self.current == CALLS and not self.composing:
             entry("Zuhören und rufen", rundruf_view.SIGN, "teal", self.listen_to_all, "Töne, Morsen und Bluetooth zugleich")
             entry("Morsen mit Licht", MORSE_SIGN, "orange", lambda: self.talk_by_sound(way="morse"), "Für alle sichtbar")
@@ -4697,17 +4755,22 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         if not self.composing and not self.in_notes and getattr(self, "sound_bar", None) is None:            # the ways without a network carry only text
             entry("Umfrage", POLL_SIGN, "orange", self.make_poll)          # f076
         two = not self.composing and self.account.sound_possible(self.current, "funk")          # the other ways only link two
+        sound = not self.composing and self.account.sound_possible(self.current)
+        crowd = not sound and not self.composing and self.account.sound_too_many(self.current)
+        if two or sound or crowd:
+            heading(WAYS_HERE)
         if two:
-            entry("Bluetooth", "bluetooth-active-symbolic", "blue", lambda: self.talk_by_sound(True), "Schnell, verschlüsselt")          # 9dc45951
-        if not self.composing and self.account.sound_possible(self.current):
-            entry("Akustikkopplung", "lichat-akustik-symbolic", "teal", self.talk_by_sound, "Mit Tönen, verschlüsselt")        # f0e9923d
-        elif not self.composing and self.account.sound_too_many(self.current):
-            entry("Akustikkopplung", "lichat-akustik-symbolic", "teal", lambda: None, f"Geht bis {self.account.SOUND_PEOPLE} Personen").set_sensitive(False)
+            entry("Per Bluetooth", "bluetooth-active-symbolic", "blue", lambda: self.talk_by_sound(True), "Schnell, verschlüsselt")          # 9dc45951
+        if sound:
+            entry("Per Ton", "lichat-akustik-symbolic", "teal", self.talk_by_sound, "Mit Tönen, verschlüsselt")        # f0e9923d
+        elif crowd:
+            entry("Per Ton", "lichat-akustik-symbolic", "teal", lambda: None, f"Geht bis {self.account.SOUND_PEOPLE} Personen").set_sensitive(False)
         if two:
-            entry("Lichtkopplung", LIGHT_SIGN, "orange", lambda: self.talk_by_sound(way="licht"), "Mit Lichtblitzen, verschlüsselt")
+            entry("Per Licht", LIGHT_SIGN, "orange", lambda: self.talk_by_sound(way="licht"), "Mit Lichtblitzen, verschlüsselt")
         if two and self.settings["funkgeraet"]:
-            entry("Meshtastic", MESH_SIGN, "green", lambda: self.talk_by_sound(way="mesh"), "Über Funkgeräte, verschlüsselt")
+            entry("Per Funkgerät", MESH_SIGN, "green", lambda: self.talk_by_sound(way="mesh"), "Kilometerweit, verschlüsselt")
         if not self.composing and not self.in_notes and self.account.sound_on:
+            heading(WAYS_ALL)
             entry("Morsen mit Licht", MORSE_SIGN, "orange", lambda: self.talk_by_sound(way="morse"), "Für alle sichtbar")
             entry("Morsen mit Ton", MORSE_SIGN, "teal", lambda: self.talk_by_sound(way="morseton"), "Für alle hörbar")
         self.plus_menu = popover          # for the GUI test
@@ -4725,7 +4788,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             return (self.before_radio if far else self.before_bluetooth)(lambda: self.talk_by_sound(radio, way, True))
         light, tone, morse = way == "licht", way == "morseton", way in ("morse", "morseton")
         camera = light or way == "morse"
-        sign, name = (MESH_SIGN, "Meshtastic (Versuch)") if far else (LIGHT_SIGN, "Lichtkopplung") if light else (MORSE_SIGN, "Morsen mit Ton" if tone else "Morsen mit Licht") if morse else ("bluetooth-active-symbolic", "Bluetooth") if radio else ("lichat-akustik-symbolic", "Akustikkopplung")
+        sign, name = (MESH_SIGN, "Per Funkgerät (Versuch)") if far else (LIGHT_SIGN, "Per Licht") if light else (MORSE_SIGN, "Morsen mit Ton" if tone else "Morsen mit Licht") if morse else ("bluetooth-active-symbolic", "Per Bluetooth") if radio else ("lichat-akustik-symbolic", "Per Ton")
         tall = camera or tone or far
         from .koppler import Talk
         if self.phone_holds_mic():
@@ -4751,16 +4814,16 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         head.append(words)
         head.append(done)
         box.append(head)
-        explain = Gtk.Label(label=f"Schaltet Meshtastic auch im Gespräch auf dem Gerät von {account.title(cid)} ein. Lesen kann es nur dieses Gespräch. Fremde "
+        explain = Gtk.Label(label=f"Schaltet das Funkgerät auch im Gespräch auf dem Gerät von {account.title(cid)} ein. Lesen könnt es nur ihr beide. Fremde "
                             "Funkgeräte leiten es weiter und sehen dabei die Nummer deines Funkgeräts." if far
                             else "Unverschlüsselt: Alle in Hörweite können mitlesen, und niemand kann sicher sagen, wer morst." if tone
                             else "Unverschlüsselt: Jeder, der das Licht sieht, kann mitlesen, und niemand kann sicher sagen, wer blinkt. " + licht.FLASHES if morse
-                            else f"Schaltet die Lichtkopplung auch im Gespräch auf dem Gerät von {account.title(cid)} ein. Dein Bildschirm blinkt, alle sehen es, lesen kann nur "
-                            "dieses Gespräch." if light else f"Schaltet Bluetooth auch im Gespräch auf dem Handy von {account.title(cid)} ein. Ohne Koppeln, lesen kann nur dieses "
-                            "Gespräch. Zwei Rechner finden sich so nicht." if radio else "Schaltet die Akustikkopplung auch auf den anderen Geräten in dieser Gruppe ein. "
+                            else f"Schaltet das Senden per Licht auch auf dem Gerät von {account.title(cid)} ein. Dein Bildschirm blinkt, alle sehen es, lesen könnt es nur "
+                            "ihr beide." if light else f"Schaltet Bluetooth auch im Gespräch auf dem Handy von {account.title(cid)} ein. Ihr müsst nichts koppeln, und lesen könnt es nur "
+                            "ihr beide. Zwei Rechner finden sich so nicht." if radio else "Schaltet das Senden per Ton auch auf den anderen Geräten in dieser Gruppe ein. "
                             "Alle in Hörweite hören die Töne, lesen kann sie nur diese Gruppe. Die Geräte bestätigen nacheinander." if len(account.members(cid)) > 2
-                            else f"Schaltet die Akustikkopplung auch auf dem Gerät von {account.title(cid)} ein. Alle in Hörweite hören die Töne, "
-                            "lesen kann sie nur dieses Gespräch.", wrap=True, xalign=0, css_classes=["lichat-subtitle"])
+                            else f"Schaltet das Senden per Ton auch auf dem Gerät von {account.title(cid)} ein. Alle in Hörweite hören die Töne, "
+                            "lesen könnt sie nur ihr beide.", wrap=True, xalign=0, css_classes=["lichat-subtitle"])
         box.append(self.hint_line())
         box.append(explain)
         level = Gtk.LevelBar(max_value=1.0, css_classes=["lichat-level"], visible=not radio and not camera and not far)
@@ -4796,6 +4859,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             self.sound_open_now = False
             self.end_hint()
             note.set_label(reason or "")
+            self.offer(reason)
             level.set_value(0)
             picture.set_visible(False)
             self.sound_send.set_sensitive(False)
@@ -4857,8 +4921,8 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
         """The input while a conversation sounds: a loudspeaker to send with, no attachment and no recording."""
         self.sound_send.set_visible(on)
         self.sound_send.set_icon_name(rundruf_view.SIGN if call else MESH_SIGN if far else LIGHT_SIGN if light else MORSE_SIGN if morse else "bluetooth-active-symbolic" if radio else "lichat-akustik-symbolic")
-        self.sound_send.update_property([Gtk.AccessibleProperty.LABEL], ["Rundruf an alle senden" if call else "Per Meshtastic senden" if far else "Per Lichtkopplung senden" if light else "Morsen" if morse else "Per Bluetooth senden" if radio else "Als Ton senden"])
-        self.input.placeholder.set_label("LiChat" if not on else "Rundruf an alle, unverschlüsselt" if call else "Nachricht per Meshtastic" if far else "Nachricht per Lichtkopplung" if light else "Text zum Morsen, unverschlüsselt" if morse else "Nachricht per Bluetooth" if radio else "Nachricht als Ton")
+        self.sound_send.update_property([Gtk.AccessibleProperty.LABEL], ["Rundruf an alle senden" if call else "Per Funkgerät senden" if far else "Per Licht senden" if light else "Morsen" if morse else "Per Bluetooth senden" if radio else "Als Ton senden"])
+        self.input.placeholder.set_label("LiChat" if not on else "Rundruf an alle, unverschlüsselt" if call else "Nachricht per Funkgerät" if far else "Nachricht per Licht" if light else "Text zum Morsen, unverschlüsselt" if morse else "Nachricht per Bluetooth" if radio else "Nachricht als Ton")
         self.attach_button.set_visible(not on)
         self.offer_sound()
         self.show_hint()
@@ -4900,7 +4964,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             return
         from . import licht
         if len(text) > licht.CHARS or len(text.encode()) > 100:
-            self.sound_note.set_label(f"Zu lang für die Lichtkopplung: {len(text)} von höchstens {licht.CHARS} Zeichen.")
+            self.sound_note.set_label(f"Zu lang für Licht: {len(text)} von höchstens {licht.CHARS} Zeichen.")
             return
         ask = Adw.AlertDialog(heading="Bildschirm blinken lassen?", body=f"Blinkt etwa {licht.words(licht.seconds(text))}, die Bestätigung danach noch einmal "
                               f"{licht.ANSWER_S}. Kommt keine, blinkt es ein zweites Mal. {licht.FLASHES}")
@@ -4923,7 +4987,7 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
             if self.sound_by_light:
                 from . import licht
                 if len(text) > licht.CHARS or len(text.encode()) > 100:
-                    raise LiChatError(f"Zu lang für die Lichtkopplung: {len(text)} von höchstens {licht.CHARS} Zeichen.")
+                    raise LiChatError(f"Zu lang für Licht: {len(text)} von höchstens {licht.CHARS} Zeichen.")
             talk.send(text)
             self.input.set_text("")
         except LiChatError as error:
@@ -5007,9 +5071,9 @@ class Window(TranscriptUI, PhotoUI, StickerUI, StatusUI, PollUI, FediUI, VoiceUI
                 continue
             picture = Gtk.Picture(paintable=texture, content_fit=Gtk.ContentFit.COVER, can_shrink=True)
             picture.set_size_request(110, 110)
-            tile = Gtk.Button(child=picture, css_classes=["flat"], tooltip_text="Geheimbild" if info.get("geheim") else info.get("name"))
+            tile = Gtk.Button(child=picture, css_classes=["flat"], tooltip_text="Verdeckt" if info.get("geheim") else info.get("name"))
             if info.get("geheim"):
-                tile.update_property([Gtk.AccessibleProperty.LABEL], ["Geheimbild"])
+                tile.update_property([Gtk.AccessibleProperty.LABEL], ["Verdecktes Video" if info.get("art") == "video" else "Verdecktes Foto"])
             else:
                 self.say_picture(tile, info)
             tile.connect("clicked", lambda *_, i=info: self.open_attachment(i))

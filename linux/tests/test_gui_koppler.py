@@ -50,7 +50,7 @@ def main():
         found = {w.get_label(): w for w in walk(menu) if isinstance(w, Gtk.Label)}
         return menu, found
     menu, found = entries()
-    assert "Akustikkopplung" in found, "ab Werk angeboten"
+    assert "Per Ton" in found, "ab Werk angeboten"
     menu.popdown()
     win.no_way(app_module.TROUBLE)
     assert not win.offline
@@ -63,16 +63,16 @@ def main():
     win.lookup_action("koppler").change_state(app_module.GLib.Variant.new_boolean(False))
     until(lambda: not win.sound_offer.get_visible(), 10)
     menu, found = entries()
-    assert "Akustikkopplung" not in found
+    assert "Per Ton" not in found
     menu.popdown()
     win.lookup_action("koppler").change_state(app_module.GLib.Variant.new_boolean(True))
     until(lambda: win.sound_offer.get_visible(), 10)
     win.fetched([])
     assert not win.sound_offer.get_visible()
     menu, found = entries()
-    assert "Akustikkopplung" in found
+    assert "Per Ton" in found
     picture(win, "koppler-menue.png")
-    found["Akustikkopplung"].get_ancestor(Gtk.Button).emit("clicked")
+    found["Per Ton"].get_ancestor(Gtk.Button).emit("clicked")
     settle(0.8)
     assert not room.played, "Öffnen macht keinen Ton"
     picture(win, "koppler-offen.png")
@@ -99,7 +99,7 @@ def main():
     assert win.sound_bar.get_mapped() and win.input_line.get_visible() and "Treffen wir uns um acht?" in bubbles(), "der Verlauf bleibt zu sehen"
     until(lambda: not win.sound_talk.busy, 20)
     picture(win, "koppler-empfangen.png")
-    win.sound_talk._ended("Zwei Minuten Ruhe")
+    win.sound_talk._ended("Zwei Minuten war es still")
     assert win.sound_again.get_visible() and sides["max"].core is None
     win.sound_again.emit("clicked")
     until(lambda: win.sound_note.get_label() == "Hört zu …", 5)
@@ -110,7 +110,7 @@ def main():
     assert win.sound_bar is None and win.input_line.get_visible() and win.input.get_text() == "angefangen"
     settle(0.6)
     assert win.sound_talk.core is None and sides["max"].core is None, "zu heißt zu"
-    marks = [w for w in walk(win) if isinstance(w, Gtk.Label) and w.get_label() == "∿ Akustikkopplung"]
+    marks = [w for w in walk(win) if isinstance(w, Gtk.Label) and w.get_label() == "∿ Per Ton"]
     assert len(marks) == 2, len(marks)
     picture(win, "koppler-verlauf.png")
     win.talk_by_sound()
@@ -144,7 +144,7 @@ def main():
     picture(win, "koppler-gruppe-angebot.png")
     win.fetched([])
     menu, found = entries()
-    assert "Akustikkopplung" in found and "Bluetooth" not in found and "Lichtkopplung" not in found and "Morsen mit Ton" in found
+    assert "Per Ton" in found and "Per Bluetooth" not in found and "Per Licht" not in found and "Morsen mit Ton" in found
     menu.popdown()
     win.talk_by_sound()
     settle(0.3)
@@ -168,7 +168,7 @@ def main():
     win.leave_sound()
     max_.add(group, ["paul", "emil", "frida", "greta", "hanna", "ida"])
     menu, found = entries()
-    assert "Geht bis 8 Personen" in found and not found["Akustikkopplung"].get_ancestor(Gtk.Button).get_sensitive()
+    assert "Geht bis 8 Personen" in found and not found["Per Ton"].get_ancestor(Gtk.Button).get_sensitive()
     picture(win, "koppler-gruppe-zu-gross.png")
     menu.popdown()
     print("ALLES OK", flush=True)

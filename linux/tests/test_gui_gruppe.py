@@ -153,20 +153,20 @@ def main():
         account.fetch()
         return account.roles(cid)
     seen = info()
-    assert "Verwalter einsetzen …" in seen and "Verwalter" not in seen and seen.count("Entfernen") == 2, (seen, me.members(cid), me.too_old_for_roles(cid))
+    assert "Selbst Verwalter werden …" in seen and "Verwalter" not in seen and seen.count("Entfernen") == 2, (seen, me.members(cid), me.too_old_for_roles(cid))
     win.show_roles(cid)
     settle(0.6)
     first = next(w for w in walk(win.roles_page) if isinstance(w, Gtk.Label) and w.get_label().startswith("Zurzeit dürfen"))
-    for w in (first, page()["Verwalter werden"]):
+    for w in (first, page()["Selbst Verwalter werden"]):
         ok, bounds = w.compute_bounds(win.roles_dialog)
         assert ok and bounds.get_y() >= 40 and bounds.get_y() + bounds.get_height() <= win.roles_dialog.get_height(), "Erklärung und Knopf zugleich zu sehen"
     shot("gruppe-6-einsetzen.png")
-    page()["Verwalter werden"].emit("clicked")
+    page()["Selbst Verwalter werden"].emit("clicked")
     assert not win.roles_page.get_sensitive(), "ein zweites Tippen geht nicht"
-    assert until(lambda: "Verwaltung aufheben" in page()) and me.roles(cid) == {"verwalter": [me.username], "hinzufuegen": True, "benennen": True}
+    assert until(lambda: "Gruppe ohne Verwalter …" in page()) and me.roles(cid) == {"verwalter": [me.username], "hinzufuegen": True, "benennen": True}
     assert list(page()).count("Zum Verwalter machen") == 1 and "Verwaltung abgeben" not in page(), "der einzige gibt es nicht ab"
     settle(0.5)
-    end = page()["Verwaltung aufheben"]
+    end = page()["Gruppe ohne Verwalter …"]
     ok, bounds = end.compute_bounds(win.roles_dialog)
     assert ok and bounds.get_y() + bounds.get_height() <= win.roles_dialog.get_height(), "bei drei Personen ist alles zu sehen"
     shot("gruppe-7-allein.png")
@@ -183,7 +183,7 @@ def main():
     # somebody else changes it while the page is open: it follows by itself
     assert roles_of(stays) == me.roles(cid)
     stays.no_admin(cid, me.username)
-    assert until(lambda: "Verwaltung aufheben" not in page()), "die Seite bleibt nicht stehen"
+    assert until(lambda: "Gruppe ohne Verwalter …" not in page()), "die Seite bleibt nicht stehen"
     assert not page() and not page(Adw.SwitchRow), "nichts zum Umlegen, was nicht geht"
     rule = lambda title: next(w.get_label() for r in walk(win.roles_page) if isinstance(r, Adw.ActionRow) and r.get_title() == title
                               for w in walk(r) if isinstance(w, Gtk.Label) and w.get_label() != title and w.get_label())

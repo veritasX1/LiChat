@@ -47,7 +47,7 @@ class Licht(private val device: LichtGeraet, private val tell: (String) -> Unit,
     override val way get() = "licht"
     override val searching get() = READY
     override val ready get() = READY
-    override val rest get() = "Zehn Minuten Ruhe – die Kamera ist wieder aus."
+    override val rest get() = "Zehn Minuten war es still. Die Kamera ist wieder aus."
     override val tries get() = 2
     override val finds get() = false
 
@@ -215,7 +215,7 @@ class Morsen(private val account: Account, private val cid: String, private val 
     fun open() { open = true; look() }
 
     /** Something is going on: the ten minutes begin anew. */
-    fun rest() { val now = ++active; if (open) later(REST) { if (open && now == active) fail("Zehn Minuten Ruhe – ${if (device.ton) "das Mikrofon" else "die Kamera"} ist wieder aus.") } }
+    fun rest() { val now = ++active; if (open) later(REST) { if (open && now == active) fail("Zehn Minuten war es still. ${if (device.ton) "Das Mikrofon" else "Die Kamera"} ist wieder aus.") } }
 
     private val ready = if (device.ton) HEARS else READY
     private val reads = if (device.ton) "Morsezeichen erkannt, liest …" else "Licht erkannt, liest …"

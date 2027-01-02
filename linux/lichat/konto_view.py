@@ -11,14 +11,14 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import klartext, konto  # noqa: E402
 
-ALL = "Du verlässt alle Gespräche. Der Server löscht dein Konto mit allem, was dazugehört, und LiChat löscht alles auf diesem Rechner. Das Programm bleibt installiert."
+ALL = "Du verlässt alle Gespräche. Der Server löscht deinen Account mit allem, was dazugehört, und LiChat löscht alles auf diesem Rechner. Das Programm bleibt installiert."
 OTHERS = ("Bei anderen bleibt, was du ihnen geschickt hast. Auf deinen weiteren Geräten bleibt der Verlauf, bis du LiChat dort entfernst. "
-          "Eine Sicherung bleibt in ihrem Ordner, dein Konto bringt sie nicht zurück.")
+          "Eine Sicherung bleibt in ihrem Ordner, deinen Account bringt sie nicht zurück.")
 NAME = "Deinen Benutzernamen bekommt niemand mehr, auch du nicht."
-MASTODON = "Dein Mastodon-Konto wird hier abgemeldet. Bei deinem Anbieter bleibt es bestehen."
-STILL_LISTED = ("Dein Mastodon-Konto ist hier abgemeldet. Dein Anbieter war nicht erreichbar, dort bleibt LiChat eingetragen: "
-                "Entziehe den Zugriff auf {} unter Einstellungen, Konto, Autorisierte Anwendungen.")
-OPERATOR = "Du betreibst diesen Server. Ohne dein Konto verwaltet ihn in LiChat nur noch, wer sonst Betreiber ist."
+MASTODON = "Dein Mastodon-Account wird hier abgemeldet. Bei deinem Anbieter bleibt er bestehen."
+STILL_LISTED = ("Dein Mastodon-Account ist hier abgemeldet. Dein Anbieter war nicht erreichbar, dort bleibt LiChat eingetragen: "
+                "Melde LiChat dort selbst ab, auf {} unter Einstellungen, Konto, Autorisierte Anwendungen.")
+OPERATOR = "Du betreibst diesen Server. Ohne deinen Account verwaltet ihn in LiChat nur noch, wer sonst Betreiber ist."
 
 
 class AccountEndUI:
@@ -48,7 +48,7 @@ class AccountEndUI:
         view = Adw.ToolbarView(content=rolls)
         view.add_top_bar(Adw.HeaderBar())
         view.add_bottom_bar(buttons)             # only these: in a very low window more would be cut off
-        dialog = Adw.Dialog(title="Konto endgültig löschen?", content_width=520, child=view)
+        dialog = Adw.Dialog(title="Account endgültig löschen?", content_width=520, child=view)
         typed.connect("changed", lambda *_: yes.set_sensitive(typed.get_text().strip().lower() == account.username))
         no.connect("clicked", lambda *_: dialog.close())
 
@@ -123,7 +123,7 @@ class AccountEndUI:
             if not said and not error:
                 self.quit_all()
                 return
-            last = Adw.AlertDialog(heading="Dein Konto ist gelöscht", body="\n\n".join(said or [error]))
+            last = Adw.AlertDialog(heading="Dein Account ist gelöscht", body="\n\n".join(said or [error]))
             last.add_response("ende", "LiChat beenden")
             last.set_close_response("ende")
             last.connect("response", lambda *_: self.quit_all())

@@ -19,6 +19,39 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AufnahmeTest {
+    @get:org.junit.Rule val compose = androidx.compose.ui.test.junit4.createComposeRule()
+
+    /** Nobody leaves LiChat, and still it is over: the phone rings, a call begins, another app takes the sound (divided screen). */
+    @Test
+    fun whoTakesTheSoundEndsIt() {
+        val audio = shadowOf(org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java))
+        val active = androidx.compose.runtime.mutableStateOf(false); var lost = 0; var denied = 0
+        lateinit var view: android.view.View
+        compose.setContent { view = androidx.compose.ui.platform.LocalView.current; HoldsTheSound(active.value, onDenied = { denied++ }) { lost++ } }
+        compose.waitForIdle(); assertNull("quiet as long as nothing is recorded", audio.lastAudioFocusRequest)
+        active.value = true; compose.waitForIdle()
+        val asked = audio.lastAudioFocusRequest.audioFocusRequest; assertEquals(0, lost); assertEquals(0, denied); assertTrue(view.keepScreenOn)
+        fun says(change: Int) { audio.lastAudioFocusRequest.listener.onAudioFocusChange(change); compose.waitForIdle() }
+        says(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK); assertEquals("a short notification is no reason", 0, lost)
+        says(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT); assertEquals(1, lost); says(android.media.AudioManager.AUDIOFOCUS_LOSS); assertEquals(2, lost)
+        active.value = false; compose.waitForIdle(); assertFalse(view.keepScreenOn); assertSame("given back", asked, audio.lastAbandonedAudioFocusRequest)
+        audio.setNextFocusRequestResponse(android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED); active.value = true; compose.waitForIdle(); assertEquals(1, denied)
+    }
+
+    /** The list of the last apps: LiChat rests, but is not stopped. Divided, it goes on. */
+    @Test
+    fun amongTheLastAppsItEnds() {
+        val owner = object : androidx.lifecycle.LifecycleOwner { val own = androidx.lifecycle.LifecycleRegistry(this); override val lifecycle get() = own }
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get(); var lost = 0
+        fun says(event: androidx.lifecycle.Lifecycle.Event) = compose.runOnIdle { owner.own.handleLifecycleEvent(event) }
+        val active = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides android.view.ContextThemeWrapper(activity, 0), androidx.compose.ui.platform.LocalLifecycleOwner provides owner) { HoldsTheSound(active.value, onDenied = {}) { lost++ } } }
+        says(androidx.lifecycle.Lifecycle.Event.ON_RESUME); says(androidx.lifecycle.Lifecycle.Event.ON_PAUSE); assertEquals("nothing is recorded", 0, lost)
+        says(androidx.lifecycle.Lifecycle.Event.ON_RESUME); active.value = true; compose.waitForIdle()
+        shadowOf(activity).setInMultiWindowMode(true); says(androidx.lifecycle.Lifecycle.Event.ON_PAUSE); assertEquals("beside another app", 0, lost)
+        shadowOf(activity).setInMultiWindowMode(false); says(androidx.lifecycle.Lifecycle.Event.ON_RESUME); says(androidx.lifecycle.Lifecycle.Event.ON_PAUSE); assertEquals(1, lost)
+    }
+
     private class Slow(val opens: CountDownLatch = CountDownLatch(0), val stops: CountDownLatch = CountDownLatch(0), val fails: Boolean = false) : Microphone {
         val said = java.util.concurrent.CopyOnWriteArrayList<String>()
         val begun = CountDownLatch(1); val gone = CountDownLatch(1)

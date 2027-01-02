@@ -110,11 +110,11 @@ def main():
     # its menus
     window.message_menu(NOTES, note, window.bubbles)
     shown = [b.get_label() for b in every(window.open_menu, Gtk.Button) if b.get_label()]
-    assert not {"Anheften", "Info", "Senden widerrufen"} & set(shown) and {"Bearbeiten", "Löschen", "Weiterleiten …", "Markieren"} <= set(shown), shown
+    assert not {"Anheften", "Info", "Nachricht zurückziehen"} & set(shown) and {"Bearbeiten", "Löschen", "Weiterleiten …", "Markieren"} <= set(shown), shown
     window.open_menu.popdown()
     window.attachment_menu(window.plus if hasattr(window, "plus") else window.input_line)
     plus = words(window.plus_menu)
-    assert not {"Umfrage", "Morsen mit Licht", "Bluetooth", "Akustikkopplung"} & set(plus) and {"Fotos", "Dateien", "Audio"} <= set(plus), plus
+    assert not {"Umfrage", "Morsen mit Licht", "Per Bluetooth", "Per Ton", "Nur für dieses Gespräch", "Für alle in der Nähe, unverschlüsselt"} & set(plus) and {"Fotos", "Dateien", "Audio"} <= set(plus), plus
     window.plus_menu.popdown()
     assert not window.sending.lookup_action("spaeter").get_enabled()
     window.react(NOTES, note["mid"], "👍")

@@ -10,6 +10,11 @@ Unknown ones are skipped.
 Coming back: a NEW device with a new signature key. The old one signs the next entry of my list of devices (itself out, the new one in) and the
 packet „take me in again“, and is signed out. Everybody who shares a conversation with it then swaps the two in one change. What is not done yet
 stands in profiles["rueckkehr"] and goes on with the next fetch.
+
+Are there other devices of mine, the person says first which of them are theirs (1.5): the server could keep to itself that one was signed out after
+the backup. Until then profiles["rueckkehr_offen"] = {"stand": "frage", "geraete", "gesichert", "am"} holds everything back (Account._outward_gate);
+confirm_devices() makes it "raeumt": the others are signed out and go off my list. Is there somebody on it the person was not shown, it is asked
+once more; else this device goes on and the lock is gone. Only then anybody is asked to take me in. The same when my list of devices is lost here.
 """
 
 import json
@@ -20,11 +25,12 @@ import time
 import zlib
 from pathlib import Path
 
-from .account import (ABLE, CHATS_MAGIC, PROFILE_MAGIC, SUPPLY, TOKEN_MAGIC, LiChatError, Server, b64, check_server, cleaned, key_for_new, lichat_core, refused, seal_file, unb64,
+from .account import (ABLE, CALLS, CHATS_MAGIC, PROFILE_MAGIC, SUPPLY, TOKEN_MAGIC, LiChatError, Server, b64, check_server, cleaned, key_for_new, lichat_core, refused, seal_file, unb64,
                       write_private)      # account.py has them ready when it imports this
 from .adressen import OlderLiChat
 from .fern import far
-from .geraeteliste import MINE
+from .geraeteliste import ALL, MINE
+from .notizen import NOTES
 
 RETURN = b"R"                                   # beside WELCOME and MLS
 AGAIN_S = 7 * 86400                             # who has not taken me in yet is asked again, with fresh key packages
@@ -37,19 +43,105 @@ SPARE = 200 * 1024 * 1024
 ENDING = ".lichatsicherung"
 NAME = re.compile(r"LiChat \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d" + re.escape(ENDING))
 SMALL = 512 * 1024 * 1024                       # the history is read into memory
-WRONG = "Der Code passt nicht zu dieser Datei, oder die Datei ist beschädigt"
+WRONG = "Der Sicherungscode passt nicht zu dieser Datei, oder die Datei ist beschädigt"
 NO_FILE = "Das ist keine Sicherung von LiChat"
 NOT_YET = "Dieses Gerät ist noch nicht fertig gekoppelt. Öffne LiChat auf deinem anderen Gerät, danach geht es."
 USED = "used"                                   # LiChatError.grund: only the history can be had from this file
-USED_TEXT = ("Mit dieser Datei kommst du nicht mehr in dein Konto: Das Gerät wurde abgemeldet, das Konto wurde gelöscht, oder die Sicherung wurde schon einmal zurückgespielt. "
-             "Nach einer Abmeldung kannst du den Verlauf trotzdem einspielen, sobald LiChat hier mit demselben Konto eingerichtet ist. Ein gelöschtes Konto kommt nicht zurück.")
+USED_TEXT = ("Mit dieser Datei kommst du nicht mehr in deinen Account: Das Gerät wurde abgemeldet, der Account wurde gelöscht, oder die Sicherung wurde schon einmal zurückgespielt. "
+             "Nach einer Abmeldung kannst du den Verlauf trotzdem wiederherstellen, sobald LiChat hier mit demselben Account eingerichtet ist. Ein gelöschter Account kommt nicht zurück.")
 WAITS = "Dieses Gespräch wartet noch, bis {name} wieder online ist. Dann kannst du hier schreiben."
 CAME_BACK = "{name} hat LiChat aus einer Sicherung wiederhergestellt."
 I_CAME_BACK = "Du hast LiChat aus einer Sicherung wiederhergestellt."
 # Of a chat, beside what a linked device gets
 CHAT_KEYS = ("title", "bild", "stumm", "angeheftet", "gelesen_mid", "archiviert", "ton", "lesebestaetigungen", "removed", "geloescht", "ordnung", "draussen")
 # Of the profile: what belongs to this device alone (see send_history), and here it does not
-OWN_AGAIN = ("listen", "liste", "geraetename", "zustellung", "zustellschluessel", "zustellung_gehoert")
+OWN_AGAIN = ("geraete_ok", "listen", "liste", "geraetename", "zustellung", "zustellschluessel", "zustellung_gehoert")
+
+
+LIST_GONE = "liste_fehlt"
+CLEARING = "LiChat ändert gerade deine Geräteliste. Sobald dein Server erreichbar ist, geht es weiter."
+LISTS_DIFFER = "Das kommt vor, wenn der Server selbst aus einer Sicherung zurückgeholt wurde. Geändert ist noch nichts."
+NO_WAY_BACK = "So kommt dieses Gerät nicht mehr in deinen Account. Melde es auf einem anderen unter „Geräte“ ab und verbinde es neu. Den Verlauf holst du danach aus der Sicherung."
+STILL_IN = "Geräte, die du abgelehnt hast, sind noch angemeldet. Melde sie dort auch ab."         # nobody is signed out before my list holds
+NOT_LISTED = ("Dieses Gerät steht nicht auf deiner Geräteliste. Deshalb kannst du hier nur lesen. "
+              f"Melde es auf deinem anderen Gerät unter Einstellungen › Geräte ab und verbinde es dann neu. {STILL_IN}")
+NOT_PROVEN = ("LiChat kann nicht prüfen, ob die Geräteliste auf dem Server von dir ist. Deshalb kannst du hier nur lesen. "
+              f"Melde dieses Gerät auf deinem anderen Gerät unter Einstellungen › Geräte ab und verbinde es dann neu. {STILL_IN}")
+NO_LIST_NOW = "LiChat kann deine Geräteliste gerade nicht laden."
+
+
+class ListsDiffer(LiChatError):
+    """My server's list does not go with the one in the backup; nothing has been changed. [can_link]: another device is signed in; [can_alone]:
+    the device in the backup is on the server's list, so it can carry that one on with this device alone."""
+
+    def __init__(self, can_link, can_alone):
+        super().__init__(LISTS_DIFFER)
+        self.can_link, self.can_alone = can_link, can_alone
+
+
+def checked_list(server, name, old, profile, alone):
+    """My list on the server beside the one in the backup, before anything is signed in. → (what holds now, its entries); None: there is none.
+    What the server lacks and the backup has, it gets again."""
+    def theirs():
+        entries = []
+        while True:
+            try:
+                answer = server.call("GET", f"/v1/users/{name}/geraeteliste?ab={1 + len(entries)}")
+            except LiChatError as error:
+                if refused(error):
+                    return None                       # a server without lists
+                raise
+            try:
+                more, last = [unb64(e) for e in answer["eintraege"]], int(answer["letzter"])
+            except (KeyError, TypeError, ValueError) as error:
+                raise LiChatError("Der Server hat nicht richtig geantwortet.", detail=repr(error)) from None
+            entries += more
+            if not more or len(entries) >= last:
+                return entries
+
+    def checked(known, entries, by=()):
+        try:
+            state = lichat_core.geraete_pruefen(name, known, entries, list(by))
+        except (LookupError, ValueError):
+            return None
+        state = (bytes(state[0]), state[1], bytes(state[2]), state[3], [bytes(d) for d in state[4]])
+        return (state, entries) if old in state[4] else None
+
+    def differ():
+        others = len(server.call("GET", "/v1/devices")["devices"]) > 1
+        return ListsDiffer(others, bool(there) and checked(None, there) is not None)
+
+    try:
+        saved = [unb64(e) for e in profile.get("liste") or []]
+    except (TypeError, ValueError):
+        raise LiChatError(NO_FILE) from None
+    there = theirs()
+    if alone or not saved:
+        if not there and not alone:
+            return None
+        found = checked(None, there, () if alone else (old,)) if there else None
+        if found is None:
+            raise differ()
+        return found
+    try:
+        known = lichat_core.geraete_pruefen(name, None, saved, [])
+    except (LookupError, ValueError):
+        raise differ() from None
+    if there is None:
+        raise differ()
+    if len(there) < len(saved):
+        try:
+            for start in range(len(there), len(saved), 200):
+                server.call("POST", "/v1/geraeteliste", {"eintraege": [b64(e) for e in saved[start:start + 200]]})
+        except LiChatError as error:
+            if refused(error):
+                raise differ() from None
+            raise
+        there = theirs() or []
+    found = checked((bytes(known[0]), known[1], bytes(known[2]), known[3], [bytes(d) for d in known[4]]), there) if len(there) >= len(saved) else None
+    if found is None:
+        raise differ()
+    return found
 
 
 def digits(code):
@@ -294,6 +386,8 @@ class Backup:
         folder, salt = Path(b["ordner"]), unb64(b["salz"])
         if not folder.is_dir():
             raise LiChatError("Der Ordner für die Sicherung ist nicht da")
+        if self.profiles.get("rueckkehr_offen"):
+            raise LiChatError(self.RETURN_LOCKED)          # which devices are mine is not said yet, and it would stand in the file
         if self._known_list(self.username) is None and not self.own_list() and self._ask_list(self.username, 1)[1] is not None:
             raise LiChatError(NOT_YET)           # just linked: nobody could come back with that file, my list would be a stranger's to it
         for half in folder.iterdir():                # LiChat was ended in the middle of it
@@ -326,8 +420,10 @@ class Backup:
     # ------------------------------------------------------------------------------------------ coming back
 
     @classmethod
-    def come_back(cls, folder, source, code, key=None, progress=None):
-        """The account out of a backup, on a device without LiChat. LiChatError.grund „used“: only the history can be had from it."""
+    def come_back(cls, folder, source, code, key=None, progress=None, alone=False):
+        """The account out of a backup, on a device without LiChat. LiChatError.grund „used“: only the history can be had from it. ListsDiffer:
+        nothing has happened, the person chooses; [alone] is „Nur dieses Gerät verwenden“: the server's list goes on with this device and
+        nobody else. Afterwards returned() says whether the person has to look at their other devices first."""
         folder = Path(folder)
         key_for_new(folder, None)                   # an account is there: said before the long way through the file
         opened = Opened(source, code)
@@ -345,6 +441,11 @@ class Backup:
             except LiChatError as error:
                 raise used() if error.status == 401 else error
         as_old("GET", "/v1/devices")                # before anything big is unpacked
+        profile, before_key = opened.history.get("profile") or {}, bytes(old.identity_key())
+        try:
+            mine = checked_list(server, name, before_key, profile, alone)
+        except LiChatError as error:
+            raise used() if error.status == 401 else error
         key = key_for_new(folder, key)              # made only now: a wrong code or an old backup leaves no key behind
         folder.mkdir(parents=True, exist_ok=True)
         os.chmod(folder, 0o700)
@@ -353,8 +454,25 @@ class Backup:
         if old.home:
             device.set_home(old.home)
         chats = {cid: chat for cid, chat in opened.history["chats"].items() if isinstance(chat, dict)}
-        profiles = {"me": None, "people": {}, **(opened.history.get("profile") or {}), "geraete_ok": [b64(device.identity_key())],
+        # Who else is mine says the person, not the server: it could keep to itself that one was signed out after the backup.
+        own, state = b64(device.identity_key()), mine[0] if mine else None
+        saved = [k for k in profile.get("geraete_ok") or [] if isinstance(k, str)]
+        others = [] if alone else sorted({b64(d) for d in state[4]} if state else set(saved))
+        others = [k for k in others if k not in (b64(before_key), own)]
+        named_then = {*saved, *(((profile.get("listen") or {}).get(name) or {}).get("geraete") or [])}          # as it was when the backup was made
+        profiles = {"me": None, "people": {}, **profile, "geraete_ok": [own],
                     "rueckkehr": {"alt": konto["identitaet"], "schluessel": konto["schluessel"], "zugang": token, "geraet": before, "seit": int(time.time())}}
+        if state:
+            profiles["liste"] = [b64(e) for e in mine[1]]
+            profiles["listen"] = {**(profiles.get("listen") or {}), name: {"konto": b64(state[0]), "nummer": state[1], "letzter": b64(state[2]), "name": state[3],
+                                                                            "geraete": [b64(d) for d in state[4]]}}
+        else:
+            profiles["liste_ungesehen"] = True
+        if alone:
+            profiles["geraete_hinaus"] = [ALL]
+        if alone or others:                         # on the disk before there is an account: no start without it
+            profiles["rueckkehr_offen"] = {"stand": "raeumt" if alone else "frage", "geraete": others, "gesichert": [k for k in others if k in named_then],
+                                           "am": konto["seit"] if isinstance(konto.get("seit"), int) else 0}
         for chat in chats.values():
             people = [p for p in chat.pop("personen", None) or [] if isinstance(p, str)]
             chat["roster"] = {p: [] for p in people}
@@ -372,7 +490,7 @@ class Backup:
         seal_file(folder / "token.bin", key, TOKEN_MAGIC, {"token": answer["token"]})
         seal_file(folder / "chats.bin", key, CHATS_MAGIC, chats)
         seal_file(folder / "profile.bin", key, PROFILE_MAGIC, profiles)
-        write_private(folder / "account.json", json.dumps({"server": url, "username": name, "device": answer["device"]}, indent=1).encode())      # last: now there is an account
+        write_private(folder / "account.json", json.dumps({"server": url, "username": name, "device": answer["device"], "geraeteliste": True}, indent=1).encode())      # last: now there is an account
         account = cls(folder, None if own_key else key)
         opened.stickers(account.stickers)
         account._take_notes(opened.history.get("notizen"))
@@ -384,24 +502,87 @@ class Backup:
             pass                    # it goes on with the next fetch
         return account
 
-    def _keep_coming_back(self, now=None):
-        """The steps that are left; each may be done again. Then, once a week, whoever has not taken me in yet is asked again."""
-        back, now = self.profiles.get("rueckkehr"), now or time.time()
-        if not back:
+    def returned(self):
+        """Which of my devices the server's list and the backup name, to be looked at before anything goes out: {"am": when the backup was made,
+        "geraete": [key]}. None: nothing to ask."""
+        open_ = self.profiles.get("rueckkehr_offen") or {}
+        return {"am": open_.get("am") or 0, "geraete": list(open_.get("geraete") or [])} if open_.get("stand") == "frage" else None
+
+    def return_devices(self):
+        """Those, as far as anybody knows them (devices have no names outside): [{"key", "since", "saved", "new", "mine"}]. [new]: not there yet when
+        they were asked before, [mine]: what was said then, or nothing yet. [saved]: the backup itself names it.
+        [since] is only what the server says; 0: not signed in any more. First the new ones, then those that came after the backup."""
+        asked = self.returned()
+        if not asked:
+            return []
+        numbers = {b64(k): d for d, k in self.directory(self.username).items()}
+        since = {d["device"]: d.get("created", 0) for d in self.server.call("GET", "/v1/devices")["devices"]}
+        open_ = self.profiles.get("rueckkehr_offen") or {}
+        saved, new, off = (set(k or []) for k in (open_.get("gesichert"), open_.get("neu"), self.profiles.get("geraete_hinaus")))
+        return sorted(({"key": k, "since": since.get(numbers.get(k), 0), "saved": k in saved, "new": k in new, "mine": k not in new | off} for k in asked["geraete"]), key=lambda d: (not d["new"], d["saved"], -d["since"]))
+
+    def confirm_devices(self, mine):
+        """„Das sind meine Geräte“: [mine] of those asked about (their keys). The others are signed out and off my list before the first word
+        goes out. The answer is kept in one step: whatever breaks off after it, only that goes on."""
+        with self.lock:
+            open_ = self.profiles.get("rueckkehr_offen") or {}
+            if open_.get("stand") != "frage":
+                return
+            asked = open_.get("geraete") or []
+            self.profiles["geraete_ok"] = sorted({k for k in asked if k in set(mine)} | {b64(self.device.identity_key())})
+            # None of them is mine: then nobody they let in meanwhile is, either, and it is not asked for ever („Nur dieses Gerät verwenden“)
+            self.profiles["geraete_hinaus"] = sorted((set(self.profiles.get("geraete_hinaus") or []) | set(asked)) - set(mine) - {ALL}) + ([] if set(asked) & set(mine) else [ALL])
+            self.profiles["rueckkehr_offen"] = {"stand": "raeumt", "am": open_.get("am") or 0, **{k: open_[k] for k in ("gesichert", "verloren") if k in open_}}
+            self.save()
+        self._keep_coming_back(wait=30)
+
+    def _keep_coming_back(self, now=None, wait=0):
+        """The steps that are left; each may be done again. Then, once a week, whoever has not taken me in yet is asked again. One thread at a
+        time; a fetch does not wait for the other ([wait]: seconds) – it may hold the lock that one needs."""
+        if not self._returning.acquire(timeout=wait):
             return
-        old = lichat_core.Device.load(unb64(back["alt"]), unb64(back["schluessel"]))
-        if not back.get("vorrat"):
-            self._first_address()
-            with self.lock:
-                packages, reserve = self.device.key_packages(SUPPLY), self.device.last_resort_key_package()
-                self.save()
-            self.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
-            self.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve)})
-            self.profiles["vorrat_kann"] = ABLE
-            self._back_step(vorrat=True)
-        if not back.get("liste"):
-            self._hand_over_list(old)
-            self._back_step(liste=True)
+        try:
+            self._go_on_coming_back(now or time.time())
+            self._return_problem = None
+        except LiChatError as error:
+            # without a connection it just goes on later; what stays so has to be said (waiting_text), or there is no way out to be seen
+            self._return_problem = NO_WAY_BACK if error.grund == USED else f"{MINE} {NO_WAY_BACK}" if str(error) == MINE else str(error) if str(error) in (NOT_LISTED, NOT_PROVEN, NO_LIST_NOW) else None
+            raise
+        finally:
+            self._returning.release()
+
+    def _go_on_coming_back(self, now):
+        back = self.profiles.get("rueckkehr")
+        lost = lambda: self.profiles.get("rueckkehr_offen") and (not back or self.profiles["rueckkehr_offen"].get("verloren"))
+        old = self._old_self()
+        if (self.profiles.get("rueckkehr_offen") or {}).get("stand") == LIST_GONE:
+            self._who_is_there(old)
+        if self.returned():
+            return
+        if not back:
+            if lost():
+                with self._lift_gate():
+                    if self._list_as_said(None):
+                        self._cleared_out(None)
+            return
+        with self._lift_gate():                     # for these steps alone; what follows needs no open door, the lock is gone by then
+            if not back.get("vorrat"):
+                self._first_address()
+                with self.lock:
+                    packages, reserve = self.device.key_packages(SUPPLY), self.device.last_resort_key_package()
+                    self.save()
+                self.server.call("POST", "/v1/key-packages", {"key_packages": [b64(p) for p in packages]})
+                self.server.call("PUT", "/v1/key-packages/last-resort", {"key_package": b64(reserve)})
+                self.profiles["vorrat_kann"] = ABLE
+                self._back_step(vorrat=True)
+            if not back.get("liste"):
+                self._sign_out(old)               # first: then an honest server takes no entry of theirs any more
+                if not self._hand_over_list(old):
+                    return
+                self._back_step(liste=True)
+            elif lost() and not self._list_as_said(old):
+                return
+            self._cleared_out(old)
         if not back.get("abgemeldet"):
             try:
                 Server(self.server.url, back["zugang"]).call("DELETE", "/v1/devices/me")
@@ -422,12 +603,112 @@ class Backup:
             self.profiles["rueckkehr"].update(done)
             self.save()
 
+    def _old_self(self):
+        back = self.profiles.get("rueckkehr")
+        return lichat_core.Device.load(unb64(back["alt"]), unb64(back["schluessel"])) if back else None
+
+    def _sign_out(self, old):
+        """Those the person said no to, at the server. → their keys"""
+        off, keep = set(self.profiles.get("geraete_hinaus") or []), {b64(d.identity_key()) for d in (self.device, old) if d}
+        out = {d: b64(k) for d, k in self.directory(self.username).items() if b64(k) not in keep and (ALL in off or b64(k) in off)}
+        for device in sorted(out):
+            try:
+                self.server.call("DELETE", f"/v1/devices/{device}")
+            except LiChatError as error:
+                if not refused(error):              # gone already: fine
+                    raise
+        return set(out.values())
+
+    def _cleared_out(self, old):
+        """Those that are not mine are off my list: whoever of them is still signed in goes now. Then this device speaks again."""
+        if not self.profiles.get("rueckkehr_offen"):
+            return
+        out = self._sign_out(old)
+        with self.lock:
+            if ALL in (self.profiles.get("geraete_hinaus") or []):
+                self.profiles["geraete_hinaus"] = sorted({b64(k) for k in self._taken_off()} | out | set(self.profiles["geraete_hinaus"]) - {ALL})
+            self.profiles.pop("rueckkehr_offen", None)
+            self._list_unseen()
+            self._lists_due.add(self.username)
+            self.save()
+
+    def _not_shown(self, devices):
+        """Those among [devices] the person was not asked about: somebody let them in since. None after „Nur dieses Gerät verwenden“."""
+        off = self.profiles.get("geraete_hinaus") or []
+        mine = {bytes(d.identity_key()) for d in (self.device, self._old_self()) if d} | {unb64(k) for k in self.profiles["geraete_ok"]}
+        return set() if ALL in off else set(devices) - mine - self._barred()
+
+    def _asked_anew(self, devices, **more):
+        """In every attempt, and also when this device is on my list already – one I said no to may have signed it on, together with somebody
+        else: with one among [devices] the person was not shown, everything stays shut and it is asked once more, with the list as it is now.
+        What was said so far stands. → whether that is so"""
+        with self.lock:
+            new = self._not_shown(devices)
+            if new:
+                mine = {bytes(d.identity_key()) for d in (self.device, self._old_self()) if d}
+                self.profiles.setdefault("rueckkehr_offen", {}).update(stand="frage", geraete=sorted(b64(d) for d in set(devices) - mine - self._barred()),
+                                                                       neu=sorted(b64(d) for d in new), **more)
+                self.save()
+            return bool(new)
+
+    def _list_unseen(self):
+        """Under the lock, when everything opens: the server had no list of mine to show. The first one it comes up with later may be an old one,
+        with a device on it that is long gone (_learn asks then)."""
+        if self._known_list(self.username) is None:
+            self.profiles["liste_ungesehen"] = True
+
+    def _who_is_there(self, old):
+        """My list of devices is gone (Account._list_lost): who is signed in says the server, who was on my signed list that list. Which of them
+        are mine, says the person. Until then nothing goes out."""
+        me, own = self.username, [bytes(d.identity_key()) for d in (self.device, old) if d]
+        others = {b64(k) for k in self.directory(me).values()}
+        entries, _last = self._ask_list(me, 1)
+        if entries:
+            try:
+                others |= {b64(d) for d in lichat_core.geraete_pruefen(me, self._known_list(me), entries, sorted(own))[4]}
+            except (LookupError, ValueError):
+                pass                    # not mine: own_list says so
+        others -= {b64(k) for k in own}
+        with self.lock:
+            if others:
+                self.profiles["rueckkehr_offen"] = {"stand": "frage", "geraete": sorted(others), "verloren": True}
+            else:
+                self.profiles.pop("rueckkehr_offen", None)
+                self._list_unseen()
+                self._lists_due.add(me)
+            self.save()
+
+    def _list_as_said(self, old):
+        """After a loss my list is there, and this device is on it. Those that are not mine are signed out first, then they can let in nobody any
+        more; then the list is looked at, and they go off it. → False: asked once more"""
+        me, known = self.username, self._known_list(self.username)
+        entries, last = self._ask_list(me, 1)
+        if entries and last >= (known[1] if known else 1):          # before anybody is signed out: else nobody is left who could let this one in again
+            try:
+                on = lichat_core.geraete_pruefen(me, known, entries, sorted({unb64(k) for k in self.profiles["geraete_ok"]} | self._under_my_name()))[4]
+            except (LookupError, ValueError) as error:
+                raise LiChatError(NOT_PROVEN) from error
+            if bytes(self.device.identity_key()) not in map(bytes, on):
+                raise LiChatError(NOT_LISTED)
+        self._sign_out(old)
+        if self.own_list(returning=True):
+            return True
+        if self.returned():
+            return False
+        known = self._known_list(self.username)
+        if last is not None or known and (self._put_out() & {bytes(d) for d in known[4]} or ALL in (self.profiles.get("geraete_hinaus") or []) and len(known[4]) > 1):
+            raise LiChatError(MINE if self.profiles.get("liste_fremd") else NO_LIST_NOW)
+        return True                     # a server without lists
+
     def _hand_over_list(self, old):
+        """→ False: there is somebody on it the person has to be asked about first"""
         me, new, before = self.username, bytes(self.device.identity_key()), bytes(old.identity_key())
         for _ in range(5):
             entries, last = self._ask_list(me, 1)
-            if last is None:
-                return                            # a server without lists
+            if last is None:                      # a server without lists – it cannot take away the one I know
+                if self._known_list(me) is None:
+                    return True
+                raise LiChatError(NO_LIST_NOW)
             known = None
             if entries:
                 try:
@@ -436,27 +717,33 @@ class Backup:
                     raise LiChatError(MINE, detail=repr(error)) from None
                 known = (bytes(known[0]), known[1], bytes(known[2]), known[3], [bytes(d) for d in known[4]])
             devices = set(known[4]) if known else {before}
-            if new not in devices:
-                if before not in devices:
-                    raise used()
-                entry = old.sign_devices(known, sorted(devices - {before} | {new}) if known else [before])
+            if not devices & {new, before}:
+                raise used()
+            # Those I said no to go first, whoever else is there; who signs is on it. Only when nobody is left to be asked about, this one goes on and the old one off.
+            signer, unknown = (self.device if new in devices else old), self._not_shown(devices)
+            others = set() if ALL in (self.profiles.get("geraete_hinaus") or []) else devices - {new, before} - self._barred()
+            wanted = others | ({bytes(signer.identity_key())} if unknown else {new})
+            if not known or wanted != devices:
+                entry = signer.sign_devices(known, sorted(wanted) if known else [before])
                 try:
                     self.server.call("POST", "/v1/geraeteliste", {"eintraege": [b64(entry)]})
                 except LiChatError as error:
                     if not refused(error):
                         raise
                 continue                          # from the server once more: it counts as it stands there
+            if self._asked_anew(devices):
+                return False
             with self.lock:
                 self._learn(me, entries, [before])
                 self.profiles["liste"] = [b64(e) for e in entries]
                 self.save()
-            return
+            return True
         raise LiChatError(self.BUSY)
 
     def ask_again(self, now=None):
         """„Take me in again“ to everybody in a conversation that waits, and to my other devices. → how many devices"""
         back = self.profiles.get("rueckkehr")
-        if not back:
+        if not back or self.profiles.get("rueckkehr_offen"):
             return 0
         old = lichat_core.Device.load(unb64(back["alt"]), unb64(back["schluessel"]))
         people = {p for chat in self.chats.values() for p in chat.get("wartet") or []}
@@ -481,11 +768,18 @@ class Backup:
         self._back_step(gefragt=int((now or time.time()) - (AGAIN_S - 3600 if missing else 0)))
         return len(to)
 
+    def _return_waits(self):
+        return self._return_problem or CLEARING
+
     def waiting_text(self, cid):
         """Why nothing can be written here yet – or None."""
+        if self.profiles.get("rueckkehr_offen") and cid not in (NOTES, CALLS):
+            return self.RETURN_LOCKED if self.returned() else self._return_waits()
         waits = self.chats[cid].get("wartet")
         if waits is None:
             return None
+        if self._return_problem:
+            return self._return_problem
         if not waits:
             return "In diesem Gespräch ist niemand mehr."
         return WAITS.format(name=self.display(waits[0]) if len(waits) == 1 else "jemand aus der Gruppe")
@@ -634,7 +928,7 @@ class Backup:
         """„Verlauf einspielen“: into the account that is here, nothing twice. → how many messages came."""
         opened = Opened(source, code)
         if opened.konto["name"] != self.username:
-            raise LiChatError(f"Die Sicherung gehört zu einem anderen Konto ({opened.konto['name']})")
+            raise LiChatError(f"Die Sicherung gehört zu einem anderen Account ({opened.konto['name']})")
         room_for(self.folder, opened.size())
         chats = {cid: chat for cid, chat in opened.history["chats"].items() if isinstance(chat, dict)}
         opened.attachments(self.folder / "anhaenge", attachment_ids(chats) | note_files(opened), progress)

@@ -77,6 +77,22 @@ class FehlertextTest {
 
     /** Whoever deletes LiChat because of this text loses the account: both say so. */
     @Test fun nobodyIsSentIntoLosingTheAccount() {
-        for (text in listOf(ACCOUNT_RESTART, ACCOUNT_DAMAGED)) assertEquals(text, true, "Ohne Sicherung wäre dein Konto dann weg." in text)
+        for (text in listOf(ACCOUNT_RESTART, ACCOUNT_DAMAGED)) assertEquals(text, true, "Ohne Sicherung wäre dein Account dann weg." in text)
+    }
+
+    /** What is broken inside a sticker is for the log, the person hears what helps; sentences that say it already stay. */
+    @Test
+    fun a_broken_sticker_says_what_helps() {
+        for (inside in listOf("TGS kaputt", "WebP unvollständig", "WebP ohne Bild", "TGS zu aufwendig", "Kein Bild", "GIF kaputt"))
+            assertEquals(inside, STICKER_BROKEN, saidOf(StickerException(inside)))
+        for (plain in listOf("Sticker zu groß (höchstens 1 MB)", "Im Archiv sind keine Bilder oder Sticker", "Signal-Paket kaputt"))
+            assertEquals(plain, saidOf(StickerException(plain)))
+    }
+
+    /** No sentence for a person names what is only inside. */
+    @Test
+    fun no_words_from_the_inside() {
+        val said = listOf(wrongKey("Max"), noKeyLeft("Max"), NOT_SAVED, STICKER_BROKEN)
+        assertEquals(emptyList<String>(), said.filter { Regex("Package|token|Stand nicht|\\.bin|MLS").containsMatchIn(it) })
     }
 }

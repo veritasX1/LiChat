@@ -14,7 +14,7 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gdk, GLib, Gst  # noqa: E402
 
-from . import klartext, recorder  # noqa: E402
+from . import fehlt, klartext, recorder  # noqa: E402
 from .account import LiChatError  # noqa: E402
 
 SIDE = 480
@@ -142,7 +142,7 @@ def made(raw):
             told = subprocess.run(["ffprobe", "-v", "error", *only, "-show_entries", "format=duration", "-of", "csv=p=0", str(target)], capture_output=True, timeout=60)
             return target.read_bytes(), min(float(told.stdout), LONGEST), still.read_bytes()
     except FileNotFoundError:
-        raise LiChatError("Für Videonachrichten fehlt ffmpeg") from None
+        raise LiChatError(fehlt.FFMPEG) from None
     except (OSError, ValueError, subprocess.SubprocessError):
         raise LiChatError("Die Aufnahme lässt sich nicht verarbeiten") from None
     finally:

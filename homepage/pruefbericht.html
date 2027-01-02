@@ -39,7 +39,7 @@
   </nav>
   <article>
 <h1 id="lichat-prufbericht">LiChat – Prüfbericht</h1>
-<p>Stand: 1. Januar 2027, für die Fassung 1.4.</p>
+<p>Stand: 2. Januar 2027, für die Fassung 1.5.</p>
 <p>Wohin LiChat Daten schickt, steht im <a href="transparenz.html">Transparenzbericht</a>.</p>
 <section><h2 id="das-wichtigste">Das Wichtigste</h2>
 <ul>
@@ -138,7 +138,7 @@
 </tbody>
 </table>
 </section><section><h2 id="automatische-tests">Automatische Tests</h2>
-<p>Diese Tests liefen am 1. Januar 2027 für die Fassung 1.4. Nur die Zahl für den Kern ist älter, denn er hat sich seit 1.1 nicht geändert. Was nicht gleich klappte, steht unter der Tabelle.</p>
+<p>Diese Tests liefen am 2. Januar 2027 für die Fassung 1.5. Was nicht gleich klappte, steht unter der Tabelle.</p>
 <table>
 <thead>
 <tr>
@@ -150,23 +150,23 @@
 <tbody>
 <tr>
 <td>Verschlüsselung (Kern)</td>
-<td>99, zwei weitere liefen nicht mit</td>
+<td>97, zwei weitere liefen nicht mit</td>
 <td>Claude</td>
 </tr>
 <tr>
 <td>Server</td>
 <td>261</td>
-<td>Claude</td>
+<td>Jean-Marie</td>
 </tr>
 <tr>
 <td>Android</td>
-<td>892</td>
+<td>1001, dazu 17 Bildaufnahmen, die nicht mitliefen</td>
 <td>Claude</td>
 </tr>
 <tr>
 <td>Ubuntu</td>
-<td>1116 in 68 Testdateien, zwei davon zählen nicht einzeln mit</td>
-<td>Jean-Marie</td>
+<td>1207 in 73 Testdateien</td>
+<td>Michelle</td>
 </tr>
 <tr>
 <td>Ubuntu, Abläufe in echten Fenstern</td>
@@ -176,14 +176,13 @@
 </tbody>
 </table>
 <p>Die automatischen Tests prüfen zum Beispiel, ob LiChat gefälschte Nachrichten abweist, ob beim Abbrechen etwas verloren geht und ob der Server Inhalte lesen könnte. Unter Ubuntu prüfen sie auch, was bei voller Festplatte geschieht. Die Tests liegen zum großen Teil beim Quelltext. Einige Testdateien veröffentlichen wir noch nicht. Die öffentlichen Tests decken deshalb nicht alles ab, was wir intern prüfen.</p>
-<p>Nicht alle Tests liefen auf demselben Rechner. Unter Android schlugen zuerst drei fehl: Zwei Tests waren selbst veraltet, der dritte fand zwei Bibliotheken, die in der Lizenzliste fehlten. Danach liefen alle Android-Tests noch einmal, ohne Fehler und ohne ausgelassene Tests. Kurz vor der Veröffentlichung fiel auf, dass Ubuntu und Server sich noch als 1.3 meldeten. Auch das ist behoben. Danach liefen alle Tests für Server und Ubuntu noch einmal.</p>
-<p><strong>Die Android-Datei zum Herunterladen, auf einem virtuellen Handy</strong> (Android 13), mit eigenem Testserver und erfundenen Personen: Michelle hat das Update von 1.1, das Koppeln, einen Serverausfall und den Wechsel auf ein neues Gerät geprüft, das Abmelden eines Geräts, die Rückkehr aus einer Sicherung, dazu die Neuerungen: Einstellungen durchsuchen, Lizenzen, zur ersten ungelesenen Nachricht springen, Weiterleiten, privat antworten, lange Texte, Serverstörung, Querformat, Umfrage ohne Verbindung, erster Start, Tonaufnahmen in fünf Formaten. Alles bestanden.</p>
-<p><strong>Auf einem echten Handy</strong> im WLAN hat Michelle eine Testfassung aus demselben Quelltext geprüft: Update, Nachrichten in beide Richtungen, ein Foto empfangen, Mitteilung, Notiz an mich, zwei Sprachanrufe und ein Videoanruf. Ton und Bild kamen in beide Richtungen an. Alles bestanden. Die Datei zum Herunterladen selbst lief dort nicht.</p>
-<p><strong>Das Ubuntu-Paket zum Herunterladen:</strong> LiChat 1.1 hat das Paket selbst gefunden, geladen und eingerichtet. Ein beschädigtes Paket und eines mit falscher Unterschrift lehnt LiChat ab und ändert dabei nichts. Nach dem Update, nach dem Rückweg auf 1.1 und nach erneutem Update waren alle Nachrichten und Dateien lesbar. Geprüft mit einer Testunterschrift. Die echte entsteht erst beim Hochladen.</p>
-<p><strong>Nicht geprüft:</strong> Anrufe über das Mobilfunknetz, der Betrieb über viele Stunden, Funk mit einem echten Meshtastic-Gerät, Vorleseprogramme. Auf dem echten Handy haben wir auch kein Foto verschickt und keine Sicherung zurückgespielt.</p>
+<p>Nicht alle Tests liefen auf demselben Rechner. Am Server schlug zuerst ein Test fehl, weil er noch den alten Ablauf beim Verbinden erwartete. Nach der Korrektur liefen alle. Unter Android schlug auf dem öffentlichen Quelltext zuerst ein Test fehl, weil ein Bild hinter einer Mastodon-Warnung zu spät erschien. Bei der Wiederholung liefen alle. Die Ursache klären wir noch. Unter Ubuntu fielen auf dem gemeinsamen Stand ein fehlender Bindestrich in einem Hinweis und ein Fehler in einem Test auf. Beides ist berichtigt. Die Tests für Ubuntu hat Michelle am endgültigen Stand selbst laufen lassen. Die Abläufe in echten Fenstern liefen kurz davor. Nach der letzten Textänderung lief nur der betroffene Ablauf noch einmal.</p>
+<p><strong>Die Android-Datei zum Herunterladen, auf einem virtuellen Handy</strong> (Android 13), mit eigenem Testserver und erfundenen Personen: Michelle hat das Update von 1.4 geprüft, auch mit zwei Geräten, das Verbinden zweier Geräte mit „Ja“ und mit „Nein“, die Rückkehr aus einer Sicherung, den Abbruch der Verbindung beim Anlegen eines Gesprächs, vollen Speicher beim Senden und ein Gespräch im dunklen Modus mit doppelt so großer Schrift. Alles bestanden. Das war noch eine Vorabfassung. Danach änderte sich nur, wie LiChat gedrehte und gespiegelte Fotos anzeigt und sendet. An der endgültigen Datei haben wir das Update und die Fotos noch einmal geprüft.</p>
+<p><strong>Fotos</strong>, ebenfalls auf dem virtuellen Handy: Zwölf Testbilder in verschiedenen Lagen, JPEG und HEIC, kamen aufrecht an und stimmten mit dem Original überein. Nicht von Hand geprüft: Profilbild, Sticker, Zuschneiden, Markieren und Senden als Datei. Dafür gibt es einen automatischen Test.</p>
+<p><strong>Auf einem echten Handy:</strong> Auf einem moto g84 haben wir erst von 1.4 auf eine Vorabfassung von 1.5 aktualisiert und dann auf die endgültige. Die Bilder waren danach noch da, Nachrichten gingen in beide Richtungen, LiChat stürzte nicht ab. In der Vorabfassung fiel auf, dass Selfies auf dem Kopf ankamen. Das ist behoben: Mit der endgültigen Fassung kamen ein neues Selfie und zwei Fotos der hinteren Kamera, hoch und quer, richtig herum an.</p>
+<p><strong>Das Ubuntu-Paket zum Herunterladen:</strong> Sicherungen aus 1.1, 1.2 und 1.4 ließen sich in 1.5 zurückholen, mit vollständigem Verlauf und einer Datei. Auch der Weg zurück auf 1.4 klappte. Geprüft hat Michelle den Kern der App ohne Oberfläche. Nach diesen Prüfungen haben wir das Paket noch einmal gepackt, dabei änderten sich nur Kommentare im Programmtext, zwei Bindestriche und die laufende Nummer.</p>
+<p><strong>Nicht geprüft:</strong> Anrufe zwischen 1.4 und 1.5, Anrufe über das Mobilfunknetz, der Rückweg auf 1.4 unter Android, der Betrieb über viele Stunden, Funk mit einem echten Meshtastic-Gerät, Vorleseprogramme.</p>
 <p><strong>Bekannte Lücken:</strong>
-- Widerrufst du eine Nachricht, die du über ein Mastodon-Konto geschickt hast, löscht LiChat sie dort sofort und ohne Nachfrage.
-- Manche Anfragen nennen dem Server die Technik des Geräts, siehe <a href="transparenz.html">Transparenzbericht</a>.
 - War ein Ubuntu-Rechner während eines Videoanrufs überlastet, kann das Bild der anderen Person danach ruckeln oder stocken.
 - In Gesprächen über zwei Server oder mit älteren Fassungen können Nachrichten fehlen.</p>
 </section><section><h2 id="verifikation-halten-wir-was-wir-versprechen">Verifikation: Halten wir, was wir versprechen?</h2>
@@ -219,19 +218,19 @@
 </tbody>
 </table>
 <p>„Teilweise“ heißt meist: Der Kern stimmt, aber eine Ausnahme steht nicht dabei oder ein Test fehlt.</p>
-<p>Die meisten Widersprüche haben wir selbst nachgeprüft, die „teilweise“ belegten Aussagen erst zum kleinen Teil. In einigen Punkten hatte Muse recht: Mehrere Texte waren zu einfach. So stand in der Hilfe, nur Nachrichten ins Fediverse seien unverschlüsselt. Das gilt aber auch für das Mastodon-Konto, für Morsen und für Rundrufe. In anderen Punkten sehen wir es anders als Muse.</p>
+<p>Die meisten Widersprüche haben wir selbst nachgeprüft, die „teilweise“ belegten Aussagen erst zum kleinen Teil. In einigen Punkten hatte Muse recht: Mehrere Texte waren zu einfach. So stand in der Hilfe, nur Nachrichten ins Fediverse seien unverschlüsselt. Das gilt aber auch für den Mastodon-Account, für Morsen und für Rundrufe. In anderen Punkten sehen wir es anders als Muse.</p>
 </section><section><h2 id="code-review-und-sicherheit">Code-Review und Sicherheit</h2>
 <ul>
 <li>Ein Hinweis von Muse gilt für uns erst, wenn wir ihn am Quelltext oder mit einem eigenen Versuch bestätigt haben. Manche waren falsch oder zu hoch eingestuft.</li>
 <li>Bestätigte Fehler bekommen eine Karte mit Ablauf, Erwartung und Beobachtung. Nach der Behebung wird noch einmal geprüft.</li>
 <li>Wir vergleichen die benutzten Bibliotheken mit einer öffentlichen Datenbank bekannter Sicherheitslücken, unter Android jetzt auch die mittelbar eingebundenen.</li>
-<li>Der Pentest läuft nur gegen eigene Testserver und Testkonten, nie gegen echte Nutzer.</li>
+<li>Der Pentest läuft nur gegen eigene Testserver und Testaccounts, nie gegen echte Nutzer.</li>
 </ul>
 <p><strong>Offene Punkte:</strong> Es gibt gefundene Fehler, die noch nicht behoben sind. Einzelheiten zu Sicherheitslücken nennen wir erst, wenn eine Fassung mit der Behebung da ist. Sonst würden wir Angreifern helfen. Danach stehen sie in den <a href="sicherheit.html">Sicherheitshinweisen</a>.</p>
 </section><section><h2 id="was-noch-fehlt">Was noch fehlt</h2>
 <ul>
 <li>eine Prüfung durch unabhängige Fachleute</li>
-<li>ein vollständiges Review: Adelaine hat zu 1.4 die Teile gelesen, die für die Sicherheit wichtig sind, nicht jede Zeile</li>
+<li>ein vollständiges Review: Adelaine hat zu 1.5 die geänderten Teile gelesen, die für die Sicherheit wichtig sind, nicht jede Zeile</li>
 <li>eine Validierung mit 3 bis 5 Menschen, die LiChat noch nicht kennen. Der Ablauf ist vorbereitet, voraussichtlich 2027.</li>
 <li>der Rest des Pentests</li>
 <li>Tests mit Vorleseprogrammen für blinde Menschen</li>

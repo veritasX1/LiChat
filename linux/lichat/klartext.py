@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 ROOM = 64 * 1024 * 1024         # at least this much stays free
@@ -68,6 +69,23 @@ def private(size=0):
         except OSError:
             continue
     raise NoRoom
+
+
+def name(said, key=""):
+    """What an attachment is called in private(): the name came with the message, so only letters, digits and a few signs stay, never at the
+    front a dot or a dash; not too long, and its ending stays – by it the other program is found."""
+    def clean(text, more=""):
+        return "".join(c if unicodedata.category(c)[0] in "LMN" or c in more else "_" for c in unicodedata.normalize("NFC", str(text or "")))
+    said = clean(said, " ._-()+,").rstrip(" .")
+    stem, _dot, ending = said.rpartition(".")
+    if not stem or not ending.isalnum() or len(ending) > 10:
+        stem, ending = said, ""
+    stem = stem.strip(" ._-")
+    for most in range(80, 0, -1):                            # a folder takes 255 bytes, a sign may have four of them
+        if len(stem[:most].encode()) <= 160:
+            break
+    stem = stem[:most].rstrip(" ._-") or "anhang"
+    return f"{clean(key)[:8] or 'datei'}-{stem}{'.' + ending if ending else ''}"
 
 
 def folder(size=0):

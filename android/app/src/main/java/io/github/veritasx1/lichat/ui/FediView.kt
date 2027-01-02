@@ -114,7 +114,7 @@ internal fun FediBubble(m: JSONObject, mine: Boolean, modifier: Modifier = Modif
 internal fun FediFailed(m: JSONObject, can: Boolean, onRetry: () -> Unit) {
     val given = m.optString("gescheitert")
     val text = if (given.isNotEmpty()) "Nicht zugestellt: ${fediWhy(given)}" else if (m.has("warten_bis")) "Wird gleich noch einmal versucht" else "Nicht gesendet"
-    val again = if (!can) "" else if (given.isNotEmpty()) "\nErneut senden" else if (m.has("warten_bis")) "" else " – tippen zum Wiederholen"
+    val again = if (!can) "" else if (given.isNotEmpty()) "\nErneut senden" else if (m.has("warten_bis")) "" else " – zum Wiederholen antippen"
     BasicText(text + again, style = style(12f, 400, palette().red).copy(textAlign = TextAlign.End),
         modifier = Modifier.fillMaxWidth().clickable(enabled = can, role = Role.Button, onClick = onRetry).padding(start = 48.dp, end = 4.dp, top = 2.dp, bottom = 6.dp))
 }
@@ -196,7 +196,7 @@ internal fun FediDetails(account: Account, cid: String, version: Int, onBack: ()
                 Avatar(account.title(cid), null, 88.dp)
                 BasicText(account.title(cid), style = style(22f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
                 SelectionContainer { BasicText(address, style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center)) }
-                if (where != address.substringAfter('@')) BasicText("Das Konto liegt auf $where.", style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 4.dp))
+                if (where != address.substringAfter('@')) BasicText("Der Account liegt auf $where.", style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 4.dp))
                 OpenLine(13f, Modifier.padding(top = 8.dp))
                 BasicText("Dein Server und der andere Server können diese Nachrichten lesen. Den Namen hat die Person selbst gewählt, verlass dich auf die Adresse.",
                     style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 4.dp, bottom = 20.dp))
@@ -235,7 +235,7 @@ internal fun FediSettings(account: Account, version: Int, busy: Boolean, onTurnO
     @Composable fun Line() = Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(colors.separator))
     if (!fedi.on) {
         Section("FEDIVERSE", footer = if (fedi.paused) "Ausgeschaltet. Unter ${fedi.address} bist du nicht zu finden. Dein Server hebt dein Profil auf, damit deine Kontakte dich nach dem Einschalten wieder erreichen."
-            else "Ein Netz aus vielen unabhängigen Servern, zum Beispiel Mastodon. Nachrichten dorthin sind nicht Ende-zu-Ende verschlüsselt.") {
+            else "Ein Netz aus vielen unabhängigen Servern, zum Beispiel Mastodon. Nachrichten dorthin sind nicht Ende-zu-Ende-verschlüsselt.") {
             BasicText("Einschalten …", style = style(17f, 400, if (busy) colors.tertiary else colors.accent), modifier = Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = onTurnOn).padding(16.dp))
             if (fedi.paused) { Line(); Leave(busy, onLeave) }
         }
@@ -285,7 +285,7 @@ internal fun FediOnCard(suggested: String, busy: Boolean, problem: String?, onCl
     var name by remember { mutableStateOf(suggested.take(40)) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Words("Das Fediverse ist ein Netz aus vielen unabhängigen Servern, zum Beispiel Mastodon. Du kannst dort mit einzelnen Personen schreiben.",
-            "Dein Name und deine Adresse werden öffentlich. Nachrichten ins Fediverse sind nicht Ende-zu-Ende verschlüsselt, die Server können sie lesen.",
+            "Dein Name und deine Adresse werden öffentlich. Nachrichten ins Fediverse sind nicht Ende-zu-Ende-verschlüsselt. Dein Server und der andere Server können sie lesen.",
             "Deine Gespräche in LiChat bleiben verschlüsselt und getrennt davon.")
         BasicText("Öffentlicher Name", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
         PublicName(name, { name = it }, Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.fill).padding(horizontal = 12.dp, vertical = 10.dp))

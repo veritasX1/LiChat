@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import klartext, schriften
+from . import fehlt, klartext, schriften
 
 MARKUP_PX = 4096
 TOO_LARGE = "Dieses Foto ist zu groß"
@@ -22,7 +22,7 @@ CROP_SHAPES = (("Frei", None), ("Quadrat", 1.0), ("4:3", 4 / 3), ("16:9", 16 / 9
 COLOURS = ((0, 0, 0), (255, 255, 255), (255, 59, 48), (255, 204, 0), (52, 199, 89), (0, 122, 255))
 WIDTHS = (("Dünn", 0.5), ("Mittel", 1.0), ("Dick", 2.2))
 FONTS = tuple((name, font) for _key, name, _file, font in schriften.ALL)
-GROUNDS = (("Ohne Fläche", "ohne"), ("Fläche", "voll"), ("Durchsichtige Fläche", "halb"))          # behind a text
+GROUNDS = (("Ohne Hintergrund", "ohne"), ("Mit Hintergrund", "voll"), ("Durchscheinend", "halb"))          # behind a text
 ALIGNS = (("Linksbündig", "links"), ("Zentriert", "mitte"), ("Rechtsbündig", "rechts"))
 BOARD = (1080, 1920)          # an area to write on, without a photo (048a8652); all of this is in shared/texte/faelle.json
 BOARD_WIDE, BOARD_WORDS, BOARD_HIGH, SMALLER = 0.86, 10, 0.94, 0.95
@@ -97,7 +97,7 @@ def _run(command):
     try:
         done = subprocess.run(command, capture_output=True, timeout=60)
     except FileNotFoundError:
-        raise PictureError("Für HEIC-Fotos fehlt ffmpeg") from None
+        raise PictureError(fehlt.FFMPEG) from None
     except subprocess.TimeoutExpired:
         raise PictureError("Dieses Foto lässt sich nicht lesen") from None
     if done.returncode != 0:

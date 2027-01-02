@@ -93,7 +93,7 @@
    [
     "Lena"
    ],
-   "Lena hat vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."
+   "Lena hat vielleicht noch eine ältere Version von LiChat. Dann bleiben die Nachrichten dort stehen."
   ],
   [
    [
@@ -101,7 +101,7 @@
     "Max",
     "Bernd"
    ],
-   "3 Personen haben vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."
+   "3 Personen haben vielleicht noch eine ältere Version von LiChat. Dann bleiben die Nachrichten dort stehen."
   ]
  ],
  "noch_nicht": [
@@ -115,7 +115,7 @@
     "Lena"
    ],
    false,
-   "Bei Lena verschwinden sie noch nicht, dafür braucht Lena ein neueres LiChat."
+   "Bei Lena verschwinden sie noch nicht, Lena muss LiChat erst aktualisieren."
   ],
   [
    [
@@ -129,14 +129,14 @@
   [
    [],
    true,
-   "Auf deinem anderen Gerät verschwinden sie noch nicht, dafür braucht es ein neueres LiChat."
+   "Auf deinem anderen Gerät verschwinden sie noch nicht. Aktualisiere LiChat dort."
   ],
   [
    [
     "Lena"
    ],
    true,
-   "Bei Lena verschwinden sie noch nicht, dafür braucht Lena ein neueres LiChat. Auf deinem anderen Gerät verschwinden sie noch nicht, dafür braucht es ein neueres LiChat."
+   "Bei Lena verschwinden sie noch nicht, Lena muss LiChat erst aktualisieren. Auf deinem anderen Gerät verschwinden sie noch nicht. Aktualisiere LiChat dort."
   ]
  ],
  "zitat": [
@@ -952,6 +952,6 @@
  ],
  "saetze": {
   "spaeter": "Die anderen erfahren davon, sobald du wieder verbunden bist.",
-  "nicht_uebernommen": "Deine Änderung an den verschwindenden Nachrichten wurde nicht übernommen."
+  "nicht_uebernommen": "Deine Änderung am automatischen Löschen wurde nicht übernommen."
  }
 }

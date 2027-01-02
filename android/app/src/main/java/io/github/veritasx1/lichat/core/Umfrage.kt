@@ -179,6 +179,7 @@ fun Account.vote(cid: String, mid: String, choice: List<Int>) {
         if (!canVote(cid, message)) throw LiChatException("Hier lässt sich nicht mehr abstimmen")
         val data = JSONObject().put("t", VOTE).put("mid", mid).put("wahl", JSONArray(choice)).put("at", Umfrage.nextVote(message, username, System.currentTimeMillis() / 1000))
         if (!Umfrage.heard(message, username, data)) throw LiChatException("Diese Auswahl geht hier nicht")
+        if (cid == NOTES) return notes.change(mid) { true }
         amendments.note(cid, data); save()
     }
     sayPoll(cid, mid)
@@ -190,7 +191,9 @@ fun Account.endPoll(cid: String, mid: String) {
         val message = findMessage(cid, mid) ?: throw LiChatException("Nachricht nicht gefunden")
         if (!canEndPoll(cid, message)) throw LiChatException("Diese Umfrage lässt sich nicht beenden")
         val end = Umfrage.end(message, System.currentTimeMillis() / 1000)
-        Umfrage.heard(message, username, end); amendments.note(cid, end); save()
+        Umfrage.heard(message, username, end)
+        if (cid == NOTES) return notes.change(mid) { true }
+        amendments.note(cid, end); save()
     }
     sayPoll(cid, mid)
 }

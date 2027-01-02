@@ -6,15 +6,20 @@ import os
 import socket
 import ssl
 import sys
+import time
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from cryptography.exceptions import InvalidTag  # noqa: E402
 
+from gi.repository import GLib  # noqa: E402
+
+from lichat import bilder, fehlt, mesh  # noqa: E402
 from lichat import fehlertext as words  # noqa: E402
-from lichat.account import NO_HOST, NO_TLS, NO_WAY, LiChatError  # noqa: E402
+from lichat.account import NO_HOST, NO_TLS, NO_WAY, SIGN_IN_GONE, LiChatError  # noqa: E402
 from lichat.sticker import StickerError  # noqa: E402
 
 
@@ -50,8 +55,29 @@ class Said(unittest.TestCase):
 
     def test_the_account_does_not_open(self):
         for error, text in ((MemoryError(), words.MEMORY), (of(errno.ENOSPC), words.NO_ROOM), (of(errno.EACCES), words.FILES), (of(errno.EIO), words.DAMAGED),
-                            (InvalidTag(), words.DAMAGED), (LiChatError("state.bin ist beschädigt"), words.DAMAGED), (RuntimeError("x"), words.RESTART)):
+                            (InvalidTag(), words.DAMAGED), (LiChatError("state.bin ist beschädigt"), words.DAMAGED), (LiChatError(SIGN_IN_GONE), SIGN_IN_GONE), (RuntimeError("x"), words.RESTART)):
             self.assertEqual(words.not_opened(error), text, error)
+
+    def test_what_is_missing_comes_with_a_command(self):
+        for text, (heading, body, command) in fehlt.HELP.items():
+            self.assertTrue(heading and body.startswith("Kopiere diesen Befehl") and command.startswith("sudo "), text)
+            self.assertNotIn("sudo", text + heading + body)
+        gone = mock.patch("subprocess.run", side_effect=FileNotFoundError(2, "ffmpeg"))
+        with gone, self.assertRaises(bilder.PictureError) as caught:
+            bilder._run(["ffmpeg"])
+        self.assertEqual(str(caught.exception), fehlt.FFMPEG)
+
+    def test_the_radio_may_not_be_used(self):
+        said = []
+
+        def line(_where):
+            raise PermissionError(13, "Permission denied")
+        carrier = mesh.Mesh("/dev/ttyUSB0", said.append, line)
+        carrier._run(lambda _event: None, said.append)
+        end = time.monotonic() + 5
+        while not said and time.monotonic() < end:
+            GLib.MainContext.default().iteration(False)
+        self.assertEqual(said, [fehlt.RADIO])
 
 
 if __name__ == "__main__":

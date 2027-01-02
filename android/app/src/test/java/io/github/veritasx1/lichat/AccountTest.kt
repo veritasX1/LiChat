@@ -21,6 +21,7 @@ import io.github.veritasx1.lichat.core.TYPING_EVERY_MS
 import io.github.veritasx1.lichat.core.Ton
 import io.github.veritasx1.lichat.core.Sprache
 import org.junit.After
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -275,7 +276,10 @@ httpd.serve_forever()
         assertEquals("ab".repeat(16), info.getJSONObject("paket").getJSONObject("signal").getString("id"))
         assertEquals("Sticker", news.single().text)
         assertTrue(io.github.veritasx1.lichat.core.Sticker.animated(bernd.openAttachment(info)))
-        val kept = bernd.keepSticker(info)
+        // 7e55bce8: offered for a sticker of somebody else, until it is in my shelf
+        fun last(a: Account) = a.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) }.last { it.has("anhang") } }
+        assertTrue(bernd.canKeepSticker(last(bernd))); assertFalse("my own", erika.canKeepSticker(last(erika)))
+        val kept = bernd.keepSticker(info); assertFalse("there already", bernd.canKeepSticker(last(bernd)))
         assertEquals(kept, bernd.stickers.index().getJSONArray("meine").getJSONObject(0).getString("id"))
         // version 2: an own sticker with an effect – only the name travels; an unknown one is refused
         val still = cases.getJSONArray("saeubern").getJSONObject(0).getString("ein").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -283,6 +287,11 @@ httpd.serve_forever()
         erika.sendSticker(cid, own)
         assertEquals("glaenzend", bernd.fetch().first { it.attachment != null }.attachment!!.getString("effekt"))
         assertTrue(runCatching { erika.sendSticker(cid, own, effect = "feuerwerk") }.isFailure)
+        // 1f153144: what the message comes with travels apart from the sticker's own effect
+        erika.sendQueued(cid, erika.withEffect(erika.sendSticker(cid, own, defer = true), "konfetti")); bernd.fetch()
+        last(bernd).let { assertEquals("konfetti" to "glaenzend", it.getString("effekt") to it.getJSONObject("anhang").getString("effekt")) }
+        val photo = erika.sendAttachment(cid, byteArrayOf(-1, -40, -1, 1, 2, 3), "Foto.jpg", "image/jpeg", "bild", defer = true)
+        assertTrue(runCatching { erika.withEffect(photo, "tinte") }.isFailure); erika.sendQueued(cid, erika.withEffect(photo, "knall")); bernd.fetch(); assertEquals("knall", last(bernd).getString("effekt"))
         erika.sendSticker(cid, own, effect = "")
         assertFalse(bernd.fetch().first { it.attachment != null }.attachment!!.has("effekt"))
     }
@@ -448,6 +457,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         val accept = Thread { try { val request = phone.requestLink(new.uri, pollMs = 50); number = request.number; accepted = phone.confirmLink(request, pollMs = 50) }
             catch (e: Throwable) { failed = e } }.apply { start() }
         val shown = new.agree(waitS = 20, pollMs = 50)
+        new.confirmNumber()
         val tablet = Account.linkFinish(folder, new, "Tablet", waitS = 20, pollMs = 50) { KeyVault.Plain.create(folder) }
         accept.join(20_000)
         failed?.let { throw it }
@@ -460,11 +470,11 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
     @Test
     fun nothingGetsInUnconfirmed() {
         val phone = person("erika")
-        assertEquals("808 354", Account.linkNumber("AB2C-DE3F", "erika", ByteArray(32) { it.toByte() }, "11".repeat(32), "22".repeat(32)))
         val new = NewLink(url)
         var request: Account.LinkRequest? = null
         val ask = Thread { request = phone.requestLink(new.code, pollMs = 50) }.apply { start() }
         val shown = new.agree(waitS = 20, pollMs = 50)
+        new.confirmNumber()
         ask.join(20_000)
         assertEquals(shown, request!!.number)
         val folder = File(root, "fremd")
@@ -613,7 +623,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         var line = reader.readLine()
         while (!line.startsWith("Prüfzahl")) line = reader.readLine()
         assertTrue("Kotlin und Python zeigen dieselbe Zahl: $line / ${request.number}", request.number in line)
-        phone.confirmLink(request, pollMs = 100)
+        agree(console); phone.confirmLink(request, pollMs = 100)
         assertTrue(reader.readText().contains("Gekoppelt als erika"))
         assertTrue(cli("erika3", "abholen").contains("Verlauf vom anderen Gerät übernommen"))     // Kotlin → Python, same format
         assertTrue(cli("erika3", "verlauf", cid.take(8)).contains("Vor dem Tablet"))
@@ -626,6 +636,9 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertTrue(cli("erika3", "abholen").contains("Ohne Tablet"))
     }
 
+    /** The person at the computer has compared the number (lichat-cli koppeln asks for it). */
+    private fun agree(console: Process) = console.outputStream.bufferedWriter().use { it.write("ja\n") }
+
     /** 2b67751e, a phone and the Ubuntu side: whichever does not know what their own group is learns it from the other's next word,
      *  gets what it missed, and nothing empty stands in the list. */
     @Test
@@ -634,7 +647,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         val console = ProcessBuilder("python3", File(repo, "linux/lichat-cli").absolutePath, "--profil", "erika", "koppeln", url, "Rechner")
             .redirectErrorStream(true).apply { environment()["XDG_DATA_HOME"] = File(root, "cli").absolutePath }.start()
         val reader = console.inputStream.bufferedReader(); val code = reader.readLine().substringAfter(":").trim().substringBefore(" ")
-        phone.confirmLink(phone.requestLink(code, pollMs = 100), pollMs = 100); assertTrue(reader.readText().contains("Gekoppelt als erika"))
+        val request = phone.requestLink(code, pollMs = 100); agree(console); phone.confirmLink(request, pollMs = 100); assertTrue(reader.readText().contains("Gekoppelt als erika"))
         fun rounds() = repeat(3) { cli("erika", "abholen"); phone.fetch() }
         val folder = File(root, "cli").walk().first { it.name == "account.json" }.parent
         /** Runs [what] on the Ubuntu account and gives back what it prints. */
@@ -673,9 +686,9 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         cli("bernd", "abholen"); erna.fetch()
         val photo = File(root, "einmal.png")
         ProcessBuilder("python3", "-c", "import sys; from PIL import Image; Image.new('RGB', (64, 48), (200, 60, 60)).save(sys.argv[1])", photo.absolutePath).start().waitFor()
-        assertTrue(cli("bernd", "datei", cid.take(8), photo.absolutePath, "--einmal").contains("Einmal-Ansicht"))
+        assertTrue(cli("bernd", "datei", cid.take(8), photo.absolutePath, "--einmal").contains("Nur einmal ansehen"))
         val news = erika.fetch().filter { it.attachment != null }
-        assertEquals("Foto · Einmal-Ansicht", news.single().text)
+        assertEquals("Foto · Nur einmal ansehen", news.single().text)
         assertFalse(news.single().attachment!!.has("vorschau"))
         val message = erika.chat(cid).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }
         assertEquals("neu", erika.onceState(message))
@@ -690,7 +703,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         val id = message.getJSONObject("anhang").getString("id")
         assertFalse("vom Server gelöscht", File(root, "server/anhaenge/$id").exists())
         erika.reportScreenshot(cid, mid)
-        assertTrue(erna.fetch().any { it.text == "erika hat ein Bildschirmfoto vom Einmal-Bild gemacht." })
+        assertTrue(erna.fetch().any { it.text == "erika hat ein Bildschirmfoto von einem Foto gemacht, das man nur einmal ansehen kann." })
         // secret + overview
         erika.sendAttachment(cid, byteArrayOf(1, 2, 3), "geheim.jpg", "image/jpeg", "bild", preview = byteArrayOf(4, 5), secret = true)
         erika.send(cid, "Plan auf https://example.org/plan.")
@@ -824,7 +837,7 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         bernd.fetch()
         val gone = bernd.findMessage(cid, oops)!!
         assertTrue(gone.optBoolean("zurueckgerufen"))
-        assertEquals("Nachricht widerrufen", io.github.veritasx1.lichat.core.describe(gone))
+        assertEquals("Nachricht zurückgezogen", io.github.veritasx1.lichat.core.describe(gone))
         val theirList = bernd.chat(cid).getJSONArray("messages")
         assertTrue(theirList.getJSONObject(theirList.length() - 1).getJSONObject("antwort").optBoolean("zurueckgerufen"))
         assertFalse(bernd.chat(cid).toString().contains("falscher Chat"))
@@ -1081,6 +1094,11 @@ a.send_attachment("$cid", b"Kohle, Wuerstchen", "Einkauf.txt", "text/plain", "da
         assertEquals(code, Account.parseInviteUri(link)?.second)
         assertEquals("https://exampleserver.lisoftware.de" to "ABCD-EFGH", Account.parseInviteUri("lichat://einladung?server=https%3A%2F%2Fexampleserver.lisoftware.de&code=abcd-efgh"))
         assertNull(Account.parseInviteUri("lichat://kontakt?name=erika"))
+        // f5bb8c36: the whole message copied, as LiChat itself sends it
+        val page = "https://chat.example/e/ABCD-EFGH"; val meant = "https://chat.example" to "ABCD-EFGH"
+        for (said in listOf("Komm zu LiChat: $page", "Hallo Erika,\n$page\n\nBis bald!", "Hier (siehe $page).", "„$page“ gilt sieben Tage", "$page und noch einmal $page",
+            "Nimm lichat://einladung?server=https%3A%2F%2Fchat.example&code=abcd-efgh bitte")) assertEquals(said, meant, Account.parseInviteUri(said))
+        for (said in listOf("Komm zu LiChat", "$page oder https://andere.example/e/ABCD-EFGH", "ABCD EFGH")) assertNull(said, Account.parseInviteUri(said))
         val invite = Account.parseInviteUri(link)!!.second
         val erna = File(root, "erna").let { Account.register(it, url, invite, "tante.erna") { KeyVault.Plain.create(it) } }
         assertEquals("erika", erna.invitedBy)
@@ -1343,10 +1361,10 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         erika.send(cid, "Geheim", effect = "tinte")
         erika.send(cid, "Nix", effect = "rakete")
         val got = bernd.fetch().filter { it.kind == News.Kind.Text }
-        assertEquals(listOf("Alles Gute!", "Nachricht mit unsichtbarer Tinte", "Nix"), got.map { it.text })
+        assertEquals(listOf("Alles Gute!", "Verdeckte Nachricht", "Nix"), got.map { it.text })
         val list = bernd.chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         assertEquals(listOf("konfetti", "tinte", ""), list.takeLast(3).map { it.optString("effekt") })
-        assertEquals("Nachricht mit unsichtbarer Tinte", io.github.veritasx1.lichat.core.describe(list.last { it.optString("effekt") == "tinte" }))
+        assertEquals("Verdeckte Nachricht", io.github.veritasx1.lichat.core.describe(list.last { it.optString("effekt") == "tinte" }))
     }
 
     /** f076: asked, chosen, ended – and everybody counts the same, over the real server. */
@@ -1435,7 +1453,7 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
     fun onlyANameInAContactLink() {
         fun name(n: String) = Account.parseContactUri("lichat://kontakt?name=" + java.net.URLEncoder.encode(n, "UTF-8") + "&server=https%3A%2F%2Flichat.example.org&fp=ab")?.second
         for (good in listOf("erika", "erika.mustermann", "max@lichat.example.org", "max@127.0.0.1:8090")) assertEquals(good, name(good))
-        for (bad in listOf("", "a", "Dein Konto läuft ab.\nTippe auf Hinzufügen", "erika mustermann", "x".repeat(3000), "erika@", "erika\u202Eakire", "erika@a b")) assertEquals(bad, null, name(bad))
+        for (bad in listOf("", "a", "Dein Account läuft ab.\nTippe auf Hinzufügen", "erika mustermann", "x".repeat(3000), "erika@", "erika\u202Eakire", "erika@a b")) assertEquals(bad, null, name(bad))
         assertEquals(null, Account.parseContactUri("lichat://kontakt?name=%zz"))
     }
 
@@ -1605,6 +1623,55 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         assertEquals(emptyList<String>(), texts(bernd))
     }
 
+    /** Back out of „Zuletzt gelöscht“: nothing of mine goes out by itself that nobody expects any more, only what is still ahead (f9adb61d). */
+    @Test
+    fun whatComesBackWaitsForATap() {
+        val erika = person("erika"); val bernd = person("bernd"); val cid = erika.start(listOf("bernd")); bernd.fetch()
+        val now = System.currentTimeMillis() / 1000; val day = 86_400L
+        fun state(mid: String) = erika.tick(cid, erika.findMessage(cid, mid)!!).first
+        fun nothing(why: String, at: Long = now) { assertEquals(why, 0, erika.sendDue(at)); assertEquals(why, 0, erika.resendFailed()); assertEquals(why, 0, erika.resendNow(at)); assertEquals(why, emptyList<String>(), texts(bernd)) }
+        fun overdue(text: String) = erika.send(cid, text, later = now + 60).getString("mid").also { erika.findMessage(cid, it)!!.put("at", now - 60) }
+        for (whole in listOf(false, true)) {
+            val token = erika.server.token; erika.server.token = "falsch"; fails { erika.send(cid, "blieb hängen") }; erika.server.token = token
+            val stuck = erika.last(cid, 1).getString("mid")
+            val past = overdue("vorbei"); val ahead = erika.send(cid, "morgen", later = now + day).getString("mid")
+            if (whole) erika.deleteChat(cid) else for (mid in listOf(stuck, past, ahead)) erika.deleteMessage(cid, mid)
+            nothing("deleted")
+            if (whole) erika.restore(cid) else for (mid in listOf(stuck, past, ahead)) erika.restore(cid, mid)
+            nothing("restored"); assertEquals(listOf("fehler", "verpasst", "geplant"), listOf(stuck, past, ahead).map(::state)); assertEquals(now + day, erika.nextPlanned())
+            erika.edit(cid, past, "doch noch"); nothing("changed"); assertEquals("verpasst", state(past))
+            assertNotNull(erika.sendPlannedNow(cid, past)); assertNotNull(erika.retry(cid, stuck)); assertEquals(listOf("doch noch", "blieb hängen"), texts(bernd))
+            assertFalse(erika.findMessage(cid, past)!!.has("verpasst")); assertEquals(1, erika.sendDue(now + day)); assertEquals(listOf("morgen"), texts(bernd))
+        }
+        // One that hangs again after the tap goes by itself, like any other.
+        val again = overdue("zweiter Versuch"); erika.deleteMessage(cid, again); erika.restore(cid, again)
+        val token = erika.server.token; erika.server.token = "falsch"; fails { erika.sendPlannedNow(cid, again) }; erika.server.token = token
+        assertEquals(1, erika.resendFailed()); assertEquals(listOf("zweiter Versuch"), texts(bernd))
+    }
+
+    /** What is planned or hangs stays on the device it was written on: a new one neither sends it nor shows it, also when an older LiChat sends it along. */
+    @Test
+    fun plannedStaysWhereItWasWritten() {
+        val erika = person("erika"); val bernd = person("bernd"); val cid = erika.start(listOf("bernd")); bernd.fetch()
+        val soon = System.currentTimeMillis() / 1000 + 600
+        erika.send(cid, "schon da"); texts(bernd)
+        val planned = erika.send(cid, "geplant", later = soon).getString("mid")
+        val token = erika.server.token; erika.server.token = "falsch"; fails { erika.send(cid, "hängt") }; erika.server.token = token; val stuck = erika.last(cid).getString("mid")
+        val going = erika.send(cid, "unterwegs", defer = true).getString("mid"); assertEquals("wartet", erika.findMessage(cid, going)!!.getString("status"))
+        fun told(account: Account) = account.history().getJSONObject("chats").getJSONObject(cid).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("text") } }
+        assertEquals(listOf("schon da"), told(erika).filter { it in listOf("schon da", "geplant", "hängt", "unterwegs") })
+        val tablet = link(erika); tablet.fetch()
+        fun nothing() { for (mid in listOf(planned, stuck, going)) assertNull(tablet.findMessage(cid, mid)); assertEquals(0, tablet.sendDue(soon + 1)); assertEquals(0, tablet.resendFailed()); assertNull(tablet.nextPlanned()) }
+        assertTrue("schon da" in told(tablet)); nothing()
+        // 1.4 sends them along
+        val old = JSONObject().put("chats", JSONObject().put(cid, JSONObject().put("messages", JSONArray(listOf(planned, stuck, going).map { JSONObject(erika.findMessage(cid, it)!!.toString()) }))))
+        val sealed = erika.sealArchive(old.toString().toByteArray())
+        tablet.profiles.put("verlauf_offen", sealed); tablet.save(); tablet.fetch(); assertFalse(tablet.profiles.has("verlauf_offen")); nothing()
+        // sent by the first one, there once and on the second too
+        bernd.fetch(); assertEquals(1, erika.resendFailed()); assertEquals(1, erika.sendDue(soon + 1)); assertEquals(listOf("hängt", "geplant"), texts(bernd)); tablet.fetch()
+        assertEquals(2, told(tablet).count { it == "hängt" || it == "geplant" }); assertEquals(0, tablet.sendDue(soon + 2))
+    }
+
     /** Card 5ba0ae61: whatever is wrong in one packet – what follows arrives, also after a restart. */
     @Test
     fun badPacketNeverBlocks() {
@@ -1679,7 +1746,7 @@ print([m["album"]["nr"] for m in a.chats["$cid"]["messages"] if m.get("album")])
         val away = Account(erika.folder, KeyVault.Plain.load(erika.folder)!!)
         Account::class.java.getDeclaredField("server").apply { isAccessible = true }.set(away, Server("http://127.0.0.1:9", erika.server.token))
         fun says() = assertThrows(LiChatException::class.java) { away.deleteForGood() }.message
-        assertEquals("Keine Verbindung zum Server. Dein Konto besteht noch. Versuch es später noch einmal.", says())          // nothing goes on by itself
+        assertEquals("Keine Verbindung zum Server. Dein Account besteht noch. Versuch es später noch einmal.", says())          // nothing goes on by itself
         File(erika.folder, "konto-loeschen").writeText("begonnen"); assertTrue("vielleicht schon gelöscht" in says()!!); File(erika.folder, "konto-loeschen").delete()
         assertEquals("", away.chat(two).optString("removed")); assertEquals("", away.chat(group).optString("removed"))
         assertEquals(url, erika.server.url); erika.myDevices()
@@ -2679,7 +2746,7 @@ a.react("$cid", asked["mid"], "👍")
         events[0](listOf(uniffi.lichat_core.Gehoert.Ton(false)))
         assertFalse(talk.busy)
         due()
-        assertTrue(said.last().contains("Zwei Minuten Ruhe"))
+        assertTrue(said.last().contains("Zwei Minuten war es still"))
     }
 
     /** 68425a40: Max knows a change of the group Erika has not heard of, both without a network. */

@@ -16,9 +16,9 @@ from .konten import Together, is_masto, together  # noqa: E402
 from .masto import SAID, Masto  # noqa: E402
 from .photo_view import free_name, in_size, is_photo, texture_of  # noqa: E402
 
-BLOCKING = "Das gilt in deinem ganzen Mastodon-Konto, nicht nur in LiChat."
+BLOCKING = "Das gilt in deinem ganzen Mastodon-Account, nicht nur in LiChat."
 ONLY_SENT = "Mastodon meldet nicht, ob eine Nachricht angekommen ist oder gelesen wurde. Deshalb steht hier nur „Gesendet“."
-KEPT_BACK = "Dein Server hat eine Nachricht nicht als private angenommen. LiChat sendet deshalb nichts mehr über ihn. Unter „Mastodon-Konto …“ kannst du das ändern."
+KEPT_BACK = "Dein Server hat eine Nachricht nicht als private angenommen. LiChat sendet deshalb nichts mehr über ihn. Unter „Mastodon-Account …“ kannst du das ändern."
 NOT_ALONE = ("win.koppler", "win.rundruf", "win.funkgeraet", "win.name", "win.geraete", "win.sicherung", "win.speicher", "win.bild", "win.lesebestaetigungen", "win.tippanzeige", "win.fotos_hoch", "win.linkvorschau", "win.kontoloeschen")
 
 
@@ -72,7 +72,7 @@ class MastoUI:
                 if action and action.get_string() in NOT_ALONE:
                     menu.remove(at)
         at = next(i for i in range(menu.get_n_items()) if (a := menu.get_item_attribute_value(i, "action", None)) and a.get_string() == "win.ueber")
-        menu.insert(at, "Mastodon-Konto …" if self.masto else "Mastodon-Konto hinzufügen …", "win.mastodon")
+        menu.insert(at, "Mastodon-Account …" if self.masto else "Mastodon-Account hinzufügen …", "win.mastodon")
         if self.alone:
             menu.insert(at + 1, "Ich habe eine LiChat-Einladung …", "win.einladung")
         if self.masto_listener:
@@ -115,7 +115,7 @@ class MastoUI:
 
     def sign_in_masto(self, typed=""):
         from .start_view import MastoSignIn
-        dialog = Adw.Dialog(title="Dein Mastodon-Konto", content_width=560, content_height=560)
+        dialog = Adw.Dialog(title="Dein Mastodon-Account", content_width=560, content_height=560)
         page = MastoSignIn(self.folder, self.key_store, lambda masto: (dialog.force_close(), self.masto_signed_in(masto)), typed)
         page.set_margin_start(20)
         page.set_margin_end(20)
@@ -137,7 +137,7 @@ class MastoUI:
             self.sign_in_masto()
             return
         from .fedi_view import OPEN_LINE, small
-        dialog = Adw.AlertDialog(heading="Mastodon-Konto", body="Dieses Gerät ist abgemeldet. Deine Gespräche bleiben lesbar." if masto.signed_out else "")
+        dialog = Adw.AlertDialog(heading="Mastodon-Account", body="Dieses Gerät ist abgemeldet. Deine Gespräche bleiben lesbar." if masto.signed_out else "")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.append(Gtk.Label(label=masto.me, selectable=True, wrap=True, wrap_mode=Pango.WrapMode.CHAR, css_classes=["lichat-name"]))
         box.append(Gtk.Label(label=OPEN_LINE, css_classes=["lichat-fedi-open"]))
@@ -173,6 +173,7 @@ class MastoUI:
         dialog.add_response("ja", "Nur hier abmelden" if said else "Abmelden")
         dialog.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_close_response("nein")
+        dialog.set_default_response("nein")          # Enter never removes anything
 
         def left(_r, error):
             if error:
@@ -221,7 +222,7 @@ class MastoUI:
         masto = self.masto
         if masto.can_write(cid):
             return None
-        return ("Dieses Gerät ist bei deinem Mastodon-Anbieter abgemeldet. Unter „Mastodon-Konto …“ meldest du dich neu an." if masto.signed_out
+        return ("Dieses Gerät ist bei deinem Mastodon-Anbieter abgemeldet. Unter „Mastodon-Account …“ meldest du dich neu an." if masto.signed_out
                 else KEPT_BACK if masto.not_private else "Du hast eine Person in diesem Gespräch blockiert.")
 
     def masto_send(self, plain=False):
@@ -300,6 +301,7 @@ class MastoUI:
         dialog.add_response("ja", yes)
         dialog.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE if red else Adw.ResponseAppearance.SUGGESTED)
         dialog.set_close_response("nein")
+        dialog.set_default_response("nein" if red else "ja")          # Enter never removes anything
         dialog.connect("response", lambda _d, answer: answer == "ja" and job())
         self.masto_dialog = dialog
         dialog.present(self)
@@ -322,8 +324,8 @@ class MastoUI:
             entries.append(("Im Browser öffnen …", lambda: self.ask_fedi_link({"url": page}), False))
         if mine:
             entries.append(("Info", lambda: self.masto_info(message), False))
-            entries.append(("Für alle löschen …", lambda: self.masto_ask(
-                "Für alle löschen?", "Dein Anbieter löscht die Nachricht und bittet die anderen Server, es auch zu tun. Sicher ist das nicht.", "Löschen", lambda: self.unsend(cid, mid), True), True))
+            entries.append(("Nachricht zurückziehen …", lambda: self.masto_ask(
+                "Nachricht zurückziehen?", "Dein Mastodon-Server löscht sie sofort. Das lässt sich nicht rückgängig machen. Andere Server können sie trotzdem behalten.", "Zurückziehen", lambda: self.unsend(cid, mid), True), True))
         entries.append(("Nur hier löschen", lambda: self.worker.do(lambda: masto.delete_message(cid, mid), lambda *_: (self.fill_list(), self.show_conversation())), True))
         return entries
 

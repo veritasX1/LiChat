@@ -15,8 +15,8 @@ from test_gui_fotos import shot, walk
 from gi.repository import Adw, Gtk  # noqa: E402
 
 from lichat import app as app_module, sicherung_view  # noqa: E402
-from lichat.account import Account  # noqa: E402
-from lichat.sicherung import USED_TEXT, digits, shown_code, used  # noqa: E402
+from lichat.account import Account, b64  # noqa: E402
+from lichat.sicherung import USED_TEXT, ListsDiffer, digits, shown_code, used  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
 
@@ -27,6 +27,7 @@ def link(url, account, name):
     waiting.start()
     request = account.request_link(new.code, 10, 0.05)
     waiting.join()
+    new.confirm_number()
     finish = threading.Thread(target=lambda: done.update(a=Account.link_finish(Path(SCRATCH) / name, new, wait=10, poll=0.05)))
     finish.start()
     account.confirm_link(request, 10, 0.05)
@@ -183,7 +184,7 @@ def main():
     assert win.backup_doing
     until(lambda: not win.backup_doing)
     settle(0.2)
-    assert "Der Code passt nicht" in win.restore_note.get_label() and win.account is None
+    assert "Der Sicherungscode passt nicht" in win.restore_note.get_label() and win.account is None
     shot(win, "sicherung-5-zurueck.png")
     # the long answer to a file that no longer leads into the account: all of it to be read, and the button below it still there
     with mock.patch.object(Account, "come_back", side_effect=lambda *_a, **_k: (_ for _ in ()).throw(used())):
@@ -240,11 +241,11 @@ def main():
     win.show_backup()
     win.backup_file_chosen(str(source))
     settle(0.3)
-    assert not win.backup_ways["Einspielen"].get_sensitive()
+    assert not win.backup_ways["Wiederherstellen"].get_sensitive()
     win.backup_code.set_text(code)
     settle(0.3)
     shot(win, "sicherung-7-verlauf.png")
-    win.backup_ways["Einspielen"].emit("activated")
+    win.backup_ways["Wiederherstellen"].emit("activated")
     until(lambda: not win.backup_doing)
     settle(0.3)
     assert win.backup_said == ("1 Nachricht ist dazugekommen.", False), win.backup_said
@@ -255,7 +256,7 @@ def main():
     laptop = link(url, max_, "laptop")
     until(lambda: len(max_.my_devices()) == 2)
     end = time.time() + 20
-    while cid not in laptop.chats or not laptop.device.members(bytes.fromhex(cid)):          # taken into the conversations first
+    while laptop.profiles.get("gegenstueck") or cid not in laptop.chats or not laptop.device.members(bytes.fromhex(cid)):          # taken into the conversations first
         assert time.time() < end
         laptop.fetch()
         settle(0.1)
@@ -263,6 +264,7 @@ def main():
     laptop.write_backup(root / "l.lichatsicherung", key, salt)
     shutil.rmtree(laptop.folder)
     back = Account.come_back(root / "laptop2", root / "l.lichatsicherung", new_code)
+    back.confirm_devices(back.returned()["geraete"])
     until(lambda: win.return_dialog is not None, 30)
     settle(0.4)
     shot(win, "sicherung-8-frage.png")
@@ -272,6 +274,105 @@ def main():
     ask.force_close()
     until(lambda: "wiederhergestellt" not in max_.profiles, 30)
     assert back.device_id not in [d["device"] if isinstance(d, dict) else d for d in max_.directory("max")]
+
+    # This computer comes back while there are two others: nothing is written before the person has looked at them
+    laptop, tablet = link(url, max_, "laptop3"), link(url, max_, "tablet")
+    until(lambda: len(max_.my_devices()) == 3)
+    settle(1)
+    third = root / "drei.lichatsicherung"
+    max_.write_backup(third, key, salt)
+    win.stop()
+    win.destroy()
+    max_.standing = None
+    win = window(None, root / "neu3")
+    win.show_restore(str(third))
+    settle(0.3)
+    win.restore_code.set_text(shown_code(new_code))
+    settle(0.2)
+    # the server names other devices than the backup: nothing has happened, the person chooses – and has to say „only this one“ twice
+    with mock.patch.object(Account, "come_back", side_effect=ListsDiffer(True, True)) as tried:
+        win.restore_button.emit("clicked")
+        until(lambda: win.differ_dialog is not None)
+        settle(0.4)
+        shot(win, "sicherung-9-listen.png")
+        assert win.account is None and win.restore_button.get_sensitive()
+        for answer in ("allein", "nein"):
+            ask = win.differ_dialog
+            ask.emit("response", answer)
+            ask.force_close()
+            settle(0.4)
+        assert win.differ_dialog is None and tried.call_count == 1 and not tried.call_args.kwargs["alone"]
+        win.restore_button.emit("clicked")
+        until(lambda: win.differ_dialog is not None)
+        for answer in ("allein", "ja"):
+            ask = win.differ_dialog
+            ask.emit("response", answer)
+            ask.force_close()
+            settle(0.4)
+        until(lambda: tried.call_count == 3 and not win.backup_doing)
+        assert tried.call_args.kwargs["alone"]
+        until(lambda: win.differ_dialog is not None)
+        ask = win.differ_dialog
+        ask.emit("response", "nein")
+        ask.force_close()
+        settle(0.3)
+    win.restore_button.emit("clicked")
+    until(lambda: win.account is not None, 30)
+    until(lambda: win.mine_dialog is not None, 20)
+    max_ = win.account
+    settle(0.5)
+    shot(win, "sicherung-10-geraete.png")
+    assert len(win.mine_buttons) == 2
+    ask = win.mine_dialog
+    ask.emit("response", "spaeter")
+    ask.force_close()
+    settle(0.3)
+    win.open_chat(cid)
+    settle(0.4)
+    assert win.waits_text.get_label() == Account.RETURN_LOCKED and win.waits_mine.get_visible() and not win.waits_anew.get_visible() and not win.input_line.get_visible()
+    shot(win, "sicherung-11-spaeter.png")
+    assert len(list(server.store.devices("max"))) == 4          # the old one, this one, and both others: nothing has changed
+    win.waits_mine.emit("clicked")
+    until(lambda: win.mine_dialog is not None, 20)
+    settle(0.3)
+    gone = next(k for k in win.mine_buttons if k == b64(tablet.device.identity_key()))
+    other_one = next(k for k in win.mine_buttons if k != gone)
+    for key_ in (gone, other_one):
+        win.mine_buttons[key_].emit("clicked")
+    assert win.mine_dialog.get_response_label("meine") == "Weiter"
+    win.mine_buttons[other_one].emit("clicked")
+    settle(0.3)
+    assert win.mine_dialog.get_response_label("meine") == "Das sind meine Geräte" and win.mine_buttons[gone].get_label() == "Behalten"
+    shot(win, "sicherung-12-abmelden.png")
+    ask = win.mine_dialog
+    ask.emit("response", "meine")
+    ask.force_close()
+    until(lambda: "rueckkehr_offen" not in max_.profiles, 30)
+    until(lambda: len(list(server.store.devices("max"))) == 2, 20)
+    until(lambda: win.waits_text.get_label() != Account.RETURN_LOCKED, 20)
+    assert {b64(k) for k in max_._my_keys()} == {b64(max_.device.identity_key()), other_one}
+    erika.fetch()
+    until(lambda: win.input_line.get_visible() and not win.waits_bar.get_visible(), 30)
+    # The list of my devices is gone: found out with a fetch, and asked then. One that came while it was open: asked once more, not taken for mine.
+    other = next(a for a in (laptop, tablet) if b64(a.device.identity_key()) == other_one)
+    with max_.lock:
+        max_.profiles.pop("geraete_ok")
+        max_._confirmed_keys()
+    win.mine_asked = None
+    until(lambda: win.mine_dialog is not None, 40)
+    late = link(url, other, "spaeter")
+    ask = win.mine_dialog
+    ask.emit("response", "meine")
+    ask.force_close()
+    until(lambda: win.mine_dialog is not None and win.mine_dialog is not ask, 40)
+    settle(0.5)
+    shot(win, "sicherung-13-dazugekommen.png")
+    assert {k: b.get_label() for k, b in win.mine_buttons.items()} == {other_one: "Abmelden", b64(late.device.identity_key()): "Behalten"}
+    ask = win.mine_dialog
+    ask.emit("response", "meine")
+    ask.force_close()
+    until(lambda: "rueckkehr_offen" not in max_.profiles, 30)
+    assert {b64(k) for k in max_._my_keys()} == {b64(max_.device.identity_key()), other_one}
     print("ALLES OK", flush=True)
     import os
     os._exit(0)

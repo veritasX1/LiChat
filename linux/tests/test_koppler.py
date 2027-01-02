@@ -197,7 +197,7 @@ class Koppler(Base):
             pass
         self.assertIsNotNone(a.core, "mitten im Empfang bleibt es offen")
         self.run_until(lambda: a.core is None)
-        self.assertIn("Zwei Minuten Ruhe", a.said[-1])
+        self.assertIn("Zwei Minuten war es still", a.said[-1])
 
     def test_the_first_tones_keep_it_open(self):
         """Michelle 26.12.: a message begun three seconds before the two minutes were over was cut off."""

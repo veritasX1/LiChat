@@ -495,7 +495,9 @@ class VoiceUI:
                 look = self.voice_looks.get(key)
                 if look is not None:
                     look()
-            media = Player(path, on_picture=shown if info.get("rund") else None, on_ended=lambda: GLib.idle_add(self.voice_over, key))
+            media = Player(path, on_picture=shown if info.get("rund") else None, on_ended=lambda: GLib.idle_add(self.voice_over, key),
+                           on_refused=lambda words: (self.show_notice(words), GLib.idle_add(
+                               lambda: self.voice is not None and self.voice["id"] == key and self.close_voice())))
             if media.get_error():
                 media.close()
                 path.unlink(missing_ok=True)

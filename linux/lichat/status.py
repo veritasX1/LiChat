@@ -17,6 +17,7 @@ import time
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import fehlt
 from .account import LiChatError, b64, cleaned, refused, unb64, write_private
 from .fremdtext import picture_words
 
@@ -132,8 +133,10 @@ def prepare_clip(path, marks=None):
                     break
             with open(target, "rb") as f:
                 return f.read(), min(seconds(target), CLIP_S), whole > CLIP_S + 0.5
+        except FileNotFoundError:
+            raise LiChatError(fehlt.FFMPEG) from None
         except (OSError, subprocess.TimeoutExpired):
-            raise LiChatError("Zum Umrechnen von Videos fehlt ffmpeg") from None
+            raise LiChatError("Dieses Video lässt sich nicht umrechnen") from None
 
 
 def first_picture(path):
@@ -262,6 +265,8 @@ class Status:
 
     def publish_status(self, text="", style="", data=None, kind=None, duration=None, choice=None, progress=None, cancelled=None, description=""):
         """One for everybody in [choice] (else the last one chosen). [kind]: „bild“ or „clip“ with its [data]. [description]: what is written on the picture."""
+        if self.profiles.get("rueckkehr_offen"):
+            raise LiChatError(self.RETURN_LOCKED)      # no status goes out while coming back
         text = str(text).strip()
         if not text and not data:
             raise LiChatError("Leerer Status")

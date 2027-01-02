@@ -308,7 +308,7 @@ class PhotoUI:
         except (GLib.Error, OSError, bilder.PictureError):
             face = Gtk.Image(icon_name="video-x-generic-symbolic" if item.path else "image-x-generic-symbolic", pixel_size=32)
         what = "Video" if item.path else "Foto"
-        label = f"{what} {index + 1}" + (f", {film.clock(item.seconds)}" if item.seconds else "") + (", Einmal-Ansicht" if item.once else "") + (", verpixelt" if item.secret else "") + (f", {item.alt}" if item.alt else "")
+        label = f"{what} {index + 1}" + (f", {film.clock(item.seconds)}" if item.seconds else "") + (", nur einmal ansehen" if item.once else "") + (", verdeckt" if item.secret else "") + (f", {item.alt}" if item.alt else "")
         button = Gtk.Button(child=in_size(face, THUMB, THUMB), css_classes=["flat", "lichat-staged"], overflow=Gtk.Overflow.HIDDEN, tooltip_text="Ansehen" if item.path else "Bearbeiten und Optionen")
         button.update_property([Gtk.AccessibleProperty.LABEL], [f"{label} – Optionen"])
         button.connect("clicked", lambda *_: self.photo_options(index))
@@ -355,8 +355,8 @@ class PhotoUI:
         edit.connect("clicked", lambda *_: (self.mark_up(take_over()), dialog.close()))
         options.append(edit)
         rows = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
-        once = Adw.SwitchRow(title="Einmal-Ansicht", subtitle="Nach dem Ansehen weg", active=item.once)
-        secret = Adw.SwitchRow(title="Verpixeln", subtitle="Erst ein Tippen zeigt es", active=item.secret)
+        once = Adw.SwitchRow(title="Nur einmal ansehen", subtitle="Nach dem Ansehen ist das Foto weg", active=item.once)
+        secret = Adw.SwitchRow(title="Verdeckt senden", subtitle="Erst ein Tippen zeigt das Foto", active=item.secret)
         over_there = is_masto(cid)
         words = Adw.EntryRow(title="Bildbeschreibung", text=item.alt, max_length=self.masto.most_words if over_there else fremdtext.WORDS_MAX)
         for row in (words,) if over_there else (secret, words) if cid == NOTES else (once, secret, words):
@@ -983,7 +983,7 @@ class MarkupWindow(Adw.Window):
         self.canvas = Gtk.DrawingArea(hexpand=True, vexpand=True, margin_start=12, margin_end=12, margin_top=12, margin_bottom=6, focusable=True)
         self.canvas.set_draw_func(self.draw)
         self.canvas.set_cursor_from_name("crosshair")
-        self.canvas.update_property([Gtk.AccessibleProperty.LABEL], ["Fläche für den Text" if self.board else "Video zum Markieren" if film else "Foto zum Markieren"])
+        self.canvas.update_property([Gtk.AccessibleProperty.LABEL], ["Hintergrund für den Text" if self.board else "Video zum Markieren" if film else "Foto zum Markieren"])
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", lambda _g, x, y: self.begin(x, y))
         drag.connect("drag-update", lambda g, x, y: self.go_on(g.get_start_point()[1] + x, g.get_start_point()[2] + y))

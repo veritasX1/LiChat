@@ -3,8 +3,10 @@ package io.github.veritasx1.lichat
 import io.github.veritasx1.lichat.core.Account
 import io.github.veritasx1.lichat.core.KeyVault
 import io.github.veritasx1.lichat.core.NOT_FOLLOWED
+import io.github.veritasx1.lichat.core.NO_SPACE
 import io.github.veritasx1.lichat.core.TAKEN_IN_AGAIN
 import io.github.veritasx1.lichat.core.finishTogether
+import io.github.veritasx1.lichat.core.saidOf
 import io.github.veritasx1.lichat.core.unhex
 import io.github.veritasx1.lichat.core.writeTogether
 import org.junit.Assert.*
@@ -42,6 +44,65 @@ class NichtsVerlorenTest : WithServer() {
         val f = File(root, "strom").apply { mkdirs() }; val old = names.map { it to "alt $it".toByteArray() }; writeTogether(f, old)
         File(f, "stand.fertig").writeText(old.joinToString("\n") { (n, d) -> "$n ${sum(d)}" }); File(f, "state.bin.neu").writeText("hal")
         finishTogether(f, names); assertEquals("alt state.bin", File(f, "state.bin").readText()); assertEquals(names.toSet(), f.list()!!.toSet())
+    }
+
+    /** No room while the mailbox is read: nothing is acknowledged, no message passes for one nobody can read, and with room again all of it is there. */
+    @Test
+    fun no_room_while_reading() {
+        val (cid, p) = group("erika", "max"); val (erika, max) = p; var tablet = link(erika, "tablet"); round(erika, tablet, max, times = 4)
+        erika.send(cid, "da"); tablet.fetch(); assertEquals(listOf("da"), texts(tablet, cid).takeLast(1))
+        for ((nr, file) in names.withIndex()) {
+            max.send(cid, "vorher $nr"); erika.status.mute("max", nr % 2 == 0); erika.markRead(cid); erika.send(cid, "danach $nr")
+            fun waiting() = serverSide("len(store.fetch('${tablet.deviceId}'))").toInt()
+            val there = waiting(); assertTrue(there >= 3)
+            File(tablet.folder, "$file.neu/da").mkdirs()
+            assertTrue(file, runCatching { tablet.fetch() }.isFailure); assertEquals("$file: nothing acknowledged", there, waiting())
+            File(tablet.folder, "$file.neu").deleteRecursively()
+            // the same app goes on, or it was closed meanwhile
+            for (closed in if (nr == 1) listOf(true) else listOf(false, true)) { val one = if (closed) again(tablet) else tablet; repeat(3) { one.fetch() }
+                assertEquals(file, listOf("vorher $nr", "danach $nr"), texts(one, cid).takeLast(2)); assertTrue(texts(one, cid).none { "lesen" in it && "nicht" in it }); tablet = one }
+        }
+    }
+
+    /** 8097d04c: no room just when something is sent: then it is not there, with a clock or without, and what was typed is still the draft. Sent once more
+     *  it arrives once. */
+    @Test
+    fun no_room_while_sending() {
+        val (cid, p) = group("erika", "max"); var erika = p[0]; val max = p[1]; round(erika, max, times = 2); val photo = ByteArray(2000) { it.toByte() }
+        for ((nr, file) in names.withIndex()) for (closed in listOf(false, true)) {
+            val text = "wichtig $nr $closed"; erika.setDraft(cid, text); val before = texts(erika, cid); val outbox = File(erika.folder, "anhaenge").list().orEmpty().toSet()
+            File(erika.folder, "$file.neu/da").mkdirs()
+            assertTrue(runCatching { erika.send(cid, text, begun = text, defer = true) }.isFailure); assertTrue(runCatching { erika.sendAttachment(cid, photo, "a.txt", "text/plain", "datei", defer = true) }.isFailure)
+            assertEquals(before, texts(erika, cid)); assertEquals(text, erika.draft(cid)); assertEquals(outbox, File(erika.folder, "anhaenge").list().orEmpty().toSet())
+            File(erika.folder, "$file.neu").deleteRecursively(); if (closed) erika = again(erika); assertEquals(before, texts(erika, cid)); assertEquals(text, erika.draft(cid))
+            erika.send(cid, text, begun = erika.draft(cid)); assertEquals("", erika.draft(cid)); erika.resendFailed(); repeat(2) { max.fetch() }
+            assertEquals(1, texts(max, cid).count { it == text })
+        }
+        val note = erika.openNotes(); val were = texts(erika, note); File(erika.folder, "chats.bin.neu/da").mkdirs(); assertTrue(runCatching { erika.send(note, "Notiz") }.isFailure)
+        assertEquals(were, texts(erika, note)); File(erika.folder, "chats.bin.neu").deleteRecursively(); erika.send(note, "Notiz"); assertEquals(were + "Notiz", texts(again(erika), note))
+    }
+
+    /** 5710e3f1: new photos in the draft, and no room for them: those of before stay. */
+    /** The first attachment ever, and no room even for its folder: that is said, not that a file is gone. */
+    @Test
+    fun no_room_for_the_folder() {
+        val (cid, people) = group("erika", "max"); val erika = people[0]; val before = messages(erika, cid).size
+        val folder = File(erika.folder, "anhaenge"); folder.deleteRecursively(); folder.writeText("im Weg")
+        assertEquals(NO_SPACE, saidOf(fails { erika.sendAttachment(cid, ByteArray(50), "a.m4a", "audio/mp4", "sprache", 2.0, defer = true) }))
+        assertEquals(before, messages(erika, cid).size); folder.delete()
+        erika.sendAttachment(cid, ByteArray(50), "a.m4a", "audio/mp4", "sprache", 2.0); assertEquals(before + 1, messages(erika, cid).size)
+    }
+
+    @Test
+    fun no_room_for_draft_photos() {
+        val (cid, p) = group("erika", "max"); val erika = p[0]
+        fun photo(n: Int) = Account.DraftPhoto(ByteArray(500) { n.toByte() }, "$n.jpg", "image/jpeg")
+        fun there() = again(erika).draftPhotos(cid).map { it.name }
+        erika.setDraftPhotos(cid, listOf(photo(1), photo(2))); assertEquals(listOf("1.jpg", "2.jpg"), there())
+        val dir = File(erika.folder, "entwuerfe").listFiles()!!.single(); val files = dir.list()!!.toSet(); File(dir, "liste.bin.tmp/da").mkdirs()
+        assertTrue(runCatching { erika.setDraftPhotos(cid, listOf(photo(1), photo(2), photo(3))) }.isFailure); assertEquals(listOf("1.jpg", "2.jpg"), there()); assertEquals(files, dir.list()!!.toSet() - "liste.bin.tmp")
+        File(dir, "liste.bin.tmp").deleteRecursively(); erika.setDraftPhotos(cid, listOf(photo(3))); assertEquals(listOf("3.jpg"), there()); assertEquals(2, dir.list()!!.size)
+        erika.setDraftPhotos(cid, emptyList()); assertEquals(emptyList<String>(), there())
     }
 
     /** d4840b5a: an unchanged history is not written again – and is one of the set all the same, wherever it ends. */
@@ -254,6 +315,21 @@ class NichtsVerlorenTest : WithServer() {
             for ((name, was) in before) assertArrayEquals("$full: $name", was, File(f, name).readBytes()); assertFalse(again(max).readReceipts)
         }
         max.readReceipts = true; assertTrue(again(max).readReceipts)
+    }
+
+    /** 744a3fce: „Dein Server leitet … um“ goes once the message is out – and only then. */
+    @Test
+    fun theRedLineGoesWithTheMessage() {
+        val erika = person("erika"); val max = person("max"); val cid = erika.start(listOf("max")); round(max, erika)
+        val line = io.github.veritasx1.lichat.core.RedLine(); val away = io.github.veritasx1.lichat.core.LED_AWAY
+        assertFalse(erika.goingOut(cid)); assertFalse("nothing waited: it is about something else", line.over(cid, away, erika::goingOut))
+        val m = erika.send(cid, "Hallo", defer = true); assertTrue(erika.goingOut(cid)); assertFalse(max.goingOut(cid))
+        for (said in listOf(away, io.github.veritasx1.lichat.core.IN_TROUBLE, io.github.veritasx1.lichat.core.NO_WAY)) {
+            assertFalse(line.over(cid, said) { true }); assertFalse("another chat", line.over("x", said) { false })
+            assertFalse(line.over(cid, said) { true }); assertTrue(said, line.over(cid, said) { false }); assertFalse("once", line.over(cid, said) { false })
+        }
+        assertFalse(line.over(cid, away, erika::goingOut)); erika.sendQueued(cid, m); assertFalse(erika.goingOut(cid)); assertTrue(line.over(cid, away, erika::goingOut))
+        line.over(cid, "Keine Kamera-App gefunden") { true }; assertFalse("any other line stays", line.over(cid, "Keine Kamera-App gefunden") { false })
     }
 
     /** My sign-in goes to my own server only. */

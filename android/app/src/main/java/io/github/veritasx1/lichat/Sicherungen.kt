@@ -82,7 +82,10 @@ object Sicherungen {
     /** An account that has just come out of a backup, for the screen to take over. */
     var restored by mutableStateOf<Account?>(null)
 
-    fun forget() { code = null; file = null; problem = null; done = null }
+    /** The server's list of my devices does not go with the file: the person chooses. With what was typed, for going on. */
+    var differs by mutableStateOf<Pair<io.github.veritasx1.lichat.core.ListsDiffer, String>?>(null)
+
+    fun forget() { differs = null; code = null; file = null; problem = null; done = null }
 
     private fun begin(what: Doing): Boolean = synchronized(this) {
         if (doing != Doing.Nothing) return false
@@ -136,9 +139,12 @@ object Sicherungen {
         }
     }
 
-    fun restore(context: Context, vault: KeyVault, source: ChosenFile, typed: String) {
-        var account: Account? = null
-        run(Doing.Restoring, { account = Backups.comeBack(Hub.folder(context), source, typed, { progress = it }) { vault.create(Hub.folder(context)) } }) { file = null; restored = account }
+    fun restore(context: Context, vault: KeyVault, source: ChosenFile, typed: String, alone: Boolean = false) {
+        var account: Account? = null; var other: io.github.veritasx1.lichat.core.ListsDiffer? = null
+        run(Doing.Restoring, {
+            try { account = Backups.comeBack(Hub.folder(context), source, typed, { progress = it }, alone) { vault.create(Hub.folder(context)) } }
+            catch (e: io.github.veritasx1.lichat.core.ListsDiffer) { other = e }
+        }) { if (account != null) { file = null; restored = account } else differs = other?.let { it to typed } }
     }
 
     /** From the service, every now and then: one a day, over Wi-Fi only. Not possible for three days: said once. */
@@ -154,7 +160,7 @@ object Sicherungen {
     }
 
     /** Another device came into my account out of a backup: whoever has the file and the code could do that. */
-    fun otherCameBack(context: Context) = say(context, OTHER, "Dein Konto wurde wiederhergestellt", "Aus einer Sicherung, auf einem anderen Gerät. Öffne LiChat, falls du das nicht warst.")
+    fun otherCameBack(context: Context) = say(context, OTHER, "Dein Account wurde wiederhergestellt", "Aus einer Sicherung, auf einem anderen Gerät. Öffne LiChat, falls du das nicht warst.")
     fun answered(context: Context) = cancel(context, OTHER)
 
     /** What the person has to know about their devices (core/Eigene.kt: notices()): LiChat shows it when it is open; until then it is said once
@@ -172,7 +178,7 @@ object Sicherungen {
     private fun say(context: Context, id: Int, title: String, text: String) {
         if (!Settings.notifying(context)) return
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Hinweise zu deinem Konto", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Zum Beispiel, wenn die Sicherung nicht mehr gelingt" })
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Hinweise zu deinem Account", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Zum Beispiel, wenn die Sicherung nicht mehr gelingt" })
         manager.notify(id, Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_stat_lichat).setContentTitle(title).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setContentIntent(Notifications.open(context, null)).build())
     }

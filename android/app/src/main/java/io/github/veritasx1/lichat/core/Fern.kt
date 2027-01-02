@@ -75,16 +75,16 @@ internal class NoRoom(text: String) : LiChatException(text)
 
 /** What happens to a packet that no longer fits: a message is marked, for something quiet (a receipt, „tippt“) no word is said, what must be is kept. */
 internal enum class Kind { Message, Quiet, Must, Other }
-internal fun notReady(name: String) = "$name braucht erst ein neueres LiChat und muss es einmal öffnen. Danach geht es in einer Gruppe mit Personen auf anderen Servern."
+internal fun notReady(name: String) = "$name muss LiChat erst aktualisieren und einmal öffnen. Danach kann $name in eine Gruppe mit Personen auf anderen Servern."
 /** Not all of their devices: one forgotten in a drawer would close the group for good – whoever it belongs to can take it out. */
-internal fun oneNotReady(name: String?) = if (name == null) "Ein anderes Gerät von dir hat noch kein neueres LiChat. Öffne LiChat dort einmal, oder nimm es unter Einstellungen › Geräte heraus."
-    else "Ein Gerät von $name hat noch kein neueres LiChat. $name kann LiChat dort einmal öffnen oder das Gerät unter Einstellungen › Geräte herausnehmen."
+internal fun oneNotReady(name: String?) = if (name == null) "Ein anderes Gerät von dir hat noch eine ältere Version von LiChat. Öffne LiChat dort einmal, oder melde es unter Einstellungen › Geräte ab."
+    else "Ein Gerät von $name hat noch eine ältere Version von LiChat. $name kann LiChat dort einmal öffnen oder das Gerät unter Einstellungen › Geräte abmelden."
 internal fun notThere(name: String, address: String) = "$name bekommt deine Nachrichten hier gerade nicht. Der Server $address nimmt sie nicht an."
 internal fun notCheckedText(name: String, address: String) = "Die Geräte von $name lassen sich gerade nicht prüfen, der Server $address antwortet nicht. Du kannst hier schreiben, sobald er wieder da ist."
 internal fun keyComes(name: String) = "Der Schlüssel von $name ist noch unterwegs. Versuch es gleich noch einmal."
-internal fun needCode(name: String) = "Um „$name“ zu schreiben, brauchst du den Kontakt-Code dieser Person. Lass ihn dir zeigen oder schicken."
-internal fun oldCode(name: String) = "Der Kontakt-Code von „$name“ gilt nicht mehr. Lass dir einen neuen geben."
-internal fun refusedBy(name: String) = "„$name“ nimmt gerade keine Nachrichten von dir an. Lass dir den Kontakt-Code noch einmal geben."
+internal fun needCode(name: String) = "Um „$name“ zu schreiben, brauchst du den Kontakt dieser Person. Lass ihn dir zeigen oder schicken, er steht dort unter „Mein Kontakt“."
+internal fun oldCode(name: String) = "Der Kontakt von „$name“ gilt nicht mehr. Lass dir „Mein Kontakt“ noch einmal zeigen oder schicken."
+internal fun refusedBy(name: String) = "„$name“ nimmt gerade keine Nachrichten von dir an. Lass dir „Mein Kontakt“ noch einmal zeigen oder schicken."
 
 internal fun odd(name: String, detail: String? = null) = LiChatException(
     "Der Server${if (far(name)) " " + name.substringAfter('@') else ""} hat unverständlich geantwortet. Versuch es später noch einmal.", detail = detail)

@@ -240,6 +240,7 @@ class Status internal constructor(private val a: Account) {
         val clean = text.trim()
         if (clean.isEmpty() && data == null) throw LiChatException("Leerer Status")
         if (clean.codePointCount(0, clean.length) > STATUS_TEXT_MAX) throw LiChatException("Der Text ist zu lang (höchstens $STATUS_TEXT_MAX Zeichen)")
+        if (synchronized(a.lock) { a.own.returning }) throw DevicesOpen()
         if (!shown) throw LiChatException(if (wanted) NOT_HERE else "Status ist ausgeschaltet")
         val header = JSONObject().put("text", clean).put("stil", style)
         if (data != null) pictureWords(description, STATUS_TEXT_MAX).let { if (it.isNotEmpty()) header.put("beschreibung", it) }

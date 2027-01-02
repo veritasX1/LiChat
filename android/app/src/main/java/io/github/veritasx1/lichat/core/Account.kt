@@ -39,7 +39,7 @@ open class LiChatException(message: String, val suggestions: List<String> = empt
 /** What the server answered, for the person. About another server it is a whole sentence already – no „Server:“, no number (3fb44499). */
 internal fun saidNo(path: String, text: String?, status: Int, names: List<String> = emptyList()): LiChatException {
     // 5c5a0aab: nothing of its own came with it, so it is the door in front of it that answers
-    if (status >= 500 && (text.isNullOrBlank() || text == "Fehler im Server")) return LiChatException("Der Server hat gerade eine Störung. Versuche es in ein paar Minuten noch einmal.", names, detail = "$status ${text.orEmpty()}".trim(), status = status)
+    if (status >= 500 && (text.isNullOrBlank() || text == "Fehler im Server")) return LiChatException(IN_TROUBLE, names, detail = "$status ${text.orEmpty()}".trim(), status = status)
     if (status == 401 && text == "nicht angemeldet") return LiChatException(SIGNED_OUT, names, detail = "401 $text", status = status)
     val said = text?.ifBlank { null } ?: "Fehler"
     val whole = (path.startsWith("/v1/fern/") || said.endsWith('.')) && said[0].isUpperCase() && ' ' in said
@@ -103,6 +103,21 @@ const val NO_TLS = "Keine sichere Verbindung zum Server möglich."
 const val NO_WAY = "Keine Verbindung zum Server. LiChat versucht es gleich wieder."
 /** The sentences that are over once the connection is back – the chat's red line goes with them (Michelle, Nachtest bdac9a1). */
 val UNREACHABLE = setOf(NO_HOST, NO_TLS, NO_WAY)
+const val IN_TROUBLE = "Der Server hat gerade eine Störung. Versuche es in ein paar Minuten noch einmal."
+const val LED_AWAY = "Dein Server leitet LiChat an eine andere Adresse um. Dorthin wird nichts gesendet."
+/** What keeps a message from going out for now, and is over once it is out (744a3fce). */
+internal val FOR_NOW = UNREACHABLE + IN_TROUBLE + LED_AWAY
+
+/** The chat's red line. Only where something had not gone out while it stood there does it go once everything is out:
+ *  the same sentence about anything else (a picture that did not load) stays. */
+internal class RedLine {
+    private var stuck: Pair<String, String>? = null
+    @Synchronized fun over(cid: String?, said: String?, goingOut: (String) -> Boolean): Boolean {
+        if (cid == null || said == null || said !in FOR_NOW) { stuck = null; return false }
+        if (goingOut(cid)) { stuck = cid to said; return false }
+        return (stuck == cid to said).also { stuck = null }
+    }
+}
 
 private const val WELCOME: Byte = 'W'.code.toByte()
 internal const val MLS: Byte = 'M'.code.toByte()
@@ -143,10 +158,13 @@ const val EDIT_MAX = 5               // … at most five times
 const val UNSEND_WINDOW_S = 2 * 60L  // and call back for two minutes
 /** f012–f014, like Messages: how a message arrives. Bubble: knall, laut, sanft, tinte (covered until tapped). Screen:
  *  konfetti, ballons, liebe, feuerwerk. Text (in a loop): gross, klein, schuetteln, nicken, zittern. Anything else is dropped. */
-val EFFECTS = linkedMapOf("knall" to "Knall", "laut" to "Laut", "sanft" to "Sanft", "tinte" to "Unsichtbare Tinte",
+val EFFECTS = linkedMapOf("knall" to "Nachdrücklich", "laut" to "Betont", "sanft" to "Behutsam", "tinte" to "Verdeckt",
     "konfetti" to "Konfetti", "ballons" to "Ballons", "liebe" to "Liebe", "feuerwerk" to "Feuerwerk",
-    "gross" to "Groß", "klein" to "Klein", "schuetteln" to "Schütteln", "nicken" to "Nicken", "zittern" to "Zittern")
+    "gross" to "Größer", "klein" to "Kleiner", "schuetteln" to "Schütteln", "nicken" to "Nicken", "zittern" to "Zittern")
 val SCREEN_EFFECTS = setOf("konfetti", "ballons", "liebe", "feuerwerk")
+/** 1f153144: what a photo or a sticker can come with. On its way it is called [MEDIA_EFFECT]: „effekt“ there is the sticker's own, and an older LiChat passes it over. */
+val MEDIA_EFFECTS = setOf("knall", "laut", "sanft") + SCREEN_EFFECTS
+internal const val MEDIA_EFFECT = "nachrichteneffekt"
 val TEXT_EFFECTS = setOf("gross", "klein", "schuetteln", "nicken", "zittern")
 /** Flags a message carries end to end (card 49bec05f): weitergeleitet (f043), schutz = the sender asks not to forward or
  *  share it (f044 – a courtesy between LiChat apps, not a lock), lautlos (f021). The twin of Python's FLAGS. */
@@ -246,12 +264,12 @@ fun isSingleEmoji(text: String): Boolean {
 }
 
 fun describe(message: JSONObject): String {
-    if (message.optBoolean("zurueckgerufen")) return if (isFediId(message.optString("from"))) "Nachricht gelöscht" else "Nachricht widerrufen"
+    if (message.optBoolean("zurueckgerufen")) return if (isFediId(message.optString("from"))) "Nachricht gelöscht" else "Nachricht zurückgezogen"
     message.optString("hinweis").takeIf { it.isNotEmpty() }?.let { return it }              // the text stays covered (Fedi.kt)
     Umfrage.of(message)?.let { return "Umfrage: " + it.optString("frage") }
-    if (message.optString("effekt") == "tinte" && message.optJSONObject("anhang") == null) return "Nachricht mit unsichtbarer Tinte"   // f012: covered there too
+    if (message.optString("effekt") == "tinte" && message.optJSONObject("anhang") == null) return "Verdeckte Nachricht"   // f012: covered there too
     val info = message.optJSONObject("anhang") ?: return previewText(message.optString("text"))
-    if (info.optBoolean("einmal")) return if (info.optString("art") == "sprache") "Sprachnachricht · Einmal anhören" else "Foto · Einmal-Ansicht"
+    if (info.optBoolean("einmal")) return if (info.optString("art") == "sprache") "Sprachnachricht · Einmal anhören" else "Foto · Nur einmal ansehen"
     val label = when (info.optString("art")) {
         "bild" -> "Foto"; "video" -> if (info.optBoolean("rund")) "Videonachricht" else "Video"; "sprache" -> "Sprachnachricht"; "sticker" -> "Sticker"
         else -> "Datei: " + info.optString("name")
@@ -273,13 +291,27 @@ fun checkServer(url: String): String {
     return url.trim().trimEnd('/')
 }
 
-private fun staysHere(code: Int) { if (code in 300..399) throw LiChatException("Dein Server leitet LiChat an eine andere Adresse um. Dorthin wird nichts gesendet.") }
+private fun staysHere(code: Int) { if (code in 300..399) throw LiChatException(LED_AWAY) }
+
+/** On a message of mine: it goes out only when the person says so, never by itself ([Account.waitsForTap]). */
+internal const val MISSED = "verpasst"
+
+/** Nothing leaves this device until the person has said which devices are theirs (Sicherung.kt). Like no connection: what was written waits. */
+class DevicesOpen : LiChatException(CONFIRM_FIRST)
 
 class Server(url: String, var token: String? = null) {
     val url = checkServer(url)
+    /** While this is true only what [quiet] names goes out, whatever part of LiChat wants to send. */
+    internal var held: () -> Boolean = { false }
+    private val lifted = ThreadLocal<Boolean>()
+    /** For what the answer itself leads to: my list, and signing out. */
+    internal fun <T> lifted(job: () -> T): T { lifted.set(true); try { return job() } finally { lifted.remove() } }
+    private val quiet = setOf("/v1/messages/ack", "/v1/devices/me", "/v1/konto/loeschen")
+    private fun mayGo(method: String, path: String) { if (method != "GET" && path !in quiet && lifted.get() != true && held()) throw DevicesOpen() }
     @Volatile private var open: HttpURLConnection? = null
 
     fun call(method: String, path: String, body: JSONObject? = null, timeoutS: Int = TIMEOUT_S): JSONObject {
+        mayGo(method, path)
         val connection = (URI(url + path).toURL().openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false          // my sign-in goes to my own server only
             requestMethod = method
@@ -324,6 +356,7 @@ class Server(url: String, var token: String? = null) {
 
     private fun exchange(method: String, path: String, data: java.io.InputStream?, size: Long, progress: ((Long, Long) -> Unit)?,
                          cancelled: () -> Boolean, most: Long? = null): ByteArray {
+        mayGo(method, path)
         val connection = (URI(url + path).toURL().openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false          // my sign-in goes to my own server only
             requestMethod = method
@@ -420,6 +453,7 @@ class Server(url: String, var token: String? = null) {
 }
 
 internal fun writePrivate(file: File, data: ByteArray, settled: Boolean = true) {
+    ready(file.parentFile!!)
     val tmp = File(file.parentFile, file.name + ".tmp")
     tmp.outputStream().use { it.write(data); if (lasting) it.fd.sync() }
     tmp.setReadable(false, false); tmp.setReadable(true, true)
@@ -427,6 +461,9 @@ internal fun writePrivate(file: File, data: ByteArray, settled: Boolean = true) 
     if (!tmp.renameTo(file)) throw LiChatException("${file.name} nicht gespeichert")
     if (settled) settle(file.parentFile!!)
 }
+
+/** A folder of LiChat's own is there. It can only be missing room that keeps it away – said so, not that „the file“ is gone (5710e3f1). */
+internal fun ready(folder: File): File { if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) throw LiChatException(NO_SPACE); return folder }
 
 /** Off only in the tests: they save thousands of times, and no power cut can be tried there. */
 private val lasting = System.getProperty("lichat.server") == null
@@ -448,7 +485,7 @@ internal fun writeTogether(folder: File, files: List<Pair<String, ByteArray>>, l
     for ((name, data) in files) writePrivate(File(folder, name + FRESH), data, settled = false)          // all with the mark
     val sums = files.associate { (name, data) -> name to sumOf(data) } + lying
     writePrivate(File(folder, READY), sums.entries.joinToString("\n") { (name, sum) -> "$name $sum" }.toByteArray())
-    if (!finishTogether(folder, names)) throw LiChatException("Stand nicht gespeichert")
+    if (!finishTogether(folder, names)) throw LiChatException(NOT_SAVED)
     return sums
 }
 
@@ -461,9 +498,9 @@ internal fun finishTogether(folder: File, names: List<String>): Boolean {
     if (!ready.exists()) { there.forEach { (_, fresh) -> fresh.delete() }; return true }
     val sums = ready.readText().lines().associate { it.substringBefore(' ') to it.substringAfter(' ') }
     val whole = there.all { (old, fresh) -> (if (fresh.exists()) fresh else old).let { it.isFile && sumOf(it.readBytes()) == sums[old.name] } }
-    for ((old, fresh) in there) if (!whole) fresh.delete() else if (fresh.exists() && !fresh.renameTo(old)) throw LiChatException("${old.name} nicht gespeichert")
+    for ((old, fresh) in there) if (!whole) fresh.delete() else if (fresh.exists() && !fresh.renameTo(old)) throw LiChatException(NOT_SAVED, detail = old.name)
     settle(folder)          // all of them before the mark goes
-    if (!ready.delete()) throw LiChatException("Stand nicht gespeichert")
+    if (!ready.delete()) throw LiChatException(NOT_SAVED)
     return whole
 }
 /** How long it waits before asking an unreachable server again for a change. */
@@ -472,6 +509,11 @@ internal var AHEAD_MS = 60_000L
 internal const val AHEAD_COUNT = 200
 internal const val AHEAD_CHAT = 512 * 1024
 internal const val AHEAD_ALL = 2 * 1024 * 1024
+/** Of a device just linked, until the one that let it in has said which are mine (Eigene.kt): {code, person, zufall, a?, wort?}. */
+internal const val MET = "gegenstueck"
+/** The link this device said „Verbinden“ to and that is not through yet. */
+internal const val LINKING = "koppeln_offen"
+private const val LINK_LASTS_S = 595L
 private const val FRESH = ".neu"
 private const val READY = "stand.fertig"
 private val TOGETHER = listOf("state.bin", "chats.bin", "profile.bin")
@@ -499,6 +541,10 @@ class NewLink(address: String) {
     val code: String
     var username = ""; private set
     var device: Device? = null; private set
+    /** What the existing device drew: only the key it was made with belongs to that device ([Account.linkProves]). */
+    internal var drawn = ""; private set
+    /** The person read both numbers here too. */
+    @Volatile internal var confirmed = false; private set
 
     init {
         val answer = server.call("POST", "/v1/kopplung", JSONObject()
@@ -525,8 +571,27 @@ class NewLink(address: String) {
         val salt = Account.random64()
         step("festlegung", JSONObject().put("festlegung", Account.linkCommitment(identity, salt)))
         val nonce = Account.linkWait(server, code, "zufall", 60, pollMs, stopped, ::gone).getString("zufall")
+        if (!Account.linkKnows(nonce)) throw LiChatException(Account.LINK_OTHER_OLDER)          // never the number of before, whoever left the mark out
         step("schluessel", JSONObject().put("identity", b64(identity)).put("salz", salt))
+        drawn = nonce
         return Account.linkNumber(code, username, identity, salt, nonce)
+    }
+
+    /** Waits until the person has said on this device whether both numbers are the same ([same]); the other device may refuse meanwhile. */
+    fun awaitPerson(pollMs: Long = 200, stopped: () -> Boolean = { false }, same: () -> Boolean) {
+        var round = 0
+        while (!same()) {
+            if (stopped()) throw LiChatException("Abgebrochen")
+            if (++round % 15 == 0) try { Account.linkWait(server, code, "fassung", 0, pollMs, stopped, ::gone) } catch (e: LiChatException) { if (e.status != 0) throw e }
+            Thread.sleep(pollMs)
+        }
+        confirmNumber()
+    }
+
+    /** „Zahl ist gleich“ on the new device. Without it nothing is signed in. */
+    fun confirmNumber() {
+        if (drawn.isEmpty()) throw LiChatException("Noch nicht verglichen")
+        confirmed = true
     }
 }
 
@@ -632,7 +697,7 @@ class Account(val folder: File, private val key: ByteArray) {
 
     init {
         val accountFile = File(folder, "account.json")
-        if (!accountFile.exists()) throw LiChatException("Noch kein Konto")
+        if (!accountFile.exists()) throw LiChatException("Noch kein Account")
         info = JSONObject(accountFile.readText())
         finishTogether(folder, TOGETHER)
         device = try { Device.load(File(folder, "state.bin").readBytes(), key) } catch (e: CoreException) {
@@ -656,8 +721,25 @@ class Account(val folder: File, private val key: ByteArray) {
                 ?.takeIf { it.isNotEmpty() } ?: throw LiChatException("Anmeldedaten fehlen – dieses Gerät bitte neu koppeln")
         }
         server = Server(info.getString("server"), token)
+        server.held = { synchronized(lock) { own.returning } }
+        knowsMine()
         putRight()
         status.tidy()
+    }
+
+    /** That there is a list of my devices stands outside of it as well: if it is gone, whatever took it, the server must not write a new one.
+     *  Only an account from before 6c9e0340 never had one ([confirmedKeys], once). */
+    private fun knowsMine() {
+        val had = info.optBoolean(KNOWS_MINE) || !File(folder, "profile.bin").exists() || listOf("liste", "listen", "gekoppelt").any(profiles::has)
+        if (!profiles.has("geraete_ok") && had) {
+            profiles.put("geraete_ok", JSONArray().put(b64(device.identityKey())))
+            if (!profiles.has(MET) && !profiles.has(RETURNING)) profiles.put(RETURNING, JSONObject().put("stand", LIST_GONE))          // the person says it, as after a backup
+        }
+        if (profiles.has("geraete_ok") && !info.optBoolean(KNOWS_MINE)) remembersMine()
+    }
+    private fun remembersMine() {
+        info.put(KNOWS_MINE, true)
+        try { writePrivate(File(folder, "account.json"), info.toString(1).toByteArray()) } catch (_: Exception) { info.remove(KNOWS_MINE) }          // no room: with the next start
     }
 
     /** At the start: what an ended LiChat left as „Wird gesendet“ is „Nicht gesendet“ (it goes out again with the next
@@ -711,7 +793,7 @@ class Account(val folder: File, private val key: ByteArray) {
 
     companion object {
         fun register(folder: File, server: String, invite: String, username: String, newKey: () -> ByteArray): Account {
-            if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon ein Konto")
+            if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon einen Account")
             folder.mkdirs()
             val key = newKey()
             val anonymous = Server(server)
@@ -719,18 +801,15 @@ class Account(val folder: File, private val key: ByteArray) {
             // The real name does not go along (930e680d): the server suggests free names by the user name alone.
             val answer = anonymous.call("POST", "/v1/register", JSONObject().put("invite", invite).put("username", username)
                 .put("identity", b64(device.identityKey())))
-            val info = JSONObject().put("server", anonymous.url).put("username", username)
+            val info = JSONObject().put("server", anonymous.url).put("username", username).put(KNOWS_MINE, true)
                 .put("device", answer.getString("device"))
             // Key packages are made – their private halves kept in the state – before they are offered.
             val packages = device.keyPackages(SUPPLY.toUInt())
             val reserve = device.lastResortKeyPackage()
-            writePrivate(File(folder, "state.bin"), device.save(key))
-            writePrivate(File(folder, "token.bin"), seal(key, TOKEN_MAGIC, JSONObject().put("token", answer.getString("token")).toString().toByteArray()))
-            writePrivate(File(folder, "account.json"), info.toString(1).toByteArray())
-            val identity = b64(device.identityKey())
+            lay(folder, key, device, answer.getString("token"), JSONObject(), JSONObject().put("me", JSONObject.NULL).put("people", JSONObject())
+                .put("geraete_ok", JSONArray().put(b64(device.identityKey()))).put("vorrat_kann", ABLE), info)
             device.close()
             val account = Account(folder, key)
-            account.profiles.put("geraete_ok", JSONArray().put(identity)).put("vorrat_kann", ABLE)
             account.save()
             account.server.call("POST", "/v1/key-packages", JSONObject().put("key_packages", JSONArray(packages.map { b64(it) })))
             account.server.call("PUT", "/v1/key-packages/last-resort", JSONObject().put("key_package", b64(reserve)))
@@ -739,7 +818,7 @@ class Account(val folder: File, private val key: ByteArray) {
             return account
         }
 
-        /** The files of an account that came out of a backup; account.json last: now there is one. */
+        /** The files of an account that came out of a backup, was just linked or is new; account.json last: now there is one. */
         internal fun lay(folder: File, key: ByteArray, device: Device, token: String, chats: JSONObject, profiles: JSONObject, info: JSONObject) {
             writePrivate(File(folder, "state.bin"), device.save(key))
             writePrivate(File(folder, "token.bin"), seal(key, TOKEN_MAGIC, JSONObject().put("token", token).toString().toByteArray()))
@@ -749,9 +828,12 @@ class Account(val folder: File, private val key: ByteArray) {
         }
 
         /** (server, code) from an invitation's QR code or link (Olaf 10.10.: „der qr code übergibt alle daten zum server“):
-         *  lichat://einladung?server=…&code=…, or the page https://host/e/CODE that any phone camera opens. */
+         *  lichat://einladung?server=…&code=…, or the page https://host/e/CODE that any phone camera opens.
+         *  f5bb8c36: also in the middle of a message, „Komm zu LiChat: https://…“. Two different ones: none, nobody knows which is meant. */
         fun parseInviteUri(text: String): Pair<String, String>? {
             val clean = text.trim()
+            if (clean.any(Char::isWhitespace)) return clean.split(Regex("\\s+")).mapNotNull { word ->
+                word.trim { it in "„“”‚‘’\"'()<>[],;:!." }.takeIf { "://" in it }?.let { parseInviteUri(it) } }.distinct().singleOrNull()
             Regex("^(https?://[^/\\s]+)/e/([A-Za-z0-9-]{4,40})/?$").find(clean)?.let { return if (LINK_SERVER.matches(it.groupValues[1])) it.groupValues[1] to it.groupValues[2].uppercase() else null }
             val uri = runCatching { URI(clean) }.getOrNull() ?: return null
             if (uri.scheme != "lichat" || uri.host != "einladung") return null
@@ -825,22 +907,41 @@ class Account(val folder: File, private val key: ByteArray) {
         // digits match. The twin of Python's NewLink/request_link – the same texts are hashed.
 
         const val LINK_TOO_OLD = "Dein LiChat-Server kann das sichere Koppeln noch nicht – er muss zuerst aktualisiert werden"
-        const val LINK_REJECTED = "Das andere Gerät hat abgelehnt."
-        const val LINK_EXPIRED = "Der Code ist abgelaufen."
+        const val LINK_REJECTED = "Die Geräte sind nicht verbunden. Fang auf dem neuen Gerät noch einmal an, dort kommt ein neuer QR-Code."
+        const val LINK_EXPIRED = "Die Geräte sind nicht verbunden, der QR-Code ist abgelaufen. Lass dir auf dem neuen Gerät einen neuen anzeigen."
         const val LINK_UNKNOWN = "Diesen Code gibt es nicht oder er ist abgelaufen. Vergleiche ihn mit dem neuen Gerät oder zeige dort einen neuen an."
+
+        const val LINK_OTHER_OLDER = "Aktualisiere LiChat auf deinem anderen Gerät. Dort steht nach etwa zwei Minuten „Abgelaufen“, das macht nichts. Fang nach dem Update hier neu an."
+        const val LINK_NEW_OLDER = "Aktualisiere LiChat auf dem neuen Gerät und fang dort neu an. Dass dort „abgelehnt“ steht, liegt nur an der älteren Version. Verbunden ist noch nichts."
+        private const val LINK_CHANGED = "Der Schlüssel des neuen Geräts wurde unterwegs verändert – nicht verbunden"
 
         private fun digest(vararg lines: String) = java.security.MessageDigest.getInstance("SHA-256").digest(lines.joinToString("\n").toByteArray())
         fun random64(): String = ByteArray(32).also { SecureRandom().nextBytes(it) }.hex()
+        private fun plainCode(code: String) = code.uppercase().filter { it.isLetterOrDigit() }
+
+        // What is hashed here is the same in linux/lichat/account.py; shared/pruefzahl/faelle.json holds both to it.
+        // „zufall“ is 64 digits as before: a mark (8), a fresh r (16), and what ties it to the key of the device that drew it (40).
+
+        private val linkMark = digest("LiChat-Kopplung-3").hex().take(8)
+        internal fun linkKnows(drawn: String) = Regex("[0-9a-f]{64}").matches(drawn) && drawn.startsWith(linkMark)
+
+        internal fun linkDraw(code: String, username: String, identity: ByteArray, r: String = random64().take(16)): String =
+            linkMark + r + digest("LiChat-Gegenstueck-3", plainCode(code), username, b64(identity), r).hex().take(40)
+
+        /** Whether [drawn] was made by the device with this key. */
+        internal fun linkProves(code: String, username: String, identity: ByteArray, drawn: String): Boolean =
+            linkKnows(drawn) && linkDraw(code, username, identity, drawn.substring(8, 24)) == drawn
 
         /** The six digits both devices show. */
-        fun linkNumber(code: String, username: String, identity: ByteArray, salt: String, nonce: String): String {
-            val plain = code.uppercase().filter { it.isLetterOrDigit() }
-            val number = java.math.BigInteger(1, digest("LiChat-Kopplung-2", plain, username, b64(identity), salt, nonce).copyOf(8))
+        fun linkNumber(code: String, username: String, identity: ByteArray, salt: String, drawn: String): String {
+            val number = java.math.BigInteger(1, digest("LiChat-Kopplung-3", plainCode(code), username, b64(identity), salt, drawn).copyOf(8))
                 .mod(java.math.BigInteger.valueOf(1_000_000)).toInt()
             return "%03d %03d".format(java.util.Locale.ROOT, number / 1000, number % 1000)
         }
 
-        fun linkCommitment(identity: ByteArray, salt: String): String = digest("LiChat-Festlegung-2", b64(identity), salt).hex()
+        fun linkCommitment(identity: ByteArray, salt: String): String = digest("LiChat-Festlegung-3", b64(identity), salt).hex()
+        /** How a LiChat before 1.5 does it: only to say so, never to go on with it. */
+        internal fun linkCommitmentBefore(identity: ByteArray, salt: String): String = digest("LiChat-Festlegung-2", b64(identity), salt).hex()
 
         private fun linkPath(code: String) = "/v1/kopplung/${URLEncoder.encode(code, "UTF-8")}"
 
@@ -865,29 +966,35 @@ class Account(val folder: File, private val key: ByteArray) {
          *  The name stays on this device – never on the server (Michelle). */
         fun linkFinish(folder: File, link: NewLink, name: String, waitS: Long = 600, pollMs: Long = 1000, stopped: () -> Boolean = { false },
                        newKey: () -> ByteArray): Account {
-            if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon ein Konto")
+            if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon einen Account")
+            if (!link.confirmed) throw LiChatException("Tipp zuerst hier auf „Ja, gleiche Zahl“.")
             linkWait(link.server, link.code, "bestaetigt", waitS, pollMs, stopped, link::gone)
             val device = link.device ?: throw LiChatException("Noch nicht verglichen")
             val username = link.username
             val answer = link.step("geraet", JSONObject())
-            if (answer.getString("username") != username) throw LiChatException("Der Server nennt ein anderes Konto – nicht verbunden")
-            folder.mkdirs()
-            val key = newKey()
-            val identity = b64(device.identityKey())
-            val info = JSONObject().put("server", link.server.url).put("username", username)
-                .put("device", answer.getString("device"))
-            val packages = device.keyPackages(SUPPLY.toUInt())
-            val reserve = device.lastResortKeyPackage()
-            writePrivate(File(folder, "state.bin"), device.save(key))
-            writePrivate(File(folder, "token.bin"), seal(key, TOKEN_MAGIC, JSONObject().put("token", answer.getString("token")).toString().toByteArray()))
-            writePrivate(File(folder, "account.json"), info.toString(1).toByteArray())
-            device.close()
-            val account = Account(folder, key)
-            account.profiles.put("gekoppelt", System.currentTimeMillis() / 1000)
-            account.profiles.put("vorrat_kann", ABLE)
-            account.profiles.put("geraete_ok", JSONArray().put(identity))     // my others come with my devices' own group
-            if (name.isNotBlank()) account.profiles.put("geraetename", name.trim().take(40))
-            account.save()
+            val packages: List<ByteArray>; val reserve: ByteArray
+            val account = try {
+                if (answer.getString("username") != username) throw LiChatException("Die Geräte sind nicht verbunden. Der Server hat einen anderen Account genannt. Fang bitte noch einmal an.")
+                folder.mkdirs()
+                val key = newKey()
+                val identity = b64(device.identityKey())
+                val info = JSONObject().put("server", link.server.url).put("username", username).put(KNOWS_MINE, true)
+                    .put("device", answer.getString("device"))
+                packages = device.keyPackages(SUPPLY.toUInt()); reserve = device.lastResortKeyPackage()
+                // All of it before account.json: an account that is there without what it waits for would take everybody the server names.
+                val profiles = JSONObject().put("me", JSONObject.NULL).put("people", JSONObject()).put("gekoppelt", System.currentTimeMillis() / 1000).put("vorrat_kann", ABLE)
+                    .put("geraete_ok", JSONArray().put(identity))
+                    // The other device by its key, my others by its word (Eigene.kt) – never by what the server names.
+                    .put(MET, JSONObject().put("code", link.code).put("person", username).put("zufall", link.drawn))
+                if (name.isNotBlank()) profiles.put("geraetename", name.trim().take(40))
+                lay(folder, key, device, answer.getString("token"), JSONObject(), profiles, info)
+                device.close()
+                Account(folder, key).also { it.save() }
+            } catch (e: Throwable) {          // no room: my server already knows it, and my other device would keep one that is not there
+                File(folder, "account.json").delete()
+                runCatching { Server(link.server.url, answer.getString("token")).call("DELETE", "/v1/devices/me") }          // (by its number the server refuses it: that is for the others)
+                throw e
+            }
             // The address first: my other device sees this one as soon as its reserve is there. A package from before the address would
             // make it „too old“ for the conversations that have one – out for an hour, without a word.
             account.addresses.first()
@@ -902,7 +1009,11 @@ class Account(val folder: File, private val key: ByteArray) {
     data class OwnDevice(val id: String, val since: Long, val isThis: Boolean, val name: String, val unconfirmed: Boolean = false)
 
     /** A device that wants to join: the number to compare, and the key it stands for. */
-    class LinkRequest(val code: String, val number: String, val identity: ByteArray)
+    class LinkRequest(val code: String, val number: String, val identity: ByteArray) {
+        internal val opened = System.nanoTime()
+        /** Refused, broken off or done: nothing can be let in with it any more. */
+        @Volatile internal var over = false
+    }
 
     /** Existing device, step 1: that code may be my new device. Nothing is let in by this – first the number is compared. */
     fun requestLink(typed: String, waitS: Long = 60, pollMs: Long = 1000): LinkRequest {
@@ -915,14 +1026,16 @@ class Account(val folder: File, private val key: ByteArray) {
         if (linkState(server, code) { LINK_UNKNOWN }.optInt("fassung") != 2) throw LiChatException(LINK_TOO_OLD)
         server.call("POST", "/v1/kopplung/annehmen", JSONObject().put("code", code).put("fassung", 2))
         try {
-            val commitment = linkWait(server, code, "festlegung", waitS, pollMs).getString("festlegung")
-            val nonce = random64()
+            val first = linkWait(server, code, "festlegung", waitS, pollMs)
+            if (first.has("identity") || first.has("salz")) throw LiChatException(LINK_CHANGED)          // its key has to come after what is drawn here
+            val commitment = first.getString("festlegung")
+            val nonce = linkDraw(code, username, device.identityKey())
             server.call("POST", "${linkPath(code)}/zufall", JSONObject().put("zufall", nonce))
             val state = linkWait(server, code, "identity", waitS, pollMs)
             val identity = unb64(state.getString("identity"))
             val salt = state.optString("salz")
             if (linkCommitment(identity, salt) != commitment)
-                throw LiChatException("Der Schlüssel des neuen Geräts wurde unterwegs verändert – nicht verbunden")
+                throw LiChatException(if (linkCommitmentBefore(identity, salt) == commitment) LINK_NEW_OLDER else LINK_CHANGED)
             return LinkRequest(code, linkNumber(code, username, identity, salt, nonce), identity)
         } catch (e: Exception) {
             rejectLink(code)
@@ -935,30 +1048,45 @@ class Account(val folder: File, private val key: ByteArray) {
         try { server.call("POST", "${linkPath(code)}/ablehnen", JSONObject()) } catch (e: LiChatException) { }
     }
 
+    fun rejectLink(request: LinkRequest) { request.over = true; rejectLink(request.code) }
+
     /** „Verbinden“: exactly the key whose number was compared gets in, then into every conversation, and only now the
-     *  history goes to it. Returns the new device's id. */
-    fun confirmLink(request: LinkRequest, waitS: Long = 60, pollMs: Long = 1000): String {
+     *  history goes to it. The new device asks its person too, so this waits until the code runs out ([waitS] null). Returns the new device's id. */
+    fun confirmLink(request: LinkRequest, waitS: Long? = null, pollMs: Long = 1000, stopped: () -> Boolean = { false }): String {
+        if (request.over) throw LiChatException(LINK_EXPIRED)
+        request.over = true          // one try
         val key = b64(request.identity)
         own.linking = key
-        try { return confirm(request, key, waitS, pollMs) } finally { own.linking = null }
+        try { return confirm(request, key, waitS ?: (LINK_LASTS_S - (System.nanoTime() - request.opened) / 1_000_000_000).coerceAtLeast(1), pollMs, stopped) } finally { own.linking = null }
     }
 
-    private fun confirm(request: LinkRequest, key: String, waitS: Long, pollMs: Long): String {
-        val before = confirmedKeys()
-        synchronized(lock) { profiles.put("geraete_ok", JSONArray((before + key).distinct().sorted())); save() }
+    private fun confirm(request: LinkRequest, key: String, waitS: Long, pollMs: Long, stopped: () -> Boolean): String {
+        confirmedKeys()
+        // On the disk before my server is told: however this ends before the device is in, it is taken back (own.takeBack).
+        synchronized(lock) { profiles.put(LINKING, JSONObject().put("code", request.code).put("schluessel", key)); save() }
         val id = try {
             server.call("POST", "${linkPath(request.code)}/bestaetigen", JSONObject().put("identity", key))
-            val id = linkWait(server, request.code, "device", waitS, pollMs).getString("device")
+            val id = linkWait(server, request.code, "device", waitS, pollMs, stopped) { LINK_EXPIRED }.getString("device")
             if (directory(username)[id]?.contentEquals(request.identity) != true) throw LiChatException("Angemeldet hat sich ein anderes Gerät – nicht verbunden")
+            if (stopped()) throw LiChatException("Abgebrochen")
             id
         } catch (e: Exception) {
-            synchronized(lock) { profiles.put("geraete_ok", JSONArray(before)); save() }
+            try { own.takeBack() } catch (_: LiChatException) { }          // without a connection: with the next fetch
             throw e
+        }
+        synchronized(lock) {
+            profiles.put("geraete_ok", JSONArray((confirmedKeys() + key).distinct().sorted())); profiles.remove(LINKING)
+            own.oweWord(key); save()
         }
         try { syncOwnDevices() } catch (e: LiChatException) { ownTried = System.currentTimeMillis() - 3300_000L }      // the rest follows by itself; what comes now must not be lost with it
         try { ownGroup() } catch (e: LiChatException) { }            // my devices' private group (holds the new one now)
+        try { own.sayWords() } catch (e: LiChatException) { }          // before anything else in it
         giveHistory(id)       // Olaf: „synchronisieren sich einmal und bleiben dann synchronisiert“
         return id
+    }
+
+    internal fun linkGone(code: String) {
+        try { server.call("POST", "${linkPath(code)}/ablehnen", JSONObject()) } catch (e: LiChatException) { if (!refused(e)) throw e }
     }
 
     /** Keys of my devices let in on this one. From before 6c9e0340 there is no list: those signed in by then count. */
@@ -968,7 +1096,7 @@ class Account(val folder: File, private val key: ByteArray) {
             synchronized(lock) {
                 if (!profiles.has("geraete_ok")) {
                     profiles.put("geraete_ok", JSONArray((listed + b64(device.identityKey())).distinct().sorted()))
-                    save()
+                    save(); remembersMine()
                 }
             }
         }
@@ -999,7 +1127,7 @@ class Account(val folder: File, private val key: ByteArray) {
 
     private fun newOwnGroup(): String? {
         ownGroupId()?.let { return it }
-        if (synchronized(lock) { own.unclear() }) return null
+        if (synchronized(lock) { own.held() || own.unclear() }) return null
         val listed = directory(username)
         val packages = mutableListOf<ByteArray>()
         val devices = mutableListOf<String>()
@@ -1018,18 +1146,16 @@ class Account(val folder: File, private val key: ByteArray) {
         if (packages.isEmpty()) return null
         val roster = JSONObject().put(username, JSONArray((devices + deviceId).sorted()))
         val cid: String
-        val welcome: ByteArray
-        val hello: ByteArray
         synchronized(lock) {
             val started = device.startConversation(packages)
             cid = started.conversation.hex()
-            welcome = started.welcome
             chats.put(cid, newChat().put("roster", roster).put("intern", true))
-            hello = encrypted(cid, JSONObject().put("t", "roster").put("devices", roster).put("title", "").put("intern", true))
+            val hello = encrypted(cid, JSONObject().put("t", "roster").put("devices", roster).put("title", "").put("intern", true))
+            // On the disk with the group: broken off right here, they would stand in it for ever and never hear of it.
+            owe(devices, listOf(b64(byteArrayOf(WELCOME) + started.welcome), b64(byteArrayOf(MLS) + hello)))
             save()
         }
-        post(devices, byteArrayOf(WELCOME) + welcome)
-        post(devices, byteArrayOf(MLS) + hello, kind = Kind.Must)
+        sendOut()
         return cid
     }
 
@@ -1059,7 +1185,7 @@ class Account(val folder: File, private val key: ByteArray) {
             // Fresh: the device that let me in is just making it.
             mine.none { it != b64(device.identityKey()) } to (kotlin.math.abs(System.currentTimeMillis() / 1000 - profiles.optLong("gekoppelt")) < 600)
         }
-        if (alone || profiles.has("verlauf_offen")) return
+        if (alone || profiles.has("verlauf_offen") || synchronized(lock) { own.held() }) return
         if (ownGroupId() == null) {
             if (fresh || System.currentTimeMillis() - ownGroupTried < 3600_000L) return
             ownGroupTried = System.currentTimeMillis()
@@ -1121,16 +1247,22 @@ class Account(val folder: File, private val key: ByteArray) {
     private fun JSONArray?.texts(): List<String> = (0 until (this?.length() ?: 0)).mapNotNull { this!!.opt(it) as? String }
 
     /** What a new device of mine gets, and a backup (Sicherung.kt). Under the lock. */
-    internal fun history(): JSONObject {
+    /** Planned, on its way or not gone out: only the device it was written on sends it. Taken along, each device would send it, also what was changed or
+     *  deleted there since; once it is out, it comes here like everything I write (f9adb61d). */
+    private fun staysThere(message: JSONObject) = message.optString("from") == username &&
+        message.optString("status").let { it == "geplant" || it == "wartet" || it == "fehler" && !message.has("kein_platz") }
+
+    /** [unsent]: with what only this device sends – for a backup, never for another device. */
+    internal fun history(unsent: Boolean = false): JSONObject {
         val list = JSONObject()
         for (c in visibleChats().filter { it != CALLS && it != NOTES && !isFediId(it) }) {
             val chat = chat(c)
             list.put(c, JSONObject().put("title", chat.optString("title")).put("bild", chat.opt("bild") ?: JSONObject.NULL)
                 .put("stumm", chat.optBoolean("stumm")).apply { for (k in listOf("verschwinden", "verschwinden_kann")) if (chat.has(k)) put(k, chat.get(k)) }
-                .put("messages", JSONArray(objects(chat.getJSONArray("messages")).filter { !it.optBoolean("morse") })))
+                .put("messages", JSONArray(objects(chat.getJSONArray("messages")).filter { !it.optBoolean("morse") && (unsent || !staysThere(it)) })))
         }
-        val profile = JSONObject(profiles.toString()).apply { remove(Notes.KEY); remove("sicherung"); remove("rueckkehr"); remove("rueckkehrer"); remove("wiederhergestellt"); remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove(HISTORY_OWED); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("voraus"); remove("koppler"); remove("koppler_an"); remove("ausstehend_was"); remove("zugestellt_offen"); remove("gelesen_offen"); remove("bild_offen"); remove(Amendments.KEY); remove("kennungen"); remove("geraete_fehlen"); remove("verlauf_fuer"); remove("geraete_erst"); remove("geraete_durch"); remove("eigen_neu"); remove("eigen_wartet"); remove("geraete_unbestaetigt"); remove("geraete_gemeldet"); remove("liste_fremd_gesehen"); remove("geraete_zurueck_gesehen"); remove("verlauf_zu_gross"); remove("beitritte_weg")
-            remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove("fraglich"); remove("listen_fragen"); remove("geraete_weg")
+        val profile = JSONObject(profiles.toString()).apply { remove(Notes.KEY); remove("sicherung"); remove(MET); remove(LINKING); remove(RETURNING); remove(ASIDE); remove(WORD_OWED); remove(DROPPED); remove("rueckkehr"); remove("rueckkehrer"); remove("wiederhergestellt"); remove("gekoppelt"); remove("geraete_ok"); remove("geraetename"); remove("verlauf_offen"); remove(HISTORY_OWED); remove("ausstehend"); remove("erledigt"); remove("aenderungen"); remove("nachgeholt"); remove("verfrueht"); remove("voraus"); remove("koppler"); remove("koppler_an"); remove("ausstehend_was"); remove("zugestellt_offen"); remove("gelesen_offen"); remove("bild_offen"); remove(Amendments.KEY); remove("kennungen"); remove("geraete_fehlen"); remove("verlauf_fuer"); remove("geraete_erst"); remove("geraete_durch"); remove("eigen_neu"); remove("eigen_wartet"); remove("geraete_unbestaetigt"); remove("geraete_gemeldet"); remove("liste_fremd_gesehen"); remove("geraete_zurueck_gesehen"); remove("verlauf_zu_gross"); remove("beitritte_weg")
+            remove("listen"); remove("listen_streit"); remove("liste"); remove("liste_fremd"); remove(LIST_UNSEEN); remove("fraglich"); remove("listen_fragen"); remove("geraete_weg")
             remove(Again.SENT); remove(Again.ASKING); remove(Again.OWED)
             remove("anhang_grenze"); remove("lesemarken"); remove("adressen"); remove("adresse_vorrat"); remove("adresse_fremd"); remove("vorrat_ganz"); remove("vorrat_kann"); remove("ganz_kann"); remove("zustellung_neu"); remove("zustellung_warten"); remove("anfrage_neu"); remove("anfrage_warten"); remove("ohne_schluessel"); remove("nicht_gepasst"); remove("fern_personen"); remove("stand_gefragt"); remove("stand_schuldig"); (STATUS_HERE + FEDI_HERE).forEach { remove(it) } }
         return JSONObject().put("chats", list).put("notizen", notes.all()).put("fediverse", fedi.history()).put("profile", profile)
@@ -1252,7 +1384,7 @@ class Account(val folder: File, private val key: ByteArray) {
             val from = old.getJSONObject(c)
             if (!chats.has(c)) chats.put(c, newChat())
             val chat = chat(c)
-            val before = from.optJSONArray("messages") ?: JSONArray()
+            val before = JSONArray(objects(from.optJSONArray("messages") ?: JSONArray()).filter { !staysThere(it) })          // an older LiChat sends them too
             val known = (0 until before.length()).mapNotNull { before.getJSONObject(it).optString("mid").takeIf { m -> m.isNotEmpty() } }.toSet()
             val merged = JSONArray()
             for (i in 0 until before.length()) merged.put(before.getJSONObject(i))
@@ -1265,8 +1397,6 @@ class Account(val folder: File, private val key: ByteArray) {
                 if (m.optString("mid").isNotEmpty() && m.optString("mid") in known) continue
                 merged.put(m)
             }
-            // „Wird gesendet“ on the other device: it does that, not this one
-            for (i in 0 until merged.length()) merged.getJSONObject(i).let { if (it.optString("status") == "wartet") it.put("status", "gesendet") }
             // out of a backup there may be older ones here than the other device has
             chat.put("messages", if (profiles.has("rueckkehr")) merged(objects(now).filter { it.optString("text") != "Ältere Nachrichten gibt es nur auf deinen anderen Geräten." }, objects(before)) else merged)
             onceEach(chat)
@@ -1310,6 +1440,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** Every conversation holds exactly my devices from the directory: new ones added (MLS), signed-out ones taken out. One that fails keeps
      *  none of the others waiting; it is told at the end. */
     fun syncOwnDevices(): Int {
+        if (synchronized(lock) { own.held() }) { lists.ownList(); if (synchronized(lock) { own.held() }) return 0 }          // which are mine is not clear: nobody in, nobody out
         lists.ownList()              // first the list others check, then the invitations
         val listed = directory(username)
         val mine = myKeys()
@@ -1323,6 +1454,8 @@ class Account(val folder: File, private val key: ByteArray) {
         return changed
     }
 
+    internal fun syncOne(cid: String) { syncOne(cid, directory(username), emptySet()) }
+
     private fun syncOne(cid: String, listed: Map<String, ByteArray>, mine: Set<String>): Int {
         val listedKeys = listed.values
         val chat = chat(cid)
@@ -1331,7 +1464,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val roster = chat.getJSONObject("roster")
         val have = roster.optJSONArray(username)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty().toSet()
         // On my list: not the server's to take out (715c1e55).
-        val stay = listedKeys.map { b64(it) }.toSet() + lists.known(username)?.devices.orEmpty().map { b64(it) } - synchronized(lock) { own.takenOff().keys }
+        val stay = listedKeys.map { b64(it) }.toSet() + lists.known(username)?.devices.orEmpty().map { b64(it) } - synchronized(lock) { own.takenOff().keys + own.dropped() }
         val numbers = listed.keys + lists.myNumbers(stay)
         val goneKeys = keys.filter { b64(it) !in stay }
         for (n in goneKeys.indices) change(cid) {
@@ -1379,6 +1512,7 @@ class Account(val folder: File, private val key: ByteArray) {
      *  was linked, or there was no connection. And one that is off my list goes out of every conversation it is still in. Looked for without
      *  the server; tried once an hour, at once when that device says that it is up to date (Addresses.heard) or another one came off my list. */
     private fun keepOwnDevices() {
+        if (synchronized(lock) { own.held() }) return
         var missing = false; var tooMany = false
         synchronized(lock) {
             val off = own.takenOff().keys.toSet(); val now = System.currentTimeMillis()
@@ -1404,7 +1538,17 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** All three or none: a state ahead of its chats would lose the messages in between. The core's state is always written; a history or a profile
      *  that is the same as last time stays as it lies – with a long history that is most of the work (d4840b5a). */
-    fun save() = synchronized(lock) {
+    /** What is read together is kept together: nothing of it lies on the disk before all of it does. A write that fails in between would pass for a
+     *  packet nobody can read, and be acknowledged. Under [lock]. */
+    private inline fun <T> asOne(read: () -> T): T {
+        if (reading) return read()
+        reading = true; owesSave = false
+        try { return read() } finally { reading = false; if (owesSave) save() }
+    }
+    private var reading = false; private var owesSave = false
+
+    fun save(): Unit = synchronized(lock) {
+        if (reading) { owesSave = true; return }
         finishTogether(folder, TOGETHER)          // before looking: it may still put one of them in its place
         val last = written; written = emptyMap()          // whatever happens on the way: next time all of it
         val files = mutableListOf("state.bin" to device.save(key)); val lying = mutableMapOf<String, String>(); val content = mutableMapOf<String, String>()
@@ -1438,7 +1582,8 @@ class Account(val folder: File, private val key: ByteArray) {
     internal fun encrypted(cid: String, content: JSONObject): ByteArray {
         // The one way out. Who is in a group of my devices is said while it is put in order, everything else only once it is (Eigene.kt).
         if (chats.optJSONObject(cid)?.optBoolean("intern") == true && content.optString("t") != "roster" && !own.good(cid))
-            throw LiChatException("Deine Geräte werden gerade geprüft. Versuch es gleich noch einmal")
+            throw LiChatException("Deine Geräte werden gerade geprüft. Versuch es gleich noch einmal.")
+        if (own.returning) throw DevicesOpen()
         return device.encrypt(cid.unhex(), payload(cid, content)).also { renewal.keep(cid, content, b64(byteArrayOf(MLS) + it)) }
     }
 
@@ -1461,30 +1606,32 @@ class Account(val folder: File, private val key: ByteArray) {
         checkNames(others)
         val (roster, packages, left) = claim(others.toList(), others.any { far(it) })
         roster.put(username, JSONArray().put(deviceId))
-        val packets = mutableListOf<ByteArray>()
-        val welcome: ByteArray
+        val notes = mutableListOf<JSONObject>()
+        val welcome: String
         val cid: String
-        val targets: List<String>
         synchronized(lock) {
             val started = fern.invite(null, packages)
-            welcome = started.welcome
+            welcome = b64(byteArrayOf(WELCOME) + started.welcome)
             cid = started.conversation.hex()
             val outside = others.any { far(it) }
             chats.put(cid, newChat(title).put("roster", roster).apply { if (outside) put("ordnung", addresses.home) })
             left.forEach { lists.say(cid, leftOut(display(it))) }
-            packets.add(encrypted(cid, JSONObject().put("t", "roster").put("devices", roster).put("title", title)))
-            if (outside) fern.firstWord()?.let { packets.add(encrypted(cid, it)) }
-            profiles.optString("me").takeIf { profiles.get("me") != JSONObject.NULL && it.isNotEmpty() }?.let { me ->
-                packets.add(encrypted(cid, JSONObject().put("t", "profile").put("bild", me)))
+            notes.add(JSONObject().put("t", "roster").put("devices", roster).put("title", title))
+            if (outside) fern.firstWord()?.let { notes.add(it) }
+            profiles.optString("me").takeIf { profiles.get("me") != JSONObject.NULL && it.isNotEmpty() }?.let { notes.add(JSONObject().put("t", "profile").put("bild", it)) }
+            profiles.optJSONObject("name")?.let { notes.add(JSONObject(it.toString()).put("t", "name")) }
+            // On the disk with the conversation: broken off right here, they would stand in it, never hear of it, and could read nothing I write there.
+            owe(targets(cid), listOf(welcome))
+            for (note in notes) {
+                val blob = b64(byteArrayOf(MLS) + encrypted(cid, note)); owe(targets(cid), listOf(blob))
+                (profiles.optJSONObject("ausstehend_was") ?: JSONObject().also { profiles.put("ausstehend_was", it) }).put(digestOf(blob), renewal.howNoted(cid, note))
             }
-            profiles.optJSONObject("name")?.let { packets.add(encrypted(cid, JSONObject(it.toString()).put("t", "name"))) }
             save()
-            targets = targets(cid)
         }
-        post(targets, byteArrayOf(WELCOME) + welcome)
-        packets.forEach { post(targets, byteArrayOf(MLS) + it, kind = Kind.Must) }
         behind.begun(cid)
-        syncOwnDevices()      // my other devices belong in it too (card da5cbfcb)
+        // No connection: the conversation is there, and everything for it goes out with the next one, before the first message.
+        try { sendOut(welcome) } catch (e: LiChatException) { if (refused(e)) throw e; return cid }
+        try { syncOwnDevices() } catch (e: LiChatException) { if (refused(e)) throw e; ownTried = System.currentTimeMillis() - 3300_000L }      // my other devices belong in it too (card da5cbfcb); without a connection soon
         return cid
     }
 
@@ -1495,17 +1642,18 @@ class Account(val folder: File, private val key: ByteArray) {
         val left = mutableListOf<String>()
         val roster = JSONObject()
         val packages = mutableListOf<Pair<String, ByteArray>>()
+        fun named(user: String) = if (user == username) null else display(user)
         for (user in users) {
             val listed = directory(user)
             val claimed = fern.packagesOf(user, whole = whole)
             if (claimed.isEmpty() && whole && !far(user)) throw LiChatException(notReady(display(user)))
-            if (claimed.isEmpty()) throw LiChatException("$user hat gerade keinen Schlüssel frei")
+            if (claimed.isEmpty()) throw LiChatException(noKeyLeft(named(user)))
             val allowed = lists.allowedNow(user)
             val devices = JSONArray()
             for ((number, packageBytes) in claimed) {
-                val owner = try { keyPackageOwner(packageBytes) } catch (e: CoreException) { throw LiChatException("Key-Package von $user ungültig") }
+                val owner = try { keyPackageOwner(packageBytes) } catch (e: CoreException) { throw LiChatException(wrongKey(named(user))) }
                 if (owner.identity != (if (whole) fern.wholeName(user) else user) || !(listed[number]?.contentEquals(owner.signatureKey) ?: false))
-                    throw LiChatException("Key-Package passt nicht zu $user – nichts geändert")
+                    throw LiChatException(wrongKey(named(user)))
                 if (allowed != null && b64(owner.signatureKey) !in allowed) { if (user !in left) left.add(user); continue }
                 devices.put(number)
                 packages.add(user to packageBytes)
@@ -1564,6 +1712,9 @@ class Account(val folder: File, private val key: ByteArray) {
     internal class Plan(val commit: ByteArray, val rest: List<String>, val roster: JSONObject, val welcome: ByteArray? = null,
                        val newcomers: List<String> = emptyList(), val lines: List<String> = emptyList(), val greet: String = "")
 
+    internal fun jsons(a: JSONArray?): List<JSONObject> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }
+    /** Seconds since this device was linked; the clock may have been set back. */
+    internal fun linkedSince(): Long = kotlin.math.abs(System.currentTimeMillis() / 1000 - profiles.optLong("gekoppelt"))
     internal fun strings(a: JSONArray?) = a?.let { (0 until it.length()).map { i -> it.optString(i) } }.orEmpty()
     internal fun rosterCopy(cid: String) = JSONObject(chat(cid).getJSONObject("roster").toString())
     private fun underway(cid: String): JSONObject? = profiles.optJSONObject("aenderungen")?.optJSONObject(cid)
@@ -1600,7 +1751,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 return true
             }
         }
-        throw LiChatException("Die Gruppe wird gerade von anderen geändert. Versuch es gleich noch einmal")
+        throw LiChatException("Die Gruppe wird gerade von anderen geändert. Versuch es gleich noch einmal.")
     }
 
     /** Asks the server about the change under way, if there is one (only under [changing]). False: someone else was first,
@@ -1788,7 +1939,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 if (underway(cid) == null) return encrypt()
             }
         }
-        throw LiChatException("Die Gruppe wird gerade geändert. Versuch es gleich noch einmal")
+        throw LiChatException("Die Gruppe wird gerade geändert. Versuch es gleich noch einmal.")
     }
 
     /** [status]: whose key this is – taken back if it still waits when that status goes. */
@@ -2188,7 +2339,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** An invitation to play as sound (327fac86): its own code, ten minutes – everybody in the room hears it. (code, link) */
     fun soundInvite(): Pair<String, String> {
         val made = server.call("POST", "/v1/einladungen", JSONObject().put("ton", true))
-        if (made.optInt("gueltig") != 600) throw LiChatException("Dein LiChat-Server kann akustische Einladungen noch nicht – er muss zuerst aktualisiert werden")
+        if (made.optInt("gueltig") != 600) throw LiChatException("Dein LiChat-Server kann Einladungen per Ton noch nicht. Er muss zuerst aktualisiert werden.")
         val code = made.getString("code")
         return code to "lichat://einladung?server=${URLEncoder.encode(server.url, "UTF-8")}&code=$code"
     }
@@ -2307,16 +2458,18 @@ class Account(val folder: File, private val key: ByteArray) {
     fun setDraftPhotos(cid: String, photos: List<DraftPhoto>) = synchronized(lock) {
         lichatOnly(cid)
         val dir = draftFolder(cid)
-        dir.deleteRecursively()
-        if (photos.isEmpty()) return@synchronized
+        if (photos.isEmpty()) { dir.deleteRecursively(); return@synchronized }
         dir.mkdirs()
-        val list = JSONArray()
-        photos.forEachIndexed { n, p ->
-            writePrivate(File(dir, "$n.bin"), seal(key, DRAFT_MAGIC, p.bytes))
-            list.put(JSONObject().put("datei", "$n.bin").put("name", p.name).put("mime", p.mime).put("einmal", p.once)
+        // The new ones lie beside the old ones until the list names them: without room the old ones stay (5710e3f1).
+        val list = JSONArray(); val new = photos.map { "${newMid()}.bin" }
+        try { photos.forEachIndexed { n, p ->
+            writePrivate(File(dir, new[n]), seal(key, DRAFT_MAGIC, p.bytes))
+            list.put(JSONObject().put("datei", new[n]).put("name", p.name).put("mime", p.mime).put("einmal", p.once)
                 .put("geheim", p.secret).put("datei_art", p.asFile).put("markiert", p.markedUp).apply { if (p.words.isNotEmpty()) put("beschreibung", p.words) })
         }
-        writePrivate(File(dir, "liste.bin"), seal(key, DRAFT_MAGIC, list.toString().toByteArray()))
+        writePrivate(File(dir, "liste.bin"), seal(key, DRAFT_MAGIC, list.toString().toByteArray())) }
+        catch (e: Exception) { dir.listFiles().orEmpty().filter { f -> new.any { f.name.startsWith(it) } || f.name.endsWith(".tmp") }.forEach { it.delete() }; throw e }
+        dir.listFiles().orEmpty().filter { it.name != "liste.bin" && it.name !in new }.forEach { it.delete() }
     }
 
     fun deleteMessage(cid: String, mid: String) = if (cid == NOTES) { synchronized(lock) { findMessage(cid, mid)?.let { noCopies(listOf(it)) } }; notes.delete(mid) } else synchronized(lock) { findMessage(cid, mid)?.put("geloescht", System.currentTimeMillis() / 1000)?.let { noCopies(listOf(it)) }; save() }
@@ -2340,10 +2493,19 @@ class Account(val folder: File, private val key: ByteArray) {
 
     fun restore(cid: String, mid: String? = null) = if (cid == NOTES) notes.restore(mid) else synchronized(lock) {
         if (mid == null) {
+            val whole = chat(cid).has("geloescht")
             chat(cid).remove("geloescht")
-            liveMessagesAll(cid).forEach { it.remove("geloescht") }
-        } else findMessage(cid, mid)?.remove("geloescht")
+            liveMessagesAll(cid).forEach { if (it.has("geloescht") || whole) waitsForTap(it, unsent = true); it.remove("geloescht") }
+        } else findMessage(cid, mid)?.let { if (it.has("geloescht")) waitsForTap(it, unsent = true); it.remove("geloescht") }
         save()
+    }
+
+    /** Back here, out of „Zuletzt gelöscht“ or a backup: what was planned for a time that is over by now never goes out by itself, nobody expects
+     *  it any more (f9adb61d). It stands there until it is tapped. [unsent]: nor does what was deleted before it had gone out. */
+    internal fun waitsForTap(message: JSONObject, unsent: Boolean = false, nowS: Long = System.currentTimeMillis() / 1000) {
+        if (message.optString("from") != username) return
+        val state = message.optString("status")
+        if (state == "geplant" && message.optLong("at") <= nowS || unsent && state in setOf("wartet", "fehler")) message.put(MISSED, true)
     }
 
     private fun liveMessagesAll(cid: String): List<JSONObject> = chat(cid).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
@@ -2421,9 +2583,16 @@ class Account(val folder: File, private val key: ByteArray) {
         if (clean.isEmpty()) throw LiChatException("Leere Nachricht")
         if (cid != NOTES && !Langtext.fits(clean)) throw LiChatException(Langtext.TOO_LONG)          // a note that large goes to my devices as an attachment
         if (cid == NOTES) {          // 807d3617: said as soon as it is written down
-            if (poll != null || later != null) throw LiChatException(NOT_FOR_NOTES)
             val note = JSONObject().put("from", username).put("text", clean).put("at", notes.nextAt()).put("mid", newMid())
             if (forwarded) note.put("weitergeleitet", true)
+            // 6c497e8d: everything another conversation has
+            if (silent) note.put("lautlos", true)
+            effect?.takeIf { it in EFFECTS }?.let { note.put("effekt", it) }
+            poll?.let { note.put("umfrage", it) }
+            later?.let {
+                if (it <= System.currentTimeMillis() / 1000) throw LiChatException("Der Zeitpunkt ist schon vorbei")
+                note.put("verfasst", minOf(note.getLong("at"), it - 1)).put("at", it).put("erinnern", it).put("status", "geplant")
+            }
             replyTo?.let { mid -> notes.open(); findMessage(cid, mid) }?.let { quoted -> note.put("antwort", JSONObject().put("mid", quoted.getString("mid")).put("from", username).put("text", describe(quoted).take(120))) }
             return notes.add(note)
         }
@@ -2454,21 +2623,26 @@ class Account(val folder: File, private val key: ByteArray) {
             content.put("antwort", answer)
         }
         if (vanishing.after(cid) > 0) message.put("frist", vanishing.after(cid))
-        synchronized(lock) { chat(cid).getJSONArray("messages").put(message); draftSent(cid, clean, begun, replyTo); save() }
+        keepNew(cid, message) { draftSent(cid, clean, begun, replyTo) }
         onChange()          // the bubble is there at once, before it goes out (Olaf 10.10.)
         if (later != null || defer) return message
         return deliver(cid, message, content) ?: JSONObject()
     }
 
+    /** A note of mine is due that I wanted to see again. */
+    var onReminder: (JSONObject) -> Unit = {}
+
     /** f020: what was planned and is due now goes out, oldest first – with the time it really leaves. */
     fun sendDue(nowS: Long = System.currentTimeMillis() / 1000, changed: () -> Unit = onChange): Int {
+        val told = notes.due(nowS).onEach { onReminder(it) }.size
+        if (synchronized(lock) { own.returning }) return told          // stays planned
         val due = synchronized(lock) {
             visibleChats().filter { chat(it).optString("removed").isEmpty() && !chat(it).has("geloescht") }.flatMap { cid ->
                 val list = chat(cid).getJSONArray("messages")
-                (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("status") == "geplant" && mayLeave(cid, it) && it.optLong("at") <= nowS }.map { cid to it }
+                (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("status") == "geplant" && !it.has(MISSED) && cid != NOTES && mayLeave(cid, it) && it.optLong("at") <= nowS }.map { cid to it }
             }.sortedBy { it.second.optLong("at") }.onEach { (cid, m) -> m.put("status", "fehler").put("at", nowS); toEnd(cid, m) }.also { if (it.isNotEmpty()) save() }
         }
-        var sent = 0
+        var sent = told
         for ((cid, message) in due) {
             try { if (retry(cid, message.getString("mid"), changed) != null) sent++ } catch (_: LiChatException) { }   // stays „Nicht gesendet“, resent later
         }
@@ -2478,8 +2652,9 @@ class Account(val folder: File, private val key: ByteArray) {
     /** f020: the planned message now instead of later. */
     fun sendPlannedNow(cid: String, mid: String): JSONObject? {
         lichatOnly(cid)
+        if (cid == NOTES) return notes.due(0, mid).firstOrNull()
         synchronized(lock) {
-            findMessage(cid, mid)?.takeIf { it.optString("status") == "geplant" && mayLeave(cid, it) }?.let { it.put("status", "fehler").put("at", System.currentTimeMillis() / 1000); toEnd(cid, it) }
+            findMessage(cid, mid)?.takeIf { it.optString("status") == "geplant" && mayLeave(cid, it) }?.let { it.put("status", "fehler").put("at", System.currentTimeMillis() / 1000).remove(MISSED); toEnd(cid, it) }
             save()
         }
         return retry(cid, mid)
@@ -2498,6 +2673,18 @@ class Account(val folder: File, private val key: ByteArray) {
         message != null && !message.has("geloescht") && !message.optBoolean("zurueckgerufen") &&
             chat(cid).optLong("geloescht") < maxOf(message.optLong("at"), 2L)
 
+    /** A message of mine, on the disk from here on – or, without room, not there at all: then whoever wrote it still has it. Left in the list it
+     *  would stand there with its clock, never go out and be gone with the next start (8097d04c). */
+    internal fun keepNew(cid: String, message: JSONObject, sent: () -> Unit) = synchronized(lock) {
+        val chat = chat(cid); val before = listOf("entwurf", "entwurf_antwort").associateWith { chat.opt(it) }
+        chat.getJSONArray("messages").put(message); sent()
+        try { save() } catch (e: Exception) {
+            chat.getJSONArray("messages").let { all -> (all.length() - 1 downTo 0).firstOrNull { all.opt(it) === message }?.let(all::remove) }
+            before.forEach { (k, v) -> if (v != null) chat.put(k, v) }
+            throw e
+        }
+    }
+
     /** „Nicht gesendet“ – unless it is called back. */
     private fun notSent(message: JSONObject) = synchronized(lock) {
         if (!message.optBoolean("zurueckgerufen")) message.put("status", "fehler")
@@ -2507,7 +2694,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** The next planned time anywhere, for a wake-up – or null. */
     fun nextPlanned(): Long? = synchronized(lock) {
         visibleChats().filter { !chat(it).has("geloescht") }.flatMap { cid -> val list = chat(cid).getJSONArray("messages")
-            (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("status") == "geplant" && mayLeave(cid, it) }.map { it.optLong("at") } }.minOrNull()
+            (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("status") == "geplant" && !it.has(MISSED) && mayLeave(cid, it) }.map { it.optLong("at") } }.minOrNull()
     }
 
     fun findMessage(cid: String, mid: String): JSONObject? {
@@ -2555,7 +2742,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun edit(cid: String, mid: String, text: String, defer: Boolean = false) {
         lichatOnly(cid)
         val clean = text.trim()
-        if (clean.isEmpty()) throw LiChatException("Leere Nachricht – zum Entfernen „Senden widerrufen“")
+        if (clean.isEmpty()) throw LiChatException("Die Nachricht ist leer. Zum Entfernen tipp auf „Nachricht zurückziehen“.")
         if (cid != NOTES && !Langtext.fits(clean)) throw LiChatException(Langtext.TOO_LONG)
         val now = System.currentTimeMillis() / 1000
         synchronized(lock) {
@@ -2622,10 +2809,11 @@ class Account(val folder: File, private val key: ByteArray) {
     fun pinMessage(cid: String, mid: String?) {
         lichatOnly(cid)
         if (mid != null && findMessage(cid, mid) == null) throw LiChatException("Nachricht nicht gefunden")
+        if (cid == NOTES) return notes.pin(mid)
         shared(cid, "anheften", "nachricht_angeheftet", mid ?: "", if (mid != null) "Du hast eine Nachricht angeheftet." else "Du hast die angeheftete Nachricht gelöst.", mid ?: "")
     }
 
-    fun pinnedMessage(cid: String): JSONObject? = chats.optJSONObject(cid)?.optString("nachricht_angeheftet")?.takeIf { it.isNotEmpty() }
+    fun pinnedMessage(cid: String): JSONObject? = if (cid == NOTES) notes.pinned() else chats.optJSONObject(cid)?.optString("nachricht_angeheftet")?.takeIf { it.isNotEmpty() }
         ?.let { findMessage(cid, it) }?.takeIf { !it.optBoolean("zurueckgerufen") && !it.has("geloescht") }
 
     /** f047: marked for me (only on this phone, never sent) – like WhatsApp's star. */
@@ -2670,7 +2858,7 @@ class Account(val folder: File, private val key: ByteArray) {
         lichatOnly(cid)
         synchronized(lock) {
             val message = findMessage(cid, mid) ?: throw LiChatException("Nachricht nicht gefunden")
-            if (!canUnsend(message)) throw LiChatException("Widerrufen geht nur in den ersten zwei Minuten")
+            if (!canUnsend(message)) throw LiChatException("Zurückziehen geht nur in den ersten zwei Minuten")
             val planned = message.optString("status") == "geplant"
             if (!planned) stillIn(cid)          // planned: nobody has it, that goes everywhere
             applyUnsend(chat(cid), message)
@@ -2768,6 +2956,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val message = synchronized(lock) {
             val m = findMessage(cid, mid) ?: throw LiChatException("Nachricht nicht gefunden")
             if (!mayLeave(cid, m) || m.optString("status") != "fehler") return null
+            m.remove(MISSED)
             if (strings(m.optJSONObject("kein_platz")?.optJSONArray("ganz")).isEmpty()) m.put("status", "wartet") else fern.place(cid, mid)
             m
         }
@@ -2793,7 +2982,8 @@ class Account(val folder: File, private val key: ByteArray) {
         } ?: JSONObject().put("t", "text").put("text", message.optString("text")).also { c -> Umfrage.of(message)?.let { c.put("umfrage", it) } }
         content.put("at", message.optLong("at")).put("mid", message.getString("mid"))
         FLAGS.forEach { if (message.optBoolean(it)) content.put(it, true) }
-        message.optString("effekt").takeIf { it in EFFECTS }?.let { content.put("effekt", it) }
+        if (message.has("anhang")) message.optString("effekt").takeIf { it in MEDIA_EFFECTS }?.let { content.put(MEDIA_EFFECT, it) }
+        else message.optString("effekt").takeIf { it in EFFECTS }?.let { content.put("effekt", it) }
         message.optJSONObject("antwort")?.let { content.put("antwort", it) }
         return content
     }
@@ -2801,6 +2991,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** Back online: what stayed „Nicht gesendet“ during the outage goes out by itself, oldest first (72c8a716: Olaf's
      *  messages from the morning of the IP change never left the phone). Only the last day – older ones wait for a tap. */
     fun resendFailed(nowS: Long = System.currentTimeMillis() / 1000, changed: () -> Unit = onChange): Int {
+        if (synchronized(lock) { own.returning }) return 0
         val failed = failed(nowS)
         var sent = 0
         for ((cid, message) in failed) {
@@ -2814,7 +3005,7 @@ class Account(val folder: File, private val key: ByteArray) {
         visibleChats().filter { chat(it).optString("removed").isEmpty() }.flatMap { cid ->
             val list = chat(cid).getJSONArray("messages")
             (0 until list.length()).map { list.getJSONObject(it) }
-                .filter { it.optString("from") == username && it.optString("status") == "fehler" && !it.has("kein_platz") && mayLeave(cid, it) && nowS - it.optLong("at") <= RESEND_S }
+                .filter { it.optString("from") == username && it.optString("status") == "fehler" && !it.has("kein_platz") && !it.has(MISSED) && mayLeave(cid, it) && nowS - it.optLong("at") <= RESEND_S }
                 .map { cid to it }
         }.sortedBy { it.second.optLong("at") }
     }
@@ -2939,7 +3130,7 @@ class Account(val folder: File, private val key: ByteArray) {
      *  counters and packets, only what carries them differs. */
     fun soundOpen(cid: String, way: String = "ton"): uniffi.lichat_core.Koppler = synchronized(lock) {
         lichatOnly(cid)
-        if (!soundPossible(cid, way)) throw LiChatException(if (way == "ton") "Die Akustikkopplung geht bis $SOUND_PEOPLE Personen" else "Das geht nur in Gesprächen mit einer Person")
+        if (!soundPossible(cid, way)) throw LiChatException(if (way == "ton") "„Per Ton“ geht nur mit höchstens $SOUND_PEOPLE Personen" else "Das geht nur in Gesprächen mit einer Person")
         keepSoundKeys()
         val epochs = objects(profiles.getJSONObject("koppler").getJSONObject(cid).getJSONArray("epochen")).map { soundEpoch(cid, it) }
         if (way != "ton") return uniffi.lichat_core.Koppler.ohneTon(epochs, device.identityKey())
@@ -2952,7 +3143,7 @@ class Account(val folder: File, private val key: ByteArray) {
         val newest = mine.getJSONArray("epochen").optJSONObject(0)
         val here = device.soundKey(cid.unhex())
         if (newest == null || newest.getLong("epoche") != here.epoch.toLong() || newest.getString("schluessel") != b64(here.key) || core.epoche() != here.epoch)
-            throw LiChatException("Das Gespräch hat sich gerade geändert – beende die Akustikkopplung und schalte sie noch einmal ein")
+            throw LiChatException("Im Gespräch hat sich gerade etwas geändert. Beende „Per Ton“ und schalte es wieder ein.")
         val epoch = wanted ?: here.epoch
         val cannot = "Das lässt sich nicht als Ton senden"
         val counters = mine.getJSONObject("zaehler")
@@ -2991,7 +3182,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** The same message in an older epoch: nobody answered, the other side may not know the newest one yet. */
     fun soundAgain(cid: String, mid: String, core: uniffi.lichat_core.Koppler, epoch: ULong): SoundOut = synchronized(lock) {
         val message = findMessage(cid, mid)
-        if (message == null || !soundPossible(cid)) throw LiChatException("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
+        if (message == null || !soundPossible(cid)) throw LiChatException("Per Ton geht es in diesem Gespräch nicht mehr")
         soundParts(cid, core, mid, mid.unhex() + message.getString("text").toByteArray(), epoch, listOf(epoch), "ton").also { save() }
     }
 
@@ -3005,7 +3196,7 @@ class Account(val folder: File, private val key: ByteArray) {
             throw LiChatException("Zu lang für Töne – höchstens $SOUND_CHARS Zeichen")
         val mid = newMid()
         return synchronized(lock) {
-            if (!soundPossible(cid, way)) throw LiChatException("Die Akustikkopplung geht in diesem Gespräch nicht mehr")
+            if (!soundPossible(cid, way)) throw LiChatException("Per Ton geht es in diesem Gespräch nicht mehr")
             val mine = profiles.getJSONObject("koppler").getJSONObject(cid)
             var epochs = objects(mine.getJSONArray("epochen")).map { it.getLong("epoche") }.filter { mine.getJSONObject("zaehler").has(it.toString()) }.map { it.toULong() }
             if (known != null && known in epochs) epochs = listOf(known)
@@ -3105,7 +3296,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** I am typing in this chat: the others see „…“ – at most every 3 s, nothing when switched off. */
     fun typing(cid: String): Boolean {
         val now = System.nanoTime() / 1_000_000
-        if (!typingIndicator || chat(cid).optString("removed").isNotEmpty() || now - (typed[cid] ?: -TYPING_EVERY_MS) < TYPING_EVERY_MS) return false
+        if (!typingIndicator || synchronized(lock) { own.returning } || chat(cid).optString("removed").isNotEmpty() || now - (typed[cid] ?: -TYPING_EVERY_MS) < TYPING_EVERY_MS) return false
         typed[cid] = now
         return fleeting(cid, JSONObject().put("t", "tippt").put("at", System.currentTimeMillis() / 1000))
     }
@@ -3163,10 +3354,11 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** (state, time) of one of my messages: wartet | unterwegs (waits for another server) | fehler | gesendet | zugestellt | gelesen – in a group once everyone has. */
     fun tick(cid: String, message: JSONObject): Pair<String, Long> {
-        if (message.has("stand")) return "notiz" to message.optLong("at")          // nobody else is to get it
+        if (message.has("stand")) return (if (message.optString("status") == "geplant") "geplant" else "notiz") to message.optLong("at")          // nobody else is to get it
         val state = message.optString("status", "gesendet")
         if (message.has("netz")) return state to message.optLong("status_um", message.optLong("at"))
         if (message.has("ton_da") && (state == "wartet" || state == "fehler")) return "zugestellt" to message.getLong("ton_da")   // answered by sound; the network comes later
+        if (state == "geplant" && message.has(MISSED)) return MISSED to message.optLong("at")
         if (state == "wartet" || state == "fehler" || state == "geplant") return state to message.optLong("at")
         val others = counted(cid, message)
         val delivered = message.optJSONObject("zugestellt") ?: JSONObject()
@@ -3246,6 +3438,12 @@ class Account(val folder: File, private val key: ByteArray) {
         if (more && chat.has("roster_vorher")) chat.put("roster_vorher", JSONArray(after.sorted()))
     }
 
+    /** Is something of mine in this chat still to go out? */
+    internal fun goingOut(cid: String): Boolean = synchronized(lock) {
+        val list = chats.optJSONObject(cid)?.optJSONArray("messages") ?: return@synchronized false
+        (0 until list.length()).any { i -> list.optJSONObject(i)?.let { it.optString("from") == username && it.optString("status") in setOf("wartet", "fehler") && !it.optBoolean("zurueckgerufen") } == true }
+    }
+
     /** Taken in again: the list comes with the next packet, until then I remember who was there. Under the lock. */
     internal fun emptied(chat: JSONObject) {
         val was = chat.getJSONObject("roster").keys().asSequence().toList().sorted()
@@ -3297,7 +3495,7 @@ class Account(val folder: File, private val key: ByteArray) {
                           forwarded: Boolean = false, pack: JSONObject? = null, effect: String? = null, file: File? = null, round: Boolean = false, words: String = ""): JSONObject {
         lichatOnly(cid)
         if (kind !in KINDS) throw LiChatException("unbekannte Art von Anhang")
-        if (cid == NOTES) { if (once) throw LiChatException(NOT_FOR_NOTES); notes.open() }
+        if (cid == NOTES) notes.open()
         if (once && kind !in setOf("bild", "sprache") || secret && kind != "bild") throw LiChatException("Das geht mit dieser Art Anhang nicht")
         chat(cid).optString("removed").takeIf { it.isNotEmpty() }?.let { throw LiChatException(if (cid == CALLS) "Ein Rundruf geht nur als kurzer Text, mit Tönen, per Bluetooth oder gemorst." else outOf(it)) }
         val size = data?.size?.toLong() ?: file!!.length()
@@ -3316,7 +3514,7 @@ class Account(val folder: File, private val key: ByteArray) {
             keepSealed(local, sealed)
             sha256(sealed)
         } else {
-            val target = File(File(folder, "anhaenge").apply { mkdirs() }, local)
+            val target = File(ready(File(folder, "anhaenge")), local)
             val tmp = File(target.parentFile, "$local.tmp")
             val made = large.growing(cid, tmp, size, 0.6f, 1f) { inFiles { uniffi.lichat_core.sealFile(file!!.path, tmp.path, key, nonce, ATTACHMENT_MAGIC) } }
             tmp.setReadable(false, false); tmp.setReadable(true, true)
@@ -3349,10 +3547,20 @@ class Account(val folder: File, private val key: ByteArray) {
         if (album != null && !once && !secret) message.put("album", album)
         if (cid == NOTES) { info.put("nur_hier", true); return notes.add(message.put("at", notes.nextAt())) }
         if (vanishing.after(cid) > 0) message.put("frist", vanishing.after(cid))
-        synchronized(lock) { chat(cid).getJSONArray("messages").put(message); draftSent(cid, message.optString("text"), null, null); save() }
+        try { keepNew(cid, message) { draftSent(cid, message.optString("text"), null, null) } }
+        catch (e: Exception) { File(File(folder, "anhaenge"), local).delete(); throw e }
         if (defer) return message          // an album shows up whole once its first photo goes up – not growing bubble by bubble
         changed()
         return upload(cid, message, changed) ?: JSONObject()
+    }
+
+    /** A photo or a sticker that was laid down with defer = true comes with [kind]. Of an album the last one carries it: it draws them all. */
+    fun withEffect(message: JSONObject, kind: String?): JSONObject = message.also {
+        if (kind != null) synchronized(lock) {
+            if (kind !in MEDIA_EFFECTS || it.optJSONObject("anhang")?.optString("art") !in setOf("bild", "sticker")) throw LiChatException("Dieser Effekt geht hier nicht")
+            it.put("effekt", kind); save()
+            if (it.has("stand")) notes.change(it.optString("mid")) { true }
+        }
     }
 
     /** What was laid down with defer = true goes out now, one after the other (2801e61c: all bubbles first, on the disk already).
@@ -3360,7 +3568,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun sendQueued(cid: String, message: JSONObject, changed: () -> Unit = onChange): JSONObject {
         val goes = synchronized(lock) {
             if (message.optString("status") != "wartet") return JSONObject()
-            mayLeave(cid, findMessage(cid, message.optString("mid"))).also { if (!it) notSent(message) }          // brought back later, it goes out then
+            mayLeave(cid, findMessage(cid, message.optString("mid"))).also { if (!it) notSent(message) }          // brought back later, it waits for a tap
         }
         if (!goes) return JSONObject()
         if (fedi.isFedi(cid)) return fedi.sendQueued(cid, message.getString("mid")) ?: JSONObject()
@@ -3437,14 +3645,14 @@ class Account(val folder: File, private val key: ByteArray) {
         FLAGS.forEach { if (message.optBoolean(it)) content.put(it, true) }
         message.optString("text").takeIf { it.isNotEmpty() }?.let { content.put("text", it) }
         message.optJSONObject("album")?.let { content.put("album", it) }
+        message.optString("effekt").takeIf { it in MEDIA_EFFECTS }?.let { content.put(MEDIA_EFFECT, it) }
         return deliver(cid, message, content)
     }
 
     internal fun sha256(data: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(data).hex()
 
     private fun keepSealed(id: String, sealed: ByteArray) {
-        val folder = File(folder, "anhaenge").apply { mkdirs() }
-        writePrivate(File(folder, id), sealed)
+        writePrivate(File(File(folder, "anhaenge"), id), sealed)
     }
 
     /** The plain bytes: from the local (still encrypted) copy or fetched again, checked against the announced SHA-256. */
@@ -3461,6 +3669,12 @@ class Account(val folder: File, private val key: ByteArray) {
         val message = sendAttachment(cid, stickers.data(sid), "", entry.optString("mime"), "sticker", changed = changed, pack = pack, effect = chosen, defer = defer)
         stickers.used(sid)
         return message
+    }
+
+    /** 7e55bce8: a sticker somebody sent me that is not in my shelf yet. May have to fetch it: not on the main thread. */
+    fun canKeepSticker(message: JSONObject): Boolean {
+        val info = message.optJSONObject("anhang")?.takeIf { it.optString("art") == "sticker" && message.optString("from") !in setOf("", username) } ?: return false
+        return try { !stickers.kept(openAttachment(info)) } catch (_: Exception) { false }
     }
 
     /** „Zu meinen Stickern“: a received sticker into my shelf – only on a tap, never by itself. */
@@ -3526,6 +3740,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun onceState(message: JSONObject, nowS: Long = System.currentTimeMillis() / 1000): String? {
         if (message.optJSONObject("anhang")?.optBoolean("einmal") != true) return null
         return when {
+            message.has("stand") -> if (message.has("geoeffnet")) "geoeffnet" else "neu"          // a note: I am the one it is for, and it waits
             message.optString("from") == username -> "eigen"
             message.has("geoeffnet") -> "geoeffnet"
             nowS - message.optLong("at") > ONCE_DAYS * 86400L -> "abgelaufen"
@@ -3552,6 +3767,7 @@ class Account(val folder: File, private val key: ByteArray) {
     fun markOpened(cid: String, mid: String): Boolean = synchronized(lock) {
         val message = chats.optJSONObject(cid)?.let { findMessage(cid, mid) }
         if (message == null || onceState(message) != "neu") return false
+        if (cid == NOTES) return notes.opened(mid)
         val at = System.currentTimeMillis() / 1000
         message.put("geoeffnet", at); forgetWords(message)
         amendments.note(cid, JSONObject().put("t", OPENED).put("mid", mid).put("at", at))
@@ -3576,6 +3792,7 @@ class Account(val folder: File, private val key: ByteArray) {
 
     private fun fetchOnceNow(message: JSONObject): ByteArray {
         val info = message.getJSONObject("anhang")
+        if (message.has("stand")) return openAttachment(info)
         val sealed = try { server.raw("GET", fern.keptAt(info), most = announced(info) + 28) } catch (e: LiChatException) {
             if (e.status !in setOf(404, 410)) throw e        // offline: try again later
             synchronized(lock) { message.put("geoeffnet", System.currentTimeMillis() / 1000); forgetWords(message); save() }
@@ -3590,9 +3807,10 @@ class Account(val folder: File, private val key: ByteArray) {
 
     /** The phone saw a screenshot while a one-time picture was open: a fixed line for everyone in the chat. */
     fun reportScreenshot(cid: String, mid: String) {
+        if (cid == NOTES) return          // nobody else to tell
         synchronized(lock) {
             amendments.note(cid, JSONObject().put("t", "bildschirmfoto").put("mid", mid).put("at", System.currentTimeMillis() / 1000))
-            system(chat(cid), "Du hast ein Bildschirmfoto vom Einmal-Bild gemacht."); save()
+            system(chat(cid), "Du hast ein Bildschirmfoto von einem Foto gemacht, das man nur einmal ansehen kann."); save()
         }
         amend(cid)
     }
@@ -3727,7 +3945,7 @@ class Account(val folder: File, private val key: ByteArray) {
     /** What the packets left to do: new key packages, taking out who left, „zugestellt“, my picture. Each on its own – one
      *  that fails stays owed for the next fetch and never costs the news. */
     private fun followUps() = behind.byItself {
-        for (step in listOf(backups::keepOn, phone::answer, ::keepSoundKeys, ::owedChanges, own::keep, ::owedAhead, ::owedRosters, lists::owedNumbers, backups::owedReturns, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedReads, ::owedPictures, lists::keep, ::keepOwnDevices, ::owedHistory, ::keepOwnState, notes::keep, addresses::keep, roles::keep, vanishing::keep, fern::keep, links::keep, status::keep, fedi::keep, again::ask, again::give))
+        for (step in listOf(backups::keepOn, phone::answer, ::keepSoundKeys, ::owedChanges, own::keepLinking, own::keep, ::owedAhead, ::owedRosters, lists::owedNumbers, backups::owedReturns, ::owedPackages, ::checkSupply, ::owedRemovals, ::sendOut, ::owedReceipts, ::owedReads, ::owedPictures, lists::keep, ::keepOwnDevices, ::owedHistory, ::keepOwnState, notes::keep, addresses::keep, roles::keep, vanishing::keep, fern::keep, links::keep, status::keep, fedi::keep, again::ask, again::give))
             try { step() } catch (_: Exception) { }
     }
 
@@ -3800,12 +4018,21 @@ class Account(val folder: File, private val key: ByteArray) {
         }
     }
 
-    /** What has to get out, in its order: sent by two at once, everyone would get it twice. */
-    private fun sendOut() = synchronized(changing) {
+    /** Kept until it is out. Under the lock. */
+    private fun owe(to: List<String>, blobs: List<String>) {
+        val out = profiles.optJSONArray("ausstehend") ?: JSONArray().also { profiles.put("ausstehend", it) }
+        for (blob in blobs) out.put(JSONObject().put("to", JSONArray(to)).put("blob", blob))
+    }
+
+    private fun sendOut() = sendOut("")
+    /** What has to get out, in its order: sent by two at once, everyone would get it twice. [mine]: this one refused is an error. */
+    private fun sendOut(mine: String): Unit = synchronized(changing) {
         while (true) {
             val item = synchronized(lock) { profiles.optJSONArray("ausstehend")?.optJSONObject(0) } ?: break
-            try { fern.post(strings(item.getJSONArray("to")), item.getString("blob"), kind = Kind.Must) } catch (e: LiChatException) { if (!refused(e)) throw e }
+            var no: LiChatException? = null
+            try { fern.post(strings(item.getJSONArray("to")), item.getString("blob"), kind = Kind.Must) } catch (e: LiChatException) { if (!refused(e)) throw e; no = e }
             synchronized(lock) { profiles.optJSONArray("ausstehend")?.let { if (it.opt(0) === item) it.remove(0); if (it.length() == 0) profiles.remove("ausstehend_was") }; save() }
+            if (no != null && item.getString("blob") == mine) throw no
         }
     }
 
@@ -3840,6 +4067,7 @@ class Account(val folder: File, private val key: ByteArray) {
     private fun owedReads() { for (cid in owed("gelesen_offen").keys) sayRead(cid) }
 
     private fun sayRead(cid: String) {
+        if (synchronized(lock) { own.returning }) return          // stays owed
         val mids = owed("gelesen_offen")[cid] ?: return
         if (chats.has(cid) && fern.shut(cid)) return              // one for all of them, once there is room
         if (chats.has(cid) && receiptsFor(cid) && !lists.guarded(cid))          // switched off meanwhile: nothing goes out any more
@@ -3865,6 +4093,8 @@ class Account(val folder: File, private val key: ByteArray) {
     /** One round at the mailbox → (news, whether packets are left behind a history that has to come first). */
     private fun fetchPackets(waitS: Int): Pair<List<News>, Boolean> {
         renewTokenIfDue()
+        // No more room for what has to wait until this device is linked: it stays at the server, nothing of it is lost.
+        if (synchronized(lock) { own.full() }) { settleOwn(); if (synchronized(lock) { own.full() }) { crowded = 60; return emptyList<News>() to false } }
         val path = if (waitS > 0) "/v1/messages?warten=$waitS&pause=1" + (if (links.any) "&beitritte=${links.mark.orEmpty()}" else "") + (if (fern.connected) "&anfragen=${requests.mark.orEmpty()}" else "") else "/v1/messages"     // who asked since the last answer is not waited for
         val before = synchronized(emptying) { emptied }
         fun waiting(answer: JSONObject): JSONArray { requests.mark = answer.opt("anfragen") as? String; links.mark = answer.opt("beitritte") as? String; status.heardTime(answer.opt("zeit")); return ordered(answer.getJSONArray("messages")) }
@@ -3895,7 +4125,13 @@ class Account(val folder: File, private val key: ByteArray) {
     private var arrived = 0.0
 
     /** Which of the groups under my name are really mine, before the next packet is read. */
-    internal fun settleOwn() = own.settle { cid -> aside.addAll(earlyOnes(cid)) }
+    internal fun settleOwn() = own.settle { cid -> asOne { aside.addAll(earlyOnes(cid)); aside.addAll(laidAside(cid)) } }
+
+    /** What my other devices said before it was clear that they are mine ([OwnDevices.setAside]). Under the lock. */
+    private fun laidAside(cid: String): List<News> = own.takeAside(cid).flatMap { e ->
+        val before = arrived
+        runCatching { arrived = e.optDouble("um"); ownWord(cid, username, unb64(e.getString("von")), e.getJSONObject("wort")) }.getOrDefault(emptyList()).also { arrived = before }
+    }
 
     private fun workThrough(waiting: JSONArray): Pair<List<News>, Boolean> {
         val news = mutableListOf<News>()
@@ -3904,7 +4140,7 @@ class Account(val folder: File, private val key: ByteArray) {
         var more = false
         settleOwn()          // left from before: there was no connection
         var due: String? = null; var behind: Got.Ahead? = null; var ahead: JSONObject? = null
-        synchronized(lock) {
+        synchronized(lock) { asOne {
             val handled = profiles.optJSONArray("erledigt")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()
             val owed = profiles.has("verlauf_offen")      // one the server could not give before holds up nothing
             val marks = JSONArray()           // by content: the server starts its numbers over once the mailbox was empty
@@ -3913,6 +4149,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 val mark = sha256(item.optString("blob").toByteArray()).take(32)
                 marks.put(mark)
                 if (mark in handled) { done.put(item.getLong("id")); continue }     // kept already, only the acknowledgement got lost
+                if (own.full()) { marks.remove(marks.length() - 1); break }
                 val blob = runCatching { unb64(item.getString("blob")) }.getOrDefault(ByteArray(0))
                 if (item.has("art") && !item.isNull("art")) {          // set by my server alone; such an entry is never read as LiChat, nor the other way round
                     if (item.opt("art") == "fediverse") news.addAll(fedi.packet(blob).map { it.copy(received = item.optDouble("received")) })
@@ -3976,7 +4213,7 @@ class Account(val folder: File, private val key: ByteArray) {
                 profiles.put("erledigt", marks)
                 save()
             }
-        }
+        } }
         owePackages += joined
         oweWhole += news.count { it.kind == News.Kind.Joined && it.chat?.let { cid -> fern.isFar(cid) } == true }
         lists.settleDoubts()          // who came in, before the next packet is read
@@ -4033,8 +4270,8 @@ class Account(val folder: File, private val key: ByteArray) {
      *  only. Asks nobody; what is from a later round waits on. A change among it leads to the next round: only below [until], never past a packet
      *  that is to be read there, and after the messages of its own round. → whether the lists of who came in have to be asked first: until then a
      *  new device counts as a stranger, and what a stranger writes is not shown. */
-    private fun reached(cid: String, until: ULong): Boolean {
-        if (!profiles.has("voraus")) return false
+    private fun reached(cid: String, until: ULong): Boolean = if (!profiles.has("voraus")) false else asOne { readWaiting(cid, until) }
+    private fun readWaiting(cid: String, until: ULong): Boolean {
         while (true) {
             val here = turnOf(cid)
             val (changes, messages) = ahead().filter { it.optString("chat") == cid && (here == null || roundOf(it) <= here.epoch) }.partition { fern.aboutPacket(it.optString("blob")).second }
@@ -4114,6 +4351,78 @@ class Account(val folder: File, private val key: ByteArray) {
         })
     }
 
+    /** What a device of mine says in my devices' own group. Under the lock. */
+    private fun ownWord(cid: String, sender: String, key: ByteArray, data: JSONObject): List<News> {
+        val chat = chat(cid)
+        chat.put("intern", true)
+        when (data.optString("t")) {
+            "geraetewort" -> { own.heardWord(key, data); return emptyList() }
+            "roster" -> chat.put("roster", JSONObject().put(username, data.optJSONObject("devices")?.optJSONArray(username) ?: JSONArray()))
+            "adressen" -> { addresses.heard(sender, key, data); return emptyList() }
+            "notiz", "notizen", "notizen_bitte", "notiz_anhang", "notiz_anhang_bitte" -> return notes.heard(data)
+            "stand" -> {
+                val listed = strings(data.optJSONObject("devices")?.optJSONArray(username))
+                if ((chat.getJSONObject("roster").optJSONArray(username)?.length() ?: 0) == 0 && listed.isNotEmpty() && listed.toSet().size == device.deviceKeys(cid.unhex(), username).size)
+                    chat.put("roster", JSONObject().put(username, JSONArray(listed)))          // the packet with it was lost
+                heardOwnState(data, arrived); return listOf(News(null, News.Kind.Settings)) }
+            "zustellung" -> { fern.heard(sender, data); return emptyList() }
+            "gruppenlink" -> { links.heard(data); return listOf(News(null, News.Kind.Settings)) }
+            "anfrageschluessel" -> { requests.heardKey(data); return emptyList() }
+            "verlauf" -> {
+                if (data.optString("fuer") != deviceId) return emptyList()
+                profiles.put("verlauf_offen", JSONObject().put("id", data.optString("id")).put("schluessel", data.optString("schluessel")).put("sha256", data.optString("sha256")))
+                return emptyList()        // fetch loads it before it goes on
+            }
+            "einstellungen" -> {
+                if (data.has("lesebestaetigungen")) readUnsaid()
+                for (k in ownSettings) if (data.has(k)) profiles.put(k, data.getBoolean(k))
+                if (!status.wanted) profiles.remove("status_fremde")
+                return listOf(News(null, News.Kind.Settings))
+            }
+            in STATUS_OWN -> { status.heardOwn(data, arrived); return listOf(News(null, News.Kind.Settings)) }
+            in FEDI_OWN -> return fedi.heardOwn(data)
+            "gespraech" -> {
+                val key = data.optString("key")
+                val target = chats.optJSONObject(data.optString("chat"))
+                if (target != null && key == "gelesen_mid" && olderMarker(target, data.optString("value"))) return emptyList()
+                if (target != null && key == "lesebestaetigungen") readUnsaid(data.optString("chat"))
+                if (target != null && key in syncedChatKeys) { if (data.isNull("value")) target.remove(key) else target.put(key, data.get("value")) }
+                if (target != null && key == "gelesen_mid") {
+                    target.remove("gelesen_hier"); toldSoFar(target)          // whether to say so was up to the device it was read on (80fabe7c)
+                    val now = System.currentTimeMillis() / 1000          // when it was read there: their time runs from then here too (f145)
+                    vanishing.begin(target, data.optLong("um").takeIf { it in 1..now } ?: now)
+                }   // 84732f1b: anchored anew
+                return listOf(News(null, News.Kind.Settings))
+            }
+            "kontaktbild" -> {
+                val value = data.opt("bild") as? String
+                if (!value.isNullOrEmpty() && value.length <= PICTURE_MAX * 2) contactPictures.put(data.optString("name"), value)
+                else contactPictures.remove(data.optString("name"))
+                return listOf(News(null, News.Kind.Settings))
+            }
+            "blockiert" -> {
+                if (data.optBoolean("an")) blocked.put(data.optString("name"), System.currentTimeMillis() / 1000) else blocked.remove(data.optString("name"))
+                if (data.optBoolean("an")) { notCompared(data.optString("name")); status.block(data.optString("name")) }
+                return listOf(News(null, News.Kind.Settings))
+            }
+            "stumm" -> {
+                chats.optJSONObject(data.optString("chat"))?.put("stumm", data.optBoolean("an"))
+                return listOf(News(null, News.Kind.Settings))
+            }
+            "name" -> {
+                val name = JSONObject().put("vorname", data.optString("vorname").take(40)).put("nachname", data.optString("nachname").take(40))
+                profiles.put("name", name)
+                (profiles.optJSONObject("names") ?: JSONObject().also { profiles.put("names", it) }).put(sender, JSONObject(name.toString()))
+                return listOf(News(null, News.Kind.Settings))
+            }
+            "profile" -> {
+                profiles.put("me", data.optString("bild").ifEmpty { null } ?: JSONObject.NULL)
+                return listOf(News(null, News.Kind.Settings))
+            }
+        }
+        return emptyList()
+    }
+
     private fun tooEarly(cid: String, blob: ByteArray) {
         val now = System.currentTimeMillis() / 1000
         val early = profiles.optJSONArray("verfrueht")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
@@ -4188,73 +4497,9 @@ class Account(val folder: File, private val key: ByteArray) {
                 val data = once?.let { Sprache.unpacked(told, it) } ?: told          // to be heard once: from here on an attachment like the one-time picture
                 if (chat.optBoolean("intern") || data.optBoolean("intern")) {
                     // My devices' own group: only I may write in it (MLS says who sent it).
-                    if (!own.speaks(cid, sender, received.key)) return listOf(News(cid, News.Kind.Problem, text = "fremde Nachricht in der Gerätegruppe – verworfen"))
-                    chat.put("intern", true)
-                    when (data.optString("t")) {
-                        "roster" -> chat.put("roster", JSONObject().put(username, data.optJSONObject("devices")?.optJSONArray(username) ?: JSONArray()))
-                        "adressen" -> { addresses.heard(sender, received.key, data); return emptyList() }
-                        "notiz", "notizen", "notizen_bitte", "notiz_anhang", "notiz_anhang_bitte" -> return notes.heard(data)
-                        "stand" -> {
-                            val listed = strings(data.optJSONObject("devices")?.optJSONArray(username))
-                            if ((chat.getJSONObject("roster").optJSONArray(username)?.length() ?: 0) == 0 && listed.isNotEmpty() && listed.toSet().size == device.deviceKeys(conversation, username).size)
-                                chat.put("roster", JSONObject().put(username, JSONArray(listed)))          // the packet with it was lost
-                            heardOwnState(data, arrived); return listOf(News(null, News.Kind.Settings)) }
-                        "zustellung" -> { fern.heard(sender, data); return emptyList() }
-                        "gruppenlink" -> { links.heard(data); return listOf(News(null, News.Kind.Settings)) }
-                        "anfrageschluessel" -> { requests.heardKey(data); return emptyList() }
-                        "verlauf" -> {
-                            if (data.optString("fuer") != deviceId) return emptyList()
-                            profiles.put("verlauf_offen", JSONObject().put("id", data.optString("id")).put("schluessel", data.optString("schluessel")).put("sha256", data.optString("sha256")))
-                            return emptyList()        // fetch loads it before it goes on
-                        }
-                        "einstellungen" -> {
-                            if (data.has("lesebestaetigungen")) readUnsaid()
-                            for (k in ownSettings) if (data.has(k)) profiles.put(k, data.getBoolean(k))
-                            if (!status.wanted) profiles.remove("status_fremde")
-                            return listOf(News(null, News.Kind.Settings))
-                        }
-                        in STATUS_OWN -> { status.heardOwn(data, arrived); return listOf(News(null, News.Kind.Settings)) }
-                        in FEDI_OWN -> return fedi.heardOwn(data)
-                        "gespraech" -> {
-                            val key = data.optString("key")
-                            val target = chats.optJSONObject(data.optString("chat"))
-                            if (target != null && key == "gelesen_mid" && olderMarker(target, data.optString("value"))) return emptyList()
-                            if (target != null && key == "lesebestaetigungen") readUnsaid(data.optString("chat"))
-                            if (target != null && key in syncedChatKeys) { if (data.isNull("value")) target.remove(key) else target.put(key, data.get("value")) }
-                            if (target != null && key == "gelesen_mid") {
-                                target.remove("gelesen_hier"); toldSoFar(target)          // whether to say so was up to the device it was read on (80fabe7c)
-                                val now = System.currentTimeMillis() / 1000          // when it was read there: their time runs from then here too (f145)
-                                vanishing.begin(target, data.optLong("um").takeIf { it in 1..now } ?: now)
-                            }   // 84732f1b: anchored anew
-                            return listOf(News(null, News.Kind.Settings))
-                        }
-                        "kontaktbild" -> {
-                            val value = data.opt("bild") as? String
-                            if (!value.isNullOrEmpty() && value.length <= PICTURE_MAX * 2) contactPictures.put(data.optString("name"), value)
-                            else contactPictures.remove(data.optString("name"))
-                            return listOf(News(null, News.Kind.Settings))
-                        }
-                        "blockiert" -> {
-                            if (data.optBoolean("an")) blocked.put(data.optString("name"), System.currentTimeMillis() / 1000) else blocked.remove(data.optString("name"))
-                            if (data.optBoolean("an")) { notCompared(data.optString("name")); status.block(data.optString("name")) }
-                            return listOf(News(null, News.Kind.Settings))
-                        }
-                        "stumm" -> {
-                            chats.optJSONObject(data.optString("chat"))?.put("stumm", data.optBoolean("an"))
-                            return listOf(News(null, News.Kind.Settings))
-                        }
-                        "name" -> {
-                            val name = JSONObject().put("vorname", data.optString("vorname").take(40)).put("nachname", data.optString("nachname").take(40))
-                            profiles.put("name", name)
-                            (profiles.optJSONObject("names") ?: JSONObject().also { profiles.put("names", it) }).put(sender, JSONObject(name.toString()))
-                            return listOf(News(null, News.Kind.Settings))
-                        }
-                        "profile" -> {
-                            profiles.put("me", data.optString("bild").ifEmpty { null } ?: JSONObject.NULL)
-                            return listOf(News(null, News.Kind.Settings))
-                        }
-                    }
-                    return emptyList()
+                    if (!own.speaks(cid, sender, received.key)) return if (own.setAside(cid, sender, received.key, data, arrived)) emptyList()
+                        else listOf(News(cid, News.Kind.Problem, text = "fremde Nachricht in der Gerätegruppe – verworfen"))
+                    return ownWord(cid, sender, received.key, data)
                 }
                 val kind = data.optString("t")
                 if (blocked.has(sender) && kind in setOf("text", "anhang", "reaktion", "tippt", "kopplung", "anruf", "bearbeiten", "zurueckrufen", "profile", "name", "nochmal"))
@@ -4417,7 +4662,7 @@ class Account(val folder: File, private val key: ByteArray) {
                         return listOf(News(cid, News.Kind.Settings))
                     }
                     "bildschirmfoto" -> {
-                        val text = (if (sender == username) "Du hast" else "${display(sender)} hat") + " ein Bildschirmfoto vom Einmal-Bild gemacht."
+                        val text = (if (sender == username) "Du hast" else "${display(sender)} hat") + " ein Bildschirmfoto von einem Foto gemacht, das man nur einmal ansehen kann."
                         system(chat, text)
                         return listOf(News(cid, News.Kind.System, text = text, received = at))
                     }
@@ -4508,6 +4753,7 @@ class Account(val folder: File, private val key: ByteArray) {
                             if (Regex("[0-9a-f]{16}").matches(a.optString("id")) && count in 2..ALBUM_MAX && nr in 1..count && !info.optBoolean("einmal") && !info.optBoolean("geheim"))
                                 message.put("album", JSONObject().put("id", a.optString("id")).put("nr", nr).put("anzahl", count))
                         }
+                        if (info.optString("art") in setOf("bild", "sticker")) data.optString(MEDIA_EFFECT).takeIf { it in MEDIA_EFFECTS }?.let { message.put("effekt", it) }
                         typingSeen[cid]?.remove(sender)
                         rememberMid(cid, message, data)
                         chat.getJSONArray("messages").put(message)

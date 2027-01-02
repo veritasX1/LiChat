@@ -1,4 +1,4 @@
-"""Card 47363330 on Ubuntu: right click on a person – „Kontakt akustisch teilen“ / „Kontakt teilen …“; the contact as a card in a
+"""Card 47363330 on Ubuntu: right click on a person – „Kontakt per Ton teilen“ / „Kontakt teilen …“; the contact as a card in a
 conversation, added only after a question and never verified. Invented people, a server in this process, no sound comes out."""
 import os
 import sys
@@ -80,8 +80,8 @@ def main():
     settle(0.5)
     picture(host, "menue.png")
     labels = [w.get_label() for w in walk(host.row_menu) if isinstance(w, Gtk.Button)]
-    assert labels[-3:] == ["Kontakt akustisch teilen", "Kontakt teilen …", "Gespräch löschen …"], labels
-    button(host.row_menu, "Kontakt akustisch teilen").emit("clicked")
+    assert labels[-3:] == ["Kontakt per Ton teilen", "Kontakt teilen …", "Gespräch löschen …"], labels
+    button(host.row_menu, "Kontakt per Ton teilen").emit("clicked")
     settle(1.5)
     assert len(played) == 1, "die Töne laufen gleich"
     dialog, link_label, _pin = host.code_dialog

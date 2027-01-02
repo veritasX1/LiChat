@@ -30,7 +30,8 @@ private val PLACE = Regex("[0-9a-f]{16,64}")
 internal class Notes(private val a: Account) {
     companion object {
         const val KEY = "notizen"
-        private val KEEP = listOf("antwort", "weitergeleitet", "vorschau", "album", "bearbeitet", "bearbeitet_am", "geloescht")
+        private val KEEP = listOf("antwort", "weitergeleitet", "vorschau", "album", "bearbeitet", "bearbeitet_am", "geloescht",
+            "effekt", "lautlos", "erinnern", "angeheftet", "geoeffnet", "umfrage")          // 6c497e8d; 1.4 passes these over
 
         private fun stand(v: Any?): Long? = when (v) { is Int -> v.toLong(); is Long -> v; else -> null }?.takeIf { it > 0 }
         private fun list(v: Any?): List<JSONObject> = (v as? JSONArray)?.let { l -> (0 until l.length()).mapNotNull { l.optJSONObject(it) } }.orEmpty()
@@ -46,8 +47,13 @@ internal class Notes(private val a: Account) {
                 for (k in KEEP) when (val v = o.opt(k)) {
                     is JSONObject -> if (k in setOf("antwort", "vorschau", "album")) note.put(k, v)
                     is JSONArray -> if (k == "bearbeitet" && list(v).let { l -> l.size == v.length() && l.all { it.opt("text") is String && (it.opt("at") is Int || it.opt("at") is Long) } }) note.put(k, v)
-                    is Boolean -> if (k == "weitergeleitet" && v) note.put(k, true)
-                    is Number -> if (k in setOf("bearbeitet_am", "geloescht")) note.put(k, v.toLong())
+                    is Boolean -> if (k in setOf("weitergeleitet", "lautlos") && v) note.put(k, true)
+                    is Int, is Long -> if (k in setOf("bearbeitet_am", "geloescht") || k in setOf("erinnern", "angeheftet", "geoeffnet") && (v as Number).toLong() > 0) note.put(k, (v as Number).toLong())
+                    is String -> if (k == "effekt" && v in (if (o.has("anhang")) MEDIA_EFFECTS else EFFECTS.keys)) note.put(k, v)
+                }
+                if (!o.has("anhang")) Umfrage.received(o)?.let { poll ->
+                    note.put("umfrage", poll)
+                    for (k in listOf("stimmen", "umfrage_ende")) if (o.has(k)) note.put(k, o.get(k))          // [take] judges them
                 }
                 (o.opt("reaktion") as? String)?.takeIf { it.isNotEmpty() && isSingleEmoji(it) }?.let { note.put("reaktion", it) }
                 if (notes[mid]?.let { better(note, it) } != false) notes[mid] = note
@@ -68,6 +74,7 @@ internal class Notes(private val a: Account) {
             info.put("name", info.optString("name", "Datei").take(200).replace('/', '_'))
             if (info.optString("art") == "sprache") Sprache.wave(given.opt("welle"))?.let { info.put("welle", it) }
             if (given.opt("rund") == true && info.optString("art") == "video") info.put("rund", true)
+            if (given.opt("einmal") == true && info.optString("art") in setOf("bild", "sprache")) { info.put("einmal", true); info.remove("vorschau") }
             if (given.opt("geheim") == true && info.optString("art") == "bild") info.put("geheim", true)
             if (info.optString("art") == "sticker") {
                 given.optString("effekt").takeIf { it in STICKER_EFFECTS }?.let { info.put("effekt", it) }
@@ -147,6 +154,9 @@ internal class Notes(private val a: Account) {
         val note = JSONObject().put("mid", m.getString("mid")).put("at", m.optLong("at")).put("stand", m.optLong("stand")).put("text", m.optString("text"))
         for (k in KEEP) if (m.has(k)) note.put(k, m.get(k))
         m.optJSONObject("reaktionen")?.optString(a.username)?.takeIf { it.isNotEmpty() }?.let { note.put("reaktion", it) }
+        if (m.optString("status") == "geplant") note.put("at", m.optLong("verfasst"))          // an older LiChat leaves out what is from far ahead
+        m.optJSONObject("stimmen")?.optJSONArray(a.username)?.let { note.put("stimmen", it) }
+        m.optJSONObject("umfrage_ende")?.let { note.put("umfrage_ende", JSONObject().put("id", it.optString("id")).put("at", it.optLong("at"))) }
         m.optJSONObject("anhang")?.let { info ->
             val copy = JSONObject(info.toString()).apply { remove("nur_hier"); remove("fehlt"); remove("gefragt") }
             if (info.optBoolean("fehlt") || !backup && info.optBoolean("nur_hier")) copy.put("id", "")
@@ -176,13 +186,16 @@ internal class Notes(private val a: Account) {
             val m = JSONObject(note.toString()).put("from", a.username)
             (m.remove("reaktion") as? String)?.let { m.put("reaktionen", JSONObject().put(a.username, it)) }
             if (old?.optBoolean("markiert") == true) m.put("markiert", true)          // only here
+            votes(m)
+            if (m.optLong("erinnern") > m.optLong("at")) m.put("verfasst", m.optLong("at")).put("at", m.optLong("erinnern")).put("status", "geplant")
+            if (m.has("geoeffnet")) used(m)
             m.optJSONObject("anhang")?.let { info ->
                 if (info.optString("id").isEmpty()) info.put("id", a.newMid() + a.newMid()).put("fehlt", true)
             }
             m
         }
         val chat = open(false)
-        chat.put("messages", JSONArray(kept)).put("weg", JSONObject().also { w -> gone.forEach { (k, v) -> w.put(k, v) } })
+        chat.put("messages", JSONArray(ordered(kept))).put("weg", JSONObject().also { w -> gone.forEach { (k, v) -> w.put(k, v) } })
         val changed = sum(kept, gone) != was || had != kept.map { it.optString("mid") } || kept.any { it !== before[it.optString("mid")] }
         if (kept.any { !it.has("geloescht") }) chat.remove("geloescht") else if (changed && !chat.has("geloescht") && !chat.has("entwurf")) chat.put("geloescht", kept.maxOfOrNull { it.optLong("geloescht") } ?: 1L)          // deleted on another device: nothing to see here either
         changed
@@ -200,10 +213,53 @@ internal class Notes(private val a: Account) {
     /** „Notiz an mich“ is there from now on. */
     fun open(): String = synchronized(a.lock) { if (chat()?.has("geloescht") != false) { open(true); a.save() }; NOTES }
 
+    private fun ordered(notes: List<JSONObject>) = notes.sortedWith(compareBy({ it.optLong("at") }, { it.optString("mid") }))
+
+    /** What came of my votes and the end, judged like those of anybody else. */
+    private fun votes(m: JSONObject) {
+        val cast = m.remove("stimmen") as? JSONArray; val end = m.remove("umfrage_ende") as? JSONObject
+        for (v in list(cast)) Umfrage.heard(m, a.username, v.put("t", "stimme"))
+        end?.let { Umfrage.heard(m, a.username, Umfrage.end(m, 0).put("id", it.opt("id")).put("at", it.opt("at"))) }
+    }
+
+    /** Seen once: its file goes here too. */
+    private fun used(m: JSONObject) { m.optJSONObject("anhang")?.let { if (it.optBoolean("einmal")) { if (PLACE.matches(it.optString("id"))) file(it).delete(); it.remove("beschreibung"); it.remove("nur_hier"); it.remove("fehlt") } } }
+
+    /** A picture or a recording to be opened once: the first device that opens it is the only one. */
+    fun opened(mid: String): Boolean { var was = false; change(mid) { m -> !m.has("geoeffnet") && { m.put("geoeffnet", System.currentTimeMillis() / 1000); used(m); was = true; true }() }; return was }
+
+    // „Später senden“: a note I want to see again at that time. Every device of mine waits for it by itself.
+
+    /** What is due now, or [only] this one, before its time. → the notes to tell me about */
+    fun due(nowS: Long, only: String? = null): List<JSONObject> {
+        val there = synchronized(a.lock) {
+            val due = messages().filter { it.optString("status") == "geplant" && !it.has("geloescht") && if (only != null) it.optString("mid") == only else it.optLong("at") <= nowS }
+            if (due.isEmpty()) return emptyList()
+            for (m in due) {
+                m.remove("status"); m.remove("verfasst")
+                if (only != null) { m.put("at", nextAt()); m.remove("erinnern"); touch(m) }
+            }
+            chat()!!.put("messages", JSONArray(ordered(messages()))); a.save(); due
+        }
+        a.onChange(); if (only != null) soon()
+        return there
+    }
+
+    /** f046 for my notes: the one pinned last. */
+    fun pin(mid: String?) {
+        synchronized(a.lock) {
+            for (m in messages()) if (m.has("angeheftet") && m.optString("mid") != mid) { m.remove("angeheftet"); touch(m) }
+            messages().firstOrNull { it.optString("mid") == mid }?.let { it.put("angeheftet", System.currentTimeMillis()); touch(it) }
+            a.save()
+        }
+        soon()
+    }
+    fun pinned(): JSONObject? = synchronized(a.lock) { messages().filter { it.has("angeheftet") && !it.has("geloescht") }.maxByOrNull { it.optLong("angeheftet") } }
+
     /** When the next note is from: never the same second twice, else two devices could order them differently. */
     fun nextAt(): Long = synchronized(a.lock) {
         val now = System.currentTimeMillis() / 1000
-        maxOf(now, (messages().map { it.optLong("at") }.filter { it < now + 600 }.maxOrNull() ?: 0) + 1)          // one from a clock far ahead does not pull the others along
+        maxOf(now, (messages().filter { it.optString("status") != "geplant" }.map { it.optLong("at") }.filter { it < now + 600 }.maxOrNull() ?: 0) + 1)          // one from a clock far ahead does not pull the others along
     }
 
     /** Under the lock, whoever calls saves: this note is a new version now, my other devices are to have it. */
@@ -216,8 +272,13 @@ internal class Notes(private val a: Account) {
 
     fun add(message: JSONObject): JSONObject {
         synchronized(a.lock) {
-            message.remove("status"); open(true).getJSONArray("messages").put(message); touch(message)
-            a.draftSent(NOTES, message.optString("text"), null, message.optJSONObject("antwort")?.optString("mid")); a.save()
+            val before = chat()?.let { it.opt("messages") to listOf("entwurf", "entwurf_antwort").associateWith { k -> it.opt(k) } }
+            if (message.optString("status") != "geplant") message.remove("status"); open(true).let { it.put("messages", JSONArray(ordered(list(it.opt("messages")) + message))) }; touch(message)
+            a.draftSent(NOTES, message.optString("text"), null, message.optJSONObject("antwort")?.optString("mid"))
+            try { a.save() } catch (e: Exception) {          // no room: it is not there, whoever wrote it still has it (8097d04c)
+                chat()?.let { c -> c.put("messages", before?.first ?: JSONArray()); before?.second?.forEach { (k, v) -> if (v != null) c.put(k, v) } }
+                throw e
+            }
         }
         a.onChange(); soon()
         return message
@@ -315,7 +376,7 @@ internal class Notes(private val a: Account) {
         if (synchronized(a.lock) { listOf("offen", "schuldig", "dateien", "anhaenge").any(state::has) || lacking(now).isNotEmpty() }) soon()
     }
 
-    private fun lacking(now: Long) = messages().filter { m -> !m.has("geloescht") && m.optJSONObject("anhang")?.let { it.optBoolean("fehlt") && now - it.optLong("gefragt") !in 0 until MISSING_EVERY } == true }
+    private fun lacking(now: Long) = messages().filter { m -> !m.has("geloescht") && !m.has("geoeffnet") && m.optJSONObject("anhang")?.let { it.optBoolean("fehlt") && now - it.optLong("gefragt") !in 0 until MISSING_EVERY } == true }
 
     fun soon() {
         if (!synchronized(a.lock) { others() }) return

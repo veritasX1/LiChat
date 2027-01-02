@@ -110,7 +110,7 @@ def main():
     until(lambda: list(rows()) == ["sicherung"])
     picture(win, "d54-suche.png")
     dialog.search.set_text("funkgeraet")
-    until(lambda: list(rows()) == ["funkgeraet"])
+    until(lambda: list(rows()) == ["koppler", "funkgeraet"])          # „Ohne Netz“ has that word too, as on the phone
     dialog.search.set_text("Fingerabdruck")               # only on the phone
     until(lambda: not rows() and any(isinstance(w, Gtk.Label) and w.get_label() == "Nichts gefunden" for w in walk(dialog.hold)))
     dialog.search.set_text("")

@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -162,6 +163,8 @@ fun RoundCard(stage: RoundStage, seconds: Double, failed: String?, canTurn: Bool
                 else -> "%d:%02d".format(whole / 60, whole % 60)
             }, style = style(if (stage == RoundStage.RECORDING || stage == RoundStage.REVIEW) 22f else 15f, 400, if (stage == RoundStage.FAILED) Color(0xFFFF6961) else INK.copy(alpha = 0.8f)).copy(textAlign = TextAlign.Center),
                 modifier = Modifier.padding(top = 16.dp))
+            if (stage == RoundStage.REVIEW && failed != null) BasicText(failed, style = style(15f, 400, Color(0xFFFF6961)).copy(textAlign = TextAlign.Center),
+                modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(horizontal = 24.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
             when (stage) {
@@ -191,7 +194,7 @@ internal fun roundWrong(error: Int, ms: Long) = if (ms < 1500 && error in setOf(
 
 /** Camera and microphone are allowed when this opens. Leaving LiChat ends the recording; it is there to be seen when one comes back. */
 @Composable
-fun RoundMaker(onSend: (RoundClip) -> Unit, onClose: () -> Unit) {
+fun RoundMaker(onSend: (RoundClip) -> Unit, onClose: () -> Unit, problem: String? = null) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val main = remember { ContextCompat.getMainExecutor(context) }
@@ -206,6 +209,7 @@ fun RoundMaker(onSend: (RoundClip) -> Unit, onClose: () -> Unit) {
     var recording by remember { mutableStateOf<Recording?>(null) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     val gone = remember { booleanArrayOf(false) }
+    val onPhone = remember { booleanArrayOf(false) }              // somebody is on the phone: it would be without sound
     val preview = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE; keepScreenOn = true } }
     val capture = remember { VideoCapture.withOutput(Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.SD, FallbackStrategy.higherQualityOrLowerThan(Quality.SD))).build()) }
 
@@ -228,10 +232,11 @@ fun RoundMaker(onSend: (RoundClip) -> Unit, onClose: () -> Unit) {
         onDispose { left = true; runCatching { recording?.stop() }; runCatching { future.get().unbindAll() } }
     }
     DisposableEffect(Unit) { onDispose { gone[0] = true; quiet(); clip?.file?.delete() } }
+    io.github.veritasx1.lichat.HoldsTheSound(recording != null, onDenied = { onPhone[0] = true; recording?.stop() }) { recording?.stop() }
 
     fun record() {
         val raw = ClipMaker.fresh(context)
-        seconds = 0.0
+        seconds = 0.0; onPhone[0] = false
         var asked = 0L
         recording = try {
             capture.output.prepareRecording(context, FileOutputOptions.Builder(raw).setDurationLimitMillis(ClipMaker.ROUND_S * 1000L).build()).withAudioEnabled().start(main) { event ->
@@ -242,6 +247,7 @@ fun RoundMaker(onSend: (RoundClip) -> Unit, onClose: () -> Unit) {
                     recording = null
                     if (gone[0]) { raw.delete(); return@start }
                     runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }                 // it is off while one looks at what was made
+                    if (onPhone[0]) { raw.delete(); failed = io.github.veritasx1.lichat.ON_THE_PHONE; stage = RoundStage.FAILED; return@start }
                     if (long < 0.5 || raw.length() == 0L) { raw.delete(); failed = roundWrong(event.error, if (asked == 0L) 0 else android.os.SystemClock.elapsedRealtime() - asked); stage = RoundStage.FAILED; return@start }
                     stage = RoundStage.WORKING
                     waitWork({ try { ClipMaker.round(context, raw) } finally { raw.delete() } }) { made, error ->
@@ -255,7 +261,7 @@ fun RoundMaker(onSend: (RoundClip) -> Unit, onClose: () -> Unit) {
         if (recording != null) stage = RoundStage.RECORDING
     }
 
-    RoundCard(stage, seconds, failed, canTurn, playing, onRecord = { record() }, onStop = { recording?.stop() }, onTurn = { stage = RoundStage.STARTING; front = !front },
+    RoundCard(stage, seconds, failed ?: problem, canTurn, playing, onRecord = { record() }, onStop = { recording?.stop() }, onTurn = { stage = RoundStage.STARTING; front = !front },
         onPlay = { playing = true }, onAgain = { quiet(); clip?.file?.delete(); clip = null; failed = null; stage = RoundStage.STARTING; round++ },
         onSend = { clip?.let { quiet(); onSend(it) } }, onClose = onClose) {
         val made = clip

@@ -69,7 +69,7 @@ class HinweiseTest {
                 "namen" -> compose.onNodeWithText("Ohne Dateinamen").performClick(); "updates" -> compose.onNodeWithText("Nicht suchen").performClick() } }
         assertEquals("direktfalsefalse", said)
         fun tap(text: String) { compose.onNodeWithText(text).performScrollTo().performClick(); compose.waitForIdle() }
-        tap("Meshtastic im Gespräch"); assertTrue(Hinweise.on(context, Hinweise.ask(context, "meshtastic"))); tap("Meshtastic im Gespräch"); assertFalse(Hinweise.on(context, Hinweise.ask(context, "meshtastic")))
+        tap("Funkgerät im Gespräch"); assertTrue(Hinweise.on(context, Hinweise.ask(context, "meshtastic"))); tap("Funkgerät im Gespräch"); assertFalse(Hinweise.on(context, Hinweise.ask(context, "meshtastic")))
         tap("Aus"); assertEquals("aus", Hinweise.calls(context)); shot("hinweis-seite2"); tap("Suche nach Updates"); assertTrue(said.endsWith("ufalse")); tap("Ohne Dateinamen"); assertEquals(false, names.value); shot("hinweis-seite3"); tap("Links"); shot("hinweis-seite4")
     }
 }

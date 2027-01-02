@@ -74,7 +74,7 @@ def main():
     # 3fb44499: a hint stays where it happened
     win.open_chat_with(lambda: erika.add_contact_link(max_.contact_link().replace("zustell=", "alt="), seen=True)[0])
     settle(1)
-    assert "Kontakt-Code" in win.notice.get_label() and win.notice.get_visible(), win.notice.get_label()
+    assert "Mein Kontakt" in win.notice.get_label() and win.notice.get_visible(), win.notice.get_label()
     win.open_chat(other)
     settle(0.5)
     assert not win.notice.get_visible(), win.notice.get_label()

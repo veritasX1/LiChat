@@ -126,6 +126,7 @@ class RoundMaker:
                 if not self.closed:
                     self.ready()
                     self.line.set_label(error)
+                    self.window.offer(error)
                 return
             self.made, self.path = result
             if self.closed:

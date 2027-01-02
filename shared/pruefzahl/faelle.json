@@ -1,0 +1,92 @@
+{
+ "was": "Prüfzahl beim Koppeln. A: das vorhandene Gerät, N: das neue. faelle: was beide errechnen. gegenstueck: ob der Schlüssel zu „zufall“ gehört, mit Code und Person des ersten Falls; alt: das andere Gerät hat eine ältere Fassung. festlegung_alt: so legt sich ein neues Gerät mit 1.4 fest.",
+ "kennung": "c2d9b39d",
+ "faelle": [
+  {
+   "name": "gewöhnlich",
+   "code": "H7KM-29QX",
+   "person": "erika",
+   "schluessel_a": "9V/xb2b0M2Ama5Xbb4/sAddgMQVDBq5KSzgFmPbP0RQ=",
+   "schluessel_n": "Z2uLuEznJn3VIN7KSBHI8QpT5jY1LwaYf0L+QlrO3YA=",
+   "salz": "e8bc163c82eee18733288c7d4ac636db3a6deb013ef2d37b68322be20edc45cc",
+   "r": "82f3e9c695dc6b8d",
+   "festlegung": "741963e9e5f2d5af290dc77af8898e3566031de9216a8199ae82e1dffe8f8499",
+   "zufall": "c2d9b39d82f3e9c695dc6b8d8309b9c9d78d6a8fb56a2111f9efe37e1c7d35c1",
+   "zahl": "824 809"
+  },
+  {
+   "name": "Code klein und mit Leerzeichen",
+   "code": " h7km 29qx ",
+   "person": "erika",
+   "schluessel_a": "9V/xb2b0M2Ama5Xbb4/sAddgMQVDBq5KSzgFmPbP0RQ=",
+   "schluessel_n": "Z2uLuEznJn3VIN7KSBHI8QpT5jY1LwaYf0L+QlrO3YA=",
+   "salz": "e8bc163c82eee18733288c7d4ac636db3a6deb013ef2d37b68322be20edc45cc",
+   "r": "82f3e9c695dc6b8d",
+   "festlegung": "741963e9e5f2d5af290dc77af8898e3566031de9216a8199ae82e1dffe8f8499",
+   "zufall": "c2d9b39d82f3e9c695dc6b8d8309b9c9d78d6a8fb56a2111f9efe37e1c7d35c1",
+   "zahl": "824 809"
+  },
+  {
+   "name": "Name mit Server und Umlaut",
+   "code": "ABCD-2345",
+   "person": "jürgen@beispiel.de",
+   "schluessel_a": "LDpCSddwcAWGSdvYItyveVdYb85CjPssqIuUdB7aiwc=",
+   "schluessel_n": "BICpPS6bCUuJ4I4Bl2CJrBgZOvgCxmtjHMjS3BuujIg=",
+   "salz": "ad328846aa18b32a335816374511cac1063c704b8c57999e51da9f908290a7a4",
+   "r": "0000000000000000",
+   "festlegung": "afb6e6b259a49187e1514a6c8cd297e98584a9d24ca709a101010989ef888ad0",
+   "zufall": "c2d9b39d0000000000000000bb7d117014e9efd573880dc72e456a1c44129a2f",
+   "zahl": "708 190"
+  },
+  {
+   "name": "führende Nullen",
+   "code": "ABCD-2345",
+   "person": "max",
+   "schluessel_a": "9G3SilSZ2O/vC4+47h7BxaXkB8k4F0HVdrqN609Z7D8=",
+   "schluessel_n": "hyHWZO9gCWqlWeGqbHLK8frPXOCLA6ppIe2a9WRdVGY=",
+   "salz": "802f83fa8e5d7f74044cd9f9e98b13d7aca785f09a201ea2af3157824fa84c56",
+   "r": "e49d63b2a8a78f04",
+   "festlegung": "f29bb632604ca1c525e1b3a692e0ac6487c63d3bfa626b55f386132dfc1e7a6d",
+   "zufall": "c2d9b39de49d63b2a8a78f041bc6b16d35b61e98dfc3103c4d18026b7b658693",
+   "zahl": "007 920"
+  }
+ ],
+ "gegenstueck": [
+  {
+   "name": "anderer Schlüssel",
+   "schluessel_a": "LDpCSddwcAWGSdvYItyveVdYb85CjPssqIuUdB7aiwc=",
+   "zufall": "c2d9b39d82f3e9c695dc6b8d8309b9c9d78d6a8fb56a2111f9efe37e1c7d35c1",
+   "gilt": false
+  },
+  {
+   "name": "r verändert",
+   "schluessel_a": "9V/xb2b0M2Ama5Xbb4/sAddgMQVDBq5KSzgFmPbP0RQ=",
+   "zufall": "c2d9b39d02f3e9c695dc6b8d8309b9c9d78d6a8fb56a2111f9efe37e1c7d35c1",
+   "gilt": false
+  },
+  {
+   "name": "letzte Ziffer verändert",
+   "schluessel_a": "9V/xb2b0M2Ama5Xbb4/sAddgMQVDBq5KSzgFmPbP0RQ=",
+   "zufall": "c2d9b39d82f3e9c695dc6b8d8309b9c9d78d6a8fb56a2111f9efe37e1c7d35c0",
+   "gilt": false
+  },
+  {
+   "name": "ohne Kennung (1.4 und älter)",
+   "schluessel_a": "9V/xb2b0M2Ama5Xbb4/sAddgMQVDBq5KSzgFmPbP0RQ=",
+   "zufall": "02d9b39d82f3e9c695dc6b8d8309b9c9d78d6a8fb56a2111f9efe37e1c7d35c1",
+   "gilt": false,
+   "alt": true
+  },
+  {
+   "name": "richtig",
+   "schluessel_a": "9V/xb2b0M2Ama5Xbb4/sAddgMQVDBq5KSzgFmPbP0RQ=",
+   "zufall": "c2d9b39d82f3e9c695dc6b8d8309b9c9d78d6a8fb56a2111f9efe37e1c7d35c1",
+   "gilt": true
+  }
+ ],
+ "festlegung_alt": {
+  "schluessel_n": "Z2uLuEznJn3VIN7KSBHI8QpT5jY1LwaYf0L+QlrO3YA=",
+  "salz": "e8bc163c82eee18733288c7d4ac636db3a6deb013ef2d37b68322be20edc45cc",
+  "festlegung": "6b35c8c007230b442336159a51641753daa638ca1a08b18780f0a283591d38ef"
+ }
+}

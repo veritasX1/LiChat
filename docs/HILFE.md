@@ -2,7 +2,7 @@
 
 Neu hier? Fang mit „In fünf Minuten schreiben“ an, mehr brauchst du nicht. Bilder findest du unter [LiChat im Detail](https://lisoftware.de/lichat/rundgang.html).
 
-Was du in LiChat schreibst und schickst, ist Ende-zu-Ende-verschlüsselt. Ausnahmen sind Nachrichten ins Fediverse und über ein Mastodon-Konto, der Rundruf und das Morsen.
+Was du in LiChat schreibst und schickst, ist Ende-zu-Ende-verschlüsselt. Ausnahmen sind Nachrichten ins Fediverse und über einen Mastodon-Account, der Rundruf und das Morsen.
 
 ## In fünf Minuten schreiben
 
@@ -11,7 +11,7 @@ Was du in LiChat schreibst und schickst, ist Ende-zu-Ende-verschlüsselt. Ausnah
 1. **Installiere LiChat.** Wie das geht, steht im nächsten Abschnitt.
 2. **Öffne LiChat** und tippe auf „Ich habe eine Einladung“.
 3. **Nimm die Einladung an.** Auf dem Handy tippst du auf „Einladung scannen“ und hältst die Kamera auf den QR-Code. Hast du einen Link bekommen, öffne ihn oder füge ihn bei „Einladung“ ein.
-4. **Trag deinen Namen ein.** Vor- und Nachname sehen nur deine Gesprächspartner, du kannst sie leer lassen und später ändern. Der Benutzername, zum Beispiel `erika.mustermann`, bleibt für immer. Schau ihn dir vorher an.
+4. **Trag deinen Namen ein.** Vor- und Nachname sehen nur deine Gesprächspartner, du kannst sie leer lassen und später ändern. Der Benutzername, zum Beispiel `erika.mustermann`, bleibt für immer. Schau ihn dir vorher an und tippe auf „Account erstellen“.
 5. **Erlaube Mitteilungen.** Android fragt zweimal. Sagst du nein, siehst du neue Nachrichten oft erst, wenn du LiChat öffnest. Danach fragt LiChat, ob es nach Updates suchen soll. Dabei sieht lisoftware.de deine Internetadresse.
 6. **Schreib etwas.** Hat dich jemand persönlich eingeladen, wähle das Gespräch mit dieser Person. Sonst tippe oben auf das Stift-Symbol. Auf dem Handy schickt der blaue Pfeil die Nachricht ab, unter Ubuntu die Eingabetaste.
 
@@ -26,9 +26,9 @@ Was du in LiChat schreibst und schickst, ist Ende-zu-Ende-verschlüsselt. Ausnah
 
 ## Installieren
 
-**Android (ab Android 8, 64 Bit).** Die APK von [lisoftware.de/lichat](https://lisoftware.de/lichat/) oder aus den
-GitHub-Releases laden und öffnen. Android fragt beim ersten Mal, ob der Browser Apps installieren darf. Das einmal
-erlauben. Wer sichergehen will, vergleicht vorher die SHA-256-Prüfsumme mit der auf der Homepage.
+**Android (ab Android 8, 64 Bit).** Lade die Datei von [lisoftware.de/lichat](https://lisoftware.de/lichat/) oder von GitHub und öffne sie.
+Android fragt beim ersten Mal, ob der Browser Apps installieren darf. Erlaube es. Wer sichergehen will, vergleicht vorher die
+SHA-256-Prüfsumme mit der auf der Homepage.
 
 **Ubuntu (26.04 und neuer, 64 Bit x86_64).** Die nötigen Pakete installieren, das Paket entpacken und `install.sh` ausführen. Die
 genauen Befehle stehen auf der Homepage unter „Laden“. LiChat erscheint danach im Programm-Menü.
@@ -36,11 +36,11 @@ genauen Befehle stehen auf der Homepage unter „Laden“. LiChat erscheint dana
 ## Gespräche
 
 **Neues Gespräch.** Oben auf das Stift-Symbol tippen. Leute, die du schon kennst, erscheinen beim Tippen. Jemand Neues
-lässt sich per QR-Code oder PIN hinzufügen: Der andere zeigt unter „Meinen Kontakt teilen“ seinen QR-Code, du scannst ihn und
-bist sofort im Gespräch mit ihm.
+lässt sich per QR-Code oder PIN hinzufügen: Die andere Person zeigt unter „Meinen Kontakt teilen“ ihren QR-Code, du scannst ihn und
+bist sofort im Gespräch mit ihr.
 
-**Jemanden einladen, der LiChat noch nicht hat.** „Jemanden einladen“ zeigt einen QR-Code mit allem, was der andere
-braucht. Er scannt ihn mit der Handykamera oder in LiChat und muss nur noch seinen Namen eintippen. Auf manchen Servern lädt
+**Jemanden einladen, der LiChat noch nicht hat.** „Jemanden einladen“ zeigt einen QR-Code mit allem, was die andere Person
+braucht. Sie scannt ihn mit der Handykamera oder in LiChat und muss nur noch ihren Namen eintippen. Auf manchen Servern lädt
 nur der Betreiber ein. Dann steht dort, wer das ist.
 
 **Gruppen.** Unter „Neue Nachricht“ auf „Neue Gruppe“ tippen und die Personen auswählen, Name und Bild sind freiwillig. Über das Bild oben öffnest du die Infos: Name und Bild der
@@ -50,40 +50,43 @@ er bekommt dann auch bei stummgeschalteter Gruppe eine Mitteilung.
 **Einer Person aus der Gruppe allein schreiben.** Tippe in den Infos der Gruppe auf die Person (Ubuntu: anklicken). Habt ihr schon ein Einzelgespräch, geht es auf.
 Sonst beginnt es erst, wenn du etwas schickst oder mit „+“ ein Foto oder eine Datei auswählst. Tippst du sie nur an, erfährt sie davon nichts. Hast du sie blockiert, kannst du das hier aufheben.
 
-**Notiz an mich.** Unter „Neue Nachricht“ steht oben „Notiz an mich“. Dort schreibst du dir selbst: Einkaufszettel, Links, Fotos, Dateien. Du schreibst, suchst, bearbeitest und löschst
-wie in jedem Gespräch, bearbeiten kannst du so lange du willst. Auch beim Weiterleiten steht „Notiz an mich“ oben in der Liste. Nur du siehst, was dort steht. Die Notizen erscheinen auf allen deinen Geräten,
-Ende-zu-Ende-verschlüsselt. Löschst du eine, verschwindet sie überall und liegt noch 30 Tage unter „Zuletzt gelöscht“. Hast du nur ein Gerät, liegen die Notizen nur dort. Geht es verloren, hilft nur eine
-Sicherung.
+**Notiz an mich.** Unter „Neue Nachricht“ steht oben „Notiz an mich“. Dort schreibst du dir selbst: Einkaufszettel, Links, Fotos, Dateien.
+Du schreibst, suchst, bearbeitest und löschst wie in jedem Gespräch, bearbeiten kannst du so lange du willst. Auch Umfragen, Effekte,
+Anheften, Lautlos und „Nur einmal ansehen“ gehen hier. Mit „Später senden“ erinnerst du dich selbst: Zur gewählten Zeit melden sich deine
+Geräte. Auf einem Gerät mit älterem LiChat siehst du davon nur die Nachricht selbst. Auch beim Weiterleiten steht „Notiz an mich“ oben in
+der Liste. Nur du siehst, was dort steht. Die Notizen erscheinen auf allen deinen Geräten, Ende-zu-Ende-verschlüsselt. Eine gelöschte Notiz
+verschwindet überall und liegt noch 30 Tage unter „Zuletzt gelöscht“. Hast du nur ein Gerät, liegen die Notizen nur dort.
+Mach am besten eine Sicherung, sonst sind sie mit dem Gerät weg.
 
 **Profilbild, Gruppenbild und Bild eines Kontakts.** Nach der Wahl siehst du das Foto unter einem Kreis. Zieh es an die richtige Stelle und vergrößere es mit zwei Fingern
 (Ubuntu: Mausrad, Regler oder die Tasten + und −, die Pfeiltasten verschieben). Was im Kreis liegt, wird dein Bild. „Fertig“ übernimmt es, „Abbrechen“ lässt das bisherige, wie es ist.
 Ort und Kameradaten aus dem Foto gehen nicht mit. Kann LiChat sie einmal nicht entfernen, fragt es dich vorher.
 
 **Kontakt teilen.** Halte eine Person unter „Neue Nachricht“ oder ein Gespräch mit ihr lange gedrückt (Ubuntu: Rechtsklick).
-„Kontakt akustisch teilen“ spielt sofort die Töne. „Kontakt teilen …“ zeigt alle Wege: QR-Code, als Karte in ein
-LiChat-Gespräch, akustisch oder als Link. Deinen eigenen Kontakt teilst du genauso, wenn du das Stift-Symbol lange drückst, mit
-einer PIN als weiterem Weg. Geteilt werden nur Benutzername, Server und Prüfcodes der Schlüssel. Schreibt dein Server mit anderen Servern, steht in deinem eigenen Kontakt auch
+„Kontakt per Ton teilen“ spielt sofort die Töne. „Kontakt teilen …“ zeigt alle Wege: QR-Code, als Karte in ein
+LiChat-Gespräch, per Ton oder als Link. Deinen eigenen Kontakt teilst du genauso, wenn du das Stift-Symbol lange drückst, mit
+einer PIN als weiterem Weg. Geteilt werden nur Benutzername, Server und Prüfsummen der Schlüssel. Schreibt dein Server mit anderen Servern, steht in deinem eigenen Kontakt auch
 der Schlüssel, mit dem dir Personen von dort schreiben können. Wer einen Kontakt von
 dir bekommt, wird vor dem Hinzufügen gefragt, und der Kontakt gilt dort als ungeprüft, auch wenn du ihn geprüft hast.
 
-**Akustisch statt QR-Code.** Einladung, Kontakt und neues Gerät gehen auch ohne Kamera: auf dem einen Gerät „Akustisch
-empfangen“ antippen, auf dem anderen „Akustisch senden“ oder „Akustisch teilen“. Es piept einige Sekunden. Danach zeigt
+**Per Ton statt QR-Code.** Einladung, Kontakt und neues Gerät gehen auch ohne Kamera: auf dem einen Gerät „Per Ton
+empfangen“ antippen, auf dem anderen „Per Ton senden“ oder „Per Ton teilen“. Es piept einige Sekunden. Danach zeigt
 LiChat, was es gehört hat, und erst dein Tipp übernimmt es. Halte die Geräte nah aneinander und stell die Medienlautstärke
-hoch. Alle in Hörweite können mithören, deshalb gilt eine akustische Einladung nur 10 Minuten, und ein so empfangener
+hoch. Alle in Hörweite können mithören, deshalb gilt eine Einladung per Ton nur 10 Minuten, und ein so empfangener
 Kontakt gilt erst als geprüft, wenn ihr den Sicherheitscode verglichen habt. Das Mikrofon ist nur währenddessen an,
 höchstens 60 Sekunden, und nichts wird aufgenommen.
 
-**Verwalter in Gruppen.** Am Anfang dürfen in einer Gruppe alle alles. Wer das ändern will, tippt in den Infos der Gruppe auf „Verwalter einsetzen …“ und
+**Verwalter in Gruppen.** Am Anfang dürfen in einer Gruppe alle alles. Wer das ändern will, tippt in den Infos der Gruppe auf „Selbst Verwalter werden …“ und
 wird damit selbst Verwalter. Dann können nur noch Verwalter Personen entfernen. Sie legen auch fest, ob alle Personen hinzufügen und ob alle Name und
-Bild ändern dürfen. Über „Mehr“ neben einer Person (Ubuntu: über „Verwalter und Rechte …“) machst du sie zum Verwalter oder nimmst ihr die Verwaltung. „Verwaltung aufheben …“ stellt den Anfang wieder her.
+Bild ändern dürfen. Über „Mehr“ neben einer Person (Ubuntu: über „Verwalter und Rechte …“) bestimmst du, ob sie Verwalter ist. „Gruppe ohne Verwalter …“ stellt den Anfang wieder her.
 Die Regeln prüft jedes Gerät selbst, der Server kann sie nicht ändern.
 
 - Verlässt der einzige Verwalter die Gruppe, wählt er aus, wer übernimmt.
-- Ernenne am besten einen zweiten Verwalter. Verliert der einzige sein Handy, kann niemand die Verwaltung übernehmen, dann hilft nur eine neue Gruppe.
-- Verwalter gibt es erst, wenn alle in der Gruppe eine LiChat-Fassung haben, die sie kennt. Sonst nennt LiChat, wer noch aktualisieren muss.
+- Mach am besten noch jemanden zum Verwalter. Verliert der einzige sein Handy, kann niemand die Verwaltung übernehmen, dann hilft nur eine neue Gruppe.
+- Verwalter gibt es erst, wenn LiChat bei allen in der Gruppe neu genug ist. Sonst nennt LiChat, wer noch aktualisieren muss.
 
 **Einladungslink für Gruppen.** In den Infos der Gruppe auf „Einladungslink …“ und dann auf „Link erstellen“. Schick den Link weiter oder lass den QR-Code scannen.
-Wer ihn öffnet, bittet um Aufnahme. Die Bitte steht bei dir oben in der Liste unter „Anfragen“, ohne Ton und ohne Mitteilung.
+Wer ihn öffnet, bittet um Beitritt. Die Bitte steht bei dir oben in der Liste unter „Anfragen“, ohne Ton und ohne Mitteilung.
 
 - **Beitritt bestätigen** ist ab Werk an: Du entscheidest bei jeder Person. Schaltest du es aus, kommt jeder mit dem Link sofort hinein, solange dein LiChat läuft.
 - Wer schon einmal entfernt wurde, muss immer auf dich warten. Wen du blockiert hast, der kommt nicht hinein, und du siehst keine Bitte.
@@ -92,7 +95,7 @@ Wer ihn öffnet, bittet um Aufnahme. Die Bitte steht bei dir oben in der Liste u
 - Schick den Link nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben. Im Link stehen der Name der Gruppe, dein Benutzername und dein Server.
 - Dein Browser schickt den Teil hinter „#“ nicht an den Server. Die Seite selbst kommt aber vom Server, und was auf ihr läuft, könnte ihn lesen. Willst du das vermeiden,
   füge den Link in LiChat unter „Neue Nachricht“ ein, statt ihn im Browser zu öffnen.
-- Hast du noch kein Konto, bitte die Person, die dir den Link geschickt hat, um eine Einladung zu LiChat. LiChat merkt sich den Link
+- Hast du noch keinen Account, bitte die Person, die dir den Link geschickt hat, um eine Einladung zu LiChat. LiChat merkt sich den Link
   30 Tage lang auf deinem Gerät und zeigt dir die Gruppe, sobald du angemeldet bist. „Link verwerfen“ löscht ihn. Mit dem Link zu einem Kontakt geht es genauso.
 
 **Die Liste.** Lange drücken (Ubuntu: Rechtsklick) auf ein Gespräch: anheften, als gelesen oder ungelesen markieren,
@@ -110,6 +113,12 @@ schickt Titel und Bild verschlüsselt mit. Der Betreiber der Seite sieht dabei d
 Bestätigen oder Abmelden ruft LiChat nicht ab, soweit es sie erkennt. Verschickst du oft Links, die nur einmal gelten, lass die Vorschau besser aus. Wer die Nachricht bekommt, ruft dafür
 nichts ab.
 
+**Zur ersten ungelesenen Nachricht:** Hast du länger nicht hineingesehen, bringt dich im Gespräch ein Knopf dorthin.
+
+**Einstellungen durchsuchen:** Oben in den Einstellungen steht ein Suchfeld. Tipp zum Beispiel „Ton“ ein.
+
+**Lange Texte:** Ist ein Text zu lang für eine Nachricht, bietet LiChat an, ihn als Datei zu senden.
+
 **Suchen:** Das Suchfeld über der Liste findet Namen und Wörter aus deinen Nachrichten, unter Ubuntu auch mit Strg+F. Gesucht wird nur auf deinem Gerät.
 
 **Filtern:** Zeig nur ungelesene Gespräche, trenne bekannte von unbekannten Absendern oder öffne „Zuletzt gelöscht“. Dort liegen gelöschte Gespräche noch 30 Tage, mit „Wiederherstellen“ holst du sie zurück. Danach löscht LiChat sie endgültig, auch die Fotos und Dateien darin.
@@ -120,19 +129,24 @@ nichts ab.
 Du kannst sofort weiterschreiben, auch während ein Foto oder Video noch hochlädt.
 
 **Gedrückt halten auf ↑** (Ubuntu: Rechtsklick ins Eingabefeld):
-- **Mit Effekt senden:** Blase (Knall, Laut, Sanft, Unsichtbare Tinte), Bildschirm (Konfetti, Ballons, Liebe,
-  Feuerwerk) oder bewegter Text. Mit Vorschau, bevor es losgeht.
-- **Lautlos senden:** Der andere bekommt die Nachricht ohne Ton und Vibration.
+- **Mit Effekt senden:** Blase (Nachdrücklich, Betont, Behutsam, Verdeckt), Bildschirm (Konfetti, Ballons, Liebe,
+  Feuerwerk) oder Text (Größer, Kleiner, Schütteln, Nicken, Zittern). Mit Vorschau, bevor es losgeht. Fotos und
+  Sticker können mit den Effekten für Blase und Bildschirm kommen, nur „Verdeckt“ gibt es dort nicht. Beim Sticker
+  wählst du ihn in der Vorschau unter „Effekt beim Senden“.
+- **Lautlos senden:** Die andere Person bekommt die Nachricht ohne Ton und Vibration.
 - **Später senden:** In einer Stunde, heute Abend, morgen früh oder zu einer eigenen Zeit. Die Nachricht wartet auf
-  deinem Gerät und geht raus, wenn es so weit ist (das Gerät muss dann an sein). Darunter steht „Geplant: …“. Ein
-  Tipp darauf schickt sie sofort.
+  deinem Gerät und geht raus, wenn es so weit ist (das Gerät muss dann an sein und Internet haben). Darunter
+  steht „Geplant: …“. Ein Tipp darauf schickt sie sofort. Holst du eine gelöschte Nachricht erst nach der geplanten Zeit
+  zurück, bleibt sie stehen, bis du „Jetzt senden“ antippst.
+  Geplante und noch nicht gesendete Nachrichten gibt es nur auf dem Gerät, auf dem du sie geschrieben hast. Meldest du
+  dieses Gerät ab, werden sie nicht mehr gesendet.
 
 **Formatieren.** Mit Zeichen um den Text: `*fett*`, `_kursiv_`, `__unterstrichen__`, `~durchgestrichen~`, `` `Code` ``,
-`||Spoiler||`, `[Titel](https://…)`. Eine Zeile mit `> ` wird zum Zitat, mit `- ` zur Liste. Auf dem Handy erscheint
+`||verdeckt||`, `[Titel](https://…)`. Eine Zeile mit `> ` wird zum Zitat, mit `- ` zur Liste. Auf dem Handy erscheint
 über dem Eingabefeld eine Leiste, sobald du Text markierst. Unter Ubuntu gehen Strg+B, Strg+I, Strg+U und Rechtsklick
 „Format“.
 
-**Spoiler und unsichtbare Tinte.** Glitzernde Punkte verdecken den Text, bis man auf die Nachricht tippt. Nach einigen Sekunden und beim Verlassen des Gesprächs deckt er sich wieder zu. In der Liste und in Mitteilungen steht nur
+**Verdeckter Text.** Mit dem Format „Verdeckt“ verdeckst du einzelne Wörter, mit dem Effekt „Verdeckt“ die ganze Nachricht. Glitzernde Punkte verdecken den Text, bis man auf die Nachricht tippt. Nach einigen Sekunden ist er wieder verdeckt, auch wenn du das Gespräch verlässt. In der Liste und in Mitteilungen steht nur
 „•••“.
 
 **Rechnen.** Schreibst du eine Rechnung mit `=` am Ende, etwa `87,60/4 =`, schlägt LiChat das Ergebnis vor. Ein Tipp
@@ -146,8 +160,8 @@ nach einem Neustart.
 ## Fotos, Videos, Dateien, Sprachnachrichten
 
 **⊕ neben dem Eingabefeld:** Kamera, Fotos, Audio, Dateien. Fotos landen zuerst über dem Eingabefeld, dort kannst du Text
-dazuschreiben, sie markieren (zeichnen, zuschneiden), als **Einmal-Ansicht** schicken (nach dem Ansehen weg) oder
-**verpixeln** (erst ein Tipp zeigt es). Mehrere Fotos auf einmal werden ein Album. Auch Videos und andere Dateien warten dort, bis du auf ↑ tippst. Auf dem Handy merkt LiChat sie sich, bis du es beendest. Unter Ubuntu siehst du bei Videos ein Bild daraus und
+dazuschreiben, sie markieren (zeichnen, zuschneiden), mit **Nur einmal ansehen** schicken (nach dem Ansehen weg) oder
+mit **Verdeckt senden** (erst ein Tipp zeigt es). Mehrere Fotos auf einmal werden ein Album. Auch Videos und andere Dateien warten dort, bis du auf ↑ tippst. Auf dem Handy merkt LiChat sie sich, bis du es beendest. Unter Ubuntu siehst du bei Videos ein Bild daraus und
 die Länge, kannst sie mit einem Klick ansehen, Text dazuschreiben oder sie wieder entfernen.
 
 **Mit einem Foto anfangen.** Trag unter „Neue Nachricht“ ein, an wen es gehen soll, und tippe auf „+“. LiChat beginnt das Gespräch, danach wählst du das Foto aus. Was du schon geschrieben hast, bleibt stehen.
@@ -168,10 +182,10 @@ Strg+Plus und Strg+Minus ändern die Schrift nur in LiChat, Strg+0 stellt sie zu
 Die Einstellungen öffnet Strg+Komma. Alle Kurzbefehle zeigt Strg+? oder „Tastaturkurzbefehle“ im Menü ⋮.
 
 **Auf Ubuntu** ziehst du Fotos auch ins Gespräch oder fügst sie mit Strg+V ein. Ein Klick auf ein wartendes Foto öffnet „Markieren und
-zuschneiden“, Einmal-Ansicht und Verpixeln. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
+zuschneiden“, „Nur einmal ansehen“ und „Verdeckt senden“. HEIC-Fotos vom iPhone wandelt LiChat auf deinem Rechner in JPEG um.
 
 **Fotos markieren auf Ubuntu.** Unten wählst du Stift, Marker, Bleistift, Linie oder den Radierer. Er nimmt ganze Striche und Formen weg, das Foto bleibt.
-Unter „+“ findest du Text, Unterschrift, Lupe, Formen, Emoji und Sticker. Für Text gibt es sechs Schriften, auf Wunsch mit einer Fläche dahinter. Deine Unterschrift speichert LiChat nicht.
+Unter „+“ findest du Text, Unterschrift, Lupe, Formen, Emoji und Sticker. Für Text gibt es sechs Schriften, auf Wunsch mit Hintergrund. Deine Unterschrift speichert LiChat nicht.
 
 **Markiertes wieder ändern.** Auf Android tippst du das Element an, egal welches Werkzeug gerade gewählt ist. Einen einzelnen Strich nimmst du, indem du den Finger kurz darauf ruhen lässt.
 Auf Ubuntu nimmst du „Auswählen“ und klickst das Element an. Zieh es an seinen Platz. Am blauen Punkt an der Ecke wird es größer, kleiner oder gedreht, bei Formen ziehst du an den
@@ -188,8 +202,8 @@ ins Gespräch. Beim Kreuz fragt LiChat nach, bevor etwas Gezeichnetes verloren g
 Die Kamera ist nur an, solange du hineinschaust, das Mikrofon bleibt aus. Verworfene Fotos sind sofort weg.
 
 **Fotos ansehen auf Ubuntu.** Ein Klick öffnet das Foto in LiChat. Strg+Mausrad, zwei Finger oder ein Doppelklick vergrößern, die Pfeiltasten
-blättern, Esc oder die Leertaste schließt. Oben stehen Antworten, Weiterleiten, Kopieren und Sichern. Verpixelte Fotos schließen sich nach 10 Sekunden
-wieder, Einmal-Bilder gehen nur auf dem Handy auf.
+blättern, Esc oder die Leertaste schließt. Oben stehen Antworten, Weiterleiten, Kopieren und Sichern. Verdeckte Fotos schließen sich nach 10 Sekunden
+wieder. Was man nur einmal ansehen kann, geht nur auf dem Handy auf.
 
 **Ort, Kamera, Uhrzeit und Dateiname** gehen bei Fotos, Videos und Tondateien nicht mit. Bei der anderen Person heißen sie „Foto.jpg“, „Video.mp4“ oder
 „Aufnahme“ mit der passenden Endung. MP3, Ogg, Opus, WAV und FLAC behalten dabei ihr Format und ihren Klang. Kann LiChat etwas nicht sicher entfernen, fragt es dich vorher: „Trotzdem senden?“ Dokumente ändert LiChat nicht. Ob sie mit ihrem Namen hinausgehen, fragt es dich beim ersten Mal, später stellst du es unter „Was andere sehen“ um.
@@ -205,8 +219,8 @@ Danach folgt die nächste, die du von dieser Person noch nicht gehört hast. Hä
 weiter. Nimmst du es weg, hält sie an.
 
 **Einmal anhören.** Wähle vor dem Senden ①. Die andere Person kann die Nachricht genau einmal anhören, danach ist sie weg. Ungehört
-verfällt sie nach 14 Tagen. Auch du kannst sie nach dem Senden nicht mehr abspielen. Hat jemand noch ein älteres LiChat, steht dort nur ein Hinweis.
-Niemand kann verhindern, dass jemand den Ton mit einem anderen Gerät aufnimmt.
+verfällt sie nach 14 Tagen. Auch du kannst sie nach dem Senden nicht mehr abspielen. Hat jemand noch eine ältere Version von LiChat, steht dort nur ein Hinweis.
+Mit einem zweiten Gerät lässt sich der Ton trotzdem aufnehmen.
 
 **Nach dem Anhören löschen (ab Werk aus).** In den Einstellungen, auf dem Handy unter „Sprachnachrichten“:
 „2 Minuten nach dem Anhören löschen“. Das gilt nur auf diesem Gerät
@@ -233,7 +247,7 @@ oder „Nur Ton“. Bei einem Sprachanruf schaltest du die Kamera mit „Kamera�
 - Hast du mehrere Kameras, wechselst du mit „Andere Kamera“, auf dem Handy mit den beiden Pfeilen.
 - Auf dem Handy läuft deine Kamera nur, solange du den Anruf ansiehst. Wechselst du woanders hin, geht der Ton weiter und das Bild wartet, bis du zurück bist.
 - Auf Ubuntu geht deine Kamera aus, sobald der Bildschirm gesperrt wird, und nach dem Entsperren wieder an. Der Ton läuft weiter. Ein verkleinertes oder verdecktes Fenster ändert nichts.
-- Fehlt der Knopf „Kamera“, hat die andere Person noch ein älteres LiChat. Telefonieren geht trotzdem.
+- Fehlt der Knopf „Kamera“, hat die andere Person noch eine ältere Version von LiChat. Telefonieren geht trotzdem.
 
 **Im selben WLAN und unterwegs.** Im selben WLAN sprechen eure Geräte direkt miteinander. Unterwegs lassen viele Netze das nicht zu. Dann läuft
 der Ton verschlüsselt über die Weiterleitung des Servers, bei dem die anrufende Person angemeldet ist, falls er eine hat. Beide Geräte melden sich bei jedem
@@ -261,15 +275,15 @@ an, gibt es beide nicht. Geht eine Antwort nicht hinaus, sagt LiChat es dir und 
 
 ## Neues Handy oder Handy verloren
 
-**Das alte Handy ist noch da.** Installiere LiChat auf dem neuen und tippe auf „Ich nutze LiChat schon auf einem anderen Gerät“. Es zeigt einen QR-Code, den das alte Handy scannt. Dein Verlauf kommt mit. Genaueres steht unter „Weiteres Gerät“.
+**Das alte Handy ist noch da.** Installiere LiChat auf dem neuen und tippe auf „Ich nutze LiChat schon auf einem anderen Gerät“. Es zeigt einen QR-Code, den das alte Handy scannt. Danach vergleichst du auf beiden eine Zahl. Dein Verlauf kommt mit. Genaueres steht unter „Weiteres Gerät“.
 
 **Das Handy ist weg, aber du hast ein zweites Gerät mit LiChat.** Dort geht alles weiter. Melde das verlorene Handy dort ab: in den Einstellungen unter „Geräte“. Danach kannst du ein neues Handy hinzufügen.
 
-**Das Handy ist weg, aber du hast eine Sicherung.** Tippe beim ersten Start auf „Aus einer Sicherung wiederherstellen“. Du brauchst die Datei und den Code aus 30 Ziffern. Das verlorene Handy ist danach abgemeldet.
+**Das Handy ist weg, aber du hast eine Sicherung.** Tippe beim ersten Start auf „Aus einer Sicherung wiederherstellen“. Du brauchst die Datei und den Sicherungscode aus 30 Ziffern. Das verlorene Handy ist danach abgemeldet.
 
-**Das Handy ist weg, und du hast nichts davon.** Dann hilft nur eine neue Einladung. Deine alten Gespräche sind weg, weil sie nur auf deinen Geräten lagen. Deine Gesprächspartner werden gefragt, ob das neue Gerät wirklich deins ist. Zeig ihnen am besten deinen neuen Kontakt-Code.
+**Das Handy ist weg, und du hast nichts davon.** Dann hilft nur eine neue Einladung. Deine alten Gespräche sind weg, weil sie nur auf deinen Geräten lagen. Deine Gesprächspartner werden gefragt, ob das neue Gerät wirklich deins ist. Zeig ihnen am besten „Mein Kontakt“ zum Scannen.
 
-**Den Code der Sicherung vergessen?** Hast du noch ein Gerät mit LiChat, erzeuge dort unter „Sicherung“ einen neuen Code. Danach macht LiChat neue Sicherungen damit. Ältere Dateien öffnet nur der alte Code.
+**Den Sicherungscode vergessen?** Hast du noch ein Gerät mit LiChat, erzeuge dort unter „Sicherung“ einen neuen. Danach macht LiChat neue Sicherungen damit. Ältere Dateien öffnet nur der alte Sicherungscode.
 
 ## Häufige Fragen
 
@@ -281,15 +295,15 @@ an, gibt es beide nicht. Geht eine Antwort nicht hinaus, sagt LiChat es dir und 
 
 **Kommen meine WhatsApp-Chats mit?** Nein, in LiChat fängst du neu an.
 
-**Kann ich mit WhatsApp- oder Signal-Nutzern schreiben?** Nein. Außer Leuten auf LiChat erreichst du nur Personen im Fediverse, etwa auf Mastodon, wenn dein Server das eingeschaltet hat oder du ein eigenes Mastodon-Konto hast.
+**Kann ich mit WhatsApp- oder Signal-Nutzern schreiben?** Nein. Außer Leuten auf LiChat erreichst du nur Personen im Fediverse, etwa auf Mastodon, wenn dein Server das eingeschaltet hat oder du einen eigenen Mastodon-Account hast.
 
 **Warum antwortet niemand?** Schau auf die Häkchen: ✓ heißt beim Server, ✓✓ heißt auf dem anderen Gerät angekommen. Ob jemand gelesen hat, siehst du nur, wenn ihr beide Lesebestätigungen eingeschaltet habt. „Zuletzt online“ gibt es nicht.
 
-**„Nicht gesendet“ steht unter meiner Nachricht.** Prüfe dein Internet und tippe dann auf die Nachricht. LiChat versucht es auch einen Tag lang von selbst. Ist das Postfach der anderen Person voll, sagt LiChat das. Die Nachricht geht dann von selbst hinaus, sobald dort wieder Platz ist. Hat sich eine Gruppe oft geändert und hat jemand dort noch eine ältere Version als 1.1, können einer Person, die länger weg war, Nachrichten fehlen, und auch „Senden widerrufen“ kommt dann vielleicht nicht an. Bei dir steht trotzdem „Gesendet“ oder „widerrufen“. Aktualisiert dann LiChat auf allen Geräten und schickt die Nachrichten noch einmal. Steht über dem Eingabefeld eine Frage zu einem Gerät, beantworte sie zuerst.
+**„Nicht gesendet“ steht unter meiner Nachricht.** Prüfe dein Internet und tippe dann auf die Nachricht. LiChat versucht es auch einen Tag lang von selbst. Ist das Postfach der anderen Person voll, sagt LiChat das. Die Nachricht geht dann von selbst hinaus, sobald dort wieder Platz ist. Hat sich eine Gruppe oft geändert und hat jemand dort noch eine ältere Version als 1.1, können einer Person, die länger weg war, Nachrichten fehlen, und eine zurückgezogene Nachricht bleibt dort dann vielleicht stehen. Bei dir steht trotzdem „Gesendet“ oder „zurückgezogen“. Aktualisiert dann LiChat auf allen Geräten und schickt die Nachrichten noch einmal. Steht über dem Eingabefeld eine Frage zu einem Gerät, beantworte sie zuerst.
 
-**Nachrichten kommen verspätet (Android).** Einstellungen → Verbindung → Akku-Einschränkung ausschalten.
+**Nachrichten kommen verspätet (Android).** Einstellungen › Verbindung › Akku-Einschränkung ausschalten.
 
-**Kann ich mein Konto löschen?** Ja: Einstellungen → ganz unten „Konto löschen …“. LiChat verlässt alle Gespräche, der Server löscht dein Konto, und auf diesem Gerät wird alles gelöscht. Zurückholen lässt es sich nicht, auch nicht mit einer Sicherung. Was du anderen geschickt hast, bleibt bei ihnen. Auf deinen weiteren Geräten bleibt der Verlauf, bis du LiChat dort entfernst. Deinen Benutzernamen bekommt niemand mehr, auch du nicht. Dein Server braucht dafür mindestens die Fassung 1.0.75.
+**Kann ich meinen Account löschen?** Ja: Einstellungen › ganz unten „Account löschen …“. LiChat verlässt alle Gespräche, der Server löscht deinen Account, und auf diesem Gerät wird alles gelöscht. Zurückholen lässt es sich nicht, auch nicht mit einer Sicherung. Was du anderen geschickt hast, bleibt bei ihnen. Auf deinen weiteren Geräten bleibt der Verlauf, bis du LiChat dort entfernst. Deinen Benutzernamen bekommt niemand mehr, auch du nicht. Dein Server braucht dafür mindestens die Version 1.0.75.
 
 **Der Server ist nicht erreichbar.** Deine Gespräche kannst du weiter lesen. Nachrichten gehen hinaus, sobald er wieder da ist. Dauert es länger, frag die Person, die ihn betreibt.
 
@@ -306,9 +320,9 @@ an, gibt es beide nicht. Geht eine Antwort nicht hinaus, sagt LiChat es dir und 
 - **Anheften:** Die Nachricht steht für alle oben im Gespräch.
 - **Markieren:** Ein Stern, nur für dich.
 - **Info:** Wann sie gesendet, bei wem sie angekommen und von wem sie gelesen wurde.
-- **Bearbeiten** (15 Minuten lang) und **Senden widerrufen** (2 Minuten lang). Alle sehen „Bearbeitet“ bzw. eine graue
-  Zeile. In seltenen Fällen kommt ein Widerruf nicht an, siehe „Häufige Fragen“.
-- **Löschen** nur bei dir.
+- **Bearbeiten** (15 Minuten lang, höchstens fünfmal) und **Nachricht zurückziehen** (2 Minuten lang). Alle sehen „Bearbeitet“ bzw. eine graue
+  Zeile. In seltenen Fällen lässt sich eine Nachricht nicht zurückziehen, siehe „Häufige Fragen“.
+- **Auf diesem Gerät löschen:** Auf deinen anderen Geräten und bei den anderen bleibt sie stehen.
 
 **Uhrzeiten.** Im Gespräch nach links wischen (Ubuntu: zwei Finger auf dem Touchpad) zeigt die Uhrzeit jeder Nachricht.
 
@@ -317,10 +331,10 @@ Lesebestätigungen eingeschaltet habt (ab Werk aus).
 
 **Schreibt gerade …** zeigt LiChat nur, wenn ihr beide die Tipp-Anzeige eingeschaltet habt (ab Werk aus).
 
-**Verschwindende Nachrichten (ab Werk aus).** Öffne im Gespräch die Informationen und dann „Verschwindende Nachrichten“. Du wählst eine Stunde, einen Tag,
+**Nachrichten automatisch löschen (ab Werk aus).** Öffne im Gespräch die Informationen und dann „Nachrichten automatisch löschen“. Du wählst eine Stunde, einen Tag,
 eine Woche oder vier Wochen. Das gilt für alle im Gespräch und nur für neue Nachrichten. Die Zeit beginnt bei dir mit dem Senden, bei den anderen
 mit dem Lesen. Danach löscht LiChat Text, Fotos und Dateien der Nachricht, auch dort, wo jemand sie zitiert hat. Auch die Zeile zu einem Anruf verschwindet so. Die Uhr unter der Nachricht zeigt, wie lange sie noch bleibt.
-In Gruppen mit Verwaltern können nur sie das ändern, wenn sie es so festgelegt haben. Wer ein älteres LiChat hat, behält die Nachrichten. LiChat sagt dir, bei wem das so ist.
+In Gruppen mit Verwaltern können nur sie das ändern, wenn sie es so festgelegt haben. Wer eine ältere Version von LiChat hat, behält die Nachrichten. LiChat sagt dir, bei wem das so ist.
 Stellst du es ohne Verbindung ein, erfahren die anderen davon, sobald du wieder verbunden bist.
 Niemand kann verhindern, dass jemand eine Nachricht vorher abfotografiert oder kopiert.
 
@@ -331,7 +345,7 @@ Die Sticker findest du unter „+“. LiChat bringt kein Paket mit, du füllst d
 - **Aus einem Foto:** „Aus Foto …“ schneidet das Bild quadratisch oder rund aus oder stellt es frei. Dazu gibt es Effekte.
 - **Aus WhatsApp oder Telegram:** „Dateien …“ (Ubuntu: „Paket importieren …“) nimmt .wastickers-Dateien, ZIP-Archive und einzelne Sticker, „Ordner …“ einen ganzen Ordner.
 - **Von Signal:** „Signal-Link …“ lädt ein Paket einmal bei Signal herunter. LiChat fragt vorher.
-- **Von anderen:** Tippe auf einen Sticker, den du bekommen hast, und wähle „Zu meinen Stickern“.
+- **Von anderen:** Halte einen Sticker gedrückt, den du bekommen hast, oder tippe ihn an. Dann wähle „Zu meinen Stickern“.
 - **Entfernen:** Halte einen Sticker gedrückt (Ubuntu: Rechtsklick).
 
 Eigene Sticker aus Fotos verschwinden, wenn du sie eine Weile nicht benutzt. Wie lange sie bleiben, stellst du in den Einstellungen ein. Angeheftete (★) und Pakete bleiben.
@@ -376,12 +390,12 @@ was gewählt hat: Tippe dazu unten in der Umfrage auf die Zahl der Personen. Sti
 
 **Beenden** kann eine Umfrage nur, wer sie gestellt hat (lange drücken, auf Ubuntu Rechtsklick). Danach stimmt niemand mehr ab, auch du nicht.
 
-Weitergeleitet beginnt eine Umfrage neu, ohne Stimmen. Wer ein älteres LiChat hat, sieht Frage und Antworten als Text. Ohne Netz, also mit Tönen, Licht,
+Weitergeleitet beginnt eine Umfrage neu, ohne Stimmen. Wer eine ältere Version von LiChat hat, sieht Frage und Antworten als Text. Ohne Netz, also mit Tönen, Licht,
 Morsen oder Bluetooth, gibt es keine Umfragen.
 
 ## Darstellung
 
-Einstellungen → Darstellung.
+Einstellungen › Darstellung.
 
 **Erscheinungsbild.** Automatisch folgt dem Gerät, Hell und Dunkel gelten nur für LiChat.
 
@@ -393,25 +407,26 @@ auf diesem Gerät, deine Gesprächspartner sehen ihre eigenen Farben.
 
 Manches lässt sich nicht verbergen, zum Beispiel der Bluetooth-Name deines Handys, wenn ihr ohne Internet schreibt. Welche Angaben das sind, steht auf einer eigenen Seite. Dort entscheidest du für jede Funktion einzeln.
 
-- **Android:** Einstellungen → „Was andere sehen“
-- **Ubuntu:** Menü oben links → „Was andere sehen …“
+- **Android:** Einstellungen › „Was andere sehen“
+- **Ubuntu:** Menü oben links › „Was andere sehen …“
 
 Funktionen wie Bluetooth, Funk und Rundrufe sind ab Werk aus. Willst du eine zum ersten Mal benutzen, sagt LiChat vorher, was andere dabei erfahren. Erst wenn du sie einschaltest, geht etwas hinaus. Ausschalten kannst du sie auf der Seite jederzeit wieder.
 
 ## Geräte und Sicherheit
 
-**Weiteres Gerät.** In den Einstellungen unter „Geräte“: „Gerät hinzufügen“. Das neue Gerät zeigt einen QR-Code, das alte
-scannt ihn. Danach zeigen beide dieselbe sechsstellige Zahl. Vergleiche sie und tippe auf dem alten Gerät auf
-„Verbinden“. Ist die Zahl anders, tippe auf „Nicht verbinden“. Auf beiden Geräten und dem Server muss die neueste
-Fassung laufen. Jedes Gerät hat eigene Schlüssel. Beim Koppeln kommt der bisherige Verlauf einmal mit, verschlüsselt
-von Gerät zu Gerät. Danach landen neue Nachrichten auf allen Geräten.
+**Weiteres Gerät.** Beide Geräte brauchen LiChat 1.5 oder neuer. Leg sie nebeneinander.
 
-**Neue Geräte anderer.** Deine Geräte unterschreiben, welche Geräte zu dir gehören, und LiChat prüft das bei allen, mit denen du
+1. **Neues Gerät:** Tippe auf „Ich nutze LiChat schon auf einem anderen Gerät“. Es zeigt einen QR-Code.
+2. **Altes Gerät:** Öffne Einstellungen › Geräte, tippe auf „Gerät hinzufügen …“ und scanne den QR-Code.
+3. **Beide:** Jetzt steht auf jedem Gerät eine sechsstellige Zahl. Ist sie gleich, tippe auf beiden auf „Ja, gleiche Zahl“, die Reihenfolge ist egal. Ist sie verschieden, tippe auf „Nein“. Dann ist nichts verbunden, und du fängst von vorn an.
+4. Lass LiChat auf beiden offen, bis dein Verlauf da ist. Er geht verschlüsselt von Gerät zu Gerät. Danach kommen neue Nachrichten auf allen Geräten an. Geplante Nachrichten kommen nicht mit.
+
+**Neue Geräte anderer.** Deine Geräte bestätigen sich gegenseitig, und LiChat prüft das bei allen, mit denen du
 schreibst. Meistens merkst du davon nichts. Muss etwas entschieden werden, steht über dem Eingabefeld eine Frage. Bis dahin
 bleibt deine Nachricht als „Nicht gesendet“ stehen:
 
 - **„Die Geräte von … sind andere als bisher“:** Oft hat die Person LiChat neu eingerichtet. Frag sie auf einem anderen Weg,
-  zum Beispiel am Telefon, und tippe dann auf „Neu bestätigen“. Am sichersten scannst du ihren neuen Kontakt-Code. Danach
+  zum Beispiel am Telefon, und tippe dann auf „Neu bestätigen“. Am sichersten scannst du bei ihr „Mein Kontakt“ neu. Danach
   schreibt ihr in einem neuen Gespräch weiter.
 - **Nicht bestätigte Geräte sind im Gespräch:** LiChat nennt sie alle. Du kannst sie oder die Person entfernen, die sie mitgebracht hat.
   „Trotzdem senden“ schickt deine Nachrichten auch an die genannten Geräte. Mach das nur, wenn du sicher bist. Kommt später
@@ -419,33 +434,36 @@ bleibt deine Nachricht als „Nicht gesendet“ stehen:
 
 Damit das wirkt, brauchen alle in einem Gespräch und der Server 1.0.45 oder neuer.
 
-**Sicherheitscode.** In den Infos eines Gesprächs kannst du den Code mit dem anderen vergleichen. Stimmt er, spricht
-niemand dazwischen.
+**Sicherheitscode.** In den Infos eines Gesprächs steht ein Code. Vergleicht ihn, am besten am Telefon. Ist er bei euch beiden gleich, liest niemand heimlich mit.
 
-**App-Sperre (Android).** Einstellungen → App-Sperre: Fingerabdruck, Gesicht oder Bildschirmsperre. Solange gesperrt,
+**App-Sperre (Android).** Einstellungen › App-Sperre: Fingerabdruck, Gesicht oder Bildschirmsperre. Solange gesperrt,
 zeigen Mitteilungen keinen Inhalt.
 
-**Blockierte Personen.** Wen du blockiert hast, findest du in den Einstellungen unter „Blockierte Personen“ wieder. Dort hebst du die Blockierung auf. Den Punkt gibt
-es nur, wenn du jemanden blockiert hast.
+**Blockierte Personen.** In den Einstellungen steht unter „Blockierte Personen“, wen du blockiert hast. Dort kannst du es auch aufheben.
+Ist niemand blockiert, fehlt der Punkt.
 
-**Sicherung.** Einstellungen → Sicherung. LiChat zeigt dir einen Code aus 30 Ziffern, einmal. Schreib ihn auf Papier. Dann wählst du
+**Sicherung.** Einstellungen › Sicherung. LiChat zeigt dir einen Sicherungscode aus 30 Ziffern, einmal. Schreib ihn auf Papier. Dann wählst du
 einen Ordner, und LiChat legt dort jeden Tag eine verschlüsselte Datei ab, mit Verlauf, Bildern und Dateien, auf dem Handy nur im WLAN, unter Ubuntu
-nicht über mobile Daten. Die letzten zwei bleiben, ältere löscht LiChat. Nach einem neuen Code oder in einem anderen Ordner bleiben die früheren liegen, ebenso wenn du die Sicherung
+nicht über mobile Daten. Die letzten zwei bleiben, ältere löscht LiChat. Nach einem neuen Sicherungscode oder in einem anderen Ordner bleiben die früheren liegen, ebenso wenn du die Sicherung
 ausschaltest. In einem Cloud-Ordner sieht der Anbieter Name, Größe und Uhrzeit der Datei. Liegt der Ordner nur auf dem Gerät selbst, ist die Sicherung mit ihm weg. Kopier sie ab und zu woandershin.
 
-Zurück kommst du beim Einrichten von LiChat mit „Aus einer Sicherung wiederherstellen“, der Datei und dem Code. Den Verlauf siehst du sofort.
+Zurück kommst du beim Einrichten von LiChat mit „Aus einer Sicherung wiederherstellen“, der Datei und dem Sicherungscode. Den Verlauf siehst du sofort.
+
+Hast du noch andere Geräte, fragt LiChat zuerst: „Sind das deine Geräte?“ Was du nicht mehr hast oder nicht kennst, meldest du dort
+ab. Im Zweifel abmelden, wieder verbinden kannst du das Gerät jederzeit. Bis du geantwortet hast, kannst du lesen, aber nicht
+schreiben oder telefonieren.
 Schreiben kannst du in einem Gespräch, sobald einer der anderen dort wieder online war. Alle im Gespräch lesen dann, dass du LiChat
 wiederhergestellt hast. Das alte Gerät ist abgemeldet.
 
-- Wer die Datei **und** den Code hat, hat dein Konto. Bewahre beides getrennt auf.
+- Wer die Datei **und** den Code hat, hat deinen Account. Bewahre beides getrennt auf.
 - Ohne den Code ist die Datei wertlos. Niemand kann ihn dir wiedergeben.
 - Was nach der letzten Sicherung kam, fehlt, außer ein anderes Gerät von dir hat es noch. Was du nach der Sicherung gelöscht hast, ist wieder da.
-- Jede Sicherung bringt dich nur einmal in dein Konto zurück. Danach kannst du aus ihr noch den Verlauf einspielen, unter
-  Einstellungen → Sicherung.
-- Hat ein Gesprächspartner eine ältere Fassung, wartet das Gespräch, bis er aktualisiert hat. Wartet es, weil dort niemand mehr ist, hilft
+- Jede Sicherung bringt dich nur einmal in deinen Account zurück. Danach kannst du aus ihr noch den Verlauf wiederherstellen, unter
+  Einstellungen › Sicherung.
+- Hat ein Gesprächspartner eine ältere Version, wartet das Gespräch, bis LiChat dort aktualisiert ist. Wartet es, weil dort niemand mehr ist, hilft
   „Neues Gespräch beginnen“. Der Verlauf zieht mit um.
 - Rundrufe und Gemorstes sind nicht dabei, sie bleiben auf dem Gerät.
-- Dein Mastodon-Konto ist nicht dabei, dort meldest du dich neu an.
+- Dein Mastodon-Account ist nicht dabei, dort meldest du dich neu an.
 
 **Speicher.** Unter Ubuntu zeigt das Menü „Speicher …“, wie viel Platz LiChat auf deinem Computer belegt: nach Fotos, Videos, Dateien und Nachrichten,
 darunter je Gespräch. Ein Klick auf ein Gespräch öffnet seine Medien. Gezählt wird nur auf deinem Gerät, gelöscht wird dabei nichts.
@@ -458,7 +476,7 @@ unter „Mein Kontakt“, die der anderen in den Infos eines Gesprächs. Zum Sch
 
 **Leute auf anderen Servern (in Erprobung).** Das geht ab 1.0.53, wenn der Betreiber deines Servers und der des anderen die Verbindung zwischen
 Servern eingeschaltet haben. Am einfachsten scannst du
-den Kontakt-Code der Person oder öffnest ihren Link. Kennst du nur ihre Adresse, tippe sie unter „Neue Nachricht“ ein, zum Beispiel
+bei der Person „Mein Kontakt“ oder öffnest ihren Link. Kennst du nur ihre Adresse, tippe sie unter „Neue Nachricht“ ein, zum Beispiel
 „max@example.org“. LiChat bietet dann an, eine Anfrage zu senden. Nimmt sie an, erscheint das Gespräch in deiner Liste. Lehnt sie ab, erfährst
 du es nicht.
 
@@ -466,7 +484,7 @@ du es nicht.
 blockieren. Unter den Anfragen eines Servers kannst du auch alle von dort löschen oder keine mehr von dort annehmen. Den Namen wählt jeder
 selbst, verlass dich deshalb auf die Adresse. Gar keine Anfragen mehr: in den Einstellungen unter „Andere Netze und Funk“, auf Android bei „Andere
 Server“, unter Ubuntu bei „Anfragen von anderen Servern annehmen“. Gesperrte
-Server lässt du an derselben Stelle wieder zu, unter Ubuntu bei „Anfragen und gesperrte Server“. Wer deinen Kontakt-Code hat
+Server lässt du an derselben Stelle wieder zu, unter Ubuntu bei „Anfragen und gesperrte Server“. Wer „Mein Kontakt“ von dir hat
 oder mit dir in einer Gruppe ist, kann dir trotzdem schreiben. Du kannst jede Person blockieren.
 
 ## Updates
@@ -477,11 +495,11 @@ Reißt das Netz ab, geht es von selbst an derselben Stelle weiter, auch wenn du 
 nichts. Danach sagt eine Mitteilung Bescheid, und ein Tipp führt dich zurück, wo du warst. Beim ersten Mal fragt Android einmal nach, ob LiChat das darf.
 Was neu ist, steht auch in den Einstellungen unter „Updates“. Dort kannst du die automatische Suche ausschalten.
 
-**Welche Art von Update?** Ein großes Update ändert Grundlegendes (2.0). Ein Funktionsupdate bringt Neues (1.1). Ein Korrekturupdate behebt Fehler oder passt
-Kleinigkeiten an (1.1.1).
+**Welche Art von Update?** Das siehst du an der Nummer. Bei 2.0 ändert sich Grundlegendes, bei 1.1 kommt etwas dazu, und 1.1.1 behebt
+Fehler oder passt Kleinigkeiten an.
 
 **Vorschau-Versionen** kommen früher und können noch Fehler haben. Du bekommst sie nur, wenn du „Vorschau-Versionen anbieten“ einschaltest: unter Android in den
-Einstellungen bei „Updates“, unter Ubuntu dort bei „Softwareupdate“. Schaltest du das wieder aus, behältst du deine Version, bis eine neuere fertige erscheint. Mach vorher eine Sicherung.
+Einstellungen bei „Updates“, unter Ubuntu dort bei „Softwareupdate“. Schaltest du das wieder aus, behältst du deine Version, bis eine neuere fertige erscheint. Mach vor dem Einschalten eine Sicherung.
 
 **Updates unter Ubuntu.** Sie gehen genauso: Mitteilung antippen, den Rest macht LiChat. Es lädt, installiert und startet neu, danach ist dasselbe
 Gespräch offen und dein angefangener Text steht noch da. Unter „Softwareupdate“ in den Einstellungen siehst du, was neu ist, und schaltest die automatische Suche
@@ -489,38 +507,42 @@ aus. Klappt etwas nicht, läuft die bisherige Version weiter. Fehlt für eine ne
 
 ## Ohne Netz: Töne, Licht, Bluetooth und Funk
 
-**Akustikkopplung: Nachrichten als Ton.** Kurze Texte bis 300 Zeichen gehen auch als Töne an ein Gerät daneben, sogar ganz
-ohne Netz und ohne Vorbereitung. In jedem Gespräch mit einer Person und in kleinen Gruppen steht unter „+“ der Eintrag „Akustikkopplung“. Hat dein
-Gerät kein Netz, bietet das Gespräch sie von selbst an. Sie beginnt immer erst, wenn du darauf tippst. Tippt beide darauf, legt
+**Wer kann mitlesen?** Im Gespräch stehen die Wege unter „+“ in zwei Gruppen:
+- **Nur für dieses Gespräch:** „Per Bluetooth“, „Per Ton“, „Per Licht“ und „Per Funkgerät (Versuch)“. Sie sind verschlüsselt, lesen könnt es nur ihr.
+- **Für alle in der Nähe, unverschlüsselt:** Morsen mit Licht und Morsen mit Ton. Wer es sieht oder hört, kann mitlesen.
+
+**Per Ton.** Kurze Texte bis 300 Zeichen gehen auch als Töne an ein Gerät daneben, sogar ganz
+ohne Netz und ohne Vorbereitung. In jedem Gespräch mit einer Person und in kleinen Gruppen steht unter „+“ der Eintrag „Per Ton“. Hat dein
+Gerät kein Netz, bietet das Gespräch dir „Per Ton“ von selbst an. Es beginnt immer erst, wenn du darauf tippst. Tippt beide darauf, legt
 die Geräte nah zueinander und stellt die Medienlautstärke hoch. Über dem Eingabefeld zeigt eine Leiste, dass dieses Gespräch gerade
 Töne benutzt. Schreib wie sonst und tippe auf Senden. Kurze Nachrichten dauern ein paar Sekunden, lange bis zu einer
-Minute. Das andere Gerät bestätigt mit einem kurzen Ton. „Fertig“, ein anderes Gespräch oder zwei Minuten Ruhe beenden die
-Akustikkopplung, das Mikrofon ist nur bis dahin an. Sobald wieder Netz da ist, geht die Nachricht zusätzlich den normalen
-Weg und erscheint trotzdem nur einmal. Wer den Eintrag nicht möchte, blendet ihn unter Einstellungen → Andere Netze und Funk aus.
+Minute. Das andere Gerät bestätigt mit einem kurzen Ton. „Fertig“, ein anderes Gespräch oder zwei stille Minuten beenden es.
+Nur bis dahin ist das Mikrofon an. Sobald wieder Netz da ist, geht die Nachricht zusätzlich den normalen
+Weg und erscheint trotzdem nur einmal. Wer den Eintrag nicht möchte, blendet ihn unter Einstellungen › Andere Netze und Funk aus.
 
-**Akustikkopplung in Gruppen.** Bis 8 Personen geht das auch in einer Gruppe, dort nur mit Tönen, nicht per Bluetooth oder Licht. Alle in der Nähe
-tippen in der Gruppe auf „Akustikkopplung“. Die Geräte bestätigen nacheinander, vor dem Senden steht in der Leiste, wie lange es höchstens dauert.
+**Per Ton in Gruppen.** Bis 8 Personen geht das auch in einer Gruppe, dort nur mit Tönen, nicht per Bluetooth oder Licht. Alle in der Nähe
+tippen in der Gruppe auf „Per Ton“. Die Geräte bestätigen nacheinander, vor dem Senden steht in der Leiste, wie lange es höchstens dauert.
 Danach steht dort zum Beispiel „Bestätigung gehört: Erika, Max“. Wer nicht in der Nähe ist, bekommt die Nachricht über das Netz.
 Die Häkchen an der Nachricht ändern sich durch Töne nicht, „Zugestellt“ kommt erst über das Netz. Senden zwei gleichzeitig, wiederholen
 die Geräte es von selbst nacheinander. Bei mehr als 8 Personen ist der Eintrag grau.
 
 **Bluetooth ohne Netz.** Kurze Texte bis 300 Zeichen gehen auch per Bluetooth an ein Gerät in der Nähe, lautlos und
-in etwa einer Sekunde. Tippt beide im selben Gespräch unter „+“ auf „Bluetooth“. Die Geräte finden sich von selbst, ein Koppeln in
+in etwa einer Sekunde. Tippt beide im selben Gespräch unter „+“ auf „Per Bluetooth“. Die Geräte finden sich von selbst, ein Koppeln in
 den Einstellungen ist nicht nötig. Hat dein Gerät kein Netz, bietet das Gespräch auch diesen Weg an. Bluetooth muss eingeschaltet
 sein, Android fragt beim ersten Mal, ob LiChat Geräte in der Nähe finden darf. LiChat funkt nur, solange die Leiste über dem
-Eingabefeld zu sehen ist. „Fertig“, ein anderes Gespräch oder zehn Minuten Ruhe beenden es. Zwei Rechner finden sich so nicht,
-ebenso zwei Handys mit Android 11 oder älter. Dafür gibt es die Akustikkopplung.
+Eingabefeld zu sehen ist. „Fertig“, ein anderes Gespräch oder zehn stille Minuten beenden es. Zwei Rechner finden sich so nicht,
+ebenso zwei Handys mit Android 11 oder älter. Dafür gibt es „Per Ton“.
 
-**Lichtkopplung ohne Netz.** Sehr kurze Texte bis 40 Zeichen gehen auch mit der Leuchte des Handys, die Kamera des anderen liest sie.
-Tippt beide im selben Gespräch unter „+“ auf „Lichtkopplung“ und haltet die Rückseiten der Handys zueinander, bis das andere Gerät im Bild ist.
+**Per Licht.** Sehr kurze Texte bis 40 Zeichen gehen auch mit der Leuchte des Handys, die Kamera des anderen liest sie.
+Tippt beide im selben Gespräch unter „+“ auf „Per Licht“ und haltet die Rückseiten der Handys zueinander, bis das andere Gerät im Bild ist.
 Ein Rechner blinkt mit dem Bildschirm und liest mit seiner Kamera. Das ist langsam: „Hallo“ dauert etwa 55 Sekunden, die Bestätigung
 noch einmal 35. LiChat zeigt die Dauer an, bevor es blinkt, und du kannst jederzeit abbrechen. Kommt keine Bestätigung, blinkt es noch ein zweites Mal.
 LiChat blinkt höchstens dreimal je Sekunde. Wer empfindlich auf flackerndes Licht reagiert, sollte trotzdem nicht hinsehen.
 
-**Meshtastic (Versuch).** Meshtastic-Geräte sind kleine Funkgeräte, die kurze Texte ohne Handynetz und Internet kilometerweit
+**Per Funkgerät (Versuch).** Meshtastic-Geräte sind kleine Funkgeräte, die kurze Texte ohne Handynetz und Internet kilometerweit
 weitergeben. Habt ihr beide so ein Gerät, gehen darüber Texte bis 300 Zeichen. Wähle es zuerst aus: auf dem Handy unter
-Einstellungen → Andere Netze und Funk → „Meshtastic (Versuch)“ per Bluetooth (ab Android 12) oder mit der Adresse im Heimnetz, unter Ubuntu an derselben Stelle bei „Meshtastic-Funkgerät
-(Versuch)“ am USB-Anschluss oder im Heimnetz. Danach steht im Gespräch unter „+“ der Eintrag „Meshtastic“. Tippt beide darauf. Im
+Einstellungen › Andere Netze und Funk › „Meshtastic (Versuch)“ per Bluetooth (ab Android 12) oder mit der Adresse im Heimnetz, unter Ubuntu an derselben Stelle bei „Meshtastic-Funkgerät
+(Versuch)“ am USB-Anschluss oder im Heimnetz. Danach steht im Gespräch unter „+“ der Eintrag „Per Funkgerät (Versuch)“. Tippt beide darauf. Im
 Funkgerät muss die Region eingestellt sein. Eine Nachricht braucht einige Sekunden bis zu einer Minute, und das Gesetz begrenzt, wie lange ein
 Funkgerät je Stunde senden darf. Bisher ist das nur mit einem nachgebildeten Funkgerät erprobt, nicht mit einem echten. LiChat ist
 unabhängig und gehört nicht zum Projekt Meshtastic. Meshtastic® ist eine eingetragene Marke der Meshtastic LLC.
@@ -532,24 +554,25 @@ Es geht nicht über das Netz und bekommt keine Häkchen. Löschen kannst du es w
 Mit „Morsen mit Ton“ piept es stattdessen, wie bei einem Funker, und das Mikrofon hört zu. Das geht schneller: „SOS“ dauert drei
 Sekunden. Tonhöhe und Tempo findet LiChat selbst, deshalb liest es auch andere, wenn sie sauber morsen.
 
-**Rundruf an alle, die zuhören.** Du willst allen um dich herum etwas sagen, auch Leuten, mit denen du kein Gespräch hast? Öffne den Rundruf:
-auf dem Handy unter „Neue Nachricht“, unter Ubuntu im Menü. Tippe dort auf „Zuhören“. Dann hört LiChat auf Töne, Morsetöne und Bluetooth zugleich,
-und auf Meshtastic, wenn du ein Funkgerät eingerichtet hast. Ihr müsst euch also nicht auf einen Weg einigen. Fehlt einer, zum Beispiel weil Bluetooth
-aus ist, laufen die übrigen weiter, und die Leiste sagt, was fehlt. Zum Rufen wählst du einen Weg oder „Alle Wege“: Töne und Morsen kommen dann
-nacheinander, Bluetooth läuft daneben. Vorher steht da, wie lange es dauert, und du kannst jederzeit abbrechen. Morsen mit Licht hat einen eigenen Knopf,
-weil du dafür die Kamera auf das Licht halten musst. Über jeder Nachricht steht, auf welchem Weg sie kam. Kommt derselbe Rundruf mit Tönen und per
-Bluetooth, siehst du ihn nur einmal. Gemorst erscheint er noch einmal, weil Morsezeichen keine Kennung tragen.
+**Rundruf an alle, die zuhören.** Mit dem Rundruf erreichst du alle in der Nähe, die gerade zuhören, auch Leute, mit denen du kein Gespräch hast. Du findest
+ihn auf dem Handy unter „Neue Nachricht“, unter Ubuntu im Menü. Tippe dort auf „Zuhören“. Dann hört LiChat auf Töne, Morsetöne und
+Bluetooth zugleich, und auf Meshtastic, wenn du ein Funkgerät eingerichtet hast. Ihr müsst euch also nicht auf einen Weg einigen. Fehlt
+einer, zum Beispiel weil Bluetooth aus ist, laufen die übrigen weiter, und die Leiste sagt, was fehlt. Zum Rufen wählst du einen Weg oder
+„Alle Wege“: Töne und Morsen kommen dann nacheinander, Bluetooth läuft daneben. Vorher steht da, wie lange es dauert, und du kannst
+jederzeit abbrechen. Morsen mit Licht hat einen eigenen Knopf, weil du dafür die Kamera auf das Licht halten musst. Über jeder Nachricht
+steht, auf welchem Weg sie kam. Kommt derselbe Rundruf mit Tönen und per Bluetooth, siehst du ihn nur einmal. Gemorst erscheint er noch
+einmal, weil Morsezeichen keine Kennung tragen.
 
 Ein Rundruf hat höchstens 132 Zeichen, Umlaute und Emojis zählen mehrfach, zum Morsen sind es höchstens 80. Per Bluetooth ruft das Handy
 30 Sekunden lang und zeigt, wie viele Geräte es gelesen haben. Handys hören sich so ab Android 12. Ein Rechner erreicht per Bluetooth nur Handys,
 zwei Rechner nehmen Töne. Rundrufe sind unverschlüsselt: Alle, die sie empfangen, können mitlesen, und niemand kann sicher sagen, wer ruft. Schreib also
-nichts Vertrauliches. Über Meshtastic können Funkgeräte einen Rundruf kilometerweit weitergeben. Rundrufe bleiben auf diesem Gerät. Kommen mehr als
+nichts Vertrauliches. Funkgeräte können einen Rundruf kilometerweit weitergeben. Rundrufe bleiben auf diesem Gerät. Kommen mehr als
 zehn in einer Minute an, lässt LiChat die übrigen aus.
 
 **Die andere Person erfährt es vorher.** Habt ihr beide Netz, sagt LiChat ihr Bescheid, bevor Töne, Licht oder Morsezeichen beginnen. In ihrem
 Gespräch steht dann „… sendet mit Tönen“ mit dem Knopf „Zuhören“. Erst ein Tipp darauf schaltet Mikrofon oder Kamera ein. Sobald sie zuhört, geht
 es los, sonst nach 5 Sekunden oder mit „Jetzt senden“. Wollt ihr beide zugleich senden, ist eine Seite zuerst dran, und die andere folgt von selbst. Das gilt nur in Gesprächen zu zweit und lässt sich ausschalten: „Hinweis vor dem
-Senden“, auf dem Handy unter Einstellungen → Andere Netze und Funk.
+Senden“, auf dem Handy unter Einstellungen › Andere Netze und Funk.
 
 ## Fediverse
 
@@ -557,7 +580,7 @@ Das Fediverse ist ein Netz aus vielen unabhängigen Servern, zum Beispiel Mastod
 
 **Wichtig:** Nachrichten ins Fediverse sind nicht Ende-zu-Ende-verschlüsselt. Dein Server und der andere Server können sie lesen. Deine Gespräche in LiChat bleiben verschlüsselt und getrennt davon.
 
-- **Einschalten:** Einstellungen → Andere Netze und Funk → Fediverse (Ubuntu: Menü oben links, „Fediverse …“). Dein Name und deine Adresse werden dabei öffentlich.
+- **Einschalten:** Einstellungen › Andere Netze und Funk › Fediverse (Ubuntu: Menü oben links, „Fediverse …“). Dein Name und deine Adresse werden dabei öffentlich.
 - **Schreiben:** „Neue Nachricht“, oben „Fediverse“ wählen und die Adresse eintragen, zum Beispiel max@b.example. LiChat entscheidet nie selbst, in welches Netz eine Nachricht geht.
 - **Zugestellt, aber keine Antwort?** Mastodon legt private Nachrichten von Leuten, denen man nicht folgt, oft unter „Gefilterte Benachrichtigungen“ ab. Sag der Person am besten auf anderem Weg, dass sie dort nachsehen soll.
 - **Erkennen:** Fediverse-Gespräche haben eine eigene Farbe. Unter dem Namen steht immer „Fediverse · unverschlüsselt“.
@@ -567,17 +590,17 @@ Das Fediverse ist ein Netz aus vielen unabhängigen Servern, zum Beispiel Mastod
 - **Profil endgültig löschen:** steht darunter. Andere Server werden gebeten, dein Profil zu löschen. Auf manchen Servern kannst du unter deiner Adresse danach niemanden mehr erreichen, auch nicht nach dem Wiedereinschalten. Was sie schon haben, lässt
   sich nicht sicher zurückholen.
 
-## Eigenes Mastodon-Konto
+## Eigener Mastodon-Account
 
-Hast du schon ein Konto bei Mastodon, kannst du deine privaten Nachrichten von dort in LiChat lesen und schreiben. Das geht auch ohne LiChat-Konto und ohne eigenen Server.
+Hast du schon einen Account bei Mastodon, kannst du deine privaten Nachrichten von dort in LiChat lesen und schreiben. Das geht auch ohne LiChat-Account und ohne eigenen Server.
 
 **Wichtig:** Diese Nachrichten sind nicht Ende-zu-Ende-verschlüsselt. Dein Mastodon-Server und der andere Server können sie lesen.
 
-- **Anmelden:** beim ersten Start „Ich habe ein Mastodon-Konto“, später unter Einstellungen → Andere Netze und Funk → Mastodon (Ubuntu: Menü oben links, „Mastodon-Konto hinzufügen …“). Dein Passwort gibst du nur im Browser bei deinem Anbieter ein, LiChat sieht es nicht.
-- **Was LiChat darf:** Mastodon kennt kein Recht nur für private Nachrichten. LiChat dürfte deshalb alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, Bilder hochladen und Konten blockieren. Es nutzt das nur für private Nachrichten.
+- **Anmelden:** beim ersten Start „Ich habe einen Mastodon-Account“, später unter Einstellungen › Andere Netze und Funk › Mastodon (Ubuntu: Menü oben links, „Mastodon-Account hinzufügen …“). Dein Passwort gibst du nur im Browser bei deinem Anbieter ein, LiChat sieht es nicht.
+- **Was LiChat darf:** Bei Mastodon lässt sich der Zugriff nicht auf private Nachrichten beschränken. LiChat darf deshalb alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, Bilder hochladen und Accounts blockieren. Es nutzt das nur für private Nachrichten.
 - **Fotos:** Mit „+“ wählst du Fotos aus, meist bis zu vier je Nachricht, je nach Anbieter. Unter Ubuntu beginnt ein neues Gespräch mit Text, danach gehen auch Fotos. Tippst du eines davon an, kannst du eine Bildbeschreibung eintragen, für Menschen, die das Foto nicht sehen können. Ort, Kamera und Uhrzeit entfernt LiChat vor dem Senden. Videos und Tonaufnahmen von dort siehst du als Link.
 - **Heikler Inhalt:** Hat jemand ein Bild so gekennzeichnet, lädt LiChat es erst, wenn du es antippst. Steht eine Inhaltswarnung davor, zeigt „Anzeigen“ Text und Bilder zusammen.
 - **@ im Text:** Wer mit @ genannt wird, bekäme die Nachricht auch. LiChat sendet sie deshalb nicht und bietet dir an, das @ wegzunehmen.
 - **Zurückgezogen oder geändert:** Nimmt die andere Seite eine Nachricht zurück oder ändert sie, siehst du das im offenen Gespräch nach spätestens etwa einer Minute, sonst beim nächsten Öffnen.
 - **Nur „Gesendet“:** Mastodon meldet nicht, ob eine Nachricht angekommen ist oder gelesen wurde.
-- **Abmelden:** Einstellungen → Andere Netze und Funk → Mastodon (Ubuntu: Menü oben links, „Mastodon-Konto …“). LiChat gibt den Zugriff zurück und löscht die Gespräche von diesem Gerät, bei deinem Anbieter bleiben sie.
+- **Abmelden:** Einstellungen › Andere Netze und Funk › Mastodon (Ubuntu: Menü oben links, „Mastodon-Account …“). LiChat gibt den Zugriff zurück und löscht die Gespräche von diesem Gerät, bei deinem Anbieter bleiben sie.

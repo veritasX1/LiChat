@@ -108,7 +108,7 @@ class Ruf(private val account: Account, private val carriers: List<RufTraeger>, 
     private fun end() { val why = (gone.values + missing.values).firstOrNull() ?: "Zurzeit geht hier kein Weg."; close(); over(why) }
 
     /** Something is going on: the ten minutes begin anew. */
-    fun rest() { val now = ++active; if (core != null) later(REST) { if (core != null && now == active) { close(); over("Zehn Minuten Ruhe – LiChat hört nicht mehr zu.") } } }
+    fun rest() { val now = ++active; if (core != null) later(REST) { if (core != null && now == active) { close(); over("Zehn Minuten war es still. LiChat hört nicht mehr zu.") } } }
 
     private fun heard(way: String, events: List<Gerufen>) {
         if (core == null) return
@@ -234,10 +234,10 @@ class Ruf(private val account: Account, private val carriers: List<RufTraeger>, 
         val ORDER = listOf("ton", "morseton", "funk", "mesh")
         private val SOUNDS = setOf("ton", "morseton")
         const val FLOOD = "Zu viele Rundrufe auf einmal. Einige werden ausgelassen."
-        const val WARNING = "Alle, die ihn empfangen, können mitlesen, über Meshtastic auch kilometerweit. Niemand kann sicher sagen, wer ruft."
+        const val WARNING = "Alle, die ihn empfangen, können mitlesen, per Funkgerät auch kilometerweit. Niemand kann sicher sagen, wer ruft."
         val BYTES = uniffi.lichat_core.rundrufPlatz().toInt()
 
-        fun name(way: String) = when (way) { "ton" -> "Töne"; "morseton" -> "Morsen"; "funk" -> "Bluetooth"; "mesh" -> "Meshtastic"; else -> "Alle Wege" }
+        fun name(way: String) = when (way) { "ton" -> "Töne"; "morseton" -> "Morsen"; "funk" -> "Bluetooth"; "mesh" -> "Funkgerät"; else -> "Alle Wege" }
         fun listing(names: List<String>) = if (names.size < 2) names.joinToString("") else names.dropLast(1).joinToString(", ") + " und " + names.last()
 
         /** Why this cannot go out [way], or null. */

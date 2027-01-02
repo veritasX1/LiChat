@@ -1,6 +1,10 @@
 package io.github.veritasx1.lichat
 
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
 import io.github.veritasx1.lichat.core.*
+import io.github.veritasx1.lichat.ui.MastoActions
+import io.github.veritasx1.lichat.ui.MastoChat
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -18,6 +22,7 @@ import java.nio.file.Files
 @Config(sdk = [34])
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class MastoTest {
+    @get:org.junit.Rule val compose = createComposeRule()
     private val root: File = Files.createTempDirectory("lichat-masto").toFile()
     private val repo = File(System.getProperty("lichat.server")).parentFile
     private val vault = KeyVault.Plain
@@ -110,6 +115,17 @@ class MastoTest {
     private fun put(path: String, data: ByteArray) = p.run("import base64; p.files['$path'] = base64.b64decode('${java.util.Base64.getEncoder().encodeToString(data)}')")
     private fun media() = p.run("out = len(p.media)")
     private fun raises(part: String, job: () -> Unit) { val e = try { job(); null } catch (e: LiChatException) { e }; assertTrue("$part: ${e?.message}", e?.message?.contains(part) == true) }
+
+    /** Over there it is gone at once and for good: only after the question. */
+    @Test
+    fun takingBackAsksFirst() {
+        val m = signIn(); val cid = max(m); val mid = m.send(cid, "Bis morgen")!!.getString("mid"); val gone = mutableListOf<String>()
+        compose.setContent { MastoChat(m, cid, 0, null, {}, {}, MastoActions(unsend = { gone += it })) }
+        fun ask() { compose.onAllNodesWithText("Bis morgen").onFirst().performTouchInput { longClick() }; compose.onNodeWithText("Nachricht zurückziehen").performClick() }
+        ask(); compose.onNodeWithText("Nachricht zurückziehen?").assertIsDisplayed(); assertTrue(gone.isEmpty())
+        compose.onNodeWithText("Abbrechen").performClick(); compose.waitForIdle(); assertTrue(gone.isEmpty())
+        ask(); compose.onNodeWithText("Zurückziehen").performClick(); compose.waitForIdle(); assertEquals(listOf(mid), gone)
+    }
 
     @Test
     fun picturesGoOut() {

@@ -176,6 +176,7 @@ class Phone(private val a: Account) {
         val whole = withoutAddresses(description); val (sdp, film) = apart(whole)
         if (!goodSdp(whole)) throw LiChatException("Der Anruf ist nicht möglich")
         val who = partner(cid) ?: throw LiChatException("Hier kannst du nicht anrufen")
+        if (synchronized(a.lock) { a.own.returning }) throw DevicesOpen()
         if (now() != null) throw LiChatException("Du telefonierst gerade schon")
         a.catchUp(); a.behind.ready(cid)
         val c = synchronized(a.lock) {
@@ -205,6 +206,7 @@ class Phone(private val a: Account) {
     fun accept(id: String, description: String, picture: Boolean? = null): Boolean {
         val sdp = withoutAddresses(description)
         if (!goodSdp(sdp)) return false
+        if (synchronized(a.lock) { a.own.returning }) return false          // it goes on ringing
         now()
         var sure = false
         val c = synchronized(a.lock) {

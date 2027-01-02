@@ -268,7 +268,7 @@ internal fun StatusViewer(account: Account, version: Int, start: String, onClose
                 if (!account.readReceipts) BasicText("Deine Lesebestätigungen sind aus. Deshalb zeigt LiChat nicht, wer ihn gesehen hat.", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(top = 8.dp))
                 val seen = entry.viewers.entries.sortedBy { it.value }.map { "${account.display(it.key)}, ${SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(it.value * 1000))}" }
                 val rest = entry.audience.filter { it !in entry.viewers && it !in entry.notReached }.map(account::display)
-                for ((heading, lines) in listOf("Gesehen" to (if (account.readReceipts) seen else emptyList()), "Kann ihn sehen" to rest, "Nicht erreicht" to entry.notReached.map(account::display)))
+                for ((heading, lines) in listOf("Gesehen" to (if (account.readReceipts) seen else emptyList()), "Kann ihn sehen" to rest, "Nicht zugestellt" to entry.notReached.map(account::display)))
                     if (lines.isNotEmpty()) {
                         BasicText(heading, style = style(15f, 600, colors.label), modifier = Modifier.padding(top = 10.dp))
                         lines.forEach { BasicText(it, style = style(15f, 400, colors.label), modifier = Modifier.padding(top = 3.dp)) }

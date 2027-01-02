@@ -133,7 +133,7 @@ def main():
     settle(0.5)
     assert not [w for w in walk(win.title_box) if isinstance(w, Gtk.Image)]
     entry = win.vanish_entry(two, lambda: None)
-    assert "Verschwindende Nachrichten: Aus …" in [w.get_label() for w in walk(entry) if isinstance(w, Gtk.Label)]
+    assert "Nachrichten automatisch löschen: Aus …" in [w.get_label() for w in walk(entry) if isinstance(w, Gtk.Label)]
     win.show_vanish(two)
     settle(0.6)
     assert list(win.vanish_choices) == list(verschwinden.CHOICES) and win.vanish_choices[0].get_active()
@@ -141,9 +141,13 @@ def main():
     until(lambda: not win.vanish_waits and me.vanish_after(two) == HOUR)
     settle(0.3)
     said = labels(win.vanish_page)
-    assert "Bei Max Mustermann verschwinden sie noch nicht, dafür braucht Max Mustermann ein neueres LiChat." in said, said
-    older = "Max Mustermann hat vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."
+    assert "Bei Max Mustermann verschwinden sie noch nicht, Max Mustermann muss LiChat erst aktualisieren." in said, said
+    older = "Max Mustermann hat vielleicht noch eine ältere Version von LiChat. Dann bleiben die Nachrichten dort stehen."
     until(lambda: older in shown())
+    line = me.vanish_older(two)[0]          # written before 1.5, in the words of then: known all the same
+    line["text"], now = "Du hast verschwindende Nachrichten eingeschaltet: 1 Stunde.", line["text"]
+    assert win.vanish_older_words(two, line) == older
+    line["text"] = now
     shot(win, "verschwinden-1-einstellung.png")
     max_.fetch()
     max_.fetch()
@@ -154,8 +158,8 @@ def main():
     win.vanish_dialog.force_close()
     settle(0.4)
     clock = next(w for w in walk(win.title_box) if isinstance(w, Gtk.Image))
-    assert clock.get_parent().get_tooltip_text() == "Verschwindende Nachrichten: 1 Stunde"
-    assert "Du hast verschwindende Nachrichten eingeschaltet: 1 Stunde." in shown()
+    assert clock.get_parent().get_tooltip_text() == "Nachrichten automatisch löschen: 1 Stunde"
+    assert "Du hast das automatische Löschen eingeschaltet: 1 Stunde." in shown()
 
     # chosen without a connection: it says so, and with the connection the others hear of it by themselves
     win.show_vanish(two)

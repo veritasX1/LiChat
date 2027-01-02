@@ -6,7 +6,7 @@ import ssl
 
 from cryptography.exceptions import InvalidTag
 
-from .account import LiChatError, unreachable
+from .account import LiChatError, SIGN_IN_GONE, unreachable
 from .sticker import StickerError
 
 UNKNOWN = "Das hat nicht geklappt – bitte noch einmal versuchen"
@@ -20,9 +20,9 @@ SIGNED_OUT = "LiChat ist auf diesem Gerät abgemeldet, zum Beispiel weil du dein
              "Deine Nachrichten kannst du hier weiter lesen."
 RING = "Der Schlüsselbund ist gesperrt oder antwortet nicht. Entsperr ihn und versuch es noch einmal. Hilft das nicht, melde dich am Rechner ab und wieder an."
 MEMORY = "Der Arbeitsspeicher ist voll. Schließ andere Programme und versuch es noch einmal."
-FILES = "LiChat darf die Dateien deines Kontos nicht lesen. Prüf die Zugriffsrechte und versuch es noch einmal."
-DAMAGED = "Eine Datei deines Kontos lässt sich nicht lesen. Kommt das wieder, hilft nur „Neu einrichten“. "\
-          "Mit einer Sicherung bekommst du dein Konto zurück, ohne sie kommst du nicht mehr heran."
+FILES = "LiChat darf die Dateien deines Accounts nicht lesen. Prüf die Zugriffsrechte und versuch es noch einmal."
+DAMAGED = "Eine Datei deines Accounts lässt sich nicht lesen. Kommt das wieder, hilft nur „Neu einrichten“. "\
+          "Mit einer Sicherung bekommst du deinen Account zurück, ohne sie kommst du nicht mehr heran."
 RESTART = "Starte den Rechner neu und versuch es noch einmal."
 
 NO_NET = (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN)
@@ -70,6 +70,8 @@ def not_opened(error):
         return NO_ROOM
     if isinstance(error, OSError) and error.errno in RIGHTS:
         return FILES
+    if str(error) == SIGN_IN_GONE:
+        return SIGN_IN_GONE
     if isinstance(error, (LiChatError, OSError, ValueError, KeyError, InvalidTag)):          # a file is there, but not what it should be
         return DAMAGED
     return RESTART

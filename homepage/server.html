@@ -123,9 +123,9 @@ nicht durch. Docker nimmt IPv6 ab Werk an und reicht es an die Weiterleitung wei
 dann trag für die Adresse nur IPv4 ein.</p>
 <p><strong>Große Anhänge</strong> gehen ohne weitere Einstellung: bis 2 GB je Datei und zusammen 10 GB je Gerät. Ist weniger als ein Zehntel der Platte frei, nimmt der
 Server keine großen Anhänge mehr an. <code>sudo lichat-server status</code> sagt es dir.</p>
-<p><strong>Die Sicherung</strong> läuft jeden Tag um 3 Uhr, sieben werden aufgehoben. Darin sind Konten, Geräte, Einstellungen und die Schlüssel des Servers, aber keine
+<p><strong>Die Sicherung</strong> läuft jeden Tag um 3 Uhr, sieben werden aufgehoben. Darin sind Accounts, Geräte, Einstellungen und die Schlüssel des Servers, aber keine
 Nachrichten oder Anhänge, die noch auf Abholung warten. Sie liegt auf derselben Platte wie der Server. Sichere deshalb ab und zu auch auf einen USB-Stick.</p>
-<p>Beim Zurückspielen auf demselben Rechner bleiben entfernte Geräte entfernt und gelöschte Konten gelöscht, ihre Namen bekommt niemand neu.
+<p>Beim Zurückspielen auf demselben Rechner bleiben entfernte Geräte entfernt und gelöschte Accounts gelöscht, ihre Namen bekommt niemand neu.
 Benutzte Einladungen gelten nicht noch einmal, und Betreiber bleibt, wer es zuletzt war.</p>
 <p><strong>Neuer Rechner?</strong> Steck den USB-Stick an und starte <code>sudo LiChat/lichat-server einrichten --aus /media/…/lichat-sicherung-…</code>, mit dem Datum aus dem Dateinamen.</p>
 <p><strong>Läuft schon ein Webserver</strong>, ändert der Befehl daran nichts. Er legt die passende Einstellung für nginx bereit und sagt dir, wo sie liegt.</p>
@@ -190,11 +190,11 @@ passierte, ohne Benutzernamen, Codes oder IP-Adressen.</p>
 <p>Registrieren kann sich nur, wer eine Einladung hat. Die erste ist für dich selbst:</p>
 <pre><code>sudo docker exec lichat-server python3 -m lichat_server.admin betreiber-einladung
 </code></pre>
-<p>Wer sich damit anmeldet, ist Betreiber dieses Servers. Sie gilt einmal und einen Tag. Hast du schon ein Konto, geht es
+<p>Wer sich damit anmeldet, ist Betreiber dieses Servers. Sie gilt einmal und einen Tag. Hast du schon einen Account, geht es
 auch nachträglich: <code>… admin betreiber dein.name</code></p>
 <p><strong>Wer darf einladen?</strong> Auf einem neuen Server nur der Betreiber, in der App unter „Neue Nachricht“ &gt; „Jemanden einladen“. In seinen
 Einstellungen steht unter „Dein Server“ der Schalter „Nur der Betreiber lädt ein“. Ist er aus, können alle einladen, die den
-Server nutzen. Hatte dein Server schon Konten, als diese Funktion dazukam, bleibt es dort dabei, dass alle einladen können, bis du umstellst. Beim Umstellen
+Server nutzen. Hatte dein Server schon Accounts, als diese Funktion dazukam, bleibt es dort dabei, dass alle einladen können, bis du umstellst. Beim Umstellen
 gelten Einladungen nicht mehr, die andere verschickt haben und die noch offen sind.</p>
 <p>Du kannst Einladungen auch am Server erzeugen:</p>
 <pre><code>sudo docker exec lichat-server python3 -m lichat_server.admin invite &quot;für Bernd&quot;
@@ -270,7 +270,7 @@ sudo docker exec lichat-server python3 -m lichat_server.admin verbund-pruefen ex
 außen alles geht. Bitte in dem Fall jemanden mit einem anderen Server, deinen zu prüfen.</p>
 <p><strong>Einen Server sperren.</strong> Trag ihn bei <code>LICHAT_VERBUND_GESPERRT</code> ein, mehrere mit Komma getrennt, und starte neu. Danach geht nichts mehr dorthin,
 und von dort wird nichts mehr angenommen. Die Sperre gilt auch, wenn der Server auf deiner Liste steht.</p>
-<p><strong>Wer darf eure Leute anschreiben?</strong> Von außen nur, wer ihren Kontakt-Code hat oder mit ihnen in einer Gruppe ist. Alle anderen können über die Adresse eine Anfrage stellen. Sie
+<p><strong>Wer darf eure Leute anschreiben?</strong> Von außen nur, wer ihren Kontakt hat (gescannt oder als Link) oder mit ihnen in einer Gruppe ist. Alle anderen können über die Adresse eine Anfrage stellen. Sie
 enthält keinen Text und keinen Link, und jeder kann Anfragen in seiner App abschalten. Je Person sind 20 Anfragen am Tag möglich, von einem
 anderen Server zusammen 200. Eine Person bekommt von einem Server höchstens 10 am Tag und hat höchstens 5 offene von dort. In der App kann sie
 alle von einem Server löschen oder keine mehr von dort annehmen.</p>
@@ -338,7 +338,7 @@ Anschluss langsamer, setz in <code>.env</code> den Wert <code>LICHAT_WEITERLEITU
 <li>Fotos und Dateien von anderen Servern reicht er nur durch. Gespeichert sind sie auf dem Server der Person, die sie gesendet hat.</li>
 <li>Anfragen von anderen Servern bewahrt er verschlossen auf, bis sie beantwortet sind, höchstens 30 Tage. Danach merkt er sich bis zum Ende dieser
   Zeit nur, dass schon gefragt wurde.</li>
-<li>Nicht abgeholte Nachrichten und Anhänge löscht er nach 30 Tagen. Ein Einmal-Bild ist weg, sobald alle es geöffnet
+<li>Nicht abgeholte Nachrichten und Anhänge löscht er nach 30 Tagen. Ein Foto, das man nur einmal ansehen kann, ist weg, sobald alle es geöffnet
   haben, ungeöffnet nach 14 Tagen. Abgelaufene Einladungen und PINs fallen ebenfalls weg. Der Aufräumlauf startet höchstens einmal
   pro Stunde von selbst.</li>
 <li>Gegen Missbrauch begrenzt er Registrierungen, Anmeldeversuche, Einladungen, PINs, das Abholen von Schlüsseln und die

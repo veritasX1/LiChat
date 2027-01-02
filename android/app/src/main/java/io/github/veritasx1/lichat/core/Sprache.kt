@@ -13,7 +13,7 @@ import org.json.JSONObject
  *
  *  Gone two minutes after hearing (f096): nothing is sent, every device for itself; off at first. */
 internal object Sprache {
-    const val ONCE = "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig."
+    const val ONCE = "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren."
     const val EXPIRE_S = 120L
     private val WORDS = listOf("id", "schluessel", "sha256", "name", "mime")
     private val FIELDS = WORDS + listOf("groesse", "dauer")

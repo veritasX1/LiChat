@@ -21,8 +21,11 @@ import android.util.Log
 import io.github.veritasx1.lichat.core.Account
 import io.github.veritasx1.lichat.core.KeyVault
 import io.github.veritasx1.lichat.core.LiChatException
+import io.github.veritasx1.lichat.core.NOTES
+import io.github.veritasx1.lichat.core.NOTES_TITLE
 import io.github.veritasx1.lichat.core.News
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONObject
 import java.io.File
 
 /*
@@ -44,6 +47,9 @@ object Hub {
     /** The chat on screen right now – no notification for it (Messages does the same). */
     @Volatile var openChat: String? = null
     @Volatile var visible = false
+    /** Back out of a backup: the page with my other devices. „Später“ puts it away until something is to be sent, or LiChat starts anew. */
+    val devicesAsked = androidx.compose.runtime.mutableStateOf(true)
+    var askDevices: Boolean get() = devicesAsked.value; set(value) { devicesAsked.value = value }
     /** Videos and files waiting above the input, by conversation (b29a8fec): as long as LiChat runs, for the right to read them ends with it. */
     val waiting = androidx.compose.runtime.mutableStateMapOf<String, List<io.github.veritasx1.lichat.ui.Waiting>>()
     /** „Sprachnachricht“ after a call nobody took: only LiChat itself may begin a recording, so it is never said in an intent – those come from any app. */
@@ -70,7 +76,7 @@ object Hub {
         account?.let { return it }
         val folder = folder(context)
         if (!File(folder, "account.json").exists()) return null
-        val key = vault.load(folder) ?: throw LiChatException("Der Schlüssel zu deinem Konto fehlt")
+        val key = vault.load(folder) ?: throw LiChatException("Der Schlüssel zu deinem Account fehlt")
         return Account(folder, key).also { account = it }
     }
 
@@ -374,10 +380,17 @@ class LiChatService : Service() {
         }
     }
 
+    /** 6c497e8d: a note to myself that I wanted to see again at this time. */
+    private fun remind(account: Account, note: JSONObject) {
+        if (Hub.visible && Hub.openChat == NOTES || !Settings.notifying(this)) return
+        Notifications.message(this, News(NOTES, News.Kind.Text, from = account.username, text = io.github.veritasx1.lichat.core.describe(note), at = note.optLong("at")), NOTES_TITLE, tone = account.tone(NOTES))
+    }
+
     /** f020: every 15 s whatever was planned and is due goes out („Später senden“) – beside the fetch, never holding it up. */
     private fun planned() {
         while (running) {
             Hub.account?.let { account -> 
+                account.onReminder = { note -> remind(account, note) }
                 if (runCatching { account.sendDue() }.getOrDefault(0) > 0) Hub.changed()
                 if (runCatching { account.voicesOver(playing = Hub.playing) }.getOrDefault(emptySet()).isNotEmpty()) Hub.changed()       // f096
                 if (runCatching { account.vanishing.due(playing = Hub.playing) }.getOrDefault(emptySet()).isNotEmpty() || account.vanishing.started) Hub.changed()       // f145

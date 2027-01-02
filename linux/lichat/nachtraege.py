@@ -164,6 +164,8 @@ class Addenda:
     def _send_addenda(self, wait=True):
         """All that can go → (how many went, {chat, or None for all: what stood in the way}). [wait]: for whoever is at it already."""
         from .account import UNREACHABLE, LiChatError
+        if self.profiles.get("rueckkehr_offen"):
+            return 0, {}                                # no addenda go out while coming back
         sent, errors = 0, {}
         if not self._addenda_turn.acquire(blocking=wait):
             return sent, errors

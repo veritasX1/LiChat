@@ -14,7 +14,7 @@ from lichat import app as app_module, fehlertext  # noqa: E402
 from lichat.account import Account  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
-SAID = "LiChat kann dein Konto gerade nicht öffnen"
+SAID = "LiChat kann deinen Account gerade nicht öffnen"
 
 
 class Ring:
@@ -55,7 +55,7 @@ def main():
     window.present()
     settle(0.4)
     shown = lambda: SAID in texts(window)
-    assert shown() and "Es ist noch da." in texts(window) and window.account is None
+    assert shown() and "Er ist noch da." in texts(window) and window.account is None
     # why, and what helps (5c5a0aab), as something a screen reader says
     assert window.open_why.get_label() == fehlertext.RING and window.open_why.get_visible() and window.open_why.get_accessible_role() == Gtk.AccessibleRole.STATUS
     shot(window, "nicht-offen.png")
@@ -99,7 +99,7 @@ def main():
         again.ask_new_setup()
         again.new_setup_dialog.emit("response", "ja")
         settle(0.2)
-        assert "Das ging gerade nicht. Dein Konto ist noch da." in texts(again) and (folder / "account.json").exists()
+        assert "Das ging gerade nicht. Dein Account ist noch da." in texts(again) and (folder / "account.json").exists()
         ring.hand_on = lambda _folder, target: ring.moved.append(target)
         again.ask_new_setup()
         again.new_setup_dialog.emit("response", "ja")

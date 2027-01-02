@@ -28,13 +28,13 @@ class VanishUI:
 
     def vanish_entry(self, cid, popdown):
         """In the conversation's info: what is set, a click opens the choice."""
-        return info_entry(f"Verschwindende Nachrichten: {verschwinden.words(self.account.vanish_after(cid))} …", lambda: (popdown(), self.show_vanish(cid)))
+        return info_entry(f"Nachrichten automatisch löschen: {verschwinden.words(self.account.vanish_after(cid))} …", lambda: (popdown(), self.show_vanish(cid)))
 
     def show_vanish(self, cid):
         page = self.vanish_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_start=18, margin_end=18, margin_top=6, margin_bottom=24)
         view = Adw.ToolbarView(content=Gtk.ScrolledWindow(child=page, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True))
         view.add_top_bar(Adw.HeaderBar())
-        dialog = self.vanish_dialog = Adw.Dialog(title="Verschwindende Nachrichten", content_width=420, child=view)
+        dialog = self.vanish_dialog = Adw.Dialog(title="Nachrichten automatisch löschen", content_width=420, child=view)
         self.vanish_cid, self.vanish_waits, self.vanish_said, self.vanish_drawn = cid, False, "", None
         dialog.connect("closed", lambda d: self.vanish_dialog is d and setattr(self, "vanish_dialog", None))
         self.draw_vanish()
@@ -85,7 +85,7 @@ class VanishUI:
         if later and not owed:                # with the connection they may answer at once
             text(verschwinden.not_yet(others, own=account.username in later))
         if len(others) > 1 and not owed:
-            text(f"Ein neueres LiChat brauchen: {', '.join(others)}")
+            text(f"LiChat aktualisieren müssen noch: {', '.join(others)}")
         text(HONEST)
         notes = 2 * (not may) + 2 * owed + 3 * bool(later) + 2 * (len(others) > 1) + 2 * bool(self.vanish_said)
         self.vanish_dialog.set_content_height(470 + 18 * notes + 55 * max(0, len(self.vanish_choices) - 5))          # a dialog does not grow with what is in it
@@ -116,7 +116,7 @@ class VanishUI:
         seconds = self.account.vanish_after(cid)
         if not seconds:
             return label
-        said = f"Verschwindende Nachrichten: {verschwinden.words(seconds)}"
+        said = f"Nachrichten automatisch löschen: {verschwinden.words(seconds)}"
         line = Gtk.Box(spacing=5, halign=Gtk.Align.CENTER, tooltip_text=said)
         clock = Gtk.Image(icon_name=CLOCK, pixel_size=12, css_classes=["lichat-subtitle"])
         clock.update_property([Gtk.AccessibleProperty.LABEL], [said])
@@ -135,14 +135,14 @@ class VanishUI:
             words = verschwinden.left(message, time.time())
             if label.get_label() != words:
                 label.set_label(words)
-                line.update_property([Gtk.AccessibleProperty.LABEL], [f"Verschwindet: {words}"])
+                line.update_property([Gtk.AccessibleProperty.LABEL], [f"Wird gelöscht: {words}"])
         tell()
         line.vanish_tell = tell
         return line
 
     def vanish_older_words(self, cid, message):
         """Below the line that it was switched on, as long as somebody's LiChat may be too old for it."""
-        if not message.get("system") or message.get("anruf") or "verschwindende Nachrichten eingeschaltet" not in message.get("text", ""):
+        if not message.get("system") or message.get("anruf") or " eingeschaltet: " not in message.get("text", ""):
             return ""
         line, words = self.account.vanish_older(cid)
         return words if line is message else ""

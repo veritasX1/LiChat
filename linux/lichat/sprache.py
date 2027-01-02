@@ -12,7 +12,7 @@ Gone two minutes after hearing (f096): nothing is sent, every device for itself;
 import base64
 import re
 
-ONCE_TEXT = "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig."
+ONCE_TEXT = "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren."
 WAVE_MAX = 100             # bars in a voice message's wave at most (1a682a79)
 SIZE_MAX = 100 * 1024 * 1024
 EXPIRE_S = 120

@@ -11,10 +11,10 @@ from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle, unti
 
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
-from lichat import app as app_module  # noqa: E402
+from lichat import app as app_module, fehlt  # noqa: E402
 from lichat.account import Account  # noqa: E402
 from lichat.fehlertext import NO_ROOM  # noqa: E402
-from lichat.geraeteliste import MINE, UNCONFIRMED  # noqa: E402
+from lichat.geraeteliste import ASIDE_FULL, LOOK_FIRST, MINE, UNCONFIRMED  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
 SWITCHES = {"lesebestaetigungen": "read_receipts", "tippanzeige": "typing_indicator", "kopplungshinweise": "coupling_hints", "anfragen": "requests_wanted"}
@@ -70,7 +70,7 @@ def main():
     window.tell([{"chat": None, "problem": UNCONFIRMED, "geraete_hinweis": True}, {"chat": None, "problem": "unbekanntes Paket"}])
     settle(0.3)
     first = window.warning_dialog
-    assert (first.get_heading(), first.get_body()) == ("Nicht bestätigtes Gerät", UNCONFIRMED) and "„Meine Geräte“" in UNCONFIRMED
+    assert (first.get_heading(), first.get_body()) == ("Nicht bestätigtes Gerät", UNCONFIRMED) and "im Menü unter „Geräte“" in UNCONFIRMED
     assert not window.notice.get_visible()                             # nothing for people
     first.close()
     until(lambda: window.warning_dialog not in (None, first), 10)
@@ -78,6 +78,20 @@ def main():
     window.warning_dialog.close()
     until(lambda: window.warning_dialog is None and not erika.device_warnings(), 10)
     assert not Account(erika.folder).device_warnings()
+    # Nothing comes in any more: said as long as it lasts, and the button leads to the question about the devices
+    for text, asks in ((ASIDE_FULL, False), (LOOK_FIRST, True)):
+        with mock.patch.object(erika, "_aside_full", return_value=True), mock.patch.object(erika, "_full_text", return_value=text), mock.patch.object(window, "ask_mine") as asked:
+            erika._full_read = False
+            window.tell([{"chat": None, "problem": text, "geraete_hinweis": True}])
+            settle(0.3)
+            dialog = window.warning_dialog
+            assert (dialog.get_heading(), dialog.get_body(), dialog.has_response("geraete")) == ("Keine neuen Nachrichten", text, asks)
+            if asks:
+                dialog.emit("response", "geraete")
+            else:
+                dialog.close()
+            until(lambda: window.warning_dialog is None and not erika.device_warnings(), 10)
+            assert asked.called == asks
     window.tell([{"chat": None, "problem": "Der Verlauf ist zu groß für eine Übertragung", "zeigen": True}])
     assert window.notice.get_visible() and "zu groß" in window.notice.get_label()
     window.show_notice(None)
@@ -86,14 +100,37 @@ def main():
         window.show_devices()
         labels = lambda: [w.get_label() for w in walk(window) if isinstance(w, Gtk.Label)]
         until(lambda: labels().count("Nicht bestätigt") == 1, 10)
+        out = next(w for w in walk(window) if isinstance(w, Gtk.Button) and w.get_label() == "Abmelden" and w.get_mapped())
+        out.emit("clicked")
+        assert out.get_label() == "Wirklich abmelden?" and "Es bekommt nichts Neues mehr. Was schon darauf ist, bleibt dort lesbar." in labels(), labels()
+        settle(0.3)
     settle(0.5)
+    picture("geraete-nicht-bestaetigt.png")
+    # Something missing on this computer: said, and the command to copy; once, however often it is said
+    window.get_visible_dialog().force_close()
+    settle(0.3)
+    for text in fehlt.HELP:
+        window.show_notice(text)
+        window.show_notice(text)
+        shown = window.offered
+        assert shown.get_body().startswith(text) and fehlt.HELP[text][2] in labels(), labels()
+        settle(0.5)
+        picture(f"fehlt-{'ffmpeg' if text == fehlt.FFMPEG else 'funk'}.png")
+        shown.close()
+        until(lambda: window.offered is None, 10)
+    window.show_notice("Etwas anderes")
+    assert window.offered is None
+    print("ALLES OK", flush=True)
+    os._exit(0)
+
+
+def picture(name):
+    window = next(w for w in Gtk.Window.list_toplevels() if w.get_mapped() and isinstance(w, Gtk.ApplicationWindow))
     if "--shots" in sys.argv:
         shown = Gtk.Snapshot()
         Gtk.WidgetPaintable.new(window).snapshot(shown, window.get_width(), window.get_height())
         folder = Path(sys.argv[sys.argv.index("--shots") + 1])
-        window.get_native().get_renderer().render_texture(shown.to_node(), None).save_to_png(str(folder / "geraete-nicht-bestaetigt.png"))
-    print("ALLES OK", flush=True)
-    os._exit(0)
+        window.get_native().get_renderer().render_texture(shown.to_node(), None).save_to_png(str(folder / name))
 
 
 if __name__ == "__main__":

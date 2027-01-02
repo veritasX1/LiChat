@@ -6,9 +6,9 @@ import java.io.File
 private const val WAY = "/v1/konto/loeschen"
 internal const val MARK = "konto-loeschen"          // „begonnen“: the server was asked for it; „fertig“: it is gone there, now everything here
 
-private const val STILL_THERE = "Keine Verbindung zum Server. Dein Konto besteht noch. Versuch es später noch einmal."
-private const val PARTLY = "Keine Verbindung zum Server. Dein Konto besteht noch, aber Gespräche hat LiChat schon verlassen. Versuch es später noch einmal."
-private const val UNCLEAR = "Die Verbindung ist abgebrochen. Deine Gespräche hat LiChat schon verlassen, und dein Konto ist vielleicht schon gelöscht. Versuch es noch einmal."
+private const val STILL_THERE = "Keine Verbindung zum Server. Dein Account besteht noch. Versuch es später noch einmal."
+private const val PARTLY = "Keine Verbindung zum Server. Dein Account besteht noch, aber Gespräche hat LiChat schon verlassen. Versuch es später noch einmal."
+private const val UNCLEAR = "Die Verbindung ist abgebrochen. Deine Gespräche hat LiChat schon verlassen, und dein Account ist vielleicht schon gelöscht. Versuch es noch einmal."
 
 /** Without the name the server deletes nothing: 400 is a yes. → is the account still there? */
 private fun Account.asks(): Boolean {

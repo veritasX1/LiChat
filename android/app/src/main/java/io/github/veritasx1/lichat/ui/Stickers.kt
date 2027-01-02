@@ -66,6 +66,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -362,7 +365,7 @@ fun StickerActions(info: JSONObject, mine: Boolean, onKeep: () -> Unit, onTakePa
 @Composable
 fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFromPhoto: () -> Unit, onImportFiles: () -> Unit,
                   onImportFolder: () -> Unit, onSignal: (String) -> Unit, onClose: () -> Unit, onChanged: () -> Unit,
-                  onSendWithEffect: (String, String) -> Unit = { sid, _ -> onSend(sid) }) {
+                  onSendWithEffect: (String, String, String?) -> Unit = { sid, _, _ -> onSend(sid) }) {
     var effectFor by remember { mutableStateOf<String?>(null) }
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onClose)
@@ -372,6 +375,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
     var tab by remember { mutableIntStateOf(0) }
     if (tab >= tabs.size) tab = 0
     var menuFor by remember { mutableStateOf<Pair<String, String?>?>(null) }   // sticker id, pack id
+    var removing by remember { mutableStateOf<Pair<String?, String?>?>(null) }   // what goes after the question: one sticker, or a pack
     var linkOpen by remember { mutableStateOf(false) }
     var link by remember { mutableStateOf("") }
     val shelf = when (tab) {
@@ -418,7 +422,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
             if (shelf.isEmpty()) {
                 BasicText(when (tab) {
                     0 -> "Noch nichts gesendet. Hier erscheinen die Sticker, die du zuletzt geschickt hast, und deine eigenen aus Fotos („Aus Foto …“)."
-                    1 -> "Hier landen Sticker, die du aus einem Gespräch übernimmst (Sticker antippen → „Zu meinen Stickern“)."
+                    1 -> "Hier landen Sticker, die du aus einem Gespräch übernimmst (Sticker gedrückt halten → „Zu meinen Stickern“)."
                     else -> "Dieses Paket ist leer."
                 }, style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(32.dp))
             } else LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -445,7 +449,7 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
             val pinned = account.stickers.find(sid).first?.optBoolean("angeheftet") == true
             val choices = buildList {
                 add("Mit Effekt senden …")
-                if (tab == 0) add(if (pinned) "Lösen" else "Anheften (bleibt)")
+                if (tab == 0) add(if (pinned) "Nicht mehr anheften" else "Anheften (bleibt)")
                 add("Entfernen")
                 if (pid != null) add("Paket entfernen")
             }
@@ -457,20 +461,32 @@ fun StickerDrawer(account: Account, version: Int, onSend: (String) -> Unit, onFr
             }
             ChoiceSheet(choices, -1, destructive = choices.indexOf("Entfernen"), onChoose = { i ->
                 when (choices[i]) {
-                    "Lösen" -> account.stickers.pin(sid, false)
+                    "Nicht mehr anheften" -> account.stickers.pin(sid, false)
                     "Anheften (bleibt)" -> account.stickers.pin(sid, true)
-                    "Entfernen" -> account.stickers.remove(sid)
-                    "Paket entfernen" -> pid?.let { account.stickers.removePack(it) }
+                    // Only used lately, kept nowhere: nothing is lost, nothing is asked.
+                    "Entfernen" -> if (pinned || pid != null || tab > 0) removing = sid to null else account.stickers.remove(sid)
+                    "Paket entfernen" -> removing = null to pid
                     "Mit Effekt senden …" -> effectFor = sid
                 }
                 menuFor = null
                 onChanged()
             }, onCancel = { menuFor = null })
         }
+        removing?.let { (sid, pid) ->
+            val pack = packs.firstOrNull { it.optString("id") == pid }
+            val name = pack?.optString("name").orEmpty(); val many = pack?.optJSONArray("sticker")?.length() ?: 0
+            SureCard(if (sid != null) "Sticker entfernen?" else if (name.isEmpty()) "Paket entfernen?" else "Paket „$name“ entfernen?",
+                if (sid != null) "LiChat löscht ihn von diesem Gerät. Zurückholen lässt er sich nicht." else "LiChat löscht ${if (many == 1) "den Sticker" else "alle $many Sticker"} darin von diesem Gerät. Zurückholen lässt sich das Paket nicht.",
+                "Entfernen", { removing = null }) {
+                removing = null
+                if (sid != null) account.stickers.remove(sid) else pid?.let { account.stickers.removePack(it) }
+                onChanged()
+            }
+        }
         li.material.LiErscheinen(effectFor) { sid ->
-            val keys = EFFECT_NAMES.keys.toList()
-            ChoiceSheet(keys.map { EFFECT_NAMES.getValue(it) }, -1, onChoose = { n -> effectFor = null; onSendWithEffect(sid, keys[n]) },
-                onCancel = { effectFor = null })
+            val entry = account.stickers.find(sid).first
+            val still = remember(sid) { runCatching { io.github.veritasx1.lichat.core.Pictures.small(account.stickers.data(sid), 768) }.getOrNull() }
+            EffectPreview(still, entry?.optString("effekt").orEmpty(), onCancel = { effectFor = null }) { chosen, whole -> effectFor = null; onSendWithEffect(sid, chosen, whole) }
         }
         li.material.LiErscheinen(linkOpen, li.material.LiAuftrittArt.DIALOG) { Box(Modifier.fillMaxSize().liAbdunkeln(Color(0x66000000)).clickable { linkOpen = false }, contentAlignment = Alignment.Center) {
             Column(Modifier.liDialogFlaeche().padding(32.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).clickable(enabled = false) {}.padding(16.dp)) {
@@ -527,10 +543,11 @@ fun StickerPackPreview(pack: StickerPack, onAdd: () -> Unit, onCancel: () -> Uni
 @Composable
 fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (ByteArray, String) -> Unit) {
     var effect by remember { mutableStateOf("") }
+    var touched by remember { mutableIntStateOf(0) }
     val colors = palette()
     androidx.activity.compose.BackHandler(onBack = onCancel)
     val checker = remember(photo) { io.github.veritasx1.lichat.core.StickerPictures.hasCheckerboard(photo) }
-    val shapes = listOf("quadrat" to "Quadrat", "kreis" to "Kreis", "freistellen" to "Freistellen", "karo" to "Ohne Karo")
+    val shapes = listOf("quadrat" to "Quadratisch", "kreis" to "Rund", "freistellen" to "Freigestellt", "karo" to "Ohne Karomuster")
     var shape by remember { mutableStateOf(if (checker) "karo" else "quadrat") }
     var backdrop by remember { mutableIntStateOf(0) }
     val result by produceState<android.graphics.Bitmap?>(null, shape) {
@@ -548,28 +565,20 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
                 }
             }
         }
-        if (checker) BasicText("Das Bild hat ein falsches Karo statt Durchsichtigkeit – „Ohne Karo“ ist schon gewählt.",
+        if (checker) BasicText("Das Karomuster gehört zum Bild. Mit „Ohne Karomuster“ verschwindet es, das ist schon gewählt.",
             style = style(13f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         // the result on a changing background, so you see what became transparent
         // Michelle: on white the cut-out looked like white/the checkerboard – start dark, a tap changes it
         val back = listOf(Color(0xFF3A3A3C), Color.White, Color(0xFF34C759))[backdrop]
         Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp).clip(RoundedCornerShape(18.dp)).background(back)
-            .clickable { backdrop = (backdrop + 1) % 3 }.semantics { contentDescription = "Vorschau, tippen wechselt den Hintergrund" },
+            .clickable { backdrop = (backdrop + 1) % 3; touched++ }.semantics { contentDescription = "Vorschau, tippen wechselt den Hintergrund" },
             contentAlignment = Alignment.Center) {
             result?.let {
-                if (effect.isNotEmpty()) EffectSticker(it, effect, Modifier.fillMaxSize().padding(16.dp))
+                if (effect.isNotEmpty()) EffectSticker(it, effect, Modifier.fillMaxSize().padding(16.dp), shown = touched)
                 else Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(16.dp))
             }
         }
-        // effects like Apple's (and a few more) – only the name travels, the receiver's phone makes it move
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EFFECT_NAMES.forEach { (key, label) ->
-                BasicText(label, style = style(14f, if (key == effect) 600 else 400, if (key == effect) colors.onMine else colors.label), maxLines = 1,
-                    modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (key == effect) colors.mine else colors.cell)
-                        .clickable(role = Role.RadioButton) { effect = key }.padding(horizontal = 14.dp, vertical = 11.dp)
-                        .semantics { contentDescription = "Effekt $label" })
-            }
-        }
+        EffectRow(effect) { effect = it; touched++ }
         BasicText("Durchsichtiges zeigt den Hintergrund – tippen wechselt ihn.", style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -588,7 +597,52 @@ fun StickerMaker(photo: android.graphics.Bitmap, onCancel: () -> Unit, onDone: (
 // screen (registered in a DisposableEffect), need no permission, send nothing anywhere; „Animationen entfernen“ stops all.
 
 val EFFECT_NAMES = linkedMapOf("" to "Original", "kontur" to "Kontur", "comic" to "Comic", "aufgeblaeht" to "Aufgebläht",
-    "glaenzend" to "Glänzend", "wackelpudding" to "Wackelpudding", "glitzer" to "Glitzer", "leuchten" to "Leuchten")
+    "glaenzend" to "Glänzend", "wackelpudding" to "Wackelnd", "glitzer" to "Glitzernd", "leuchten" to "Leuchtend")
+
+private val WHOLE_NAMES = linkedMapOf("" to "Ohne") + io.github.veritasx1.lichat.core.EFFECTS.filterKeys { it in io.github.veritasx1.lichat.core.MEDIA_EFFECTS }
+
+/** Effects like Apple's (and a few more) – only the name travels, the receiver's phone makes it move. */
+@Composable
+private fun EffectRow(effect: String, names: Map<String, String> = EFFECT_NAMES, kind: String = "Effekt", onEffect: (String) -> Unit) {
+    val colors = palette()
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        names.forEach { (key, label) ->
+            BasicText(label, style = style(14f, if (key == effect) 600 else 400, if (key == effect) colors.onMine else colors.label), maxLines = 1,
+                modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (key == effect) colors.mine else colors.cell)
+                    .clickable(role = Role.RadioButton) { onEffect(key) }.padding(horizontal = 14.dp, vertical = 11.dp)
+                    .semantics { contentDescription = "$kind $label"; selected = key == effect })
+        }
+    }
+}
+
+/** 9eb91277: what it will look like, before it goes out. Only „Senden“ sends. */
+@Composable
+fun EffectPreview(still: android.graphics.Bitmap?, first: String, onCancel: () -> Unit, onSend: (effect: String, whole: String?) -> Unit) {
+    val colors = palette()
+    var effect by remember { mutableStateOf(first.takeIf { it in EFFECT_NAMES }.orEmpty()) }
+    var touched by remember { mutableIntStateOf(1) }
+    var whole by remember { mutableStateOf("") }          // 1f153144: what the message comes with, apart from the sticker's own
+    fun playWhole() { if (whole.isNotEmpty() && whole !in io.github.veritasx1.lichat.core.SCREEN_EFFECTS) Effects.bubble = "sticker" to touched }
+    androidx.activity.compose.BackHandler(onBack = onCancel)
+    Column(Modifier.liBlattFlaeche().fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))) {
+        BarBox {
+            Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { TextButton("Abbrechen", colors.accent, onClick = onCancel) }
+            BasicText("Effekt", style = style(17f, 600, colors.label), modifier = Modifier.align(Alignment.Center))
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { TextButton("Senden", colors.accent, 600) { onSend(effect, whole.ifEmpty { null }) } }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().clickable { touched++; playWhole() }.semantics { contentDescription = "Vorschau, Effekt ${EFFECT_NAMES[effect]}" + if (whole.isEmpty()) "" else ", beim Senden ${WHOLE_NAMES[whole]}" }, contentAlignment = Alignment.Center) {
+            Box(Modifier.padding(32.dp).bubbleEffect(whole, "sticker"), contentAlignment = Alignment.Center) { if (still == null) StickerPlaceholder(Modifier.size(220.dp))
+            else if (effect.isEmpty()) Image(still.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(280.dp))
+            else EffectSticker(still, effect, Modifier.size(280.dp), shown = touched) }
+            if (whole in io.github.veritasx1.lichat.core.SCREEN_EFFECTS) ScreenEffect(whole, touched) {}
+        }
+        BasicText("Effekt am Sticker", style = style(13f, 600, colors.secondary), modifier = Modifier.padding(start = 16.dp, bottom = 6.dp).semantics { heading() })
+        EffectRow(effect) { effect = it; touched++ }
+        BasicText("Effekt beim Senden", style = style(13f, 600, colors.secondary), modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp).semantics { heading() })
+        EffectRow(whole, WHOLE_NAMES, "Beim Senden") { whole = it; touched++; playWhole() }
+        Spacer(Modifier.height(16.dp))
+    }
+}
 
 /** Tilt of the phone, -1…1 on both axes (gravity), only while [on]. */
 @Composable
@@ -692,9 +746,14 @@ fun comic(source: android.graphics.Bitmap): android.graphics.Bitmap {
     return out
 }
 
-/** A sticker with its effect. [live]: sensors on (in the conversation, in the maker) – off in the drawer and with reduced motion. */
+/** 85a9847f: how fast it trembles and how long – three to choose from, until Olaf has. */
+internal val WOBBLES = listOf(700f to 0.12f, 1200f to 0.09f, 1900f to 0.07f)
+internal var wobbling = 1
+
+/** A sticker with its effect. [live]: sensors on (in the conversation, in the maker) – off in the drawer and with reduced motion.
+ *  [shown] > 0: a preview – nobody shakes the phone or sits in the dark for it, each change of the number starts it. */
 @Composable
-fun EffectSticker(still: android.graphics.Bitmap, effect: String, modifier: Modifier = Modifier, live: Boolean = true) {
+fun EffectSticker(still: android.graphics.Bitmap, effect: String, modifier: Modifier = Modifier, live: Boolean = true, shown: Int = 0) {
     val moving = live && !reduceMotion()
     val tiltOn = moving && effect in setOf("aufgeblaeht", "glaenzend", "glitzer")
     val tilt by rememberTilt(tiltOn)
@@ -719,12 +778,15 @@ fun EffectSticker(still: android.graphics.Bitmap, effect: String, modifier: Modi
     val glow = remember(still, effect) {
         if (effect == "leuchten") silhouette(still, still.width / 50 + 4, 0xFF5AF0FF.toInt(), blur = still.width / 18f).asImageBitmap() else null
     }
-    val glowing by androidx.compose.animation.core.animateFloatAsState(if (effect == "leuchten" && (dark || !moving)) 1f else 0f, label = "leuchten")
-    val wobble = remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(shakes) {
-        if (shakes > 0) {
-            wobble.snapTo(1f)
-            wobble.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.18f, stiffness = 140f))
+    val glowing by androidx.compose.animation.core.animateFloatAsState(if (effect == "leuchten" && (dark || !moving || shown > 0)) 1f else 0f, label = "leuchten")
+    // width, height and turn each at their own pace: together they tremble like jelly, in step they only pump
+    val wobble = remember { List(3) { androidx.compose.animation.core.Animatable(0f) } }
+    androidx.compose.runtime.LaunchedEffect(shakes, if (effect == "wackelpudding") shown else 0) {
+        if (effect == "wackelpudding" && moving && (shakes > 0 || shown > 0)) kotlinx.coroutines.coroutineScope {
+            val (stiff, damp) = WOBBLES[wobbling]
+            wobble.forEachIndexed { i, one -> launch {
+                one.snapTo(1f); one.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = damp, stiffness = stiff * (1f + 0.14f * i)))
+            } }
         }
     }
     val sparkles = remember(still) {
@@ -741,8 +803,7 @@ fun EffectSticker(still: android.graphics.Bitmap, effect: String, modifier: Modi
     Box(modifier.graphicsLayer {
         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
         if (effect == "wackelpudding") {
-            val w = wobble.value
-            scaleX = 1f + 0.12f * w; scaleY = 1f - 0.10f * w; rotationZ = 6f * w
+            scaleX = 1f + 0.12f * wobble[0].value; scaleY = 1f - 0.10f * wobble[1].value; rotationZ = 6f * wobble[2].value
         }
     }, contentAlignment = Alignment.Center) {
         glow?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, alpha = glowing, modifier = Modifier.fillMaxSize()) }

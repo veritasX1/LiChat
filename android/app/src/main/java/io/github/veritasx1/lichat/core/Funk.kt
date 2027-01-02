@@ -12,7 +12,7 @@ interface Traeger {
     val way: String get() = "funk"
     val searching: String get() = "Sucht in der Nähe …"
     val ready: String get() = "Verbunden."
-    val rest: String get() = "Zehn Minuten Ruhe – Bluetooth ist für LiChat wieder aus."
+    val rest: String get() = "Zehn Minuten war es still. LiChat benutzt Bluetooth jetzt nicht mehr."
     val tries: Int get() = 4
     /** Finding each other tells which epoch both know; if not, the last one the other was heard in counts. */
     val finds: Boolean get() = true

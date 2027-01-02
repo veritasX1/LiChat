@@ -268,7 +268,7 @@ class SicherungTest : WithServer() {
     fun wrong_code_wrong_file() {
         val erika = person("erika")
         val source = saveOf(erika)
-        for (typed in listOf("1".repeat(30), "", "12345")) assertTrue(fails { back(source, typed = typed) }.message!!.contains("Code passt nicht"))
+        for (typed in listOf("1".repeat(30), "", "12345")) assertTrue(fails { back(source, typed = typed) }.message!!.contains("Sicherungscode passt nicht"))
         assertTrue(fails { back(PlainBackup(File(root, "x").apply { writeText("nichts") })) }.message!!.contains("keine Sicherung"))
         val data = source.file.readBytes()
         data[data.size - 5] = (data[data.size - 5].toInt() xor 1).toByte()
@@ -350,6 +350,20 @@ class SicherungTest : WithServer() {
         val folder = File(root, "S").apply { mkdirs() }; erika.backups.set(folder.path, code.key, code.salt); erika.backups.backUp(PlainFolder(folder)); assertEquals(1, erika.backups.set!!.getInt("fehlen"))
     }
 
+    /** f9adb61d: what was planned when the backup was made and is over by now waits for a tap, also after a restart; what is still ahead stays planned. */
+    @Test
+    fun planned_out_of_a_backup() {
+        val (cid, people) = group("erika", "max"); val (erika, max) = people; val now = System.currentTimeMillis() / 1000
+        max.send(cid, "vorbei", later = now + 60).put("at", now - 60); max.send(cid, "morgen", later = now + 86_400); val source = saveOf(max)
+        fun both(a: Account) = messages(a, cid).filter { it.optString("text") in setOf("vorbei", "morgen") }.associate { it.getString("text") to a.tick(cid, it).first }
+        val waits = mapOf("vorbei" to "verpasst", "morgen" to "geplant")
+        max.chat(cid).put("messages", merged(emptyList(), messages(max, cid).filter { it.optString("text") !in setOf("vorbei", "morgen") })); max.save()
+        assertEquals(2, max.backups.addHistory(source, code.code)); assertEquals(waits, both(max)); assertEquals(0, max.sendDue(now)); assertEquals(0, max.resendFailed())
+        val back = back(source); assertEquals(waits, both(back)); assertEquals(0, back.sendDue(now))
+        assertEquals(waits, both(Account(back.folder, KeyVault.Plain.load(back.folder)!!)))
+        assertTrue(texts(erika, cid).none { it == "vorbei" })
+    }
+
     @Test
     fun history_into_an_account() {
         val (cid, people) = group("erika", "max")
@@ -362,7 +376,7 @@ class SicherungTest : WithServer() {
         assertEquals(1, max.backups.addHistory(source, code.code))
         assertEquals(listOf("eins", "zwei", "drei"), texts(max, cid))
         assertEquals(0, max.backups.addHistory(source, code.code))
-        assertTrue(fails { erika.backups.addHistory(source, code.code) }.message!!.contains("anderen Konto"))
+        assertTrue(fails { erika.backups.addHistory(source, code.code) }.message!!.contains("anderen Account"))
     }
 
     /** 3e347a73: „… nicht bestätigt“ is what each device writes for itself, by its own clock. It neither comes a second time nor counts, nor lifts the conversation. */

@@ -882,6 +882,7 @@ class WithPeople(unittest.TestCase):
             thread = threading.Thread(target=lambda: account.confirm_link(account.request_link(new.uri, poll=0.05), poll=0.05))
             thread.start()
             new.agree(poll=0.05, wait=20)
+            new.confirm_number()
             other = Account.link_finish(home / f"{account.username}-{name}", new, name, poll=0.05, wait=20)
             thread.join(10)
             account.sync_own_devices()

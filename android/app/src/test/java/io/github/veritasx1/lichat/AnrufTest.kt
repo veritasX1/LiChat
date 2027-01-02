@@ -163,6 +163,15 @@ httpd.serve_forever()
         lines[0].state(Leitung.State.Failed); wait { Telefon.now?.phase == "vorbei" }; assertEquals(Telefon.NO_WAY, Telefon.now!!.said)
     }
 
+    /** Back out of a backup, the devices not looked at yet: it rings, nothing of me goes out, and afterwards I can take it. */
+    @Test
+    fun devicesComeFirst() {
+        fake(); val cid = erika.others(max.username, max); erika.profiles.put(io.github.veritasx1.lichat.core.RETURNING, org.json.JSONObject().put("stand", "frage"))
+        val id = max.phone.call(cid, SDP); comes(); wait { Telefon.now?.id == id }; Telefon.accept(); Thread.sleep(300); Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("klingelt", Telefon.now?.phase); assertTrue(lines.isEmpty()); assertFalse("an" in told(max))
+        erika.profiles.remove(io.github.veritasx1.lichat.core.RETURNING); Telefon.accept(); wait { Telefon.now?.phase == "verbindet" }; wait { told(max).contains("an") }
+    }
+
     private fun line(cid: String) = erika.chat(cid).getJSONArray("messages").let { io.github.veritasx1.lichat.ui.lastLine(it.getJSONObject(it.length() - 1), erika.username) }
 
     /** 4c1c3971: in the list it is a call while it rings, and missed only then. */

@@ -41,15 +41,15 @@
  "flaechen": [
   {
    "schluessel": "ohne",
-   "name": "Ohne Fläche"
+   "name": "Ohne Hintergrund"
   },
   {
    "schluessel": "voll",
-   "name": "Fläche"
+   "name": "Mit Hintergrund"
   },
   {
    "schluessel": "halb",
-   "name": "Durchsichtige Fläche"
+   "name": "Durchscheinend"
   }
  ],
  "deckkraft": {

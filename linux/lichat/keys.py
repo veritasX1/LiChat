@@ -21,7 +21,7 @@ def load(folder):
 def create(folder):
     """A new key takes the place of the one before: never where there is an account it could open."""
     if any((Path(folder) / name).exists() for name in ("account.json", "konto.json")):          # LiChat's, or one at Mastodon
-        raise FileExistsError(f"In {folder} gibt es schon ein Konto")
+        raise FileExistsError(f"In {folder} gibt es schon einen Account")
     key = os.urandom(32)
     Secret.password_store_sync(SCHEMA, {"folder": str(folder)}, Secret.COLLECTION_DEFAULT, "LiChat – Schlüssel des Geräts",
                                base64.b64encode(key).decode(), None)

@@ -98,7 +98,7 @@ fun RequestsScreen(requests: List<Request>, busy: Boolean, failed: String?, onFa
 fun AskCard(name: String, onYes: () -> Unit, onNo: () -> Unit) {
     val colors = palette()
     TonCard("Anfrage senden?", onNo) {
-        BasicText("Du hast noch keinen Kontakt-Code von $name. Du kannst fragen, ob ihr euch schreiben könnt.", style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center),
+        BasicText("Du hast den Kontakt von $name noch nicht. Du kannst fragen, ob ihr euch schreiben könnt.", style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center),
             modifier = Modifier.padding(top = 10.dp))
         BasicText("Mit der Anfrage gehen deine Adresse und dein Name mit, aber keine Nachricht. Du erfährst nur etwas, wenn sie angenommen wird.",
             style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(vertical = 8.dp))

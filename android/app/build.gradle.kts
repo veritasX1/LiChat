@@ -28,8 +28,8 @@ android {
         minSdk = 26
         targetSdk = 35
         buildConfigField("long", "SICHERUNG_ALLE_S", "86400L")
-        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 108          // -P…: only for trying the update
-        versionName = "1.4"
+        versionCode = (project.findProperty("probefassung") as String?)?.toInt() ?: 110          // -P…: only for trying the update
+        versionName = "1.5"
         // 9f07ed48: where LiUpdate looks for version.json – only the release build (the test build has its own package)
         buildConfigField("String", "UPDATE_QUELLE", "\"\"")
         // 486923f5: -Pvorschau builds a preview; LiUpdate compares it with what the server says

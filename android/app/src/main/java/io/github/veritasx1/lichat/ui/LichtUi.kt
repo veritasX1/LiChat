@@ -88,11 +88,11 @@ fun lichtModus(account: Account, cid: String, onChanged: () -> Unit, onClose: ()
             onNot = { asked = null }, onAbort = { light.abort(); talk.abort() }, onAgain = if (ended) ({ round++ }) else null, ansage = ansage) {
             if (view != null && !ended && !blinking) AndroidView({ view }, Modifier.fillMaxSize())
         }
-    }, ready = !busy && !blinking && !ended && asked == null && !ansage.waiting, close = close, glyph = Glyph.Torch, placeholder = "Nachricht per Lichtkopplung", label = "Per Lichtkopplung senden") { text, taken ->
+    }, ready = !busy && !blinking && !ended && asked == null && !ansage.waiting, close = close, glyph = Glyph.Torch, placeholder = "Nachricht per Licht", label = "Per Licht senden") { text, taken ->
         val long = text.trim().let { it.codePointCount(0, it.length) }
         when {
             busy || blinking || ended || ansage.waiting -> {}
-            long > Licht.CHARS || text.trim().toByteArray().size > 100 -> note = "Zu lang für die Lichtkopplung: $long von höchstens ${Licht.CHARS} Zeichen."
+            long > Licht.CHARS || text.trim().toByteArray().size > 100 -> note = "Zu lang für Licht: $long Zeichen, höchstens ${Licht.CHARS} gehen."
             else -> asked = text to taken
         }
     }
@@ -101,8 +101,8 @@ fun lichtModus(account: Account, cid: String, onChanged: () -> Unit, onClose: ()
 @Composable
 fun LichtLeiste(who: String, note: String, explain: Boolean, onClose: () -> Unit, asked: String?, blinking: Boolean, onBlink: () -> Unit, onNot: () -> Unit,
                 onAbort: () -> Unit, onAgain: (() -> Unit)? = null, ansage: Ansage? = null, picture: @Composable () -> Unit) =
-    TonLeiste(who, note, null, explain && asked == null, onClose, onAgain, "Lichtkopplung", Glyph.Torch, "Noch einmal",
-        "Schaltet die Lichtkopplung auch auf dem Gerät von $who ein. Alle sehen das Blinken, lesen kann nur dieses Gespräch.",
+    TonLeiste(who, note, null, explain && asked == null, onClose, onAgain, "Per Licht", Glyph.Torch, "Noch einmal",
+        "$who muss im Gespräch auch auf „Per Licht“ tippen. Alle sehen das Blinken, lesen könnt es nur ihr beide.",
         picture = if (onAgain == null && !blinking) picture else null) {
         val colors = palette()
         ansage?.let { AnsageZeile(it, who) }

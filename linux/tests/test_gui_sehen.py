@@ -103,7 +103,7 @@ def main():
     assert ask.get_response_label("nein") == "Ohne Bluetooth"
     answer("nein")
     ask = asked("Alle Funkgeräte in Reichweite")
-    assert ask.get_response_label("nein") == "Ohne Meshtastic" and not ways
+    assert ask.get_response_label("nein") == "Ohne Funkgerät" and not ways
     answer("ja")
     assert ways == [["rundruf_meshtastic"]], ways
     win.before_listening(ways.append)

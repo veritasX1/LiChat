@@ -60,7 +60,7 @@ def main():
     shot(win, "start-1.png")
     # 86741e56: the invitation alone on top, the rest under its own heading
     assert win.start_ways.get_row_at_index(1) is None and says(win.start_ways, "Ich habe eine Einladung")
-    assert says(win, "Andere Möglichkeiten") and says(win.start_others, "Mastodon-Konto") and says(win.start_others, "Eigenen Server einrichten")
+    assert says(win, "Andere Möglichkeiten") and says(win.start_others, "Mastodon-Account") and says(win.start_others, "Eigenen Server einrichten")
     win.start_others.emit("row-activated", win.start_others.get_row_at_index(1))
     assert says(win, "Dein eigener Server")
     win.show_setup()
@@ -105,6 +105,7 @@ def main():
     win.f_first.set_text("Erika")
     win.f_last.set_text("Mustermann")
     assert win.setup_button.get_sensitive() and not says(win, "Es fehlt noch")
+    assert win.setup_button.get_label() == "Account erstellen"          # f7ee5e73: there is no account yet to sign in to
     settle(0.2)
     shot(win, "start-3-name.png")
     win.sign_in()
@@ -186,7 +187,14 @@ def main():
     settle(0.3)
     shot(win, "mastodon-14-bearbeitet.png")
     labels = [label for label, _job, _red in win.masto_entries(couple, last())]
-    assert labels == ["Antworten", "Kopieren", "Bearbeiten", "Im Browser öffnen …", "Info", "Für alle löschen …", "Nur hier löschen"], labels
+    assert labels == ["Antworten", "Kopieren", "Bearbeiten", "Im Browser öffnen …", "Info", "Nachricht zurückziehen …", "Nur hier löschen"], labels
+    # Gone over there at once and for good: asked first, and Enter does not do it.
+    next(job for label, job, _red in win.masto_entries(couple, last()) if label.startswith("Nachricht zurück"))()
+    asked = win.masto_dialog
+    assert asked.get_heading() == "Nachricht zurückziehen?" and asked.get_default_response() == asked.get_close_response() == "nein", asked.get_heading()
+    asked.close()
+    settle(0.3)
+    assert not last().get("zurueckgerufen")
     win.message_menu(couple, last(), win.bubble_of[last()["mid"]])
     settle(0.4)
     win.open_menu.popdown()

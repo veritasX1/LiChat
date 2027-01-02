@@ -133,7 +133,7 @@ fun StartScreen(waiting: io.github.veritasx1.lichat.core.WaitingLink.Named? = nu
     }
     // 86741e56: the invitation is what nearly everybody has
     Section("Andere Möglichkeiten") {
-        Way(Glyph.Person, "Ich habe ein Mastodon-Konto", "Schreib privat mit Leuten auf Mastodon. Das ist unverschlüsselt: Die beteiligten Server können mitlesen.", Beginning.Mastodon)
+        Way(Glyph.Person, "Ich habe einen Mastodon-Account", "Schreib privat mit Leuten auf Mastodon. Das ist unverschlüsselt: Die beteiligten Server können mitlesen.", Beginning.Mastodon)
         Line(58)
         Way(Glyph.Gear, "Eigenen Server einrichten", "Für dich, deine Familie oder deinen Verein. Eine Anleitung führt dich Schritt für Schritt.", Beginning.Server)
     }
@@ -164,7 +164,7 @@ fun ServerScreen(onBack: () -> Unit, onGuide: () -> Unit, onRuns: () -> Unit) = 
 
 /** Before the browser: which address, and what LiChat may do there afterwards. */
 @Composable
-fun MastoLoginScreen(typed: String, busy: Boolean, problem: String?, servers: List<String>, onBack: () -> Unit, onBegin: (String) -> Unit) = FediColors { BeginPage("Dein Mastodon-Konto", onBack) {
+fun MastoLoginScreen(typed: String, busy: Boolean, problem: String?, servers: List<String>, onBack: () -> Unit, onBegin: (String) -> Unit) = FediColors { BeginPage("Dein Mastodon-Account", onBack) {
     val colors = palette()
     var address by remember(typed) { mutableStateOf(typed) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -282,6 +282,7 @@ fun MastoChat(masto: Masto, cid: String, version: Int, problem: String?, onBack:
     var editing by remember(cid) { mutableStateOf<JSONObject?>(null) }
     var menuFor by remember(cid) { mutableStateOf<JSONObject?>(null) }
     var info by remember(cid) { mutableStateOf<JSONObject?>(null) }
+    var unsending by remember(cid) { mutableStateOf<String?>(null) }
     var refused by remember(cid) { mutableStateOf<String?>(null) }
     var strangers by remember(cid) { mutableStateOf<String?>(null) }           // the text that would reach somebody else
     var text by remember(cid) { mutableStateOf(masto.draft(cid)) }
@@ -407,10 +408,13 @@ fun MastoChat(masto: Masto, cid: String, version: Int, problem: String?, onBack:
                 onCopy = { clipboard.setText(AnnotatedString(m.optString("text"))); menuFor = null }, onClose = { menuFor = null },
                 // changing it over there would drop a poll or a quote
                 onEdit = if (sent && masto.editable(m)) ({ replyTo = null; editing = m; text = m.optString("text"); menuFor = null }) else null,
-                onUnsend = if (sent) ({ actions.unsend(mid); menuFor = null }) else null, onInfo = if (mine) ({ info = m; menuFor = null }) else null,
+                onUnsend = if (sent) ({ unsending = mid; menuFor = null }) else null, onInfo = if (mine) ({ info = m; menuFor = null }) else null,
                 onWeb = masto.link(cid, mid)?.let { url -> { link = FediLink("datei", url, ""); menuFor = null } })
         }
         info?.let { m -> MastoInfo(m) { info = null } }
+        // Gone over there at once and for good: asked first, like everything that cannot be taken back.
+        unsending?.let { mid -> SureCard("Nachricht zurückziehen?", "Dein Mastodon-Server löscht sie sofort. Das lässt sich nicht rückgängig machen. Andere Server können sie trotzdem behalten.",
+            "Zurückziehen", { unsending = null }) { unsending = null; actions.unsend(mid) } }
         describing?.let { i -> val photo = actions.photos.getOrNull(i)
             if (photo == null) describing = null
             else MastoWords(photo, masto.mostWords, { describing = null }) { words -> actions.stage(actions.photos.mapIndexed { n, p -> if (n == i) p.saying(words) else p }); describing = null } }
@@ -574,13 +578,13 @@ fun MastoDetails(masto: Masto, cid: String, version: Int, failed: String?, onFai
 fun MastoSection(masto: Masto?, version: Int, busy: Boolean, onSignIn: () -> Unit, onLeave: () -> Unit, onUnblock: (String) -> Unit) {
     val colors = palette()
     if (masto == null) {
-        Section("MASTODON", footer = "Hast du ein Konto bei Mastodon, kannst du deine privaten Nachrichten von dort auch hier lesen und schreiben. Sie sind unverschlüsselt.") {
-            BasicText("Mit Mastodon-Konto anmelden …", style = style(17f, 400, colors.accent), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSignIn).padding(16.dp))
+        Section("MASTODON", footer = "Hast du einen Account bei Mastodon, kannst du deine privaten Nachrichten von dort auch hier lesen und schreiben. Sie sind unverschlüsselt.") {
+            BasicText("Mit Mastodon-Account anmelden …", style = style(17f, 400, colors.accent), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSignIn).padding(16.dp))
         }
         return
     }
     val blocked = remember(version) { masto.blocked.keys.sorted() }
-    Section("MASTODON", footer = if (masto.signedOut) "Dieses Gerät ist dort abgemeldet. Deine Gespräche bleiben hier lesbar." else "Private Nachrichten aus diesem Konto stehen in deiner Liste. Sie sind unverschlüsselt.") {
+    Section("MASTODON", footer = if (masto.signedOut) "Dieses Gerät ist dort abgemeldet. Deine Gespräche bleiben hier lesbar." else "Private Nachrichten aus diesem Account stehen in deiner Liste. Sie sind unverschlüsselt.") {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             BasicText(masto.me.name.ifEmpty { masto.me.address }, style = style(17f, 600, colors.label))
             if (masto.me.name.isNotEmpty()) BasicText(masto.me.address, style = style(15f, 400, colors.secondary))
@@ -597,7 +601,7 @@ fun MastoSection(masto: Masto?, version: Int, busy: Boolean, onSignIn: () -> Uni
         }
         if (masto.signedOut) { Line(); BasicText("Neu anmelden …", style = style(17f, 400, colors.accent), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSignIn).padding(16.dp)) }
         Line()
-        BasicText("Vom Mastodon-Konto abmelden …", style = style(17f, 400, colors.red), modifier = Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = onLeave).padding(16.dp))
+        BasicText("Vom Mastodon-Account abmelden …", style = style(17f, 400, colors.red), modifier = Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = onLeave).padding(16.dp))
     }
 }
 
@@ -615,8 +619,8 @@ fun MastoOnlySettings(masto: Masto, version: Int, busy: Boolean, failed: String?
         FailedNote(failed, onFailedSeen)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars)) {
             MastoSection(masto, version, busy, onSignIn, onLeave, onUnblock)
-            Section("LICHAT", footer = "Mit einer Einladung schreibst du in LiChat auch verschlüsselt. Dein Mastodon-Konto bleibt daneben bestehen.") {
-                BasicText("LiChat-Konto dazu anlegen …", style = style(17f, 400, colors.accent), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onJoin).padding(16.dp))
+            Section("LICHAT", footer = "Mit einer Einladung schreibst du in LiChat auch verschlüsselt. Dein Mastodon-Account bleibt daneben bestehen.") {
+                BasicText("LiChat-Account dazu anlegen …", style = style(17f, 400, colors.accent), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onJoin).padding(16.dp))
             }
             Spacer(Modifier.height(20.dp))
             Section(null) {

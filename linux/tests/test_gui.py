@@ -271,7 +271,7 @@ def main():
     until(lambda: erika.chats[cid]["messages"][-1].get("zurueckgerufen"))
     window.show_conversation()
     settle(0.2)
-    assert "Du hast eine Nachricht widerrufen." in texts(window.bubbles)
+    assert "Du hast eine Nachricht zurückgezogen." in texts(window.bubbles)
     shot(window, "03e-bearbeitet.png")
 
     # 18cfe3d2 / 22c918ce: a wrapped bubble no wider than its longest line; links as <a>
@@ -388,7 +388,7 @@ def main():
     settle(0.5)
     shown = " ".join(texts(window.bubbles))
     assert "Nur auf dem Handy ansehen" in shown, shown
-    assert "Geheimbild" in shown, shown
+    assert "Verdeckt" in shown, shown
     shot(window, "03g-einmal-geheim.png")
     media = window.show_media(cid)
     settle(0.3)
@@ -514,7 +514,8 @@ def main():
     until(lambda: getattr(window, "link_dialog", None) is not None and window.link_dialog.get_heading() == "Neues Gerät verbinden?", seconds=30)
     until(lambda: second.link_code.get_label() == window.link_dialog.get_extra_child().get_label())
     settle(0.3)
-    next(w for w in walk(window.link_dialog) if isinstance(w, Gtk.Button) and w.get_label() == "Verbinden").emit("clicked")
+    next(w for w in walk(window.link_dialog) if isinstance(w, Gtk.Button) and w.get_label() == "Ja, gleiche Zahl").emit("clicked")
+    next(w for w in walk(second.get_content()) if isinstance(w, Gtk.Button) and w.get_label() == "Ja, gleiche Zahl").emit("clicked")          # on the new one too
     until(lambda: second.account is not None and second.account.username == "erika", seconds=30)
     until(lambda: len(erika.chats[cid]["roster"]["erika"]) == 2, seconds=30)
     assert any("Dieses Gerät" in (t or "") for t in texts(window.devices_dialog))
@@ -704,7 +705,7 @@ def main():
     ink = ink if isinstance(ink, Gtk.Label) else [w for w in walk(ink) if isinstance(w, Gtk.Label)][0]
     assert "fgalpha" in ink.get_label()
     shown = [w.get_text() for w in walk(window.list) if isinstance(w, Gtk.Label)]
-    assert "Nachricht mit unsichtbarer Tinte" in shown, shown
+    assert "Verdeckte Nachricht" in shown, shown
 
     # Card 49bec05f: anheften (bar under the title), markieren, Info, weiterleiten, privat antworten aus der Gruppe
     window.open_chat(cid)
@@ -733,9 +734,9 @@ def main():
     labels = []
     child = menu.get_child().get_first_child()
     while child is not None:
-        labels.append(child.get_child().get_last_child().get_first_child().get_label())
+        labels.append(child.get_label() if isinstance(child, Gtk.Label) else child.get_child().get_last_child().get_first_child().get_label())
         child = child.get_next_sibling()
-    assert labels == ["Kamera", "Fotos", "Sticker", "Audio", "Dateien", "Videonachricht", "Umfrage", "Bluetooth", "Akustikkopplung", "Lichtkopplung", "Morsen mit Licht", "Morsen mit Ton"], labels
+    assert labels == ["Kamera", "Fotos", "Sticker", "Audio", "Dateien", "Videonachricht", "Umfrage", app_module.WAYS_HERE, "Per Bluetooth", "Per Ton", "Per Licht", app_module.WAYS_ALL, "Morsen mit Licht", "Morsen mit Ton"], labels
     shot(menu, "08c-plus-menue.png")
     menu.popdown()
     settle(0.2)

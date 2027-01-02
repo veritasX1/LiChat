@@ -172,7 +172,7 @@ def main():
         stored = (time.perf_counter() - start) * 1000
         until(lambda: any(t == f"Neu {n}" for t in texts(window.bubbles) if t))
         timings.append((time.perf_counter() - start) * 1000)
-        print(f"  Neu {n}: im Konto nach {stored:.0f} ms, sichtbar nach {timings[-1]:.0f} ms")
+        print(f"  Neu {n}: im Account nach {stored:.0f} ms, sichtbar nach {timings[-1]:.0f} ms")
     print(f"{'Neue Nachricht bis sichtbar (Mittel aus 5)':<44} {sum(timings) / len(timings):8.1f} ms")
 
     def arrive_direct():

@@ -51,7 +51,7 @@ import java.util.Locale
 /* A link into a group (core/Gruppenlink.kt, 34cf8ab6): making and passing it on, asking to be let in, and who waits for an answer.
    The words are those of Ubuntu's gruppenlink_view.py. */
 
-private const val ABOUT = "Wer den Link öffnet, kann um Aufnahme bitten. Schick ihn nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben. Im Link stehen der Name der Gruppe, dein Name und dein Server."
+private const val ABOUT = "Wer den Link öffnet, kann um Beitritt bitten. Schick ihn nur Leuten, die in die Gruppe sollen, denn jeder kann ihn weitergeben. Im Link stehen der Name der Gruppe, dein Benutzername und dein Server."
 private const val CONFIRM = "Du entscheidest bei jeder Person. Wer schon einmal entfernt wurde, muss immer warten."
 private const val TAKE_BACK = "Wer den Link hat, kommt damit nicht mehr in die Gruppe. Offene Bitten verfallen. Wer schon dabei ist, bleibt."
 
@@ -138,7 +138,7 @@ internal fun JoinRows(joins: List<Join>, busy: Boolean, groupOf: (String) -> Str
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton("Aufnehmen", colors.accent, 600, enabled = !busy) { onAnswer(join, "aufnehmen") }
+                TextButton("Zustimmen", colors.accent, 600, enabled = !busy) { onAnswer(join, "aufnehmen") }
                 TextButton("Löschen", colors.accent, enabled = !busy) { onAnswer(join, "loeschen") }
                 TextButton("Blockieren", colors.red, enabled = !busy) { onAnswer(join, "blockieren") }
             }
@@ -164,7 +164,7 @@ internal fun GroupCard(name: String, mine: Boolean, modifier: Modifier, asked: B
     }
 }
 
-/** What the link says – nothing leaves before „Um Aufnahme bitten“. [who]: as shown here, [whole]: their whole address. */
+/** What the link says – nothing leaves before „Um Beitritt bitten“. [who]: as shown here, [whole]: their whole address. */
 @Composable
 fun JoinCard(link: LookedAt, who: String, whole: String, onNo: () -> Unit, onYes: () -> Unit) {
     val colors = palette()
@@ -173,10 +173,10 @@ fun JoinCard(link: LookedAt, who: String, whole: String, onNo: () -> Unit, onYes
         BasicText(if (link.checked) "Eingeladen hat $inviter." else "Als einladende Person steht $inviter im Link. Das kann LiChat nicht prüfen.", style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
         BasicText("Mit deiner Bitte gehen dein Name und deine Adresse mit. In der Gruppe sehen dich dann alle, die dabei sind.",
             style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(vertical = 8.dp))
-        if (link.waiting) BasicText("Du hast schon gebeten und wartest auf Aufnahme.", style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
+        if (link.waiting) BasicText("Du hast schon um Beitritt gebeten. Jetzt muss noch jemand zustimmen.", style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
         Choices(Modifier.padding(top = 4.dp)) {
             TextButton("Abbrechen", colors.accent, onClick = onNo)
-            TextButton(if (link.waiting) "Noch einmal bitten" else "Um Aufnahme bitten", colors.accent, 600, onClick = onYes)
+            TextButton(if (link.waiting) "Noch einmal bitten" else "Um Beitritt bitten", colors.accent, 600, onClick = onYes)
         }
     }
 }
@@ -186,7 +186,7 @@ fun JoinCard(link: LookedAt, who: String, whole: String, onNo: () -> Unit, onYes
 internal fun JoiningRow(waiting: List<Joining>, onOpen: () -> Unit) {
     val colors = palette()
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(if (waiting.size == 1) "Wartet auf Aufnahme: ${waiting[0].group.ifEmpty { "Gruppe" }}" else "Wartet auf Aufnahme in ${waiting.size} Gruppen",
+        BasicText(if (waiting.size == 1) "Wartet auf Zustimmung: ${waiting[0].group.ifEmpty { "Gruppe" }}" else "Wartet auf Zustimmung in ${waiting.size} Gruppen",
             style = style(15f, 400, colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         GlyphIcon(Glyph.Chevron, colors.tertiary, 14.dp)
     }
@@ -195,8 +195,8 @@ internal fun JoiningRow(waiting: List<Joining>, onOpen: () -> Unit) {
 @Composable
 fun JoiningCard(waiting: List<Joining>, nameOf: (String) -> String, onStop: (Joining) -> Unit, onClose: () -> Unit) {
     val colors = palette()
-    TonCard("Wartet auf Aufnahme", onClose) {
-        BasicText("Wirst du aufgenommen, erscheint die Gruppe in deiner Liste. Eine Ablehnung erfährst du nicht.",
+    TonCard("Wartet auf Zustimmung", onClose) {
+        BasicText("Stimmt jemand zu, erscheint die Gruppe in deiner Liste. Eine Ablehnung erfährst du nicht.",
             style = style(15f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
         Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
             for (one in waiting) Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {

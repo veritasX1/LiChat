@@ -25,7 +25,7 @@ REST_S = 600
 AGAIN_S = 10             # so often a way that was lost is tried again
 ORDER = ("ton", "morseton", "funk", "mesh")          # in this order they go out
 SOUNDS = ("ton", "morseton")                          # one after the other, the radios meanwhile
-NAMES = {"ton": "Töne", "morseton": "Morsen", "funk": "Bluetooth", "mesh": "Meshtastic", "alle": "Alle Wege"}
+NAMES = {"ton": "Töne", "morseton": "Morsen", "funk": "Bluetooth", "mesh": "Funkgerät", "alle": "Alle Wege"}
 FLOOD = "Zu viele Rundrufe auf einmal. Einige werden ausgelassen."
 
 
@@ -397,7 +397,7 @@ class Ruf:
         def enough():
             self.quiet = 0
             self.close()
-            self.over("Zehn Minuten Ruhe – LiChat hört nicht mehr zu.")
+            self.over("Zehn Minuten war es still. LiChat hört nicht mehr zu.")
             return False
         if self.core:
             self.quiet = GLib.timeout_add_seconds(REST_S, enough)

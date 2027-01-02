@@ -10,7 +10,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal const val SHUT = "Der Schlüssel zu deinem Konto ist gerade nicht erreichbar"
+internal const val SHUT = "Der Schlüssel zu deinem Account ist gerade nicht erreichbar"
 
 /** The device key (32 random bytes that seal state, chats and pictures). Never stored plainly: wrapped with an AES key
  *  in the Android Keystore that cannot leave the phone; on disk only key.wrapped. Tests use [Plain]. */
@@ -20,7 +20,7 @@ interface KeyVault {
     fun create(folder: File): ByteArray
 
     fun free(folder: File) {
-        if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon ein Konto")
+        if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon einen Account")
         folder.mkdirs()
     }
 

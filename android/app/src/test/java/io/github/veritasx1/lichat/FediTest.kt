@@ -39,7 +39,7 @@ class FediTest {
 
     private fun link(account: Account, name: String): Account {
         val new = NewLink(account.server.url)
-        val waiting = Thread { new.agree(10, 50) }.apply { start() }
+        val waiting = Thread { new.agree(10, 50); new.confirmNumber() }.apply { start() }
         val request = account.requestLink(new.code, 10, 50)
         waiting.join()
         var done: Account? = null

@@ -11,7 +11,7 @@ from lichat.einstellungssuche import ALL, ONLY_HERE, find  # noqa: E402
 class Search(unittest.TestCase):
     def test_what_people_call_it(self):
         for query, key in (("Backup", "sicherung"), ("gerät", "geraete"), ("geraet", "geraete"), ("Dunkelmodus", "darstellung"), ("Fingerabdruck", "sperre"), ("mast", "mastodon"),
-                           ("Konto löschen", "konto"), ("  bluetooth ", "ohnenetz"), ("Töne", "toene"), ("gelesen", "nachrichten"), ("HD", "fotos")):
+                           ("Account löschen", "konto"), ("  bluetooth ", "ohnenetz"), ("Töne", "toene"), ("gelesen", "nachrichten"), ("HD", "fotos")):
             self.assertEqual(find(query)[0].key, key, query)
         for none in ("", "  ", "…", "xyz", "backup xyz"):
             self.assertEqual(find(none), [], none)

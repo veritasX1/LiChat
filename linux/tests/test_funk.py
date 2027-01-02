@@ -795,7 +795,7 @@ class Rundruf(Base):
 
     def test_all_ways_at_once_and_the_same_call_once(self):
         a, b = self.all_ways("max", "erika")
-        self.assertEqual(a.said[-1], "Hört auf Töne, Morsen, Bluetooth und Meshtastic.")
+        self.assertEqual(a.said[-1], "Hört auf Töne, Morsen, Bluetooth und Funkgerät.")
         self.assertTrue(a.send("Hallo zusammen", a.ways))
         self.assertRegex(a.said[-1], "Ruft mit Tönen, noch \\d+ s.|Morst, noch")
         self.spin(lambda: a.sending is None, 8000)
@@ -866,7 +866,7 @@ class Rundruf(Base):
         noise = GLib.timeout_add(100, lambda: ruf.core is None or ruf._heard("ton", [("licht", True), ("text", "E")]) or True)
         self.addCleanup(GLib.source_remove, noise)
         self.spin(lambda: ruf.core is None)
-        self.assertEqual(ruf.said[-1], "Zehn Minuten Ruhe – LiChat hört nicht mehr zu.")
+        self.assertEqual(ruf.said[-1], "Zehn Minuten war es still. LiChat hört nicht mehr zu.")
 
 
 

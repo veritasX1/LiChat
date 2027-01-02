@@ -150,6 +150,7 @@ internal class Amendments(private val a: Account) {
                 catch (_: NoLonger) { }
                 catch (e: Exception) {
                     stuck.add(chat); a.crowded(e)
+                    if (synchronized(a.lock) { a.own.returning }) { if (asked) throw DevicesOpen() else break }
                     if (asked) throw LiChatException(NOT_WITH_THEM, detail = e.toString())
                     // no way to my server, or it has enough of me for now: that goes for the others, too
                     if (e is LiChatException && (e.status == 429 || e.message in UNREACHABLE && !a.fern.isFar(chat))) break

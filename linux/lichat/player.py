@@ -19,11 +19,14 @@ from gi.repository import Gdk, GLib, Gst  # noqa: E402
 
 TICK_MS = 16
 WITH_PICTURE, WITH_SOUND = 1, 2         # GstPlayFlags
-SINK = ("videoconvert ! videoflip video-direction=auto ! videoscale ! video/x-raw,format=RGBA,pixel-aspect-ratio=1/1 "
+MOST = 4096                             # the longest side of a picture that is played
+SINK = (f"capsfilter caps=\"video/x-raw,width=[1,{MOST}],height=[1,{MOST}]\" ! "
+        "videoconvert ! videoflip video-direction=auto ! videoscale ! video/x-raw,format=RGBA,pixel-aspect-ratio=1/1 "
         "! appsink name=bild max-buffers=1 drop=true sync=true emit-signals=false enable-last-sample=false")
 
 
 NO_SOUND = "Kein Ton möglich: Der Tondienst des Rechners antwortet nicht."
+TOO_LARGE = f"Das Video lässt sich hier nicht abspielen. Das Bild ist größer als {MOST} × {MOST} Punkte."
 
 
 def sound_there():
@@ -60,11 +63,13 @@ def get_ready():
 
 class Player:
     """[on_picture]: every new picture as a texture (without it: only sound). [on_ended]: once at the end, not in a [loop].
-    [owner]: a widget – what plays in it ends with it and rests while it is not to be seen."""
+    [owner]: a widget – what plays in it ends with it and rests while it is not to be seen.
+    [on_refused]: told in words when its pictures are too large to be played."""
 
-    def __init__(self, path, on_picture=None, on_ended=None, sound=True, loop=False, owner=None):
+    def __init__(self, path, on_picture=None, on_ended=None, sound=True, loop=False, owner=None, on_refused=None):
         Gst.init(None)
         self.uri, self.on_picture, self.on_ended, self.loop = Path(path).absolute().as_uri(), on_picture, on_ended, loop
+        self.on_refused = on_refused
         self.owner, self.was_there = owner.weak_ref() if owner is not None else None, False
         self.playing = self.ended = self.ready = self.muted = False
         self.error = self.pipeline = self.pictures = self.seek_to = None
@@ -136,8 +141,26 @@ class Player:
                 self._broken(message.parse_error()[0].message)
                 break
         if self.pictures is not None and self.pipeline is not None:
-            self._picture()
+            if self._too_large():
+                self._refuse()
+            else:
+                self._picture()
         return self.timer != 0
+
+    def _too_large(self):
+        """By the size in the clip itself: on the way to the sink it has been made smaller already."""
+        pad = self.pipeline.emit("get-video-pad", 0)
+        caps = pad.get_current_caps() if pad is not None else None
+        if caps is None or caps.get_size() == 0:
+            return False
+        form = caps.get_structure(0)
+        return max(form.get_value("width") or 0, form.get_value("height") or 0) > MOST
+
+    def _refuse(self):
+        self._down()
+        self.error, self.playing = TOO_LARGE, False
+        if self.on_refused:
+            self.on_refused(TOO_LARGE)
 
     def _picture(self):
         # the first one before anything else, also when it is held from the start: asking for a sample throws it away
@@ -148,6 +171,9 @@ class Player:
             return
         form = sample.get_caps().get_structure(0)
         width, height, data = form.get_value("width"), form.get_value("height"), sample.get_buffer()
+        if not (0 < width <= MOST and 0 < height <= MOST):
+            self._refuse()
+            return
         self.shown = True
         self.on_picture(Gdk.MemoryTexture.new(width, height, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(data.extract_dup(0, data.get_size())), width * 4))
 
@@ -237,5 +263,5 @@ class Player:
             GLib.source_remove(self.timer)
             self.timer = 0
         self.playing = False
-        self.on_picture = self.on_ended = None
+        self.on_picture = self.on_ended = self.on_refused = None
         self._down()

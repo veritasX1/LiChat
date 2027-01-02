@@ -1,6 +1,6 @@
 {
  "hinweis": "Sprach- und Videonachrichten (ba78f4f4), beide Apps lesen diese Datei. pakete: was ankommt und was daraus wird; anhang null heißt gewöhnlicher Text, Felder, die nicht dastehen, gibt es nicht. senden: die Felder, die für den Anhang hinausgehen (ohne t, mid, at). verfallen: Zeiten in Sekunden; behalten, noch_einmal_gehoert und danach_aus passieren nach dem ersten Hören. Beim Einschalten verfällt nichts, was vorher gehört wurde.",
- "satz": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+ "satz": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
  "pakete": [
   {
    "name": "gültig",
@@ -8,7 +8,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -50,7 +50,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -82,7 +82,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -115,7 +115,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -151,7 +151,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -286,7 +286,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -319,7 +319,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -354,7 +354,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -387,7 +387,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -429,7 +429,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -473,7 +473,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -515,7 +515,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
      "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
@@ -531,7 +531,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -541,7 +541,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
@@ -557,7 +557,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -567,7 +567,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -583,7 +583,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -593,7 +593,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -609,7 +609,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -619,7 +619,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -635,7 +635,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -645,7 +645,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -661,7 +661,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -671,7 +671,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -687,7 +687,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -697,7 +697,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "ab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -714,7 +714,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -724,7 +724,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "ABABABABABABABABABABABABABABABAB",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -741,7 +741,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -751,7 +751,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAAA",
@@ -768,7 +768,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -778,7 +778,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "********************************************",
@@ -795,7 +795,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -805,7 +805,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -822,7 +822,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -832,7 +832,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -849,7 +849,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -859,7 +859,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -876,7 +876,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -886,7 +886,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -903,7 +903,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -913,7 +913,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -930,7 +930,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -940,7 +940,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -957,7 +957,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -967,7 +967,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -984,7 +984,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -994,7 +994,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -1011,7 +1011,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -1021,7 +1021,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -1038,7 +1038,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -1048,7 +1048,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -1065,7 +1065,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -1075,7 +1075,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
@@ -1092,7 +1092,7 @@
     }
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -1102,7 +1102,7 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": [
      {
       "id": "abababababababababababababababab",
@@ -1121,7 +1121,7 @@
     ]
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -1131,11 +1131,11 @@
     "t": "text",
     "mid": "abababababababab",
     "at": 1000,
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": null
    },
    "nachricht": {
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "anhang": null
    }
   },
@@ -1451,7 +1451,7 @@
    },
    "paket": {
     "t": "text",
-    "text": "Sprachnachricht zum einmaligen Anhören. Dafür ist ein neueres LiChat nötig.",
+    "text": "Sprachnachricht zum einmaligen Anhören. Dafür musst du LiChat aktualisieren.",
     "einmal_ton": {
      "id": "abababababababababababababababab",
      "schluessel": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",

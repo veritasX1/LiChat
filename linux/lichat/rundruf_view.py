@@ -6,8 +6,8 @@ from gi.repository import Gtk
 from .account import CALLS
 
 SIGN = "lichat-akustik-symbolic"
-WARNING = "Alle, die ihn empfangen, können mitlesen, über Meshtastic auch kilometerweit. Niemand kann sicher sagen, wer ruft."
-MARKS = {"ton": "Rundruf mit Tönen", "funk": "Rundruf per Bluetooth", "mesh": "Rundruf über Meshtastic", "alle": "Rundruf auf allen Wegen"}
+WARNING = "Alle, die ihn empfangen, können mitlesen, per Funkgerät auch kilometerweit. Niemand kann sicher sagen, wer ruft."
+MARKS = {"ton": "Rundruf per Ton", "funk": "Rundruf per Bluetooth", "mesh": "Rundruf per Funkgerät", "alle": "Rundruf auf allen Wegen"}
 HOW = "Klicke auf „Zuhören“. Dann hört LiChat auf Töne, Morsezeichen und Bluetooth zugleich, und du kannst selbst rufen."
 
 
@@ -84,7 +84,7 @@ class CallUI:
                 self.show_conversation()
 
         def without(missing):
-            missing = {name: "Unter „Was andere sehen“ ausgeschaltet." for id, name in (("rundruf_bluetooth", "Bluetooth"), ("rundruf_meshtastic", "Meshtastic")) if self.way_off(id) and id not in on
+            missing = {name: "Unter „Was andere sehen“ ausgeschaltet." for id, name in (("rundruf_bluetooth", "Bluetooth"), ("rundruf_meshtastic", "Funkgerät")) if self.way_off(id) and id not in on
                        and (id == "rundruf_bluetooth" or self.settings["funkgeraet"])} | missing
             self.call_without.set_label("\n".join(f"Ohne {what}: {why}" for what, why in missing.items()))
             self.call_without.set_visible(bool(missing))

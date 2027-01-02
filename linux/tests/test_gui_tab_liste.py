@@ -21,8 +21,8 @@ def keyboard(win):
     def send(method, value=None):
         bus.call_sync(name, session, name + ".Session", method, value, None, 0, -1, None)
 
-    def press(key, shift=False):
-        keys = [Gdk.KEY_Shift_L, key] if shift else [key]
+    def press(key, shift=False, ctrl=False):
+        keys = [Gdk.KEY_Shift_L] * shift + [Gdk.KEY_Control_L] * ctrl + [key]
         for k, down in [(k, True) for k in keys] + [(k, False) for k in keys[::-1]]:
             send("NotifyKeyboardKeysym", GLib.Variant("(ub)", (k, down)))
             settle(0.05)
@@ -88,6 +88,28 @@ def main():
     below = win.list.get_row_at_index(2).cid
     press(Gdk.KEY_Down)
     assert win.current == below != middle, "Pfeil nach unten"
+    # 5a2f1570: opened to write – the next key is for the input, in the right conversation
+    writing = lambda: win.get_focus() is win.input.view
+    assert in_list() and not writing(), "die Pfeiltasten bleiben in der Liste"
+    press(Gdk.KEY_Return)
+    assert writing(), win.get_focus()
+    press(Gdk.KEY_x)
+    assert win.input.get_text() == "x" and win.current == below
+    win.list.get_row_at_index(0).grab_focus()
+    win.list.emit("row-activated", win.list.get_row_at_index(0))          # what a click ends with
+    settle(0.3)
+    assert writing(), win.get_focus()
+    win.search.grab_focus()
+    press(Gdk.KEY_Tab, ctrl=True)
+    assert writing(), ("Strg+Tab", win.get_focus())
+    dialog = Adw.AlertDialog(heading="Frage")
+    dialog.add_response("ja", "Ja")
+    dialog.present(win)
+    settle(0.5)
+    win.open_chat(middle)
+    settle(0.5)
+    assert not writing(), "ein offener Dialog behält die Tasten"
+    dialog.force_close()
     win.destroy()
     print("ALLES OK")
 

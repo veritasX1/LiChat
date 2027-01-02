@@ -57,7 +57,7 @@ enum class Font(val title: String, val file: String) {
 enum class Align(val title: String) { Left("Linksbündig"), Center("Zentriert"), Right("Rechtsbündig") }
 
 /** The area behind words, in their colour; the letters are black or white then. */
-enum class Ground(val title: String, val alpha: Int) { None("Ohne Fläche", 0), Full("Fläche", 255), Half("Durchsichtige Fläche", 128) }
+enum class Ground(val title: String, val alpha: Int) { None("Ohne Hintergrund", 0), Full("Mit Hintergrund", 255), Half("Durchscheinend", 128) }
 
 /** White or black on this colour: white as long as it can be read well there (contrast 3 : 1, as for all large letters). */
 fun writtenOn(color: Int): Int {

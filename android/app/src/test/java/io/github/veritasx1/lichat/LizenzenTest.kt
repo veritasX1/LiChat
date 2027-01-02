@@ -23,6 +23,7 @@ class LizenzenTest {
     fun everyLibraryIsThere() {
         for (line in File(root, "tools/lizenzen/android.txt").readLines().filter { it.isNotBlank() }) line.replaceAfterLast(':', "").dropLast(1).let { n -> assertTrue(n, parts.any { it.name.startsWith("$n ") }) }
         for (n in listOf("openmls ", "ggwave", "Rust-Standardbibliothek", "LiMaterial")) assertTrue(n, parts.any { it.name.startsWith(n) })
+        assertTrue(all.text(parts.first { it.name.startsWith("Reed-Solomon") }).any { "Mike Lubinets" in it })          // part of ggwave, with a licence of its own (f529a0e0)
         val calls = all.text(parts.first { it.name.startsWith("io.github.webrtc-sdk") })
         assertTrue(calls.any { "The WebRTC project authors" in it } && calls.any { "PATENTS" in it || "patent" in it } && calls.size > 1000)
     }

@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.4/LiChat-1.4.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.4<br>
-  <sub>SHA-256 3ae69864c2724ca31be8183b1d20779f125056c076b77114dae337aee454a50e</sub><br>
-  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.4"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.4<br>
+  <a href="https://github.com/veritasX1/LiChat/releases/download/v1.5/LiChat-1.5.apk"><b>⬇ APK herunterladen</b></a> · Android · Version 1.5<br>
+  <sub>SHA-256 41e907c4e1922a2b8a422759ca8c9720e60c267f6fc8de1248b6062124a60014</sub><br>
+  <a href="https://github.com/veritasX1/LiChat/releases/tag/v1.5"><b>⬇ Für Ubuntu herunterladen</b></a> · Release v1.5<br>
   <sub><a href="https://github.com/veritasX1/LiChat/releases">alle Versionen</a> · auch auf <a href="https://lisoftware.de/lichat/">lisoftware.de/lichat</a></sub>
 </p>
 
@@ -23,7 +23,7 @@
 
 <p align="center">
   <img src="docs/bilder/02-android-gespraech.png" width="200" alt="Dasselbe Gespräch auf dem Android-Handy">
-  <img src="docs/bilder/03-android-formatiert.png" width="200" alt="Formatierte Nachricht mit verdecktem Spoiler">
+  <img src="docs/bilder/03-android-formatiert.png" width="200" alt="Formatierte Nachricht mit verdecktem Text">
   <img src="docs/bilder/04-android-effekte.png" width="200" alt="Auswahl der Effekte mit Vorschau der eigenen Nachricht">
   <img src="docs/bilder/05-android-plus.png" width="200" alt="Das Plus-Menü: Kamera, Fotos, Audio, Dateien">
 </p>
@@ -37,19 +37,19 @@
 
 LiChat fühlt sich an wie die Nachrichten-App, die du kennst. Der Unterschied: Der Server gehört dir, und er bekommt Nachrichten nur verschlüsselt.
 
-- **Schreiben wie gewohnt:** fett, kursiv, durchgestrichen, Code, Zitate und Listen. Unsichtbare Tinte für Spoiler, Effekte wie Konfetti oder Feuerwerk, lautlos oder später senden.
+- **Schreiben wie gewohnt:** fett, kursiv, durchgestrichen, Code, Zitate und Listen. Verdeckter Text, Effekte wie Konfetti oder Feuerwerk, lautlos oder später senden.
 - **Fotos wie in iOS Nachrichten:** Alben, Bildansicht mit Zoom und Wischen, Teilen und Sichern. Wahlweise in hoher Qualität bis 4096 Pixel. Ort und Kameradaten werden vor dem Senden entfernt, sonst fragt LiChat vorher.
 - **Sprachnachrichten** mit Welle, vorher anhören, abspielen in 1×, 1,5× oder 2×. Sie laufen weiter, während du woanders liest. Auf Wunsch nur einmal anhörbar.
 - **Videonachrichten:** rund, bis zu 60 Sekunden, am Handy und mit der Webcam unter Ubuntu.
 - **Sprach- und Videoanrufe** zwischen zwei Personen, Ende-zu-Ende-verschlüsselt. Im selben WLAN direkt von Gerät zu Gerät, unterwegs über die Weiterleitung deines Servers, wenn du sie einrichtest.
 - **Große Dateien** bis 2 GB. Nach einem Abbruch geht es an derselben Stelle weiter.
 - **Status für 24 Stunden:** Text, Foto oder kurzes Video, auch direkt mit der Kamera aufgenommen und mit Text in sechs Schriften. Du wählst, wer ihn sieht. Danach löscht ihn auch der Server.
-- **Verschwindende Nachrichten** (ab Werk aus): je Gespräch nach einer Stunde, einem Tag, einer Woche oder vier Wochen.
-- **Lange drücken:** reagieren, antworten, weiterleiten, anheften, bearbeiten (15 Minuten) und widerrufen (2 Minuten).
-- **Gruppen** mit Namen, Bild und @Erwähnungen. Auf Wunsch mit Verwaltern, und mit einem Einladungslink, über den Leute um Aufnahme bitten.
+- **Nachrichten automatisch löschen** (ab Werk aus): je Gespräch nach einer Stunde, einem Tag, einer Woche oder vier Wochen.
+- **Lange drücken:** reagieren, antworten, weiterleiten, anheften, bearbeiten (15 Minuten) und zurückziehen (2 Minuten).
+- **Gruppen** mit Namen, Bild und @Erwähnungen. Auf Wunsch mit Verwaltern, und mit einem Einladungslink, über den Leute um Beitritt bitten.
 - **Umfragen:** Frage stellen, zwei bis zwölf Antworten, eine oder mehrere wählbar. Verschlüsselt wie jede Nachricht.
 - **Fediverse (in Erprobung, ab Werk aus):** Wenn dein Server es erlaubt und du es einschaltest, schreibst du auch mit Leuten außerhalb von LiChat. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Geprüft mit Mastodon und GoToSocial.
-- **Eigenes Mastodon-Konto:** Melde dich mit deinem Konto an und schreib private Nachrichten samt Fotos direkt aus LiChat, auch ohne eigenen Server und ohne LiChat-Konto. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Geprüft mit Mastodon.
+- **Eigener Mastodon-Account:** Melde dich mit deinem Account an und schreib private Nachrichten samt Fotos direkt aus LiChat, auch ohne eigenen Server und ohne LiChat-Account. Diese Nachrichten sind unverschlüsselt und deutlich gekennzeichnet. Geprüft mit Mastodon.
 - **Einladen per QR-Code:** Wer neu ist, scannt den Code und gibt nur noch seinen Namen ein. Als Betreiber entscheidest du, ob nur du einlädst oder alle.
 - **Mehrere Geräte:** Handy und Rechner koppeln, der Verlauf kommt verschlüsselt mit.
 - **Verschlüsselte Sicherung** (ab Werk aus) in einen Ordner deiner Wahl. Auf einem neuen Gerät spielst du Verlauf und Fotos damit zurück.
@@ -97,7 +97,7 @@ Alle Li-Apps folgen demselben Kompass:
 ## Bauen und testen
 
 Die Android-App braucht [LiMaterial](https://github.com/veritasX1/LiMaterial) als Nachbarordner (`../LiMaterial` neben diesem Repo).
-LiChat 1.4 ist mit dem Stand `460e84e` gebaut.
+LiChat 1.5 ist mit dem Stand `460e84e` gebaut.
 
 ```sh
 cd core && cargo test                                  # zwei Geräte, Gruppe, Schlüsselwechsel, Fälschungen

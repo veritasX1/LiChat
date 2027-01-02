@@ -23,7 +23,7 @@ NOT = "Der Anruf hat nicht geklappt"
 LATE = "Zu spät, der Anruf ist vorbei"
 DARK = "Die Kamera geht nicht, oder ein anderes Programm benutzt sie gerade"
 STRANGE = "Im Gespräch ist ein neues Gerät, das noch nicht bestätigt ist"
-SOUND_ONLY = "Nur Ton: Die andere Person hat noch ein älteres LiChat"
+SOUND_ONLY = "Nur Ton: Die andere Person hat noch eine ältere Version von LiChat"
 
 
 class OneByOne:

@@ -16,7 +16,7 @@ from lichat.account import NO_WAY, Account, LiChatError  # noqa: E402
 from lichat.nachtraege import STILL_HERE  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
 
-CALLED_BACK, CORRECTED = "Widerruf noch nicht bei den anderen.", "Bearbeitet, noch nicht bei den anderen"
+CALLED_BACK, CORRECTED = "Noch nicht bei allen zurückgezogen.", "Bearbeitet, noch nicht bei den anderen"
 
 
 def words(widget):
@@ -76,7 +76,7 @@ def main():
     assert window.input.get_text() == "", "Das Feld ist nicht leer"
     until(lambda: {CALLED_BACK, CORRECTED} <= set(words(window.bubbles)), 5)
     there = words(window.bubbles)
-    assert "Du hast eine Nachricht widerrufen." not in there and "eins" not in there, there
+    assert "Du hast eine Nachricht zurückgezogen." not in there and "eins" not in there, there
     print(f"gezeigt, während davor etwas hängt; der Klick selbst dauert {took / 3 * 1000:.0f} ms")
     assert took / 3 < 0.1, took
 
@@ -95,7 +95,7 @@ def main():
     window.resent()
     settle(0.3)
     there = words(window.bubbles)
-    assert "Du hast eine Nachricht widerrufen." in there and "Bearbeitet" in there and not {CALLED_BACK, CORRECTED} & set(there), there
+    assert "Du hast eine Nachricht zurückgezogen." in there and "Bearbeitet" in there and not {CALLED_BACK, CORRECTED} & set(there), there
     assert not window.notice.get_visible(), window.notice.get_label()
     max_.fetch()
     one, two, three = (max_.find_message(cid, m) for m in mids)

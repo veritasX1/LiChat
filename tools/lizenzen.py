@@ -77,6 +77,7 @@ def main():
             add((HERE / kind[2]).read_text("utf-8"), f"{name} {version}")
     add((HERE / "libyuv.txt").read_text("utf-8"), "libyuv (in androidx.camera:camera-core)")
     add((ROOT / "core" / "ggwave" / "LICENSE").read_text("utf-8"), "ggwave")
+    add((ROOT / "core" / "ggwave" / "src" / "reed-solomon" / "LICENSE").read_text("utf-8"), "Reed-Solomon (in ggwave)")
     code = (ROOT / "linux" / "lichat" / "qrcodegen.py").read_text("utf-8")
     add("\n".join(z[2:] for z in code.split("\nfrom ")[0].splitlines()), "QR Code generator library (Ubuntu)")
     std = json.loads((HERE / "rust" / "standardbibliothek.json").read_text("utf-8"))          # aus share/doc/rust/COPYRIGHT-library.html
@@ -99,7 +100,7 @@ def main():
            "ANDROID-APP", *android, "", "SCHRIFTEN (Android und Ubuntu)", *fonts, "", "OBERFLÄCHE (Android)", "  LiMaterial – GPL-3.0-or-later, mit Teilen unter MIT und Apache-2.0 (Text unten)", "",
            "NUR UBUNTU", "  QR Code generator library, Project Nayuki – MIT – https://www.nayuki.io/page/qr-code-generator-library", "",
            "KERN (Android und Ubuntu)", "  Rust-Standardbibliothek – MIT OR Apache-2.0 – https://github.com/rust-lang/rust",
-           "  ggwave – MIT – https://github.com/ggerganov/ggwave", *rows, "", LINE, "LIZENZTEXTE", LINE, ""]
+           "  ggwave – MIT – https://github.com/ggerganov/ggwave", "  Reed-Solomon (in ggwave) – MIT – https://github.com/mersinvald/Reed-Solomon", *rows, "", LINE, "LIZENZTEXTE", LINE, ""]
     for text, who in texts.values():
         out += ["Gilt für: " + ", ".join(dict.fromkeys(who)), "", text, "", LINE, ""]
     out += ["Gilt für: LiMaterial", "", material.strip("\n"), "", LINE, "",

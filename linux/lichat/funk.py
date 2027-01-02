@@ -18,7 +18,7 @@ class Carrier:
     other was heard in counts."""
     way, tries, finds = "funk", 4, True
     searching, ready = "Sucht in der Nähe …", "Verbunden."
-    rest = "Zehn Minuten Ruhe – Bluetooth ist für LiChat wieder aus."
+    rest = "Zehn Minuten war es still. LiChat hat Bluetooth wieder losgelassen."
 
     def patience(self, _packets):
         """How long the answer to these may take, in ms."""

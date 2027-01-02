@@ -250,7 +250,7 @@ class FediUI:
         box.append(Gtk.Label(label=chat["adresse"], css_classes=["lichat-subtitle"], selectable=True, wrap=True, wrap_mode=Pango.WrapMode.CHAR, max_width_chars=34))
         where = "" if is_masto(cid) else chat["wer"].split("/")[2]
         if where and where != chat["adresse"].partition("@")[2]:
-            box.append(Gtk.Label(label=f"Das Konto liegt auf {where}.", css_classes=["lichat-subtitle"], wrap=True, max_width_chars=34))
+            box.append(Gtk.Label(label=f"Der Account liegt auf {where}.", css_classes=["lichat-subtitle"], wrap=True, max_width_chars=34))
         box.append(Gtk.Label(label=OPEN_LINE, css_classes=["lichat-fedi-open"]))
         box.append(small(f"{READ_BY} Den Namen hat die Person selbst gewählt, verlass dich auf die Adresse.",
                          max_width_chars=34))
@@ -328,7 +328,7 @@ class FediUI:
         account = self.account
         dialog = Adw.AlertDialog(heading="Fediverse einschalten?", body=(
             "Das Fediverse ist ein Netz aus vielen unabhängigen Servern, zum Beispiel Mastodon. Du kannst dort mit einzelnen Personen schreiben.\n\n"
-            "Dein Name und deine Adresse werden öffentlich. Nachrichten ins Fediverse sind nicht Ende-zu-Ende verschlüsselt, die Server können sie lesen.\n\n"
+            "Dein Name und deine Adresse werden öffentlich. Nachrichten ins Fediverse sind nicht Ende-zu-Ende-verschlüsselt. Dein Server und der andere Server können sie lesen.\n\n"
             "Deine Gespräche in LiChat bleiben verschlüsselt und getrennt davon."))
         name = Gtk.Entry(text=account.fedi.get("name") or account.display(account.username), placeholder_text="Öffentlicher Name", max_length=40, input_hints=Gtk.InputHints.UPPERCASE_WORDS)
         name.update_property([Gtk.AccessibleProperty.LABEL], ["Öffentlicher Name"])
@@ -447,6 +447,8 @@ class FediUI:
         dialog.add_response("ja", yes)
         if red:
             dialog.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE)
+            dialog.set_default_response("nein")          # Enter never removes anything
+        dialog.set_close_response("nein")
         dialog.connect("response", lambda _d, answer: answer == "ja" and self.worker.do(
             job, lambda _r, error: (self.show_notice(error), self.fill_list(), self.show_conversation())))
         self.fedi_dialog = dialog

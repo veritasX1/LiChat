@@ -67,7 +67,7 @@ SAID = {
     "abgemeldet": "Dein Anbieter kennt diese Anmeldung nicht mehr. Melde dich neu an.",
     "unbekannt": "Diese Person gibt es dort nicht.",
     "niemand": "Dein Mastodon-Server kennt dort niemanden mehr. Es ist nichts angekommen.",
-    "recht_fehlt": "LiChat darf bei deinem Anbieter noch keine Bilder hochladen. Melde dich unter „Mastodon-Konto …“ ab und wieder an.",
+    "recht_fehlt": "LiChat darf bei deinem Anbieter noch keine Bilder hochladen. Melde dich unter „Mastodon-Account …“ ab und wieder an.",
     "gesperrt": "Du hast diese Person blockiert.",
     "anfrage": "Nimm zuerst die Anfrage an.",
 }
@@ -519,7 +519,7 @@ class Masto(Pictures):
         self.info = json.loads((self.folder / "konto.json").read_text())
         self.key = self._key()
         if not self.key:
-            raise LiChatError("Der Schlüssel zu deinem Mastodon-Konto fehlt auf diesem Gerät. Melde dich neu an.")
+            raise LiChatError("Der Schlüssel zu deinem Mastodon-Account fehlt auf diesem Gerät. Melde dich neu an.")
         self.secret, self.data = self._open("schluessel.bin", KEY_MAGIC, {}), self._open("gespraeche.bin", CHATS_MAGIC, self._empty())
         for m in (m for c in self.data["chats"].values() for m in c["messages"] if m.get("status") == "wartet"):
             m["status"] = "fehler"                    # LiChat ended while it went out
@@ -603,7 +603,7 @@ class Masto(Pictures):
         """Signs out: the key back to the provider, then everything of it off this device."""
         if not only_here and not self.signed_out and not self._give_back(self.server, self.secret):
             raise no("nicht_erreichbar", f"Dein Anbieter ist nicht erreichbar. Meldest du dich nur hier ab, bleibt LiChat dort eingetragen: auf {self.server} "
-                                         "unter Einstellungen, Konto, Autorisierte Anwendungen kannst du den Zugriff selbst entziehen.")
+                                         "unter Einstellungen, Konto, Autorisierte Anwendungen kannst du LiChat selbst abmelden.")
         self.stop()
         with self.lock:
             self._forget()

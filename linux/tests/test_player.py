@@ -30,6 +30,17 @@ maps = open("/proc/self/maps").read()
 assert "pcm_pipewire" not in maps and "libopenal" not in maps, "looked for a loudspeaker"
 print("gut")
 """
+LARGE = """
+import sys, time
+from gi.repository import GLib
+from lichat import player
+seen, said = [], []
+p = player.Player(sys.argv[1], on_picture=seen.append, on_refused=said.append); p.play()
+end = time.monotonic() + 15
+while not seen and not said and time.monotonic() < end:
+    GLib.MainContext.default().iteration(False); time.sleep(.002)
+print(len(seen) > 0, said == [player.TOO_LARGE] == [p.get_error()], p.get_playing()); p.close()
+"""
 
 
 class PlayerTest(unittest.TestCase):
@@ -42,6 +53,16 @@ class PlayerTest(unittest.TestCase):
             env.pop("LICHAT_LAUTSPRECHER", None)
             done = subprocess.run([sys.executable, "-W", "ignore", "-c", SCRIPT, str(clip)], env=env, capture_output=True, text=True, timeout=90)
             self.assertEqual("gut", done.stdout.strip(), done.stderr[-1500:])
+
+    def test_a_picture_has_a_largest_size(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for size, plays in (("4096x160", True), ("160x4096", True), ("4112x160", False), ("160x4112", False)):
+                clip = Path(folder) / f"{size}.mp4"
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=5:duration=0.6",
+                                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(clip)], check=True)
+                done = subprocess.run([sys.executable, "-W", "ignore", "-c", LARGE, str(clip)], env={**os.environ, "PULSE_SERVER": "none", "PYTHONPATH": str(HERE)},
+                                      capture_output=True, text=True, timeout=90)
+                self.assertEqual("True False True" if plays else "False True False", done.stdout.strip(), size + done.stderr[-1500:])
 
 
 if __name__ == "__main__":

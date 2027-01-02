@@ -86,8 +86,8 @@ class FediUiTest {
         assertEquals(listOf<Pair<String, String?>>("Bis bald" to null), sent)
         // the menu: copying and deleting, nothing else
         text("Guten Tag *Max*").performTouchInput { longClick() }
-        text("Kopieren").assertIsDisplayed(); text("Löschen").assertIsDisplayed()
-        for (none in listOf("Antworten", "Weiterleiten", "Teilen …", "Markieren", "Anheften", "Info", "Text auswählen", "Senden widerrufen")) compose.onNodeWithText(none).assertDoesNotExist()
+        text("Kopieren").assertIsDisplayed(); text("Auf diesem Gerät löschen").assertIsDisplayed()
+        for (none in listOf("Antworten", "Weiterleiten", "Teilen …", "Markieren", "Anheften", "Info", "Text auswählen", "Nachricht zurückziehen")) compose.onNodeWithText(none).assertDoesNotExist()
         compose.onNodeWithContentDescription("Anderes Emoji").assertDoesNotExist()
         shot("menue")
     }

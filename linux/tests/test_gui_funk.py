@@ -48,7 +48,7 @@ def main():
     win.no_way("Keine Verbindung zum Server. LiChat versucht es gleich wieder.")
     settle(0.4)
     picture(win, "funk-angebot.png")
-    next(w for w in walk(win.sound_offer) if isinstance(w, Gtk.Button) and w.get_label() == "Bluetooth").emit("clicked")
+    next(w for w in walk(win.sound_offer) if isinstance(w, Gtk.Button) and w.get_label() == "Per Bluetooth").emit("clicked")
     settle(0.5)
     assert win.sound_talk.core and "Sucht" in win.sound_note.get_label() and not win.sound_offer.get_visible()
     picture(win, "funk-sucht.png")
@@ -63,7 +63,7 @@ def main():
     settle(0.6)
     texts = [m["text"] for m in max_.chats[cid]["messages"] if m.get("text")]
     assert texts == ["Hallo ohne Netz", "Hallo zurück"], texts
-    assert len([w for w in walk(win) if isinstance(w, Gtk.Label) and w.get_label() == "Per Bluetooth"]) == 2
+    assert len([w for w in walk(win) if isinstance(w, Gtk.Label) and w.get_label() == "Per Bluetooth" and w.has_css_class("lichat-forwarded")]) == 2          # at the messages; the bar has that name too
     picture(win, "funk-gespraech.png")
     talk_here = win.sound_talk
     win.leave_sound()

@@ -11,7 +11,9 @@ import uniffi.lichat_core.backupCode
 import uniffi.lichat_core.backupKey
 import uniffi.lichat_core.backupSalt
 import uniffi.lichat_core.backupSaltOf
+import uniffi.lichat_core.GeraeteStand
 import uniffi.lichat_core.checkReturn
+import uniffi.lichat_core.geraetePruefen
 import uniffi.lichat_core.keyPackageOwner
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -41,21 +43,38 @@ private const val SMALL = 192 * 1024 * 1024               // the history is read
 const val BACKUP_ENDING = ".lichatsicherung"
 private val NAME = Regex("LiChat \\d{4}-\\d\\d-\\d\\d \\d\\d\\.\\d\\d\\.\\d\\d" + Regex.escape(BACKUP_ENDING))
 private val ID = Regex("[0-9a-f]{16,64}")
-private const val WRONG = "Der Code passt nicht zu dieser Datei, oder die Datei ist beschädigt"
+private const val WRONG = "Der Sicherungscode passt nicht zu dieser Datei, oder die Datei ist beschädigt."
 private const val NO_FILE = "Das ist keine Sicherung von LiChat"
 private const val NOT_YET = "Dieses Gerät ist noch nicht fertig gekoppelt. Öffne LiChat auf deinem anderen Gerät, danach geht es."
 private const val NOT_WRITTEN = "Die Sicherung ließ sich nicht schreiben"
-private const val USED_TEXT = "Mit dieser Datei kommst du nicht mehr in dein Konto: Das Gerät wurde abgemeldet, das Konto wurde gelöscht, oder die Sicherung wurde schon einmal zurückgespielt. " +
-    "Nach einer Abmeldung kannst du den Verlauf trotzdem einspielen, sobald LiChat hier mit demselben Konto eingerichtet ist. Ein gelöschtes Konto kommt nicht zurück."
+private const val USED_TEXT = "Mit dieser Datei kommst du nicht mehr in deinen Account: Das Gerät wurde abgemeldet, der Account wurde gelöscht, oder die Sicherung wurde schon einmal benutzt. " +
+    "Nach einer Abmeldung kannst du den Verlauf trotzdem wiederherstellen, sobald LiChat hier mit demselben Account eingerichtet ist. Ein gelöschter Account kommt nicht zurück."
 internal fun cameBack(name: String) = "$name hat LiChat aus einer Sicherung wiederhergestellt."
 internal const val I_CAME_BACK = "Du hast LiChat aus einer Sicherung wiederhergestellt."
 /** Of a chat, beside what a linked device gets. */
 private val CHAT_KEYS = listOf("title", "bild", "stumm", "angeheftet", "gelesen_mid", "archiviert", "ton", "lesebestaetigungen", "removed", "geloescht", "ordnung", "draussen")
 /** Of the profile: what belongs to this device alone, and in a backup it does not. */
-private val OWN_AGAIN = listOf("listen", "liste", "geraetename", "zustellung", "zustellschluessel", "zustellung_gehoert")
+private val OWN_AGAIN = listOf("geraete_ok", "listen", "liste", "geraetename", "zustellung", "zustellschluessel", "zustellung_gehoert", LIST_UNSEEN)
+
+/** Back out of a backup, and nobody has said yet which of the other devices are theirs: {stand: „frage“ or „raeumt“, geraete, am}. */
+internal const val RETURNING = "rueckkehr_offen"
+/** Those signed out with that answer: out of each conversation before anything is written there. */
+internal const val DROPPED = "geraete_hinaus"
+/** The door was opened without a list of my own: the first one that comes is looked at (Lists.ownList). Of this device alone. */
+internal const val LIST_UNSEEN = "liste_ungesehen"
+private const val ALL = "*"
+internal const val CONFIRM_FIRST = "Du kannst schon lesen. Zum Schreiben und Telefonieren sieh erst deine Geräte durch."
+private const val CLEARING = "LiChat ändert gerade deine Geräteliste. Sobald dein Server erreichbar ist, geht es weiter."
+private const val LISTS_DIFFER = "Das kommt vor, wenn der Server selbst aus einer Sicherung zurückgeholt wurde. Geändert ist noch nichts."
+
+/** My server's list does not go with the one in the backup; nothing has been changed. [canLink]: another device is signed in; [canAlone]: the device
+ *  in the backup is on the server's list, so it can carry that one on with this device alone. */
+class ListsDiffer(val canLink: Boolean, val canAlone: Boolean) : LiChatException(LISTS_DIFFER)
 
 /** Only the history can be had from this file. */
 class BackupUsed : LiChatException(USED_TEXT)
+/** The person has answered, and still nothing may go out: [why], and what to do. Looked at again with each fetch. */
+internal class StaysShut(val why: String, detail: String? = null) : LiChatException(why, detail = detail)
 
 /** A file, wherever Android keeps it. [write], [read]: an open descriptor that belongs to the caller; [read] can be searched in. */
 interface BackupFile {
@@ -167,7 +186,7 @@ class Backups internal constructor(private val a: Account) {
 
     /** Under the lock. */
     private fun history(): JSONObject {
-        val archive = a.history()
+        val archive = a.history(unsent = true)
         val chats = archive.getJSONObject("chats")
         for (cid in chats.keyList()) {
             val chat = a.chat(cid)
@@ -274,6 +293,8 @@ class Backups internal constructor(private val a: Account) {
         }
         if (!folder.there) throw LiChatException("Der Ordner für die Sicherung ist nicht da")
         // just linked: nobody could come back with that file, my list would be a stranger's to it
+        if (a.own.returning) throw LiChatException(shutBecause() ?: CONFIRM_FIRST)
+        if (synchronized(a.lock) { a.own.held() } && !a.lists.adopt()) throw LiChatException(NOT_YET)
         if (a.lists.known(a.username) == null && !a.lists.ownList() && a.lists.served(a.username)) throw LiChatException(NOT_YET)
         val salt = unb64(b.getString("salz"))
         // one LiChat was ended in the middle of
@@ -301,7 +322,119 @@ class Backups internal constructor(private val a: Account) {
 
     /** The steps that are left; each may be done again. Then, once a week, whoever has not taken me in yet is asked again. */
     internal fun keepComingBack(nowS: Long = System.currentTimeMillis() / 1000) {
-        val back = synchronized(a.lock) { a.profiles.optJSONObject("rueckkehr") } ?: return
+        listGone()
+        val back = synchronized(a.lock) { a.profiles.optJSONObject("rueckkehr").takeIf { a.profiles.optJSONObject(RETURNING)?.optString("stand") != "frage" } } ?: return
+        a.server.lifted { goOn(back, nowS) }
+    }
+
+    /** There is no list of my devices any more, and no backup it could come from (Account.knowsMine): who is signed in, says the server; which of
+     *  them are mine, says the person. Until then nothing goes out. */
+    private fun listGone() {
+        fun stand() = synchronized(a.lock) { a.profiles.optJSONObject(RETURNING)?.optString("stand").takeIf { !a.profiles.has("rueckkehr") } }
+        if (stand() == LIST_GONE) {
+            val others = (a.directory(a.username).values.map { b64(it) } + a.lists.namedNow()).toSet() - b64(a.device.identityKey())          // a set: minus takes one out of a list only once
+            synchronized(a.lock) {
+                if (others.isEmpty()) { a.profiles.remove(RETURNING); unseen(); a.own.readAside() } else a.profiles.put(RETURNING, JSONObject().put("stand", "frage").put("geraete", JSONArray(others.distinct().sorted())))
+                a.save()
+            }
+        } else if (stand() == "raeumt") a.server.lifted { carriedOut(null, true) }
+    }
+
+    /** Which of my devices the server and the backup name: to be looked at before anything goes out. Null: nothing to ask. */
+    fun returned(): Pair<Long, List<String>>? = synchronized(a.lock) {
+        a.profiles.optJSONObject(RETURNING)?.takeIf { it.optString("stand") == "frage" }?.let { it.optLong("am") to a.strings(it.optJSONArray("geraete")) }
+    }
+
+    /** One of them, as far as anybody knows it: devices have no names outside. [saved]: the backup itself names it. [since] is only what the
+     *  server says; 0: not signed in any more. */
+    class ReturnDevice(val key: String, val since: Long, val saved: Boolean = false, /** Turned up while the person was answering. */ val fresh: Boolean = false,
+        /** What is chosen to begin with: a fresh one goes unless the person keeps it, the others stand as answered before. */ val off: Boolean = fresh)
+    fun returnDevices(): List<ReturnDevice> {
+        val asked = returned()?.second ?: return emptyList()
+        val numbers = a.directory(a.username).entries.associate { b64(it.value) to it.key }
+        val since = a.jsons(a.server.call("GET", "/v1/devices").optJSONArray("devices")).associate { it.optString("device") to it.optLong("created") }
+        val saved = synchronized(a.lock) { a.strings(a.profiles.optJSONObject(RETURNING)?.optJSONArray("gesichert")) }
+        val (fresh, off) = synchronized(a.lock) { a.strings(a.profiles.optJSONObject(RETURNING)?.optJSONArray("neu")) to a.own.dropped() }
+        return asked.map { ReturnDevice(it, numbers[it]?.let { n -> since[n] } ?: 0L, it in saved, it in fresh, it in fresh || it in off) }
+            .sortedWith(compareBy<ReturnDevice> { !it.fresh }.thenBy { it.saved }.thenByDescending { it.since })
+    }
+
+    private fun unseen() { if (a.lists.known(a.username) == null) a.profiles.put(LIST_UNSEEN, true) }
+
+    /** Of those [on] my list, whom the person said no to, or who was taken off it before. */
+    internal fun refused(on: Set<String>): Set<String> = synchronized(a.lock) { a.own.dropped().let { if (ALL in it) on else on intersect (it + a.own.takenOff().keys) } }
+
+    /** The answer counts only for those the person was shown: with another one among those [on] my list it is asked once more, beside those they
+     *  keep. Until then everything stays shut. True: asked again. */
+    internal fun askAnew(on: Collection<String>): Boolean = synchronized(a.lock) {
+        val off = a.own.dropped()
+        if (ALL in off) return false                          // „Nur dieses Gerät verwenden“: nobody else stays anyhow
+        val self = b64(a.device.identityKey()); val kept = a.strings(a.profiles.optJSONArray("geraete_ok")).toSet() - self
+        val fresh = (on.toSet() - self - kept - off - a.own.takenOff().keys).sorted()
+        if (fresh.isEmpty()) return false
+        val open = a.profiles.optJSONObject(RETURNING) ?: JSONObject().also { a.profiles.put(RETURNING, it) }
+        open.put("stand", "frage").put("geraete", JSONArray((kept + fresh).sorted())).put("neu", JSONArray(fresh)).remove("grund")
+        a.save()
+        true
+    }
+
+    /** „Das sind meine Geräte“: [mine] of those asked about. The others are signed out and off my list before the first word goes out. None of them:
+     *  that is „Nur dieses Gerät verwenden“, so that nobody can have it asked for ever. */
+    fun confirmDevices(mine: Collection<String>) {
+        synchronized(a.lock) {
+            val open = a.profiles.optJSONObject(RETURNING)?.takeIf { it.optString("stand") == "frage" } ?: return
+            val asked = a.strings(open.optJSONArray("geraete"))
+            a.profiles.put("geraete_ok", JSONArray((asked.filter { it in mine } + b64(a.device.identityKey())).distinct().sorted()))
+            val off = a.own.dropped() - mine.toSet() + asked.filter { it !in mine } + setOfNotNull(ALL.takeIf { asked.isNotEmpty() && asked.none { it in mine } })
+            if (off.isEmpty()) a.profiles.remove(DROPPED) else a.profiles.put(DROPPED, JSONArray(off.sorted()))
+            open.put("stand", "raeumt").remove("geraete"); open.remove("neu")          // "gesichert" stays, it may have to be asked again (askAnew)
+            a.save()
+        }
+        keepComingBack()
+    }
+
+    /** Whoever the person said no to, signed out at the server. → their keys */
+    private fun signOut(off: List<String>, old: Device?): Set<String> {
+        if (off.isEmpty()) return emptySet()
+        val keep = setOfNotNull(b64(a.device.identityKey()), old?.let { b64(it.identityKey()) })
+        val out = a.directory(a.username).filterValues { b64(it).let { k -> k !in keep && (ALL in off || k in off) } }
+        for (id in out.keys) try { a.server.call("DELETE", "/v1/devices/$id") } catch (e: LiChatException) { if (!refused(e)) throw e }
+        return out.values.map { b64(it) }.toSet()
+    }
+
+    /** What the person said about my devices, done: first signed out – they can write nothing then, on my list neither –, then off my list. Only then
+     *  this device speaks again. Another answer meanwhile, on another thread: from the beginning, that one holds. [listed]: this device stood on
+     *  my list already. False: asked once more, or still to do. */
+    private fun carriedOut(old: Device?, listed: Boolean): Boolean {
+        fun said() = a.profiles.optJSONObject(RETURNING)?.optString("stand") to listOf("geraete_ok", DROPPED).map { a.strings(a.profiles.optJSONArray(it)) }
+        var written = listed
+        repeat(5) {
+            val before = synchronized(a.lock) { said() }; val off = before.second[1]
+            if (before.first == "frage") return false
+            if (before.first == null && written) return true
+            val from = old.takeIf { !written }
+            val out = try {
+                a.lists.asSaid(from, look = true)          // first: a device that is not on my list itself signs nobody out, or nobody could let it in any more
+                signOut(off, old).also { if (!a.lists.asSaid(from)) return false }
+            } catch (e: StaysShut) {
+                synchronized(a.lock) { a.profiles.optJSONObject(RETURNING)?.takeIf { it.optString("grund") != e.why }?.let { it.put("grund", e.why); a.save() } }
+                throw e
+            }
+            if (!written) { step("liste" to true); written = true }
+            synchronized(a.lock) {
+                val now = said()
+                if (now.first == "frage") return false
+                if (now.second == before.second) {
+                    if (ALL in off) a.profiles.put(DROPPED, JSONArray((off - ALL + a.own.takenOff().keys + out).distinct().sorted()))
+                    a.profiles.remove(RETURNING); unseen(); a.own.readAside(); a.save()
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun goOn(back: JSONObject, nowS: Long) {
         Device.load(unb64(back.getString("alt")), unb64(back.getString("schluessel"))).use { old ->
             if (!back.optBoolean("vorrat")) {
                 a.addresses.first()
@@ -311,10 +444,7 @@ class Backups internal constructor(private val a: Account) {
                 synchronized(a.lock) { a.profiles.put("vorrat_kann", ABLE) }
                 step("vorrat" to true)
             }
-            if (!back.optBoolean("liste")) {
-                a.lists.handOver(old)
-                step("liste" to true)
-            }
+            if (!carriedOut(old, back.optBoolean("liste"))) return
             if (!back.optBoolean("abgemeldet")) {
                 try { Server(a.server.url, back.getString("zugang")).call("DELETE", "/v1/devices/me") }
                 catch (e: LiChatException) { if (e.status != 401 && e.status != 404) throw e }
@@ -351,12 +481,16 @@ class Backups internal constructor(private val a: Account) {
 
     /** Asks everybody now, whenever that was done last. */
     internal fun askAgain(nowS: Long = System.currentTimeMillis() / 1000) {
-        val back = synchronized(a.lock) { a.profiles.optJSONObject("rueckkehr") } ?: return
+        val back = synchronized(a.lock) { a.profiles.optJSONObject("rueckkehr").takeIf { !a.own.returning } } ?: return
         Device.load(unb64(back.getString("alt")), unb64(back.getString("schluessel"))).use { ask(it, nowS) }
     }
 
+    /** Answered already, and still shut: why. Null: the question is open, or nothing is shut. */
+    fun shutBecause(): String? = synchronized(a.lock) { if (a.own.returning && returned() == null) waitingText("") else null }
+
     /** Why nothing can be written here yet – or null. */
     fun waitingText(cid: String): String? = synchronized(a.lock) {
+        if (a.own.returning && cid != NOTES) return if (returned() != null) CONFIRM_FIRST else a.profiles.getJSONObject(RETURNING).optString("grund").ifEmpty { CLEARING }
         val waits = a.chats.optJSONObject(cid)?.optJSONArray("wartet")?.names() ?: return null
         if (waits.isEmpty()) "In diesem Gespräch ist niemand mehr."
         else "Dieses Gespräch wartet noch, bis ${if (waits.size == 1) a.display(waits[0]) else "jemand aus der Gruppe"} wieder online ist. Dann kannst du hier schreiben."
@@ -504,7 +638,7 @@ class Backups internal constructor(private val a: Account) {
 
     /** „Verlauf einspielen“: into the account that is here, nothing twice. → how many messages came. */
     fun addHistory(source: BackupFile, code: String, progress: (Float) -> Unit = {}): Int = OpenedBackup(source, code).use { opened ->
-        opened.konto.getString("name").let { if (it != a.username) throw LiChatException("Die Sicherung gehört zu einem anderen Konto ($it)") }
+        opened.konto.getString("name").let { if (it != a.username) throw LiChatException("Die Sicherung gehört zu einem anderen Account ($it)") }
         roomFor(a.folder, opened.size)
         val chats = opened.history.getJSONObject("chats")
         opened.attachments(File(a.folder, "anhaenge"), attachmentIds(opened.history), progress)
@@ -520,7 +654,7 @@ class Backups internal constructor(private val a: Account) {
                         .apply { if (!has("removed")) put("wartet", JSONArray(people)) })
                 }
                 // „… nicht bestätigt“ is what each device says for itself, by its own clock: this one has said it, or has no reason to (3e347a73)
-                val came = chat.optJSONArray("messages").all().filter { !known || !it.optBoolean("frage") }
+                val came = chat.optJSONArray("messages").all().filter { !known || !it.optBoolean("frage") }.onEach { a.waitsForTap(it) }
                 a.readSoFar(a.chat(here), JSONArray(came))
                 val before = a.chat(here).getJSONArray("messages")
                 val all = merged(came, before.all())
@@ -544,9 +678,41 @@ class Backups internal constructor(private val a: Account) {
         class Code(val code: String, val key: ByteArray, val salt: ByteArray)
         fun newCode(): Code { val code = backupCode(); val salt = backupSalt(); return Code(code, backupKey(code, salt), salt) }
 
-        /** The account out of a backup, on a device without LiChat. [BackupUsed]: only the history can be had from it. */
-        fun comeBack(folder: File, source: BackupFile, code: String, progress: (Float) -> Unit = {}, newKey: () -> ByteArray): Account {
-            if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon ein Konto")
+        /** My list on the server beside the one in the backup, before anything is signed in. → what holds now; null: there is none.
+         *  What the server lacks and the backup has, it gets again. */
+        private fun checkedList(server: Server, name: String, old: ByteArray, profile: JSONObject, alone: Boolean): Pair<GeraeteStand, List<ByteArray>>? {
+            val way = "/v1/users/$name/geraeteliste"
+            fun theirs(): List<ByteArray>? {
+                val all = mutableListOf<ByteArray>()
+                while (true) {
+                    val answer = try { server.call("GET", "$way?ab=${1 + all.size}") } catch (e: LiChatException) { if (refused(e)) return null else throw e }
+                    val more = try { answer.getJSONArray("eintraege").let { l -> (0 until l.length()).map { unb64(l.getString(it)) } } } catch (e: Exception) { throw LiChatException("Der Server hat nicht richtig geantwortet.", detail = e.toString()) }
+                    all += more
+                    if (more.isEmpty() || all.size >= answer.optInt("letzter")) return all
+                }
+            }
+            fun checked(known: GeraeteStand?, entries: List<ByteArray>, by: List<ByteArray>) =
+                (try { geraetePruefen(name, known, entries, by) } catch (e: CoreException) { null })?.takeIf { s -> s.devices.any { it.contentEquals(old) } }
+            val saved = profile.optJSONArray("liste")?.let { l -> (0 until l.length()).map { unb64(l.getString(it)) } }.orEmpty()
+            var there = theirs()
+            fun differ(): Nothing {
+                val others = server.call("GET", "/v1/devices").optJSONArray("devices")?.length() ?: 0
+                throw ListsDiffer(others > 1, there.orEmpty().let { it.isNotEmpty() && checked(null, it, emptyList()) != null })
+            }
+            if (alone) return there.orEmpty().let { l -> if (l.isEmpty()) null else checked(null, l, emptyList())?.let { it to l } } ?: differ()
+            if (saved.isEmpty()) return if (there.isNullOrEmpty()) null else checked(null, there!!, listOf(old))?.let { it to there!! } ?: differ()
+            val known = try { geraetePruefen(name, null, saved, emptyList()) } catch (e: CoreException) { differ() }
+            for (start in (there ?: differ()).size until saved.size step 200)
+                try { server.call("POST", "/v1/geraeteliste", JSONObject().put("eintraege", JSONArray(saved.subList(start, minOf(start + 200, saved.size)).map { b64(it) }))) }
+                catch (e: LiChatException) { if (refused(e)) differ() else throw e }
+            if (there!!.size < saved.size) there = theirs() ?: differ()
+            return if (there!!.size < saved.size) differ() else checked(known, there!!, emptyList())?.let { it to there!! } ?: differ()
+        }
+
+        /** The account out of a backup, on a device without LiChat. [BackupUsed]: only the history can be had from it. [ListsDiffer]: nothing has
+         *  happened, the person chooses; [alone] is „Nur dieses Gerät verwenden“: the server's list goes on with this device and nobody else. */
+        fun comeBack(folder: File, source: BackupFile, code: String, progress: (Float) -> Unit = {}, alone: Boolean = false, newKey: () -> ByteArray): Account {
+            if (File(folder, "account.json").exists()) throw LiChatException("Hier gibt es schon einen Account")
             OpenedBackup(source, code).use { opened ->
                 val konto = opened.konto
                 val name = konto.getString("name")
@@ -555,9 +721,12 @@ class Backups internal constructor(private val a: Account) {
                     url = checkServer(konto.getString("server")); token = konto.getString("zugang"); before = konto.getString("geraet")
                     home = Device.load(unb64(konto.getString("identitaet")), unb64(konto.getString("schluessel"))).use { it.home() }
                 } catch (e: Exception) { throw LiChatException(NO_FILE, detail = e.toString()) }
+                val oldKey = Device.load(unb64(konto.getString("identitaet")), unb64(konto.getString("schluessel"))).use { it.identityKey() }
+                val profile = opened.history.optJSONObject("profile") ?: JSONObject()
                 val server = Server(url, token)
                 fun <T> asOld(job: () -> T): T = try { job() } catch (e: LiChatException) { throw if (e.status == 401) BackupUsed() else e }
                 asOld { server.call("GET", "/v1/devices") }                // before anything big is unpacked
+                val list = asOld { checkedList(server, name, oldKey, profile, alone) }
                 folder.mkdirs()
                 roomFor(folder, opened.size)
                 val chats = opened.history.getJSONObject("chats")
@@ -576,14 +745,26 @@ class Backups internal constructor(private val a: Account) {
                     home?.let { device.setHome(it) }
                     val identity = b64(device.identityKey())
                     val answer = asOld { server.call("POST", "/v1/devices", JSONObject().put("identity", identity)) }
-                    val profiles = (opened.history.optJSONObject("profile") ?: JSONObject()).put("geraete_ok", JSONArray().put(identity))
+                    // Who else is mine says the person, not the server: it could keep to itself that one was signed out after the backup.
+                    val saved = (profile.remove("geraete_ok") as? JSONArray).names()
+                    val known = saved + profile.optJSONObject("listen")?.optJSONObject(name)?.optJSONArray("geraete").names()          // as it was when the backup was made
+                    val others = if (alone) emptyList() else (list?.first?.devices.orEmpty().map { b64(it) } + saved.filter { list == null }).distinct() - b64(oldKey) - identity
+                    if (alone) profile.put(DROPPED, JSONArray().put(ALL))
+                    if (alone || others.isNotEmpty()) profile.put(RETURNING, JSONObject().put("stand", if (alone) "raeumt" else "frage").put("geraete", JSONArray(others)).put("gesichert", JSONArray(others.filter { it in known })).put("am", konto.optLong("seit")))
+                    list?.let { (state, entries) ->
+                        profile.put("liste", JSONArray(entries.map { b64(it) }))
+                        (profile.optJSONObject("listen") ?: JSONObject().also { profile.put("listen", it) }).put(name, JSONObject().put("konto", b64(state.account))
+                            .put("nummer", state.number.toLong()).put("letzter", b64(state.last)).put("name", state.name).put("geraete", JSONArray(state.devices.map { b64(it) })))
+                    }
+                    val profiles = profile.put("geraete_ok", JSONArray().put(identity))
                         .put("rueckkehr", JSONObject().put("alt", konto.getString("identitaet")).put("schluessel", konto.getString("schluessel")).put("zugang", token)
                             .put("geraet", before).put("seit", System.currentTimeMillis() / 1000))
                     if (!profiles.has("me")) profiles.put("me", JSONObject.NULL)
                     if (!profiles.has("people")) profiles.put("people", JSONObject())
-                    Account.lay(folder, key, device, answer.getString("token"), chats, profiles, JSONObject().put("server", url).put("username", name).put("device", answer.getString("device")))
+                    Account.lay(folder, key, device, answer.getString("token"), chats, profiles, JSONObject().put("server", url).put("username", name).put("device", answer.getString("device")).put(KNOWS_MINE, true))
                 }
                 val account = Account(folder, key)
+                synchronized(account.lock) { for (cid in account.chats.keyList()) account.chats.optJSONObject(cid)?.optJSONArray("messages").all().forEach { account.waitsForTap(it) } }
                 opened.stickers(account.stickers)
                 account.fedi.takeHistory(opened.history.optJSONArray("fediverse"))
                 account.notes.takeBackup(opened.history.optJSONObject("notizen"))

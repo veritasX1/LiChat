@@ -118,7 +118,7 @@ class TonGespraech(
     private fun ended(error: String?) { if (!closed) { close(); over(error) } }
 
     /** Something happens – a part came in, somebody types: the two quiet minutes begin again. */
-    fun rest() { if (!closed) after("ruhe", times.rest) { if (busy) rest() else ended("Zwei Minuten Ruhe – die Akustikkopplung ist wieder aus.") } }
+    fun rest() { if (!closed) after("ruhe", times.rest) { if (busy) rest() else ended("Zwei Minuten war es still. Das Mikrofon ist wieder aus.") } }
 
     private fun after(name: String, ms: Long, what: () -> Unit) {
         timers.remove(name)?.invoke()

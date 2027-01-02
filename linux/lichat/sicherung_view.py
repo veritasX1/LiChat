@@ -13,15 +13,15 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from .account import Account  # noqa: E402
-from .geraeteliste import CAME_BACK, MINE  # noqa: E402
-from .sicherung import ENDING, digits, shown_code  # noqa: E402
+from .geraeteliste import ASIDE_FULL, CAME_BACK, LOOK_FIRST, MINE, STOPPED  # noqa: E402
+from .sicherung import ENDING, ListsDiffer, digits, shown_code  # noqa: E402
 from .stuecke import size_text  # noqa: E402
 
-ABOUT = ("Eine verschlüsselte Datei in einem Ordner deiner Wahl. Damit und mit einem Code aus 30 Ziffern kommst du nach einem verlorenen Gerät wieder in dein Konto, "
+ABOUT = ("Eine verschlüsselte Datei in einem Ordner deiner Wahl. Damit und mit einem Sicherungscode aus 30 Ziffern kommst du nach einem verlorenen Gerät wieder in deinen Account, "
          "mit Verlauf, Bildern und Dateien. Über den Server geht davon nichts.")
-CODE = ("Schreib diese 30 Ziffern auf Papier und bewahre sie nicht bei der Sicherung auf. LiChat zeigt sie nur jetzt. Ohne sie ist die Datei wertlos, niemand kann sie "
+CODE = ("Das ist dein Sicherungscode. Schreib die 30 Ziffern auf Papier und bewahre sie nicht bei der Sicherung auf. LiChat zeigt sie nur jetzt. Ohne sie ist die Datei wertlos, niemand kann sie "
         "dir wiedergeben.")
-BACK = ("Du bekommst dein Konto mit dem Verlauf zurück. Danach nehmen dich deine Gesprächspartner wieder auf, sobald sie online sind. Bis dahin kannst du alles lesen, "
+BACK = ("Du bekommst deinen Account mit dem Verlauf zurück. Danach nehmen dich deine Gesprächspartner wieder auf, sobald sie online sind. Bis dahin kannst du alles lesen, "
         "aber noch nicht schreiben.")
 WHICH = ("erste", "zweite", "dritte", "vierte", "fünfte")
 ANEW = "Das hilft, wenn dort ebenfalls niemand mehr im Gespräch ist, zum Beispiel weil LiChat neu eingerichtet wurde. Der Verlauf zieht mit um."
@@ -56,7 +56,7 @@ def first_folder(there):
     return None
 
 
-def code_entry(label="Code aus 30 Ziffern", most=30, changed=None):
+def code_entry(label="Sicherungscode, 30 Ziffern", most=30, changed=None):
     """Digits, in groups of five as they are typed."""
     entry = Gtk.Entry(placeholder_text=label, css_classes=["lichat-field", "lichat-digits"], input_purpose=Gtk.InputPurpose.DIGITS, input_hints=Gtk.InputHints.NO_SPELLCHECK)
     entry.update_property([Gtk.AccessibleProperty.LABEL], [label])
@@ -90,7 +90,8 @@ class BackupUI:
     backup_new = backup_file = None  # (code, key, salt) while it is shown – kept nowhere; the file chosen to be read
     backup_group_asked = 0           # which group is typed back beside the last one
     backup_typed = ""                # stays when the page is drawn anew, because the daily one has just ended
-    backup_dialog = blocked_dialog = return_dialog = warning_dialog = None
+    backup_dialog = blocked_dialog = return_dialog = warning_dialog = mine_dialog = differ_dialog = mine_asked = None
+    mine_asking = False              # the server is being asked which those are
     backup_bars = ()
 
     def backup_setup(self):
@@ -101,6 +102,7 @@ class BackupUI:
             self.add_action(action)
         self.blocked_in_menu = False
         self.show_blocked_item()
+        GLib.idle_add(self.ask_mine)
         GLib.idle_add(self.ask_return)
         GLib.idle_add(self.ask_missing)
         GLib.idle_add(self.warn_of_devices)
@@ -199,7 +201,7 @@ class BackupUI:
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_start=20, margin_end=20, margin_top=12, margin_bottom=24)
         bar = Adw.HeaderBar()
         if self.backup_new:
-            dialog.set_title("Dein Code")
+            dialog.set_title("Sicherungscode")
             back = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text="Zurück")
             back.update_property([Gtk.AccessibleProperty.LABEL], ["Zurück zu Sicherung"])
             back.connect("clicked", lambda *_: (setattr(self, "backup_new", None), setattr(self, "backup_typed", ""), self.draw_backup()))
@@ -253,7 +255,7 @@ class BackupUI:
             self.backup_way(self.backup_group(page, ABOUT), "Sicherung einrichten …", self.backup_begin)
         else:
             rows = self.backup_group(page, "Einmal am Tag, solange LiChat läuft, nicht über mobile Daten. Die letzten zwei Sicherungen bleiben, ältere löscht LiChat. "
-                                           "Nach einem neuen Code oder in einem anderen Ordner bleiben die früheren liegen. In einem Cloud-Ordner sieht der Anbieter Name, Größe und Uhrzeit der Datei.")
+                                           "Nach einem neuen Sicherungscode oder in einem anderen Ordner bleiben die früheren liegen. In einem Cloud-Ordner sieht der Anbieter Name, Größe und Uhrzeit der Datei.")
             self.backup_value(rows, "Letzte Sicherung", day(there["zuletzt"]) if there.get("zuletzt") else "Noch keine", bool(account.backup_late()))
             if there.get("groesse"):
                 self.backup_value(rows, "Größe", size_text(there["groesse"]))
@@ -274,15 +276,15 @@ class BackupUI:
             switch.connect("notify::active", lambda s, _p: account.set_backup(there["ordner"], attachments=s.get_active()))
             rows.append(switch)
 
-            rows = self.backup_group(page, "Frühere Sicherungen brauchen weiter den Code, mit dem sie gemacht wurden.")
+            rows = self.backup_group(page, "Frühere Sicherungen brauchen weiter den Sicherungscode, mit dem sie gemacht wurden.")
             self.backup_way(rows, "Anderen Ordner wählen …", self.choose_backup_folder)
-            self.backup_way(rows, "Neuen Code erzeugen …", self.backup_begin)
+            self.backup_way(rows, "Neuen Sicherungscode erzeugen …", self.backup_begin)
             self.backup_way(rows, "Ausschalten …", self.ask_backup_off, "lichat-way-red")
-            page.append(words("Wer die Datei und den Code hat, hat dein Konto. Bewahre beides getrennt auf."))
+            page.append(words("Wer die Datei und den Sicherungscode hat, hat deinen Account. Bewahre beides getrennt auf."))
 
-        rows = self.backup_group(page, "Holt die Nachrichten aus einer Sicherung dieses Kontos dazu. Was schon da ist, kommt nicht doppelt.", "Verlauf einspielen")
+        rows = self.backup_group(page, "Holt die Nachrichten aus einer Sicherung dieses Accounts dazu. Was schon da ist, kommt nicht doppelt.", "Verlauf wiederherstellen")
         if self.backup_doing == "spielt ein":
-            self.backup_going(rows, "Wird eingespielt …")
+            self.backup_going(rows, "Wird wiederhergestellt …")
             return
         self.backup_way(rows, Path(self.backup_file).name if self.backup_file else "Datei wählen …", self.choose_backup_file)
         if self.backup_file:
@@ -291,7 +293,7 @@ class BackupUI:
                 go.set_sensitive(not self.backup_doing and len(digits(self.backup_typed)) == 30)
             entry = self.backup_code = code_entry(changed=typed)
             rows.append(Gtk.ListBoxRow(child=entry, activatable=False))
-            go = self.backup_way(rows, "Einspielen", lambda: self.backup_add(entry.get_text()))
+            go = self.backup_way(rows, "Wiederherstellen", lambda: self.backup_add(entry.get_text()))
             go.set_sensitive(False)
             entry.set_text(self.backup_typed)
 
@@ -308,7 +310,7 @@ class BackupUI:
         groups = shown_code(code).split()
         for number, group in enumerate(groups):
             grid.attach(Gtk.Label(label=group, css_classes=["lichat-backup-code"]), number % 2, number // 2, 1, 1)
-        grid.update_property([Gtk.AccessibleProperty.LABEL], ["Code: " + ", ".join(" ".join(g) for g in groups)])
+        grid.update_property([Gtk.AccessibleProperty.LABEL], ["Sicherungscode: " + ", ".join(" ".join(g) for g in groups)])
         page.append(grid)
         page.append(words(f"Zur Kontrolle: Tipp die {WHICH[self.backup_group_asked]} und die letzte Fünfergruppe von deinem Zettel ab."))
         wrong = words("Das stimmt nicht überein.", "lichat-problem", visible=False, accessible_role=Gtk.AccessibleRole.STATUS)
@@ -358,6 +360,7 @@ class BackupUI:
         ask.add_response("ja", "Ausschalten")
         ask.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE)
         ask.set_close_response("nein")
+        ask.set_default_response("nein")          # Enter never removes anything
 
         def answered(_d, answer):
             if answer == "ja":
@@ -409,7 +412,7 @@ class BackupUI:
         box.append(choose)
         note = self.restore_note = problem()
         going = Gtk.ProgressBar(visible=False)
-        going.update_property([Gtk.AccessibleProperty.LABEL], ["Dein Konto kommt zurück …"])
+        going.update_property([Gtk.AccessibleProperty.LABEL], ["Dein Account kommt zurück …"])
         button = self.restore_button = main_button("Wiederherstellen", lambda: go())
         button.set_sensitive(False)
         entry = self.restore_code = code_entry(changed=lambda: button.set_sensitive(self.backup_doing is None and len(digits(entry.get_text())) == 30))
@@ -421,7 +424,7 @@ class BackupUI:
         say(note, said)
         self.show_page(box, lambda: None if self.backup_doing else self.before_setup(), entry if source else choose)
 
-        def go():
+        def go(alone=False):
             folder, store, typed = self.folder, self.key_store, entry.get_text()
             for child in (choose, entry, button):
                 child.set_sensitive(False)
@@ -429,21 +432,144 @@ class BackupUI:
             going.set_visible(True)
             self.backup_doing, self.backup_part, self.backup_bars = "stellt wieder her", 0.0, [going]
             self.backup_tick()
-            self.worker.wait(lambda: Account.come_back(folder, source, typed, (lambda: store.create(folder)) if store else None, self.backup_step), done)
+
+            def job():
+                try:
+                    return Account.come_back(folder, source, typed, (lambda: store.create(folder)) if store else None, self.backup_step, alone=alone)
+                except ListsDiffer as differ:
+                    return differ                  # not an error: the person chooses
+            self.worker.wait(job, done)
 
         def done(account, error):
             from .app import autostart
             self.backup_doing, self.backup_bars = None, ()
-            if error:
+            if error or isinstance(account, ListsDiffer):
                 for child in (choose, entry, button):
                     child.set_sensitive(True)
                 going.set_visible(False)
-                say(note, error)
+                say(note, error or "")
+                if not error:
+                    self.ask_lists(account, lambda: go(alone=True))
                 return
             self.again_accounts(account)
             if self.settings["hintergrund"] and not self.separate:
                 autostart(True)
             self.show_main()
+
+    def ask_lists(self, differ, alone):
+        """The server's list of my devices does not go with the backup: nothing has been changed yet."""
+        body = str(differ)
+        if differ.can_link:
+            body += "\n\nHast du LiChat noch auf einem zweiten Gerät, verbinde dieses damit. Den Verlauf holst du danach aus der Sicherung."
+        if differ.can_alone:
+            body += "\n\nVerwendest du nur dieses Gerät, werden alle anderen abgemeldet. Du kannst sie später neu verbinden."
+        else:
+            body += "\n\nHast du kein anderes Gerät mehr, wende dich an den Betreiber eures Servers."
+        ask = self.differ_dialog = Adw.AlertDialog(heading="Deine Sicherung und der Server passen nicht zusammen.", body=body)
+        ask.add_response("nein", "Abbrechen")
+        if differ.can_link:
+            ask.add_response("verbinden", "Mit einem anderen Gerät verbinden")
+        if differ.can_alone:
+            ask.add_response("allein", "Nur dieses Gerät verwenden")
+            ask.set_response_appearance("allein", Adw.ResponseAppearance.DESTRUCTIVE)
+        ask.set_close_response("nein")
+        ask.set_default_response("nein")
+
+        def answered(_d, answer):
+            if self.differ_dialog is not ask:
+                return
+            self.differ_dialog = None
+            if answer == "verbinden":
+                self.show_link_setup()
+            elif answer == "allein":
+                sure = self.differ_dialog = Adw.AlertDialog(heading="Alle anderen Geräte abmelden?", body="Deine Kontakte sehen, dass sich deine Geräte geändert haben.")
+                sure.add_response("nein", "Abbrechen")
+                sure.add_response("ja", "Abmelden")
+                sure.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE)
+                sure.set_close_response("nein")
+                sure.set_default_response("nein")
+
+                def certain(_s, said):
+                    self.differ_dialog = None
+                    if said == "ja":
+                        alone()
+                sure.connect("response", certain)
+                sure.present(self)
+        ask.connect("response", answered)
+        ask.present(self)
+
+    # ------------------------------------------------------------------------------------------ which of the other devices are mine
+
+    def ask_mine(self):
+        """Back out of a backup: nothing goes out before the person has looked at their other devices. „Später“ leaves it so, the conversations
+        say why, and it is asked again at the next start. Devices have no names outside, so the day they were signed in stands for them."""
+        account = self.only_lichat() if self.account is not None else None
+        asked = account.returned() if account else None
+        if not asked or self.mine_dialog is not None or self.mine_asking:
+            return False
+        self.mine_asking, self.mine_asked = True, asked["geraete"]
+
+        def found(devices, error):
+            self.mine_asking = False
+            if error:
+                self.show_notice(error)
+            elif devices and self.mine_dialog is None and account is self.only_lichat():
+                self.show_mine(account, asked["am"], devices)
+        self.worker.wait(account.return_devices, found)
+        return False
+
+    def ask_mine_once(self):
+        """After each fetch: the question may only come up then. „Später“ holds as long as it is about the same devices."""
+        account = self.only_lichat() if self.account is not None else None
+        asked = account.returned() if account else None
+        if asked and asked["geraete"] != self.mine_asked:
+            self.ask_mine()
+
+    def show_mine(self, account, at, devices):
+        off = {d["key"] for d in devices if not d["mine"]}          # asked once more: as it was said, and somebody new is not taken for mine
+        dialog = self.mine_dialog = Adw.AlertDialog(heading="Sind das deine Geräte?", body=(
+            "Inzwischen ist ein Gerät dazugekommen. Behalte es nur, wenn du es gerade selbst verbunden hast." if any(d["new"] for d in devices) else
+            "Auf diesen Geräten erscheinen gleich auch deine neuen Nachrichten. Was du nicht mehr hast oder nicht kennst, meldest du ab. "
+            "Im Zweifel abmelden. Du kannst das Gerät später wieder verbinden."))
+        rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"], width_request=380)
+        self.mine_buttons = {}
+        for one in devices:
+            title = "Gerade dazugekommenes Gerät" if one["new"] else "Anderes Gerät" if not at else f"Gerät aus der Sicherung, {day(at)}" if one["saved"] else "Gerät, nach der Sicherung dazugekommen"
+            since = f"Laut Server angemeldet seit {day(one['since'])}" if one["since"] else "Laut Server nicht mehr angemeldet"
+            row = Adw.ActionRow(title=title, subtitle=since, title_lines=0, subtitle_lines=0)
+            button = Gtk.Button(label="Abmelden", css_classes=["flat", "destructive-action"], valign=Gtk.Align.CENTER)
+
+            def show(b=button, key=one["key"], row=row, since=since):
+                out = key in off
+                b.set_label("Behalten" if out else "Abmelden")
+                (b.remove_css_class if out else b.add_css_class)("destructive-action")
+                row.set_subtitle("Wird abgemeldet" if out else since)
+                dialog.set_response_label("meine", "Weiter" if len(off) == len(devices) else "Das sind meine Geräte")
+            show()
+            button.connect("clicked", lambda _b, key=one["key"], show=show: (off.symmetric_difference_update({key}), show()))
+            row.add_suffix(button)
+            rows.append(row)
+            self.mine_buttons[one["key"]] = button
+        dialog.set_extra_child(rows)
+        dialog.add_response("spaeter", "Später")
+        dialog.add_response("meine", "Das sind meine Geräte")
+        dialog.set_response_appearance("meine", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_close_response("spaeter")
+        dialog.set_default_response("spaeter")          # Enter confirms nothing
+
+        def answered(_d, answer):
+            self.mine_dialog = None
+            if answer != "meine":
+                return
+
+            def done(_r, error):
+                self.show_notice(error)
+                self.fill_list()
+                self.show_conversation()
+                self.ask_mine_once()          # somebody came onto the list in the meantime
+            self.worker.wait(lambda: account.confirm_devices([d["key"] for d in devices if d["key"] not in off]), done)
+        dialog.connect("response", answered)
+        dialog.present(self)
 
     # ------------------------------------------------------------------------------------------ a conversation that waits
 
@@ -453,7 +579,10 @@ class BackupUI:
         self.waits_text = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, css_classes=["lichat-subtitle"], accessible_role=Gtk.AccessibleRole.STATUS)
         self.waits_anew = Gtk.Button(label="Neues Gespräch beginnen …", css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER)
         self.waits_anew.connect("clicked", lambda *_: self.ask_anew())
+        self.waits_mine = Gtk.Button(label="Geräte ansehen", css_classes=["flat", "lichat-link"], halign=Gtk.Align.CENTER)
+        self.waits_mine.connect("clicked", lambda *_: self.ask_mine())
         self.waits_bar.append(self.waits_text)
+        self.waits_bar.append(self.waits_mine)
         self.waits_bar.append(self.waits_anew)
         return self.waits_bar
 
@@ -465,7 +594,8 @@ class BackupUI:
         self.waits_bar.set_visible(bool(text))
         if text:
             self.waits_text.set_label(text)
-            self.waits_anew.set_visible(bool(account.chats[cid].get("wartet")))
+            self.waits_mine.set_visible(account.returned() is not None)
+            self.waits_anew.set_visible(bool(account.chats[cid].get("wartet")) and not account.profiles.get("rueckkehr_offen"))
             self.input_line.set_visible(False)
         return bool(text)
 
@@ -493,7 +623,7 @@ class BackupUI:
             if item.get("ersetzt") and item["ersetzt"] == self.current:
                 self.current = item["chat"]
         if any("wiederhergestellt" in item for item in news):
-            self.backup_tell(OTHER, "Dein Konto wurde wiederhergestellt", "Aus einer Sicherung, auf einem anderen Gerät. Öffne LiChat, falls du das nicht warst.")
+            self.backup_tell(OTHER, "Dein Account wurde wiederhergestellt", "Aus einer Sicherung, auf einem anderen Gerät. Öffne LiChat, falls du das nicht warst.")
             self.ask_return()
         if any("geraet_fehlt" in item for item in news):
             self.ask_missing()
@@ -513,9 +643,11 @@ class BackupUI:
         if not texts or self.warning_dialog is not None:
             return False
         text = texts[0]
-        dialog = self.warning_dialog = Adw.AlertDialog(heading={MINE: "Fremde Geräteliste", CAME_BACK: "Abgemeldetes Gerät"}.get(text, "Nicht bestätigtes Gerät"), body=text)
+        stopped = text in (ASIDE_FULL, LOOK_FIRST) or text.startswith(STOPPED)
+        heading = "Keine neuen Nachrichten" if stopped else {MINE: "Fremde Geräteliste", CAME_BACK: "Abgemeldetes Gerät"}.get(text, "Nicht bestätigtes Gerät")
+        dialog = self.warning_dialog = Adw.AlertDialog(heading=heading, body=text)
         dialog.add_response("zu", "Schließen")
-        if text not in (MINE, CAME_BACK):
+        if text == LOOK_FIRST or not stopped and text not in (MINE, CAME_BACK):
             dialog.add_response("geraete", "Geräte anzeigen")
             dialog.set_default_response("geraete")
         dialog.set_close_response("zu")
@@ -529,7 +661,7 @@ class BackupUI:
                     self.get_application().withdraw_notification(DEVICES)
             self.worker.do(lambda: account.device_warning_read(text), done)
             if answer == "geraete":
-                self.show_devices()
+                self.ask_mine() if text == LOOK_FIRST else self.show_devices()
         dialog.connect("response", answered)
         dialog.present(self)
         return False
@@ -572,13 +704,15 @@ class BackupUI:
         there = account.profiles.get("wiederhergestellt") if account else None
         if not there or self.return_dialog is not None:
             return False
-        ask = self.return_dialog = Adw.AlertDialog(heading="Dein Konto wurde aus einer Sicherung wiederhergestellt", body=(
-            f"Das war {day(there['at'])} auf einem anderen Gerät. Warst du es nicht, hat jemand deine Sicherung und den Code. "
-            "Entferne das Gerät dann und erzeuge einen neuen Code."))
+        ask = self.return_dialog = Adw.AlertDialog(heading="Dein Account wurde aus einer Sicherung wiederhergestellt", body=(
+            f"Das war {day(there['at'])} auf einem anderen Gerät. Warst du es nicht, hat jemand deine Sicherung und den Sicherungscode. "
+            "Entferne das Gerät dann und erzeuge einen neuen Sicherungscode."))
+        ask.add_response("spaeter", "Später")
         ask.add_response("entfernen", "Gerät entfernen")
         ask.add_response("ich", "Das war ich")
         ask.set_response_appearance("entfernen", Adw.ResponseAppearance.DESTRUCTIVE)
         ask.set_close_response("spaeter")
+        ask.set_default_response("spaeter")          # Enter neither removes the device nor says it was you
 
         def settled():
             with account.lock:

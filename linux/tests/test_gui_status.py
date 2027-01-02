@@ -12,7 +12,7 @@ from test_gui_lang import SCRATCH, Quiet, Threading, headless_only, settle
 
 from gi.repository import Adw, Gdk, Gtk  # noqa: E402
 
-from lichat import app as app_module  # noqa: E402
+from lichat import player, app as app_module  # noqa: E402
 from lichat import status_view  # noqa: E402
 from lichat.account import Account  # noqa: E402
 from lichat_server.app import create_app  # noqa: E402
@@ -268,6 +268,15 @@ def main():
     view.asking.force_close()
     settle(0.5)
     assert not view.held and len(me.my_statuses()) == 2, "not at the first click"
+    # a clip whose picture is too large: said instead of played
+    wide = Path(SCRATCH) / "breit.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=4112x160:rate=5:duration=0.6", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", str(wide)], check=True)
+    view.stop()
+    view.draw({"art": "clip", "text": "", "beschreibung": "", "stil": None, "daten": wide.read_bytes(), "dauer": 1})
+    assert until(lambda: player.TOO_LARGE in labels(view.stage), 20), labels(view.stage)
+    picture(win, "zu_gross.png")
+    view.show(view.at)
+    assert until(lambda: view.timer and view.media is not None, 20)
     view.ask_delete()
     view.asking.emit("response", "loeschen")
     assert until(lambda: len(me.my_statuses()) == 1)

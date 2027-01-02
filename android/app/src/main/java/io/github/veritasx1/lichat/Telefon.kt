@@ -106,6 +106,7 @@ object Telefon {
     /** Only with the microphone allowed. */
     fun accept(video: Boolean = false) = run {
         val a = account ?: return@run; val call = running?.takeIf { it.phase == "klingelt" } ?: return@run; val theirs = a.phone.offer(call.id) ?: return@run finish("Zu spät, der Anruf ist vorbei")
+        if (a.own.returning) return@run          // it goes on ringing; the devices come first (AnrufActivity says so)
         show(call.copy(phase = "verbindet", said = "Verbindet …"))
         open(a.phone.offerRelay(call.id))
         val t = turn
@@ -245,7 +246,7 @@ object Telefon {
     }
 
     const val DARK = "Die Kamera geht nicht, oder eine andere App benutzt sie gerade"
-    const val SOUND_ONLY = "Nur Ton: Die andere Person hat noch ein älteres LiChat"
+    const val SOUND_ONLY = "Nur Ton: Die andere Person hat noch eine ältere Version von LiChat"
     const val NO_WAY = "Eure beiden Netze lassen keine direkte Verbindung zu."
 }
 

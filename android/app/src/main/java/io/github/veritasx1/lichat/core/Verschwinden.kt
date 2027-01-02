@@ -196,11 +196,11 @@ class Vanishing internal constructor(private val a: Account) {
         /** The screens keep decoded photos: this one is gone (its id). */
         @Volatile var wentAway: (String) -> Unit = {}
         val CHOICES = listOf(0L, 3600L, 86_400L, 604_800L, 2_419_200L)
-        const val GONE = "Verschwundene Nachricht"             // in place of what an answer quoted
+        const val GONE = "Automatisch gelöscht"             // in place of what an answer quoted
         const val LATER = "Die anderen erfahren davon, sobald du wieder verbunden bist."          // set without a connection
-        const val NOT_TAKEN = "Deine Änderung an den verschwindenden Nachrichten wurde nicht übernommen."          // owed, and meanwhile it may not be
+        const val NOT_TAKEN = "Deine Änderung am automatischen Löschen wurde nicht übernommen."          // owed, and meanwhile it may not be
         private const val OWED = "verschwinden_schuldig"
-        const val WILL_GO = "Verschwindende Nachricht"         // quoted into another conversation: nobody there could take it away
+        const val WILL_GO = "Wird automatisch gelöscht"         // quoted into another conversation: nobody there could take it away
         private val UNITS = listOf(Triple(604_800L, "Woche", "Wochen"), Triple(86_400L, "Tag", "Tage"), Triple(3600L, "Stunde", "Stunden"), Triple(60L, "Minute", "Minuten"))
 
         private fun whole(value: Any?): Long? = when (value) { is Int -> value.toLong(); is Long -> value; else -> null }
@@ -228,16 +228,16 @@ class Vanishing internal constructor(private val a: Account) {
         private fun notReached(e: Exception) = e is java.io.IOException || e is LiChatException && (e.message in UNREACHABLE || e.status in setOf(401, 408, 429) || e.status >= 500)
 
         /** The line in the history; [who]: „Du hast“ or „Lena hat“. */
-        fun said(who: String, seconds: Long) = "$who verschwindende Nachrichten " + if (seconds > 0) "eingeschaltet: ${words(seconds)}." else "ausgeschaltet."
+        fun said(who: String, seconds: Long) = "$who das automatische Löschen " + if (seconds > 0) "eingeschaltet: ${words(seconds)}." else "ausgeschaltet."
 
         /** Under the setting: with whom they stay for now; [own]: on another device of mine. */
         fun notYet(names: List<String>, own: Boolean = false): String = listOfNotNull(when (names.size) {
             0 -> null
-            1 -> "Bei ${names[0]} verschwinden sie noch nicht, dafür braucht ${names[0]} ein neueres LiChat."
+            1 -> "Bei ${names[0]} verschwinden sie noch nicht, ${names[0]} muss LiChat erst aktualisieren."
             else -> "Bei ${names.size} Personen verschwinden sie noch nicht."
-        }, if (own) "Auf deinem anderen Gerät verschwinden sie noch nicht, dafür braucht es ein neueres LiChat." else null).joinToString(" ")
+        }, if (own) "Auf deinem anderen Gerät verschwinden sie noch nicht. Aktualisiere LiChat dort." else null).joinToString(" ")
 
-        fun older(names: List<String>) = (if (names.size == 1) "${names[0]} hat" else "${names.size} Personen haben") + " vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."
+        fun older(names: List<String>) = (if (names.size == 1) "${names[0]} hat" else "${names.size} Personen haben") + " vielleicht noch eine ältere Version von LiChat. Dann bleiben die Nachrichten dort stehen."
 
         /** When its time starts, or null: not yet. What did not go out waits; what was deleted unread runs too. The line of a call: once it is over
          *  ([Phone.goesOn] is asked before), a missed one once it was seen. */

@@ -66,14 +66,14 @@ import li.material.liDialogFlaeche
 
 const val TON_HINT = "Alle in Hörweite können mithören."
 
-/** „Akustisch senden“ (327fac86): plays once per tap, never by itself, and stops when it leaves the screen.
+/** „Per Ton senden“ (327fac86): plays once per tap, never by itself, and stops when it leaves the screen.
  *  [makeLink] runs off the main thread. */
 @Composable
-fun TonSenden(hint: String = TON_HINT, label: String = "Akustisch senden", atOnce: Boolean = false, makeLink: () -> String) {
+fun TonSenden(hint: String = TON_HINT, label: String = "Per Ton senden", atOnce: Boolean = false, makeLink: () -> String) {
     val colors = palette()
     val context = LocalContext.current
     val player = remember { TonPlayer() }
-    var going by remember { mutableIntStateOf(if (atOnce) 1 else 0) }       // „Kontakt akustisch teilen“ was the tap
+    var going by remember { mutableIntStateOf(if (atOnce) 1 else 0) }       // „Kontakt per Ton teilen“ was the tap
     var sending by remember { mutableStateOf(atOnce) }
     var note by remember { mutableStateOf(hint) }
     LeavingStops { player.stop(); sending = false; note = hint }
@@ -102,7 +102,7 @@ fun TonSenden(hint: String = TON_HINT, label: String = "Akustisch senden", atOnc
     }
 }
 
-/** „Akustisch empfangen“: the microphone until a link of this [kind] was heard, at most a minute, and only while on screen.
+/** „Per Ton empfangen“: the microphone until a link of this [kind] was heard, at most a minute, and only while on screen.
  *  What was heard is only shown – [onAccept] comes after a tap, whoever played it. */
 @Composable
 fun TonEmpfangen(kind: String, onAccept: (Ton.Heard) -> Unit, onClose: () -> Unit) {
@@ -205,14 +205,14 @@ fun funkModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onC
     DisposableEffect(ended) { view.keepScreenOn = !ended; onDispose { view.keepScreenOn = false } }
     LeavingStops { talk.close(); if (!ended) { note = "Angehalten."; busy = false; ended = true } }
     val close = { talk.close(); onClose() }
-    val name = if (radio.isEmpty()) "Bluetooth" else "Meshtastic"
+    val name = if (radio.isEmpty()) "Bluetooth" else "Funkgerät"
     val again = if (ended) ({ round++; Unit }) else null
     return TonModus(bar = { if (radio.isEmpty()) FunkLeiste(account.title(cid), note, !used, close, again) else MeshLeiste(account.title(cid), note, !used, close, again) },
         ready = !busy && !ended, close = close, glyph = if (radio.isEmpty()) Glyph.Bluetooth else Glyph.Mesh, placeholder = "Nachricht per $name", label = "Per $name senden") { text, taken ->
         val long = text.trim().let { it.codePointCount(0, it.length) }
         when {
             busy || ended -> {}
-            long > io.github.veritasx1.lichat.core.SOUND_CHARS -> note = "Zu lang: $long von höchstens ${io.github.veritasx1.lichat.core.SOUND_CHARS} Zeichen."
+            long > io.github.veritasx1.lichat.core.SOUND_CHARS -> note = "Zu lang: $long Zeichen, höchstens ${io.github.veritasx1.lichat.core.SOUND_CHARS} gehen."
             else -> talk.send(text, taken)
         }
     }
@@ -220,14 +220,14 @@ fun funkModus(account: io.github.veritasx1.lichat.core.Account, cid: String, onC
 
 @Composable
 fun FunkLeiste(who: String, note: String, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null) =
-    TonLeiste(who, note, null, explain, onClose, onAgain, "Bluetooth", Glyph.Bluetooth, "Noch einmal suchen",
-        "Schaltet Bluetooth auch im Gespräch auf dem Gerät von $who ein. Ohne Koppeln, lesen kann nur dieses Gespräch." +
+    TonLeiste(who, note, null, explain, onClose, onAgain, "Per Bluetooth", Glyph.Bluetooth, "Noch einmal suchen",
+        "$who muss im Gespräch auch auf „Per Bluetooth“ tippen. Ihr müsst nichts koppeln, und lesen könnt es nur ihr beide." +
             if (android.os.Build.VERSION.SDK_INT < 31) " Dieses Handy wird nur gefunden, selbst suchen kann es nicht." else "")
 
 @Composable
 fun MeshLeiste(who: String, note: String, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null) =
-    TonLeiste(who, note, null, explain, onClose, onAgain, "Meshtastic (Versuch)", Glyph.Mesh, "Noch einmal verbinden",
-        "Schaltet Meshtastic auch im Gespräch auf dem Gerät von $who ein. Lesen kann es nur dieses Gespräch. Fremde Funkgeräte leiten es weiter und sehen dabei die Nummer deines Funkgeräts.")
+    TonLeiste(who, note, null, explain, onClose, onAgain, "Per Funkgerät (Versuch)", Glyph.Mesh, "Noch einmal verbinden",
+        "$who muss im Gespräch auch auf „Per Funkgerät (Versuch)“ tippen. Lesen könnt es nur ihr beide. Fremde Funkgeräte leiten es weiter und sehen dabei die Nummer deines Funkgeräts.")
 
 /** Without a network the conversation offers the ways that go without – only offers, a tap starts one (Olaf 26.12., 68425a40). */
 @Composable
@@ -239,20 +239,20 @@ fun TonAngebot(who: String, onStart: () -> Unit, onRadio: (() -> Unit)? = null, 
         BasicText(if (group) "Ist jemand aus „$who“ in der Nähe?" else "Ist $who in der Nähe?", style = style(15f, 400, colors.label), modifier = Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite })
         Column(horizontalAlignment = Alignment.End) {
-            onRadio?.let { TextButton("Bluetooth", colors.accent, 600, onClick = it) }
-            TextButton("Akustikkopplung", colors.accent, 600, onClick = onStart)
+            onRadio?.let { TextButton("Per Bluetooth", colors.accent, 600, onClick = it) }
+            TextButton("Per Ton", colors.accent, 600, onClick = onStart)
         }
     }
 }
 
-const val TON_GRUPPE = "Schaltet die Akustikkopplung auch auf den anderen Geräten in dieser Gruppe ein. Alle in Hörweite hören die Töne, lesen kann sie nur " +
+const val TON_GRUPPE = "Die anderen müssen in dieser Gruppe auch auf „Per Ton“ tippen. Alle in Hörweite hören die Töne, lesen kann sie nur " +
     "diese Gruppe. Die Geräte bestätigen nacheinander."
 
 /** The bar above the input: that this conversation sounds now, what is going on, and the way out. */
 @Composable
 fun TonLeiste(who: String, note: String, levels: List<Float>?, explain: Boolean, onClose: () -> Unit, onAgain: (() -> Unit)? = null,
-              title: String = "Akustikkopplung", glyph: Glyph = Glyph.Handset, again: String = "Wieder zuhören",
-              about: String = "Schaltet die Akustikkopplung auch auf dem Gerät von $who ein. Alle in Hörweite hören die Töne, lesen kann sie nur dieses Gespräch.",
+              title: String = "Per Ton", glyph: Glyph = Glyph.Handset, again: String = "Wieder zuhören",
+              about: String = "$who muss im Gespräch auch auf „Per Ton“ tippen. Alle in Hörweite hören die Töne, lesen könnt sie nur ihr beide.",
               /** What the camera sees, small beside the words: the transcript stays readable, also over the keyboard. */
               picture: (@Composable () -> Unit)? = null, warning: String? = null, length: String? = null,
               extra: @Composable () -> Unit = {}) {
@@ -313,9 +313,9 @@ internal fun TonCard(title: String, onClose: () -> Unit, content: @Composable ()
 }
 
 @Composable
-fun TonHoert(level: Float, note: String, contact: Boolean = false, onCancel: () -> Unit) = TonCard(if (contact) "Kontakt akustisch empfangen" else "Akustisch empfangen", onCancel) {
+fun TonHoert(level: Float, note: String, contact: Boolean = false, onCancel: () -> Unit) = TonCard(if (contact) "Kontakt per Ton empfangen" else "Per Ton empfangen", onCancel) {
     val colors = palette()
-    BasicText("Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf „${if (contact) "Akustisch teilen" else "Akustisch senden"}“. " +
+    BasicText("Halte die Geräte nah aneinander und tippe auf dem anderen Gerät auf „${if (contact) "Per Ton teilen" else "Per Ton senden"}“. " +
         "Das Mikrofon ist höchstens ${Ton.LISTEN_S} Sekunden an, nichts wird aufgenommen.",
         style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(vertical = 8.dp))
     Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(colors.fill).clearAndSetSemantics {}) {
@@ -333,7 +333,7 @@ fun TonGehoert(heard: Ton.Heard, onYes: () -> Unit, onNo: () -> Unit, bySound: B
     val (title, hint, yes) = when (heard.kind) {
         "einladung" -> Triple("Einladung gehört", "Stimmt der Server? Danach gibst du deinen Namen ein.", "Übernehmen")
         "kontakt" -> Triple(if (bySound) "Kontakt gehört" else "Kontakt hinzufügen?", "${if (bySound) "Ein Kontakt per Ton" else "Ein weitergegebener Kontakt"} gilt noch nicht als geprüft. Vergleicht dafür im Gespräch den Sicherheitscode.", "Hinzufügen")
-        else -> Triple("Neues Gerät gehört", "Ein Gerät möchte sich mit deinem Konto verbinden. Als Nächstes vergleichst du eine Zahl.", "Weiter")
+        else -> Triple("Neues Gerät gehört", "Ein Gerät möchte sich mit deinem Account verbinden. Mach nur weiter, wenn es deins ist und neben dir liegt. Gleich vergleichst du die Zahl auf beiden Geräten.", "Weiter")
     }
     TonCard(title, onNo) {
         if (heard.kind == "kontakt") BasicText(heard.text, style = style(20f, 600, colors.label), modifier = Modifier.padding(top = 10.dp))

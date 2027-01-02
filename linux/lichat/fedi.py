@@ -35,8 +35,8 @@ OWN = ("fedi_an", "fedi_gesendet", "fedi_gespraech", "fedi_gelesen")
 HERE = ("fedi", "fedi_server", "fedi_schluessel", "fedi_offen", "fedi_frueh_stand", "fedi_frueh_geaendert")     # never to a new device
 
 ONLY_LICHAT = "Das gibt es nur in LiChat, nicht im Fediverse."
-OTHER_ACCOUNT = "Hinter dieser Adresse steht jetzt ein anderes Konto."
-ACCOUNT_GONE = "Dieses Konto gibt es nicht mehr."
+OTHER_ACCOUNT = "Hinter dieser Adresse steht jetzt ein anderer Account."
+ACCOUNT_GONE = "Diesen Account gibt es nicht mehr."
 REFERS = ("antwort_auf", "antwort_mid")      # at most one of them: their message or mine
 
 REASONS = {

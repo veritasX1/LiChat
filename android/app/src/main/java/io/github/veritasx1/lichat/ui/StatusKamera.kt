@@ -88,6 +88,7 @@ fun StatusCamera(onPhoto: (Bitmap) -> Unit, onFilm: (File) -> Unit, onClose: () 
     var canTurn by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf<Recording?>(null) }
     val gone = remember { booleanArrayOf(false) }
+    val onPhone = remember { booleanArrayOf(false) }              // somebody is on the phone: it would be without sound
     val upright = remember { intArrayOf(Surface.ROTATION_0) }                       // how the phone is held, also where the screen does not turn
     val sound = remember { ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED }
     val wide = remember { ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY) }
@@ -144,7 +145,7 @@ fun StatusCamera(onPhoto: (Bitmap) -> Unit, onFilm: (File) -> Unit, onClose: () 
     fun record() {
         if (recording != null) return
         val raw = ClipMaker.fresh(context)
-        seconds = 0.0; said = null
+        seconds = 0.0; said = null; onPhone[0] = false
         var asked = 0L
         capture.targetRotation = upright[0]
         recording = try {
@@ -154,6 +155,7 @@ fun StatusCamera(onPhoto: (Bitmap) -> Unit, onFilm: (File) -> Unit, onClose: () 
                 if (event is VideoRecordEvent.Finalize) {
                     recording = null
                     if (gone[0]) { raw.delete(); return@start }
+                    if (onPhone[0]) { raw.delete(); said = io.github.veritasx1.lichat.ON_THE_PHONE; stage = RoundStage.READY; return@start }
                     if (event.recordingStats.recordedDurationNanos < 500_000_000 || raw.length() == 0L) {
                         raw.delete(); said = roundWrong(event.error, if (asked == 0L) 0 else android.os.SystemClock.elapsedRealtime() - asked); stage = RoundStage.READY
                     } else onFilm(raw)
@@ -163,6 +165,7 @@ fun StatusCamera(onPhoto: (Bitmap) -> Unit, onFilm: (File) -> Unit, onClose: () 
         if (recording != null) stage = RoundStage.RECORDING
     }
 
+    io.github.veritasx1.lichat.HoldsTheSound(recording != null && sound, onDenied = { onPhone[0] = true; recording?.stop() }) { recording?.stop() }
     StatusCameraCard(stage, seconds, said ?: if (sound) null else "Ohne Erlaubnis für das Mikrofon haben Videos keinen Ton.", canTurn, onPhoto = { photo() }, onRecord = { record() }, onStop = { recording?.stop() },
         onTurn = { stage = RoundStage.STARTING; front = !front }, onClose = onClose) { if (stage != RoundStage.FAILED) AndroidView({ preview }, Modifier.fillMaxSize()) }
 }

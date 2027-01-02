@@ -1,6 +1,7 @@
 package io.github.veritasx1.lichat
 
 import android.content.Context
+import androidx.compose.runtime.getValue
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
@@ -35,6 +36,43 @@ private class PhoneMicrophone(private val context: Context) : Microphone {
     override fun loudness() = r!!.maxAmplitude
     override fun stop() = r!!.stop()
     override fun release() { r?.release() }
+}
+
+private fun besideAnother(context: Context) = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()?.isInMultiWindowMode == true
+
+/** What the person reads then. */
+internal const val ON_THE_PHONE = "Du telefonierst gerade."
+
+/**
+ * While something is recorded, the sound belongs to it: music rests, and a phone call, a ringing phone or another app that takes the sound ends it
+ * ([onLost]) – from then on the microphone gives only silence, also while LiChat stays on the screen (divided, or the call only as a notification).
+ * [onDenied]: somebody has it already, a phone call.
+ */
+@androidx.compose.runtime.Composable
+fun HoldsTheSound(active: Boolean, onDenied: () -> Unit, onLost: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lost by androidx.compose.runtime.rememberUpdatedState(onLost)
+    val denied by androidx.compose.runtime.rememberUpdatedState(onDenied)
+    // 428b1811: the screen stays on, it would end the recording when it goes dark
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(active) { view.keepScreenOn = active; onDispose { view.keepScreenOn = false } }
+    // 1bafa0ea: among the last apps one no longer sees that it records; beside another app one does, there it goes on
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(active, lifecycle) {
+        val seen = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE && !besideAnother(context)) lost() }
+        if (active) lifecycle.addObserver(seen)
+        onDispose { lifecycle.removeObserver(seen) }
+    }
+    androidx.compose.runtime.DisposableEffect(active) {
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        if (!active || audio == null) return@DisposableEffect onDispose { }
+        val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setOnAudioFocusChangeListener({ change -> if (change < 0 && change != android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) lost() }, Handler(Looper.getMainLooper()))
+            .build()
+        if (audio.requestAudioFocus(focus) == android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED) denied()
+        onDispose { audio.abandonAudioFocusRequest(focus) }
+    }
 }
 
 /**
@@ -94,5 +132,11 @@ class Recording(private val file: File, private val microphone: Microphone, priv
         }
     }
 
-    companion object { const val NOT_READY = "Das Mikrofon war nicht bereit. Bitte versuch es noch einmal." }
+    companion object {
+        const val NOT_READY = "Das Mikrofon war nicht bereit. Bitte versuch es noch einmal."
+
+        /** Spoken, but not sent (conversation, what, to be heard once): it waits above the input there, as long as LiChat runs –
+         *  also when there was no room to keep it (5710e3f1). It lies in the memory only: once Android ends LiChat, it is gone. */
+        val waiting = androidx.compose.runtime.mutableStateListOf<Triple<String, Spoken, Boolean>>()
+    }
 }

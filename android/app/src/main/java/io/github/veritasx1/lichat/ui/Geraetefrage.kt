@@ -53,7 +53,7 @@ fun Geraetefrage(account: Account, cid: String, question: DeviceLists.Question, 
     fun meant(step: () -> Unit) { if (rested) step() else early++ }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(colors.fill).padding(start = 14.dp, end = 6.dp, top = 10.dp)) {
         key(anyway) { val scroll = rememberScrollState(); BasicText(if (anyway) HeldWords.sure(account.lists.shown(question.devices))
-            else if (sure) "Frag $name vorher selbst, zum Beispiel am Telefon, ob LiChat neu eingerichtet wurde. Sicherer ist es, den neuen Kontakt-Code von $name zu scannen."
+            else if (sure) "Frag $name vorher selbst, zum Beispiel am Telefon, ob LiChat neu eingerichtet wurde. Sicherer ist es, bei $name „Mein Kontakt“ neu zu scannen."
             else question.text, style = style(15f, 400, colors.label), modifier = Modifier.padding(end = 8.dp).heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.4f).dp).fading(scroll).verticalScroll(scroll).semantics { liveRegion = LiveRegionMode.Polite }) }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             val by = question.devices.mapNotNull { it.by }.distinct().filter { it != account.username }.take(2)          // the next ones after these

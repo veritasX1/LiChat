@@ -13,6 +13,19 @@ object Pictures {
     const val PX = 512
     const val PHOTO_PX = 2048
 
+    /** How a photo lies in its file: the degrees it has to be turned by, and whether it is mirrored (many cameras store selfies like that). */
+    private fun lies(source: ByteArray): Pair<Int, Boolean> {
+        if (source.size > 2 && source[0] == 0xFF.toByte() && source[1] == 0xD8.toByte() && !noted(source)) return 0 to false          // LiChat's own say nothing
+        return runCatching { ExifInterface(ByteArrayInputStream(source)).let { it.rotationDegrees to it.isFlipped } }.getOrDefault(0 to false)
+    }
+
+    /** What was read from [source], as it is to be seen. BitmapFactory leaves it as it lies: every picture from outside goes through here (d8672ef2). */
+    fun turned(read: Bitmap, source: ByteArray): Bitmap {
+        val (degrees, mirrored) = lies(source)
+        return if (degrees == 0 && !mirrored) read else Bitmap.createBitmap(read, 0, 0, read.width, read.height,
+            Matrix().apply { if (mirrored) postScale(-1f, 1f); postRotate(degrees.toFloat()) }, true)
+    }
+
     internal fun upright(source: ByteArray, longest: Int): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
@@ -21,9 +34,7 @@ object Pictures {
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longest) sample *= 2
         val decoded = BitmapFactory.decodeByteArray(source, 0, source.size, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: throw LiChatException("Kein Bild")
-        val rotation = runCatching { ExifInterface(ByteArrayInputStream(source)).rotationDegrees }.getOrDefault(0)
-        return if (rotation == 0) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height,
-            Matrix().apply { postRotate(rotation.toFloat()) }, true)
+        return turned(decoded, source)
     }
 
     /** Whatever somebody sent, to be shown at about [longest] px: never unpacked larger than twice that, and null when it is no picture. */
@@ -32,7 +43,7 @@ object Pictures {
         BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longest) sample *= 2
-        if (bounds.outWidth <= 0) null else BitmapFactory.decodeByteArray(source, 0, source.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        if (bounds.outWidth <= 0) null else BitmapFactory.decodeByteArray(source, 0, source.size, BitmapFactory.Options().apply { inSampleSize = sample })?.let { turned(it, source) }
     } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
 
     /** The same for what may move (Android 9+). Something this large is no sticker and no GIF of a conversation. */
@@ -98,17 +109,15 @@ object Pictures {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
         if (bounds.outWidth <= 0) throw LiChatException("Kein Bild")
-        // Upright as shown in the gallery: the rotation is read from EXIF once, then EXIF is gone.
-        val rotation = runCatching { ExifInterface(ByteArrayInputStream(source)).rotationDegrees }.getOrDefault(0)
-        val lying = rotation % 180 != 0
+        // Upright as shown in the gallery; afterwards EXIF is gone.
+        val lying = lies(source).first % 180 != 0
         val wide = if (lying) bounds.outHeight else bounds.outWidth; val high = if (lying) bounds.outWidth else bounds.outHeight
         val (left, top, side) = crop.square(wide, high)
         var sample = 1
         while (side / (sample * 2) >= PX) sample *= 2
         val decoded = BitmapFactory.decodeByteArray(source, 0, source.size, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: throw LiChatException("Kein Bild")
-        val upright = if (rotation == 0) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height,
-            Matrix().apply { postRotate(rotation.toFloat()) }, true)
+        val upright = turned(decoded, source)
         // it may have been read smaller: the square in its dots
         val sideThere = (side.toDouble() * upright.width / wide).toInt().coerceIn(1, minOf(upright.width, upright.height))
         val square = Bitmap.createBitmap(upright, (left.toDouble() * upright.width / wide).toInt().coerceIn(0, upright.width - sideThere),

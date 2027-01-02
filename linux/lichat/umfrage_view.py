@@ -167,6 +167,7 @@ class PollUI:
         dialog.add_response("ok", "Beenden")
         dialog.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_close_response("abbrechen")
+        dialog.set_default_response("abbrechen")          # Enter never removes anything
         account, mid = self.account, message["mid"]
 
         def answered(_d, response):

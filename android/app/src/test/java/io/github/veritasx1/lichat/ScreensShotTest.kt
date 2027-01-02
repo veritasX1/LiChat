@@ -1,6 +1,7 @@
 package io.github.veritasx1.lichat
 
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -171,6 +172,16 @@ httpd.serve_forever()
 
     @Test
     fun list() = shot("1-liste") { ChatList(erika, 0, mapOf(group to 1), null, false, {}, {}, {}, {}) }
+
+    /** f7ee5e73: the empty list says what to do next, an empty search does not. */
+    @Test
+    fun emptyListSaysWhatNext() {
+        val next = "Tipp oben rechts auf den Stift, um jemandem zu schreiben."
+        shot("1f-leer") { ChatList(null, 0, emptyMap(), null, true, {}, {}, {}, {}) }
+        compose.onNodeWithText("Noch keine Gespräche").assertExists(); compose.onNodeWithText(next).assertExists()
+        compose.onNodeWithContentDescription("Suchen").performTextInput("gibt es nicht")
+        compose.onNodeWithText("Nichts gefunden").assertExists(); compose.onNodeWithText(next).assertDoesNotExist()
+    }
 
     /** f003: a conversation with something begun shows „Entwurf:“ and the text instead of the last message. */
     @Test
@@ -349,7 +360,7 @@ httpd.serve_forever()
             if (!card) SettingsScreen(erika, false, true, {}, {}, {}, {}, onDelete = { opened++ })
             else io.github.veritasx1.lichat.ui.DeleteAccountCard("erika", true, true, false, null, {}) { yes++ }
         }
-        compose.onNodeWithText("Konto löschen …").performScrollTo().performClick(); org.junit.Assert.assertEquals(1, opened)
+        compose.onNodeWithText("Account löschen …").performScrollTo().performClick(); org.junit.Assert.assertEquals(1, opened)
         if (out != null) captureScreenRoboImage("$out/6n-konto-zeile.png")
         card = true; compose.waitForIdle()
         if (out != null) captureScreenRoboImage("$out/6n-konto-karte.png")
@@ -387,12 +398,12 @@ httpd.serve_forever()
         erika.send(cid, "Ups")
         erika.unsend(cid, list.getJSONObject(list.length() - 1).getString("mid"))
         shot("2h-bearbeitet") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }) }
-        compose.onNodeWithText("Du hast eine Nachricht widerrufen.").assertExists()
+        compose.onNodeWithText("Du hast eine Nachricht zurückgezogen.").assertExists()
         compose.onNodeWithText("Bearbeitet").performClick()
         compose.onNodeWithText("Ich bringe Kartoffelsalat").assertExists()
         compose.onNodeWithText("Ich bringe Nudelsalat").performTouchInput { longClick() }
         compose.onNodeWithText("Bearbeiten").assertExists()
-        compose.onNodeWithText("Senden widerrufen").assertExists()
+        compose.onNodeWithText("Nachricht zurückziehen").assertExists()
     }
 
     /** „+“ (20eb5cc5): our own emoji picker – a German word finds it, a tap is the reaction; categories too. */
@@ -450,7 +461,7 @@ httpd.serve_forever()
                 io.github.veritasx1.lichat.ui.InputBar({}, io.github.veritasx1.lichat.ui.AttachmentActions(staged = staged))
             }
         }
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Wird gesendet, 40 Prozent – tippen zum Abbrechen")).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Wird gesendet, 40 Prozent – zum Abbrechen antippen")).assertExists()
         compose.onNodeWithText("Der Garten im Oktober 🍂").assertExists()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Foto 2 entfernen")).assertExists()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Senden")).assertExists()
@@ -590,7 +601,7 @@ httpd.serve_forever()
     fun restoring() {
         var got = ""
         shot("0d-aus-einer-sicherung") { io.github.veritasx1.lichat.ui.RestoreScreen("LiChat 2026-12-28 14.03.11.lichatsicherung", false, 0f, null, {}, {}, { got = it }) }
-        val field = compose.onNode(androidx.compose.ui.test.hasContentDescription("Code aus 30 Ziffern"))
+        val field = compose.onNode(androidx.compose.ui.test.hasContentDescription("Sicherungscode, 30 Ziffern"))
         for (part in listOf("48291 05736", "28104 95736", "12058 47391 99")) field.performTextInput(part)          // with spaces and too many
         compose.onNodeWithText("Wiederherstellen").performScrollTo().performClick()
         org.junit.Assert.assertEquals("482910573628104957361205847391", got)
@@ -635,8 +646,8 @@ httpd.serve_forever()
         org.junit.Assert.assertEquals("loesen", action)
         compose.onNodeWithText("Filter").performClick()
         compose.onNodeWithText("Zuletzt gelöscht").assertExists()
-        compose.onNodeWithText("Ungelesene Nachrichten").performClick()
-        compose.onNodeWithText("Ungelesene Nachrichten").assertExists()      // the title says which filter is on
+        compose.onNodeWithText("Ungelesen").performClick()
+        compose.onNodeWithText("Ungelesen").assertExists()      // the title says which filter is on
     }
 
     /** f145: the setting with whom it does not work yet, the clock beside the title and at a bubble, and what an answer quoted once that is gone. */
@@ -644,7 +655,7 @@ httpd.serve_forever()
     fun vanishing() {
         var chosen = -1L
         shot("4v-verschwinden") { Details(erika, cid, 0, {}, {}, io.github.veritasx1.lichat.ui.GroupActions(vanish = { chosen = it })) }
-        compose.onNodeWithText("Verschwindende Nachrichten").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Nachrichten automatisch löschen").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithText("Schon Geschriebenes bleibt", substring = true).assertExists()
         compose.onNodeWithText("1 Woche").performClick(); org.junit.Assert.assertEquals(604_800L, chosen)
         compose.onAllNodesWithText("Fertig")[1].performClick(); compose.waitForIdle()
@@ -733,7 +744,7 @@ httpd.serve_forever()
         list.put(org.json.JSONObject().put("from", "bernd").put("text", "Danke, bin gleich da").put("at", now).put("mid", "b".repeat(16)).put("frist", 86_400).put("weg_um", now + 7000)
             .put("antwort", org.json.JSONObject().put("mid", "c".repeat(16)).put("from", "erika").put("text", "").put("verschwindet", true)))
         shot("2v-verschwinden") { ChatScreen(erika, cid, 1, null, {}, {}, { _, _ -> }) }
-        compose.onNodeWithText("Verschwundene Nachricht", substring = true).assertExists()
+        compose.onNodeWithText("Automatisch gelöscht", substring = true).assertExists()
         compose.onNodeWithText("noch 2 Stunden").assertExists()
     }
 
@@ -781,13 +792,13 @@ httpd.serve_forever()
         erika.fetch()
         var opened = ""
         shot("2f-einmal-geheim") { ChatScreen(erika, cid, 1, null, {}, {}, { _, _ -> }, AttachmentActions(openOnce = { opened = it })) }
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Foto, Einmal-Ansicht, Tippen zum Ansehen")).performClick()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Foto, nur einmal, Zum Ansehen antippen")).performClick()
         org.junit.Assert.assertTrue(opened.isNotEmpty())
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Geheimbild, tippen zum Aufdecken")).performClick()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Geheimbild, tippen zum Aufdecken")).assertDoesNotExist()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Verdecktes Foto, zum Aufdecken antippen")).performClick()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Verdecktes Foto, zum Aufdecken antippen")).assertDoesNotExist()
         // Michelle: covered again after a few seconds
         compose.mainClock.advanceTimeBy(11_000)
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Geheimbild, tippen zum Aufdecken")).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Verdecktes Foto, zum Aufdecken antippen")).assertExists()
         io.github.veritasx1.lichat.ui.SecretShown.ids.clear()
     }
 
@@ -835,7 +846,7 @@ httpd.serve_forever()
         var opened = 0
         compose.setContent { CompositionLocalProvider(LocalPalette provides Palette(false)) {
             ChatScreen(erika, cid, 1, null, {}, {}, { _, _ -> }, AttachmentActions(open = { opened++ }, openOnce = { opened++ })) } }
-        for (label in listOf("Datei Packliste.pdf", "Foto, Einmal-Ansicht, Tippen zum Ansehen", "Foto ohne Beschreibung")) {
+        for (label in listOf("Datei Packliste.pdf", "Foto, nur einmal, Zum Ansehen antippen", "Foto ohne Beschreibung")) {
             compose.onNodeWithContentDescription(label).performTouchInput { longClick() }
             compose.waitForIdle()
             compose.onNodeWithText("Antworten").assertExists(label)
@@ -883,7 +894,7 @@ httpd.serve_forever()
         shot("2i-geheim-bleibt") { ChatScreen(erika, cid, 1, null, {}, {}, { _, _ -> }, AttachmentActions(load = { if (it.optBoolean("geheim")) loads++; photo })) }
         compose.mainClock.advanceTimeBy(70_000)
         compose.waitForIdle()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Geheimbild, tippen zum Aufdecken")).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Verdecktes Foto, zum Aufdecken antippen")).assertExists()
         org.junit.Assert.assertEquals("das scharfe Foto wird erst nach dem Antippen geladen", 0, loads)
         compose.mainClock.autoAdvance = true
     }
@@ -1009,7 +1020,7 @@ httpd.serve_forever()
     fun photoSendSheet() {
         var chosen: Pair<Boolean, Boolean>? = null; var words = ""
         shot("2g-foto-senden") { io.github.veritasx1.lichat.ui.PhotoSendSheet(testJpeg(0xFF34A853.toInt()), {}) { o, s, w -> chosen = o to s; words = w } }
-        compose.onNodeWithText("Einmal-Ansicht").performClick()
+        compose.onNodeWithText("Nur einmal ansehen").performClick()
         compose.onNodeWithContentDescription("Bildbeschreibung").performTextInput("  Ein grünes Feld ")
         compose.onNodeWithText("Senden").performClick()
         org.junit.Assert.assertEquals(true to false, chosen); org.junit.Assert.assertEquals("Ein grünes Feld", words)
@@ -1032,7 +1043,7 @@ httpd.serve_forever()
         var link = ""
         shot("4d-info-medien") { Details(erika, cid, 1, {}, {}, io.github.veritasx1.lichat.ui.GroupActions(openLink = { link = it })) }
         compose.onNodeWithText("FOTOS").performScrollTo().assertExists()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Geheimbild")).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Verdecktes Foto")).assertExists()
         compose.onNodeWithText("Einkaufsliste.pdf", substring = true).performScrollTo().assertExists()
         compose.onNodeWithText("www.lisoftware.de/lichat").performScrollTo().performClick()
         org.junit.Assert.assertEquals("https://www.lisoftware.de/lichat", link)
@@ -1263,10 +1274,10 @@ httpd.serve_forever()
         erika.fetch()
         shot("2g-formatiert") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }) }
         val shown = "Grillen am Samstag Freitag – wer? Barney Plan"
-        // covered: the screen reader hears „unsichtbare Tinte“, never „Barney“ (Michelle)
+        // covered: the screen reader hears „verdeckt“, never „Barney“ (Michelle)
         compose.onNodeWithText(shown).assertDoesNotExist()
-        val reader = compose.onNode(androidx.compose.ui.test.hasContentDescription("unsichtbare Tinte", substring = true))
-        assertEquals("Grillen am Samstag Freitag – wer? (unsichtbare Tinte, zum Aufdecken doppeltippen) Plan",
+        val reader = compose.onNode(androidx.compose.ui.test.hasContentDescription("verdeckt", substring = true))
+        assertEquals("Grillen am Samstag Freitag – wer? (verdeckt, zum Aufdecken doppeltippen) Plan",
             reader.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first())
         reader.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)      // a screen reader's double tap
         compose.waitForIdle()
@@ -1327,6 +1338,21 @@ httpd.serve_forever()
         there = true
         compose.waitForIdle()
         assertEquals(0, letters())
+    }
+
+    /** 3fb086d0: correcting an older message does not cost what was begun here – neither sent nor broken off, and the draft stays it meanwhile. */
+    @Test
+    fun correctingKeepsWhatWasBegun() {
+        val sent = mutableListOf<String>(); var draft = ""; var old by androidx.compose.runtime.mutableStateOf<String?>(null)
+        compose.setContent { io.github.veritasx1.lichat.ui.InputBar({ sent += it; old = null }, preset = old, draft = "lange Antwort", onDraft = { draft = it }) }
+        fun field() = compose.onNode(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+        for (send in listOf(true, false)) {
+            compose.runOnIdle { old = "alte Nachricht" }; compose.waitForIdle(); assertEquals("alte Nachricht", field())
+            compose.mainClock.advanceTimeBy(1000); compose.waitForIdle(); assertEquals("lange Antwort", draft)
+            if (send) compose.onNode(androidx.compose.ui.test.hasContentDescription("Senden")).performClick() else compose.runOnIdle { old = null }
+            compose.waitForIdle(); compose.mainClock.advanceTimeBy(1000); compose.waitForIdle(); assertEquals("lange Antwort", field()); assertEquals("lange Antwort", draft)
+        }
+        assertEquals(listOf("alte Nachricht"), sent)
     }
 
     /** f028: „87,60/4 =“ – „= 21,9“ above the input, a tap puts it in. */
@@ -1415,6 +1441,15 @@ httpd.serve_forever()
         assertEquals("*Kommt* alle", sent)
     }
 
+    /** f9adb61d: a planned one that came back after its time: why it stands there, and only „Jetzt senden“ sends it. */
+    @Test
+    fun missedTime() {
+        var sent = 0
+        shot("2k-verpasst") { io.github.veritasx1.lichat.ui.TickLine("verpasst" to 1_798_300_000L, 1_798_300_000L) { sent++ } }
+        compose.onNodeWithText("Nicht gesendet, die geplante Zeit ist vorbei.").assertIsDisplayed().performClick(); assertEquals(0, sent)
+        compose.onNodeWithText("Jetzt senden").assertIsDisplayed().performClick(); assertEquals(1, sent)
+    }
+
     /** f020/f021: holding ↑ offers „Lautlos senden“ and „Später senden“ with quick times. */
     @Test
     fun sendOptions() {
@@ -1436,6 +1471,7 @@ httpd.serve_forever()
         compose.waitForIdle()
         compose.onNodeWithText("Später senden …").performClick()
         compose.waitForIdle()
+        compose.onNodeWithText("Dein Handy muss dann an sein und Internet haben.").assertExists()
         compose.onNodeWithText("Morgen 09:00").performClick()
         compose.waitForIdle()
         assertEquals("Morgen", sent?.first)
@@ -1447,7 +1483,7 @@ httpd.serve_forever()
         compose.waitForIdle()
         compose.onNodeWithText("Mit Effekt senden …").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Knall").assertExists()                           // Blase first, like the iPhone
+        compose.onNodeWithText("Nachdrücklich").assertExists()                           // Blase first, like the iPhone
         compose.onNodeWithText("Bildschirm").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Konfetti").performClick()
@@ -1510,16 +1546,16 @@ httpd.serve_forever()
                 compose.onNodeWithText(group).performClick()
                 compose.waitForIdle()
                 whole(androidx.compose.ui.test.hasContentDescription("Abbrechen"), 40f)
-                whole(androidx.compose.ui.test.hasContentDescription("Mit ", substring = true) and androidx.compose.ui.test.hasContentDescription(" senden", substring = true), 44f)
+                whole(androidx.compose.ui.test.hasContentDescription(io.github.veritasx1.lichat.ui.effectSend(io.github.veritasx1.lichat.ui.EFFECT_GROUPS.first { it.first == group }.second[0])), 44f)
                 if (out != null) captureScreenRoboImage("$out/2l-effekte-$group-$s.png")
             }
-            compose.onNodeWithText("Unsichtbare Tinte").performScrollTo().performClick()
+            compose.onNodeWithText("Verdeckt").performScrollTo().performClick()
             compose.waitForIdle()
             if (out != null) captureScreenRoboImage("$out/2l-effekte-Tinte-$s.png")
-            compose.onNode(androidx.compose.ui.test.hasContentDescription("Mit Unsichtbare Tinte senden")).performClick()
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Verdeckt senden")).performClick()
             compose.waitForIdle()
             assertEquals("Alles Gute" to "tinte", sent)
-            compose.onNode(androidx.compose.ui.test.hasContentDescription("Mit ", substring = true) and androidx.compose.ui.test.hasContentDescription(" senden", substring = true)).assertDoesNotExist()
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Verdeckt senden")).assertDoesNotExist()
             sent = null
         }
     }
@@ -1607,9 +1643,9 @@ httpd.serve_forever()
         compose.onNodeWithText("Zurückziehen").performClick(); compose.onNodeWithText("Link erstellen").assertExists()
         page = 1; picture("4l-bitten")
         compose.onNodeWithText("Wurde dort schon einmal entfernt.").assertExists()
-        compose.onAllNodes(androidx.compose.ui.test.hasText("Aufnehmen"))[0].performClick()
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Zustimmen"))[0].performClick()
         page = 5; picture("4l-gesendet"); compose.onNodeWithText("Bitte gesendet").assertExists(); page = 2; picture("4l-karte"); compose.onNodeWithText("Ansehen").performClick()
-        page = 3; picture("4l-bitten-um"); compose.onNodeWithText("Um Aufnahme bitten").performClick()
+        page = 3; picture("4l-bitten-um"); compose.onNodeWithText("Um Beitritt bitten").performClick()
         page = 4; picture("4l-wartet"); compose.onNodeWithText("Nicht mehr warten").performClick()
         assertEquals(listOf("true 7", "senden", "bestaetigen false", "weg", "lena aufnehmen", "ansehen", "bitten", "nicht mehr"), done)
     }
@@ -1622,9 +1658,9 @@ httpd.serve_forever()
         var version by androidx.compose.runtime.mutableStateOf(0)
         shot("4r-ohne") { Details(erika, group, version, {}, {}, actions) }
         fun picture(name: String) { compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/$name.png") }
-        compose.onNodeWithText("Verwalter einsetzen …").performScrollTo(); picture("4r-ohne-unten")
-        compose.onNodeWithText("Verwalter einsetzen …").performClick(); picture("4r-einsetzen")
-        compose.onNodeWithText("Einsetzen").performClick()
+        compose.onNodeWithText("Selbst Verwalter werden …").performScrollTo(); picture("4r-ohne-unten")
+        compose.onNodeWithText("Selbst Verwalter werden …").performClick(); picture("4r-einsetzen")
+        compose.onNodeWithText("Verwalter werden").performClick()
         assertEquals(listOf("null null"), done)
         erika.roles.set(group, everybodyAdds = false); version++
         compose.waitForIdle()
@@ -1632,11 +1668,11 @@ httpd.serve_forever()
         compose.onNodeWithText("Alle dürfen Name und Bild ändern").performClick()
         compose.onNodeWithContentDescription("Mehr zu bernd").performScrollTo().performClick(); picture("4r-mehr")
         compose.onNodeWithText("Aus der Gruppe entfernen …").assertExists(); compose.onNodeWithText("Zum Verwalter machen …").performClick(); picture("4r-ernennen")
-        compose.onNodeWithText("Ernennen").performClick()
+        compose.onNodeWithText("Zum Verwalter machen").performClick()
         compose.onNodeWithText("Gespräch verlassen").performScrollTo().performClick(); picture("4r-uebergeben")
         compose.onNodeWithText("Verlassen").performClick()
-        compose.onNodeWithText("Verwaltung aufheben …").performScrollTo().performClick()
-        compose.onNodeWithText("Aufheben").performClick()
+        compose.onNodeWithText("Gruppe ohne Verwalter …").performScrollTo().performClick()
+        compose.onNodeWithText("Ohne Verwalter").performClick()
         assertEquals(listOf("null null", "null false", "bernd true", "weg bernd", "auf"), done)
         erika.roles.set(group, listOf("bernd"), everybodyNames = false); version++
         compose.waitForIdle()
@@ -1651,7 +1687,7 @@ httpd.serve_forever()
         val done = mutableListOf<String>(); var version by androidx.compose.runtime.mutableStateOf(0)
         shot("4e-liste") { Details(erika, group, version, {}, { done += "raus $it" }, io.github.veritasx1.lichat.ui.GroupActions(write = { done += "an $it" }, admin = { who, on -> done += "$who $on" })) }
         fun picture(name: String) { compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/$name.png") }
-        compose.onNodeWithText("Tippe auf eine Person, um ihr allein zu schreiben.").performScrollTo(); picture("4e-liste-unten")
+        compose.onNodeWithText("Tipp auf eine Person, um ihr allein zu schreiben.").performScrollTo(); picture("4e-liste-unten")
         compose.onNodeWithText("bernd").performClick(); compose.onNodeWithText("Ich").performClick(); assertEquals(listOf("an bernd"), done)
         compose.onAllNodesWithText("Entfernen")[0].performClick(); compose.onNodeWithText("Abbrechen").performClick(); compose.waitForIdle(); assertEquals(listOf("an bernd"), done)
         erika.roles.set(group); version++; compose.waitForIdle()
@@ -1715,7 +1751,7 @@ httpd.serve_forever()
     fun filesWaitLikePhotos() {
         val sent = mutableListOf<String>(); val lying = androidx.compose.runtime.mutableStateListOf(
             io.github.veritasx1.lichat.ui.Waiting(android.net.Uri.EMPTY, "Urlaub am See.mp4", "video/mp4", false, 48_000_000), io.github.veritasx1.lichat.ui.Waiting(android.net.Uri.EMPTY, "Einkaufsliste.pdf", "application/pdf", true, 120_000))
-        shot("2w-dateien-warten") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, actions = io.github.veritasx1.lichat.ui.AttachmentActions(waiting = lying.toList(), unwait = { lying.removeAt(it) }, sendStaged = { sent += it })) }
+        shot("2w-dateien-warten") { ChatScreen(erika, cid, 0, null, {}, {}, { _, _ -> }, actions = io.github.veritasx1.lichat.ui.AttachmentActions(waiting = lying.toList(), unwait = { lying.removeAt(it) }, sendStaged = { words, _ -> sent += words })) }
         compose.onNodeWithText("Text zur Datei").assertExists(); assertTrue(sent.isEmpty())
         compose.onNodeWithContentDescription("Einkaufsliste.pdf entfernen").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Einkaufsliste.pdf").assertDoesNotExist(); compose.onNodeWithText("Text zum Video").assertExists()
@@ -1834,7 +1870,7 @@ httpd.serve_forever()
             io.github.veritasx1.lichat.ui.InviteSheet("K7QX-ABCD-EFGH-JKMN" to "https://chat.example.org/e/K7QX-ABCD-EFGH-JKMN", {}, {},
                 came = "erika.mustermann", onTon = { error("spielt nie von selbst") })
         }
-        compose.onNodeWithText("Akustisch senden").assertExists()
+        compose.onNodeWithText("Per Ton senden").assertExists()
         compose.onNodeWithText("erika.mustermann hat sich mit deiner Einladung angemeldet.").assertExists()
     }
 
@@ -1861,7 +1897,7 @@ httpd.serve_forever()
     @Test
     fun soundGroupOffer() {
         shot("0k-gruppe-angebot") { ChatScreen(erika, group, 0, "Keine Verbindung zum Server. LiChat versucht es gleich wieder.", {}, {}, { _, _ -> }, offerSound = {}) }
-        compose.onNodeWithText("Bluetooth").assertDoesNotExist()
+        compose.onNodeWithText("Per Bluetooth").assertDoesNotExist()
         compose.onNodeWithText("Ist jemand aus", substring = true).assertExists(); compose.onNodeWithText("Kein Netz", substring = true).assertDoesNotExist()
     }
 
@@ -1869,7 +1905,7 @@ httpd.serve_forever()
     fun soundGroupTooBig() {
         shot("0k-gruppe-zu-gross") { io.github.veritasx1.lichat.ui.AttachmentSheet({}, {}, {}, onCamera = {}, onSticker = {}, onAudio = {}, onMorse = {}, onMorseTone = {}, soundTooMany = true) }
         compose.onNodeWithText("Geht bis 8 Personen").assertExists()
-        compose.onNodeWithText("Akustikkopplung").assertIsNotEnabled()
+        compose.onNodeWithText("Per Ton").assertIsNotEnabled()
     }
 
     /** A tap plays it; the input is emptied only once it is on its way. */
@@ -1896,9 +1932,9 @@ httpd.serve_forever()
             ChatScreen(erika, erika.visibleChats().first(), 0, "Keine Verbindung zum Server. LiChat versucht es gleich wieder.", {}, {}, { _, _ -> }, offerSound = { started++ }, offerRadio = { started += 10 })
         }
         assertEquals(0, started)
-        compose.onNodeWithText("Akustikkopplung").performClick()
+        compose.onNodeWithText("Per Ton").performClick()
         assertEquals(1, started)
-        compose.onNodeWithText("Bluetooth").performClick()
+        compose.onNodeWithText("Per Bluetooth").performClick()
         assertEquals(11, started)
     }
 
@@ -2019,10 +2055,10 @@ httpd.serve_forever()
         shot("0k-mesh") {
             ChatScreen(erika, erika.visibleChats().first(), 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, sound = io.github.veritasx1.lichat.ui.TonModus(
                 bar = { io.github.veritasx1.lichat.ui.MeshLeiste("Erika", "Bereit. Auf der anderen Seite braucht es auch ein Meshtastic-Gerät.", true, {}) }, ready = true, close = {},
-                glyph = io.github.veritasx1.lichat.ui.Glyph.Mesh, placeholder = "Nachricht per Meshtastic", label = "Per Meshtastic senden") { _, _ -> })
+                glyph = io.github.veritasx1.lichat.ui.Glyph.Mesh, placeholder = "Nachricht per Funkgerät", label = "Per Funkgerät senden") { _, _ -> })
         }
         compose.onNodeWithContentDescription("Nachricht").performTextInput("Um acht?")
-        compose.onNodeWithContentDescription("Per Meshtastic senden").assertIsEnabled()
+        compose.onNodeWithContentDescription("Per Funkgerät senden").assertIsEnabled()
     }
 
     /** 86741e56: the grey button says what it waits for; a copied link is enough. */
@@ -2037,7 +2073,7 @@ httpd.serve_forever()
         compose.onNodeWithText("Link oder Code einfügen").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Einladung erkannt").assertExists(); compose.onNodeWithText("Es fehlt noch: Benutzername").assertExists()
         compose.onNodeWithContentDescription("Vorname").performScrollTo().performTextInput("Erika"); compose.onNodeWithText("Es fehlt noch", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Anmelden").performScrollTo().performClick(); assertEquals("https://chat.example K7QX-ABCD-EFGH-JKMN erika", got)
+        compose.onNodeWithText("Account erstellen").performScrollTo().performClick(); assertEquals("https://chat.example K7QX-ABCD-EFGH-JKMN erika", got)
     }
 
     /** d5424131: „Backup“ finds „Sicherung“; a tap leads there, also onto the other page. */
@@ -2048,7 +2084,7 @@ httpd.serve_forever()
         field.performTextInput("back"); compose.waitForIdle(); if (out != null) captureScreenRoboImage("$out/6s-gefunden.png")
         compose.onNodeWithText("Sicherung").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Nichts gefunden").assertDoesNotExist(); compose.onNodeWithText("SICHERUNG").assertIsDisplayed()
-        field.performTextInput("löschen konto"); compose.onNodeWithText("Konto löschen").performClick(); compose.waitForIdle(); compose.onNodeWithText("Konto löschen …").assertIsDisplayed()
+        field.performTextInput("löschen konto"); compose.onNodeWithText("Account löschen").performClick(); compose.waitForIdle(); compose.onNodeWithText("Account löschen …").assertIsDisplayed()
         field.performTextInput("status"); compose.onNodeWithText("Nichts gefunden").assertExists(); compose.onNodeWithContentDescription("Suche leeren").performClick()
         field.performTextInput("funkg"); compose.onNodeWithText("Meshtastic (Versuch)").performClick(); compose.waitForIdle()
         if (out != null) captureScreenRoboImage("$out/6s-funk.png")
@@ -2072,7 +2108,7 @@ httpd.serve_forever()
         shot("0k-mesh-wahl") { SettingsScreen(erika, false, true, {}, {}, {}, {}, sound = true, radio = chosen, onRadio = { chosen = it }) }
         // d5424131: on a page of its own; what is needed more often stands before it
         fun top(what: String) = compose.onNodeWithText(what).fetchSemanticsNode().positionInRoot.y
-        assertTrue(listOf("NAME", "MITTEILUNGEN", "Geräte", "Darstellung", "APP-SPERRE", io.github.veritasx1.lichat.ui.OTHER_WAYS, "VERBINDUNG", "KONTO").map(::top).zipWithNext().all { (a, b) -> a < b })
+        assertTrue(listOf("NAME", "MITTEILUNGEN", "Geräte", "Darstellung", "APP-SPERRE", io.github.veritasx1.lichat.ui.OTHER_WAYS, "VERBINDUNG", "ACCOUNT").map(::top).zipWithNext().all { (a, b) -> a < b })
         compose.onNodeWithText("Per Bluetooth").assertDoesNotExist()
         compose.onNodeWithText(io.github.veritasx1.lichat.ui.OTHER_WAYS).performScrollTo().performClick(); compose.waitForIdle()
         if (out != null) captureScreenRoboImage("$out/0k-andere-netze.png")
@@ -2091,7 +2127,7 @@ httpd.serve_forever()
     private fun lightChat(name: String, dark: Boolean, note: String, asked: String?, blinking: Boolean) = shot(name, dark = dark) {
         ChatScreen(erika, erika.visibleChats().first(), 0, null, {}, {}, { _, _ -> throw AssertionError("nicht über das Netz") }, sound = io.github.veritasx1.lichat.ui.TonModus(
             bar = { io.github.veritasx1.lichat.ui.LichtLeiste("Erika", note, true, {}, asked, blinking, {}, {}, {}) {} }, ready = true, close = {}, glyph = io.github.veritasx1.lichat.ui.Glyph.Torch,
-            placeholder = "Nachricht per Lichtkopplung", label = "Per Lichtkopplung senden") { _, _ -> })
+            placeholder = "Nachricht per Licht", label = "Per Licht senden") { _, _ -> })
     }
 
     @Test
@@ -2137,7 +2173,14 @@ httpd.serve_forever()
 
     @Test
     fun morseToneMenu() = shot("0j-menue") {
-        io.github.veritasx1.lichat.ui.AttachmentSheet({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        io.github.veritasx1.lichat.ui.AttachmentSheet({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, onMorseTone = {})
+    }.also {
+        // 56ed8ad4: who can read it stands above, and nothing unencrypted under „Nur für dieses Gespräch“
+        fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().layoutInfo.coordinates.let { it.findRootCoordinates().localPositionOf(it, androidx.compose.ui.geometry.Offset.Zero).y }
+        val here = top("Nur für dieses Gespräch"); val all = top("Für alle in der Nähe, unverschlüsselt")
+        for (way in listOf("Per Bluetooth", "Per Ton", "Per Licht", "Per Funkgerät (Versuch)")) assertTrue("$way: ${top(way)}, $here, $all", top(way) > here && top(way) < all)
+        for (way in listOf("Morsen mit Licht", "Morsen mit Ton")) assertTrue(way, top(way) > all)
+        for (other in listOf("Fotos", "Dateien")) assertTrue(other, top(other) < here)
     }
 
     @Test
@@ -2151,7 +2194,7 @@ httpd.serve_forever()
 
     @Test
     fun soundTalkAgain() {
-        soundChat("0f-koppler-wieder", false, "Zwei Minuten Ruhe – die Akustikkopplung ist wieder aus.", emptyList(), false, again = true)
+        soundChat("0f-koppler-wieder", false, "Zwei Minuten war es still. Das Mikrofon ist wieder aus.", emptyList(), false, again = true)
         compose.onNodeWithText("Wieder zuhören").assertExists()
         compose.onNodeWithContentDescription("Nachricht").performTextInput("Hallo")
         compose.onNodeWithContentDescription("Als Ton senden").assertIsNotEnabled()
@@ -2191,7 +2234,7 @@ httpd.serve_forever()
         fun field(name: String) = compose.onNode(androidx.compose.ui.test.hasContentDescription(name) and androidx.compose.ui.test.hasSetTextAction())
         val link = "https://lichat.example.org/e/K7QX-ABCD-EFGH-JKMN"
         for (letter in link) field("Einladung").performTextInput(letter.toString())
-        field("Benutzername").performScrollTo().performTextInput("erika"); compose.onNodeWithText("Anmelden").performScrollTo().performClick()
+        field("Benutzername").performScrollTo().performTextInput("erika"); compose.onNodeWithText("Account erstellen").performScrollTo().performClick()
         assertEquals(listOf("https://lichat.example.org", "K7QX-ABCD-EFGH-JKMN", "erika"), got)
     }
 
@@ -2209,7 +2252,7 @@ httpd.serve_forever()
             backups(io.github.veritasx1.lichat.ui.BackupState(code = "482910573628104957361205847391"))() } }
         if (out != null) captureScreenRoboImage("$out/6k-sicherung-code-gross.png")
         fun box(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot
-        assertTrue(box(compose.onNode(androidx.compose.ui.test.hasContentDescription("Zurück zu Sicherung"))).right <= box(compose.onNodeWithText("Dein Code")).left)
+        assertTrue(box(compose.onNode(androidx.compose.ui.test.hasContentDescription("Zurück zu Sicherung"))).right <= box(compose.onNodeWithText("Sicherungscode")).left)
     }
 
     /** 89aae55d: my contact code to show – QR, user name, and a PIN on request. */
@@ -2228,7 +2271,7 @@ httpd.serve_forever()
         shot("5c-kontakt-teilen") { io.github.veritasx1.lichat.ui.ContactCodeSheet(io.github.veritasx1.lichat.ui.Sharing("erika", "Erika Mustermann",
             link = "lichat://kontakt?server=https%3A%2F%2Fbeispiel.de&name=erika&weiter=0123456789abcdef0123456789abcdef"), "erika", io.github.veritasx1.lichat.ui.SharingWays(send = { sent++ })) }
         compose.onNodeWithText("PIN erzeugen").assertDoesNotExist()
-        compose.onNodeWithText("Akustisch teilen").assertExists()
+        compose.onNodeWithText("Per Ton teilen").assertExists()
         compose.onNodeWithText("In LiChat senden …").performClick()
         assertEquals(1, sent)
     }
@@ -2347,6 +2390,7 @@ httpd.serve_forever()
         compose.onNodeWithText("Dieses Gerät (Pixel)").assertExists(); compose.onNodeWithText("Nicht bestätigt").assertExists()
         compose.onNodeWithText("Abmelden").performScrollTo().performClick()
         org.junit.Assert.assertEquals("", removed)
+        compose.onNodeWithText("Es bekommt nichts Neues mehr.", substring = true).assertExists()
         compose.onNodeWithText("Wirklich abmelden?").performScrollTo().performClick()
         org.junit.Assert.assertEquals("bbbb", removed)
         compose.onNodeWithText("Gerät hinzufügen …").performScrollTo().performClick()
@@ -2368,7 +2412,7 @@ httpd.serve_forever()
     fun linkCodeShown() = shot("7c-koppeln-code") {
         // the code as the new device shows it (the mode is opened by the link on the sign-in screen)
         SetupScreen(true, null, linkCode = "ABCD-EF23") { _, _, _, _, _ -> }
-    }.also { compose.onNode(androidx.compose.ui.test.hasContentDescription("QR-Code zum Koppeln")).assertExists() }
+    }.also { compose.onNode(androidx.compose.ui.test.hasContentDescription("QR-Code zum Verbinden")).assertExists() }
 
     /** 6c9e0340: the new device shows number and account – no longer the code. */
     @Test
@@ -2376,8 +2420,8 @@ httpd.serve_forever()
         SetupScreen(true, null, linkCode = "ABCD-EF23", linkNumber = "042 917" to "erika") { _, _, _, _, _ -> }
     }.also {
         compose.onNodeWithText("042 917").assertExists()
-        compose.onNodeWithText("Konto: erika").assertExists()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("QR-Code zum Koppeln")).assertDoesNotExist()
+        compose.onNodeWithText("Account: erika").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("QR-Code zum Verbinden")).assertDoesNotExist()
     }
 
     /** Michelle 26.12.: refused – the used-up code is gone, a new one is one tap away. */
@@ -2391,7 +2435,7 @@ httpd.serve_forever()
         compose.onNodeWithText("ABCD-EF23").assertExists()
         compose.runOnIdle { code.value = null; problem.value = io.github.veritasx1.lichat.core.Account.LINK_REJECTED }
         compose.onNodeWithText("ABCD-EF23").assertDoesNotExist()
-        compose.onNodeWithText("Das andere Gerät hat abgelehnt.").assertExists()
+        compose.onNodeWithText(io.github.veritasx1.lichat.core.Account.LINK_REJECTED).assertExists()
         compose.onNodeWithText("Neuen Code anzeigen").assertExists()
     }
 
@@ -2452,9 +2496,60 @@ httpd.serve_forever()
     fun linkIsConfirmed() {
         val answers = mutableListOf<String>()
         shot("7c3-koppeln-bestaetigen") { io.github.veritasx1.lichat.ui.LinkConfirm("042 917", onConnect = { answers += "ja" }, onReject = { answers += "nein" }) }
-        compose.onNodeWithText("Nicht verbinden").performClick()
-        compose.onNodeWithText("Verbinden").performClick()
+        compose.onNodeWithText("Nein").performClick()
+        compose.onNodeWithText("Ja, gleiche Zahl").performClick()
         assertEquals(listOf("nein", "ja"), answers)
+    }
+    /** Both have to say it: until the other one has, it can still be broken off. */
+    @Test
+    fun linkWaitsForTheOther() {
+        var off = 0
+        shot("7c4-verbinden-warten") { io.github.veritasx1.lichat.ui.LinkConfirm("042 917", connecting = true, onConnect = { }, onReject = { off++ }) }
+        compose.onNodeWithText("Ja, gleiche Zahl").assertDoesNotExist(); compose.onNodeWithText("Abbrechen").performClick(); assertEquals(1, off)
+    }
+    @Test
+    fun linkNumberIsConfirmedHereToo() {
+        var said = 0
+        shot("7c5-verbinden-zahl-hier") { SetupScreen(true, null, linkCode = "ABCD-EF23", linkNumber = "042 917" to "erika", onNumberSame = { said++ }) { _, _, _, _, _ -> } }
+        compose.onNodeWithText("Ja, gleiche Zahl").performScrollTo().performClick(); assertEquals(1, said)
+    }
+
+    /** Back out of a backup: nothing is chosen beforehand, each device has its own „Abmelden“, and „Später“ answers nothing. */
+    @Test
+    fun whichDevicesAreMine() {
+        val all = listOf(io.github.veritasx1.lichat.core.Backups.ReturnDevice("a", 1_798_900_000), io.github.veritasx1.lichat.core.Backups.ReturnDevice("b", 1_798_000_000, true))
+        val kept = mutableListOf<List<String>>(); var later = 0
+        shot("7e-geraete-nach-rueckkehr") { io.github.veritasx1.lichat.ui.MyDevicesPage(1_798_500_000, all, null, false, { later++ }) { kept += it } }
+        compose.onNodeWithText("Das sind meine Geräte").performScrollTo().performClick(); assertEquals(listOf(listOf("a", "b")), kept)
+        compose.onAllNodesWithText("Abmelden")[0].performScrollTo().performClick(); compose.onNodeWithText("Das sind meine Geräte").performScrollTo().performClick(); assertEquals(listOf("b"), kept.last())
+        compose.onNodeWithText("Abmelden").performScrollTo().performClick(); compose.onNodeWithText("Weiter").performScrollTo().performClick(); assertEquals(emptyList<String>(), kept.last())
+        compose.onNodeWithText("Später").performScrollTo().performClick(); assertEquals(1, later); assertEquals(3, kept.size)
+    }
+    /** Asked again because one turned up meanwhile: it goes unless it is kept, the others stand as they were answered. */
+    @Test
+    fun oneMoreDeviceMeanwhile() {
+        val all = listOf(io.github.veritasx1.lichat.core.Backups.ReturnDevice("neu", 1_798_950_000, fresh = true), io.github.veritasx1.lichat.core.Backups.ReturnDevice("a", 1_798_900_000), io.github.veritasx1.lichat.core.Backups.ReturnDevice("b", 1_798_000_000, true, off = true))
+        val kept = mutableListOf<List<String>>()
+        shot("7e3-geraet-dazugekommen") { io.github.veritasx1.lichat.ui.MyDevicesPage(1_798_500_000, all, null, false, { }) { kept += it } }
+        compose.onNodeWithText("Das sind meine Geräte").performScrollTo().performClick(); assertEquals(listOf("a"), kept.last())
+        compose.onAllNodesWithText("Behalten")[0].performScrollTo().performClick(); compose.onNodeWithText("Das sind meine Geräte").performScrollTo().performClick(); assertEquals(listOf("neu", "a"), kept.last())
+    }
+    @Test
+    fun whichDevicesAreMineDark() = shot("7e2-geraete-dunkel", dark = true) { io.github.veritasx1.lichat.ui.MyDevicesPage(1_798_500_000, listOf(io.github.veritasx1.lichat.core.Backups.ReturnDevice("a", 0)), "Keine Verbindung zum Server", false, { }) { } }
+
+    /** The lists do not go together: the last way out asks once more. */
+    @Test
+    fun listsDiffer() {
+        val did = mutableListOf<String>()
+        shot("7f-listen-passen-nicht") { io.github.veritasx1.lichat.ui.ListsDifferCard("Das kommt vor, wenn der Server selbst aus einer Sicherung zurückgeholt wurde. Geändert ist noch nichts.", { did += "verbinden" }, { did += "allein" }) { did += "ab" } }
+        compose.onNodeWithText("Mit einem anderen Gerät verbinden").performClick(); compose.onNodeWithText("Nur dieses Gerät verwenden").performClick(); assertEquals(listOf("verbinden"), did)
+        compose.onNodeWithText("Alle anderen Geräte abmelden?").assertExists(); compose.onNodeWithText("Abbrechen").performClick(); assertEquals(1, did.size)
+        compose.onNodeWithText("Nur dieses Gerät verwenden").performClick(); compose.onNodeWithText("Abmelden").performClick(); assertEquals(listOf("verbinden", "allein"), did)
+    }
+    @Test
+    fun listsDifferWithoutTheLastWay() {
+        shot("7f2-listen-ohne-ausweg") { io.github.veritasx1.lichat.ui.ListsDifferCard("Geändert ist noch nichts.", { }, null) { } }
+        compose.onNodeWithText("Nur dieses Gerät verwenden").assertDoesNotExist(); compose.onNodeWithText("Betreiber", substring = true).assertExists()
     }
 
     @Test
@@ -2487,7 +2582,7 @@ httpd.serve_forever()
         val bar = compose.onNodeWithText("Fertig").fetchSemanticsNode().boundsInRoot
         val picture = compose.onNode(androidx.compose.ui.test.hasContentDescription("Foto")).fetchSemanticsNode().boundsInRoot
         org.junit.Assert.assertTrue("Foto ragt über die Kopfzeile: $picture / $bar", picture.top >= bar.bottom)
-        compose.onNodeWithText("Verpixeln").performClick()
+        compose.onNodeWithText("Verdeckt senden").performClick()
         compose.onNodeWithText("Fertig").performClick()
         org.junit.Assert.assertEquals(false to true, result)
         result = null
@@ -2532,6 +2627,21 @@ httpd.serve_forever()
         }
     }
 
+    /** 9eb91277: looking at an effect sends nothing, only „Senden“ does, and leaving sends nothing either. */
+    @Test
+    fun effectIsShownBeforeItIsSent() {
+        val data = testSticker(0xFFFF9500.toInt(), true); val bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size)
+        val sent = mutableListOf<Pair<String, String?>>(); var left = 0
+        shot("9b-effekt-vorschau") { io.github.veritasx1.lichat.ui.EffectPreview(bitmap, "glaenzend", { left++ }) { own, whole -> sent += own to whole } }
+        compose.onNodeWithContentDescription("Vorschau, Effekt Glänzend").assertExists()
+        for (name in io.github.veritasx1.lichat.ui.EFFECT_NAMES.values) { compose.onNodeWithContentDescription("Effekt $name").performScrollTo().performClick(); compose.onNodeWithContentDescription("Vorschau, Effekt $name").assertExists() }
+        compose.onNodeWithText("Abbrechen").performClick(); assertEquals(1, left); assertTrue(sent.isEmpty())
+        compose.onNodeWithContentDescription("Effekt Wackelnd").performScrollTo().performClick(); compose.onNodeWithText("Senden").performClick(); assertEquals(listOf<Pair<String, String?>>("wackelpudding" to null), sent)
+        compose.onNodeWithContentDescription("Effekt Original").performScrollTo().performClick(); compose.onNodeWithText("Senden").performClick(); assertEquals("" to null, sent.last())
+        compose.onNodeWithContentDescription("Beim Senden Nachdrücklich").performScrollTo().performClick(); compose.onNodeWithContentDescription("Vorschau, Effekt Original, beim Senden Nachdrücklich").assertExists()
+        compose.onNodeWithText("Senden").performClick(); assertEquals("" to "knall", sent.last()); assertEquals(3, sent.size)
+    }
+
     /** Version 2: the effects as they look without sensors (tilt 0) – own test shape only. */
     @Test
     fun stickerEffects() {
@@ -2559,7 +2669,7 @@ httpd.serve_forever()
         val canvas = android.graphics.Canvas(photo)
         canvas.drawCircle(320f, 240f, 150f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3B30.toInt() })
         shot("9c-sticker-aus-foto") { io.github.veritasx1.lichat.ui.StickerMaker(photo, onCancel = {}, onDone = { _, _ -> }) }
-        compose.onNodeWithText("Das Bild hat ein falsches Karo", substring = true).assertExists()
+        compose.onNodeWithText("Das Karomuster gehört zum Bild", substring = true).assertExists()
         compose.onNodeWithText("Fertig").assertExists()
     }
 
@@ -2595,10 +2705,11 @@ httpd.serve_forever()
     @Test
     fun setup() {
         shot("7-anmelden") { SetupScreen(false, null) { _, _, _, _, _ -> } }
+        compose.onNodeWithText("Account erstellen").assertExists(); compose.onNodeWithText("Anmelden").assertDoesNotExist()
         for (word in listOf("Benutzername", "Vorname", "Server")) { compose.onNodeWithText(word).performTouchInput { click() }; compose.waitForIdle(); compose.onNodeWithContentDescription(word).assertIsFocused() }
     }
 
-    /** ebc3d629: a taken user name – free ones to tap; the tapped one is what „Anmelden“ sends. */
+    /** ebc3d629: a taken user name – free ones to tap; the tapped one is what „Konto erstellen“ sends. */
     @Test
     fun setupSuggestions() {
         var sent = ""
@@ -2608,7 +2719,7 @@ httpd.serve_forever()
         // bf77cf96: no server from the factory – typed without https://, which is added
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Server")).performTextInput("chat.example.org")
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Einladung")).performTextInput("ABCD-EFGH")
-        compose.onNodeWithText("Anmelden").performClick()
+        compose.onNodeWithText("Account erstellen").performClick()
         org.junit.Assert.assertEquals("erika.m", sent)
         org.junit.Assert.assertEquals("https://chat.example.org", to)
     }

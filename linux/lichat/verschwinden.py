@@ -14,10 +14,10 @@ import time
 CHOICES = (0, 3600, 86400, 604800, 2419200)
 LEAST, MOST = 60, 366 * 86400
 UNITS = ((604800, "Woche", "Wochen"), (86400, "Tag", "Tage"), (3600, "Stunde", "Stunden"), (60, "Minute", "Minuten"))
-GONE = "Verschwundene Nachricht"             # in place of what an answer quoted
+GONE = "Automatisch gelöscht"             # in place of what an answer quoted
 LATER = "Die anderen erfahren davon, sobald du wieder verbunden bist."          # set without a connection
-NOT_TAKEN = "Deine Änderung an den verschwindenden Nachrichten wurde nicht übernommen."          # owed, and meanwhile it may not be
-WILL_GO = "Verschwindende Nachricht"         # quoted into another conversation: nobody there could take it away
+NOT_TAKEN = "Deine Änderung am automatischen Löschen wurde nicht übernommen."          # owed, and meanwhile it may not be
+WILL_GO = "Wird automatisch gelöscht"         # quoted into another conversation: nobody there could take it away
 
 
 def limit(value):
@@ -48,21 +48,21 @@ def left(message, now):
 
 def said(who, seconds):
     """The line in the history; [who]: „Du hast“ or „Lena hat“."""
-    return f"{who} verschwindende Nachrichten " + (f"eingeschaltet: {words(seconds)}." if seconds else "ausgeschaltet.")
+    return f"{who} das automatische Löschen " + (f"eingeschaltet: {words(seconds)}." if seconds else "ausgeschaltet.")
 
 
 def not_yet(names, own=False):
     """Under the setting: with whom they stay for now; [own]: on another device of mine."""
-    said = [f"Bei {names[0]} verschwinden sie noch nicht, dafür braucht {names[0]} ein neueres LiChat." if len(names) == 1
+    said = [f"Bei {names[0]} verschwinden sie noch nicht, {names[0]} muss LiChat erst aktualisieren." if len(names) == 1
             else f"Bei {len(names)} Personen verschwinden sie noch nicht."] if names else []
     if own:
-        said.append("Auf deinem anderen Gerät verschwinden sie noch nicht, dafür braucht es ein neueres LiChat.")
+        said.append("Auf deinem anderen Gerät verschwinden sie noch nicht. Aktualisiere LiChat dort.")
     return " ".join(said)
 
 
 def older(names):
     """In the conversation, below the line that it was switched on. A LiChat that knows it says so only when it is online the next time: a perhaps."""
-    return (f"{names[0]} hat" if len(names) == 1 else f"{len(names)} Personen haben") + " vielleicht noch ein älteres LiChat. Dann bleiben die Nachrichten dort stehen."
+    return (f"{names[0]} hat" if len(names) == 1 else f"{len(names)} Personen haben") + " vielleicht noch eine ältere Version von LiChat. Dann bleiben die Nachrichten dort stehen."
 
 
 def not_reached(error):
@@ -216,13 +216,13 @@ class Vanishing:
             return sorted({name for name, key in self.device.identities(bytes.fromhex(cid)) if bytes(key).hex() not in knowing | {own}})
 
     def vanish_older(self, cid):
-        """With whom the messages may stay: (the line it belongs below, the words), or (None, "")."""
+        """With whom the messages may stay: (the line it belongs below, the words), or (None, ""). Lines written before 1.5 have other words."""
         with self.lock:
             seconds, chat = self.vanish_after(cid), self.chats[cid]
             if not seconds or chat.get("verschwinden_schuldig"):
                 return None, ""
             names = [n for n in self.not_vanishing(cid) if n != self.username]
-            line = next((m for m in reversed(chat["messages"]) if m.get("system") and m.get("text", "").endswith(said("", seconds))), None) if names else None
+            line = next((m for m in reversed(chat["messages"]) if m.get("system") and m.get("text", "").endswith((said("", seconds), f" verschwindende Nachrichten eingeschaltet: {words(seconds)}."))), None) if names else None
             return (None, "") if line is None else (line, older([self.display(n) for n in names]))
 
     def _vanish_begin(self, chat, now):

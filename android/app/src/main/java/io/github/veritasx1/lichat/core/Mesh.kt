@@ -42,7 +42,7 @@ class Meshtastic(private val line: Leitung, private val tell: (String) -> Unit) 
     override val way get() = "mesh"
     override val searching get() = "Verbindet mit dem Funkgerät …"
     override val ready get() = "Bereit. Auf der anderen Seite braucht es auch ein Meshtastic-Gerät."
-    override val rest get() = "Zehn Minuten Ruhe – das Funkgerät ist wieder frei."
+    override val rest get() = "Zehn Minuten war es still. Das Funkgerät ist wieder frei."
     override val tries get() = 3
     override val finds get() = false
     /** A packet takes one to two seconds on the air, and up to three radios pass it on, each after a pause. */

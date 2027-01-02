@@ -22,6 +22,8 @@ internal class WebmClip(val data: ByteArray, val codec: String, val wide: Int, v
 
     companion object {
         const val PIXELS_MAX = 1920L * 1920
+        /** What may be shown needs six at most; Stickers.webmClean goes no deeper either. */
+        private const val DEPTH_MAX = 12
 
         /** [data] has been cleaned: every length in it is right. Null when it is none that can be shown. */
         fun of(data: ByteArray): WebmClip? {
@@ -36,7 +38,8 @@ internal class WebmClip(val data: ByteArray, val codec: String, val wide: Int, v
             var from = 0; var size = 0; var time = 0; var number = -1L; var alphaFrom = 0; var alphaSize = 0; var which = 1L; var addFrom = 0; var addSize = 0
             fun block(at: Int, stop: Int) { val (n, used) = number(at, false); number = n; time = value(at + used, at + used + 2).toShort().toInt(); from = at + used + 3; size = stop - from }
             fun add() { if (number == track?.number && size > 0) frames += Frame((cluster + time) * scale / 1_000_000, from, size, alphaFrom, alphaSize) }
-            fun walk(start: Int, end: Int) {
+            fun walk(start: Int, end: Int, deep: Int = 0) {
+                require(deep < DEPTH_MAX)
                 var at = start
                 while (at < end) {
                     val (name, used) = number(at, true); at += used
@@ -46,10 +49,10 @@ internal class WebmClip(val data: ByteArray, val codec: String, val wide: Int, v
                         // the two that may be of unknown length are not looked into but walked through: their parts carry other names than what stands around them
                         0x18538067L -> continue
                         0x1F43B675L -> { cluster = 0; continue }
-                        0x1654AE6BL, 0x1549A966L, 0xE0L, 0x55B0L, 0x6D80L, 0x6240L, 0x5034L, 0x75A1L -> walk(at, stop)
-                        0xAEL -> { open = Track(); walk(at, stop); if (track == null && open.wide > 0 && open.high > 0) track = open }
-                        0xA0L -> { number = -1; size = 0; alphaSize = 0; walk(at, stop); add(); alphaSize = 0 }
-                        0xA6L -> { which = 1; addSize = 0; walk(at, stop); if (which == 1L) { alphaFrom = addFrom; alphaSize = addSize } }
+                        0x1654AE6BL, 0x1549A966L, 0xE0L, 0x55B0L, 0x6D80L, 0x6240L, 0x5034L, 0x75A1L -> walk(at, stop, deep + 1)
+                        0xAEL -> { open = Track(); walk(at, stop, deep + 1); if (track == null && open.wide > 0 && open.high > 0) track = open }
+                        0xA0L -> { number = -1; size = 0; alphaSize = 0; walk(at, stop, deep + 1); add(); alphaSize = 0 }
+                        0xA6L -> { which = 1; addSize = 0; walk(at, stop, deep + 1); if (which == 1L) { alphaFrom = addFrom; alphaSize = addSize } }
                         0xEEL -> which = value(at, stop)
                         0xA5L -> { addFrom = at; addSize = stop - at }
                         0xA1L -> block(at, stop)

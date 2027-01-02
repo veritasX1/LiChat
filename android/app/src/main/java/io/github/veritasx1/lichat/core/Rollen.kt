@@ -64,13 +64,13 @@ class Administrators internal constructor(private val a: Account) {
     fun set(cid: String, admins: Collection<String>? = null, everybodyAdds: Boolean? = null, everybodyNames: Boolean? = null) {
         val old = tooOld(cid)
         if (old.isNotEmpty()) throw LiChatException(and(old.map { if (it == a.username) "Dein anderes Gerät" else a.display(it) }) +
-            (if (old.size == 1) " benutzt" else " benutzen") + " noch ein älteres LiChat. Verwalter gibt es hier erst nach dem Update.")
+            (if (old.size == 1) " hat" else " haben") + " noch eine ältere Version von LiChat. Verwalter gibt es hier erst nach dem Update.")
         a.change(cid) {
             val before = of(cid)
             val now = before ?: GroupRoles(listOf(a.username), true, true)
             val after = GroupRoles((admins ?: now.admins).filter { it in a.members(cid) }.distinct().sorted(), everybodyAdds ?: now.everybodyAdds, everybodyNames ?: now.everybodyNames)
             if (after == before) return@change null
-            if (after.admins.isEmpty()) throw LiChatException("Eine Gruppe mit Verwaltern braucht mindestens einen. Ernenne zuerst jemand anderen")
+            if (after.admins.isEmpty()) throw LiChatException("Eine Gruppe mit Verwaltern braucht mindestens einen. Mach zuerst jemand anderen zum Verwalter.")
             plan(cid, before, after)
         }
     }
@@ -93,12 +93,12 @@ class Administrators internal constructor(private val a: Account) {
         val who = a.display(by)
         val has = if (me) "Du hast" else "$who hat"
         val administers = if (me) "Du verwaltest" else "$who verwaltet"
-        if (after == null) return listOf("$has die Verwaltung aufgehoben. Hier dürfen wieder alle alles ändern.")
+        if (after == null) return listOf("$has die Verwalter abgeschafft. Hier dürfen wieder alle alles ändern.")
         val was = before ?: GroupRoles(emptyList(), true, true)
-        fun to(name: String) = if (name == a.username) "dir" else a.display(name)
+        val changed = if (me) "das hast du geändert" else "das hat $who geändert"
         fun may(what: String, everybody: Boolean) = "$what dürfen jetzt ${if (everybody) "alle" else "nur noch die Verwalter"}."
-        return (after.admins - was.admins.toSet()).sortedWith(compareBy({ it != by }, { it })).map { if (it == by) "$administers diese Gruppe jetzt." else "$has ${to(it)} die Verwaltung der Gruppe gegeben." } +
-            (was.admins - after.admins.toSet()).filter { it in here }.sorted().map { if (it == by) noMore(by) else "$has ${to(it)} die Verwaltung der Gruppe genommen." } +
+        return (after.admins - was.admins.toSet()).sortedWith(compareBy({ it != by }, { it })).map { if (it == by) "$administers diese Gruppe jetzt." else "$has ${if (it == a.username) "dich" else a.display(it)} zum Verwalter gemacht." } +
+            (was.admins - after.admins.toSet()).filter { it in here }.sorted().map { if (it == by) noMore(by) else "${if (it == a.username) "Du bist" else "${a.display(it)} ist"} nicht mehr Verwalter, $changed." } +
             listOfNotNull(may("Personen hinzufügen", after.everybodyAdds).takeIf { after.everybodyAdds != was.everybodyAdds },
                 may("Name und Bild der Gruppe ändern", after.everybodyNames).takeIf { after.everybodyNames != was.everybodyNames })
     }

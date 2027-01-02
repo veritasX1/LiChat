@@ -9,7 +9,7 @@ from .account import Account, LiChatError, lichat_core
 
 PREFIX = "masto:"
 NOBODY = "ohne-konto"
-NEEDS_LICHAT = "Dafür brauchst du ein LiChat-Konto."
+NEEDS_LICHAT = "Dafür brauchst du einen LiChat-Account."
 NOT_THERE = "Das gibt es nur in LiChat, nicht im Fediverse."
 
 

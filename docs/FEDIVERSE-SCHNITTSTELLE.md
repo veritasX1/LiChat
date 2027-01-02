@@ -172,7 +172,7 @@ Es bleiben: Text senden, Antworten mit Bezug auf die letzte Nachricht, Kopieren,
 ## 8. Was man sieht
 
 - Beim neuen Gespräch zwei getrennte Wege: „LiChat“ und „Fediverse“, der zweite nur, wenn die Brücke an ist. Eine Adresse sagt nie von selbst, in welches Netz sie gehört.
-- Vor dem Einschalten: „Dein Name und deine Adresse werden öffentlich. Nachrichten ins Fediverse sind nicht Ende-zu-Ende verschlüsselt, die Server können sie lesen.“
+- Vor dem Einschalten: „Dein Name und deine Adresse werden öffentlich. Nachrichten ins Fediverse sind nicht Ende-zu-Ende verschlüsselt. Dein Server und der andere Server können sie lesen.“
 - In jedem Gespräch dauerhaft „Fediverse · unverschlüsselt“, eigene Farbe, im Eingabefeld „Fediverse-Nachricht“. Die Farbe ist #B34A00, bei Farbkombinationen mit ähnlichen Blasen #6B2FA0 (Abstand in Oklab unter 0,15, `shared/farben/fediverse-faelle.json`). In der Liste ein Zeichen neben dem Namen.
 - Drüben nennt fast jede Nachricht die, auf die sie antwortet. Ein Zitat gibt es nur, wenn das nicht die ist, die beim Eintreffen unmittelbar davor steht. Systemzeilen und bei mir gelöschte zählen nicht.
 - Den Namen wählt die andere Seite, er kann genau so lauten wie bei jemandem aus LiChat. In Kopfzeile, Liste, Anfragen und Mitteilungen steht deshalb immer auch die ganze Adresse.

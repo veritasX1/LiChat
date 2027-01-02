@@ -94,7 +94,7 @@ def main():
     assert "Link verwerfen" not in texts(win) and not kept.exists()
     win.link_from_outside(link["uri"])
 
-    # signed in: first what is explained, then the group; nobody was asked before „Um Aufnahme bitten“
+    # signed in: first what is explained, then the group; nobody was asked before „Um Beitritt bitten“
     win.f_server.set_text(url)
     win.f_invite.set_text(server.store.create_invite())
     win.f_first.set_text("Erika")

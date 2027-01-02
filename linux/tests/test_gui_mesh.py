@@ -48,7 +48,7 @@ def main():
     menu = win.attachment_menu(win.attach_button)
     names = [w.get_label() for w in walk(menu) if isinstance(w, Gtk.Label)]
     menu.popdown()
-    assert "Meshtastic" not in names, "ohne Funkgerät nicht angeboten"
+    assert "Per Funkgerät" not in names, "ohne Funkgerät nicht angeboten"
     win.show_radio()
     settle(0.4)
     assert win.radio_choices[""].get_active()
@@ -62,7 +62,7 @@ def main():
     menu = win.attachment_menu(win.attach_button)
     settle(0.4)
     names = [w.get_label() for w in walk(menu) if isinstance(w, Gtk.Label)]
-    assert "Meshtastic" in names and "Über Funkgeräte, verschlüsselt" in names, names
+    assert "Per Funkgerät" in names and "Kilometerweit, verschlüsselt" in names, names
     picture(menu.get_child(), "mesh-menue.png")
     menu.popdown()
     win.talk_by_sound(way="mesh")
@@ -77,7 +77,7 @@ def main():
     until(lambda: any(m["text"] == "Hallo zurück" for m in max_.chats[cid]["messages"]), 10)
     settle(0.5)
     marks = [w.get_label() for w in walk(win.bubbles) if isinstance(w, Gtk.Label)]
-    assert marks.count("Per Meshtastic") == 2, marks
+    assert marks.count("Per Funkgerät") == 2, marks
     picture(win, "mesh-gespraech.png")
     win.leave_sound()
     until(lambda: radios[0].client is None, 5)

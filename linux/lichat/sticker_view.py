@@ -28,10 +28,10 @@ FRAMES_MAX = 120        # a long animation is cut there (memory: 320 × 320 × 4
 CACHE_MAX = 40          # stickers kept ready while LiChat runs
 PHOTO_MAX = 1024        # a photo is made this small before „Freistellen“ (the result is 512 anyway)
 BACKGROUNDS = (("karo", "Karo"), ("hell", "Hell"), ("dunkel", "Dunkel"))      # behind the preview, to see transparency
-KARO_HINT = "Das Bild hat ein falsches Karo statt Durchsichtigkeit – entfernen?"
+KARO_HINT = "Das Karomuster gehört zum Bild. Mit „Ohne Karomuster“ verschwindet es, das ist schon gewählt."
 TELEGRAM = re.compile(r"(?:t\.me|telegram\.me|telegram\.dog)/addstickers/", re.IGNORECASE)
 KEEP_LABELS = (("tag", "1 Tag"), ("woche", "1 Woche"), ("monat", "1 Monat"), ("immer", "Immer"))
-SHAPES = (("quadrat", "Quadrat"), ("kreis", "Kreis"), ("freistellen", "Freistellen"), ("karo", "Karo entfernen"))
+SHAPES = (("quadrat", "Quadratisch"), ("kreis", "Rund"), ("freistellen", "Freigestellt"), ("karo", "Ohne Karomuster"))
 FOLDER_FILES = 400      # at most this many files are read from a chosen folder
 IMPORT_PATTERNS = ("*.wastickers", "*.zip", "*.rar", "*.7z", "*.tar.gz", "*.tgz", "*.tar", "*.webp", "*.png", "*.jpg",
                    "*.jpeg", "*.tgs", "*.webm", "*.gif")
@@ -168,7 +168,7 @@ def read_pack(files):
 
 
 def photo_shapes():
-    """The shapes from_photo knows. „Karo entfernen“ (a burnt-in chequerboard, Olaf 10.10.) shows only once the core has
+    """The shapes from_photo knows. „Ohne Karomuster“ (a burnt-in chequerboard, Olaf 10.10.) shows only once the core has
     it – sticker.PHOTO_SHAPES, or "karo" handled in from_photo."""
     known = getattr(core, "PHOTO_SHAPES", None)
     if known is None:
@@ -690,7 +690,7 @@ class StickerUI:
                 menu.append(label, f"ablage.{name}")
             if entry is not None and verlauf:
                 pinned = bool(entry.get("angeheftet"))
-                add("anheften", "Lösen" if pinned else "Anheften", lambda: self.pin_sticker(entry["id"], not pinned))
+                add("anheften", "Nicht mehr anheften" if pinned else "Anheften", lambda: self.pin_sticker(entry["id"], not pinned))
             if entry is not None:
                 add("entfernen", "Entfernen …", lambda: self.remove_sticker(entry["id"]))
             if pack is not None:
@@ -726,6 +726,7 @@ class StickerUI:
         dialog.add_response("ja", label)
         dialog.set_response_appearance("ja", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_close_response("abbrechen")
+        dialog.set_default_response("abbrechen")          # Enter never removes anything
         dialog.connect("response", lambda _d, answer: answer == "ja" and action())
         dialog.present(self)
         self.sticker_dialog = dialog          # for the GUI test
@@ -736,15 +737,17 @@ class StickerUI:
             self.account.stickers.remove(sid)
             self.sticker_thumbs.pop(sid, None)
             self.reopen_drawer()
-        return self.confirm("Sticker entfernen?", "Er verschwindet aus der Ablage dieses Geräts.", "Entfernen", gone)
+        return self.confirm("Sticker entfernen?", "LiChat löscht ihn von diesem Gerät. Zurückholen lässt er sich nicht.", "Entfernen", gone)
 
     def remove_pack(self, pack):
         def gone():
             self.account.stickers.remove_pack(pack["id"])
             self.sticker_page = "zuletzt"
             self.reopen_drawer()
-        return self.confirm(f"Paket „{pack['name']}“ entfernen?", f"Alle {len(pack['sticker'])} Sticker des Pakets "
-                            "verschwinden von diesem Gerät.", "Paket entfernen", gone)
+        many = len(pack["sticker"])
+        return self.confirm(f"Paket „{pack['name']}“ entfernen?" if pack.get("name") else "Paket entfernen?",
+                            f"LiChat löscht {'den Sticker' if many == 1 else f'alle {many} Sticker'} darin von diesem Gerät. Zurückholen lässt sich das Paket nicht.",
+                            "Entfernen", gone)
 
     def reopen_drawer(self, page=None):
         button = getattr(self, "sticker_drawer_button", None) or getattr(self, "attach_button", None)
@@ -867,7 +870,7 @@ class StickerUI:
         first.set_active(True)
 
         def checked(fake, _error):
-            # a burnt-in checkerboard: say so and choose „Karo entfernen“ (one click back to another shape)
+            # a burnt-in checkerboard: say so and choose „Ohne Karomuster“ (one click back to another shape)
             if fake and "karo" in toggles:
                 dialog.set_body(KARO_HINT)
                 toggles["karo"].set_active(True)
@@ -1217,7 +1220,7 @@ def small_photo(photo):
     from PIL import Image, ImageOps
     image = ImageOps.exif_transpose(Image.open(io.BytesIO(photo)))
     image = image.convert("RGBA")
-    # NEAREST keeps a burnt-in checkerboard's cells sharp, so „Karo entfernen“ still finds it
+    # NEAREST keeps a burnt-in checkerboard's cells sharp, so „Ohne Karomuster“ still finds it
     image.thumbnail((PHOTO_MAX, PHOTO_MAX), Image.NEAREST)
     out = io.BytesIO()
     image.save(out, "PNG")

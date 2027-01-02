@@ -496,7 +496,7 @@ def _check(entries, packed_size):
     if len(entries) > ARCHIVE_FILES or total > ARCHIVE_TOTAL:
         raise ArchiveError("Das Archiv ist zu groß für ein Sticker-Paket")
     if packed_size and total > ARCHIVE_RATIO * packed_size and total > 10 * 1024 * 1024:
-        raise ArchiveError("Das Archiv packt sich verdächtig stark aus – nicht übernommen")
+        raise ArchiveError("Das Archiv wäre ausgepackt verdächtig groß. LiChat hat es nicht übernommen.")
     return entries
 
 

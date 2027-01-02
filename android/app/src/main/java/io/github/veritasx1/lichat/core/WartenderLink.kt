@@ -23,7 +23,7 @@ class WaitingLink(private val folder: File) {
     }
 
     companion object {
-        private const val NEEDS_ACCOUNT = "Dafür brauchst du ein LiChat-Konto. Bitte die Person, die dir den Link geschickt hat, um eine Einladung. "
+        private const val NEEDS_ACCOUNT = "Dafür brauchst du einen LiChat-Account. Bitte die Person, die dir den Link geschickt hat, um eine Einladung. "
         const val UNKNOWN = "Der Link ist unvollständig, oder LiChat kennt ihn nicht."
         const val KEEP_MS = 30L * 86_400_000
 

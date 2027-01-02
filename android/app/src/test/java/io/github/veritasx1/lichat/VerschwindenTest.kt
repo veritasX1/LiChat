@@ -98,11 +98,11 @@ class VerschwindenTest : WithServer() {
         erika.send(cid, "vorher"); round(erika, max, bernd)
         erika.vanishing.set(cid, 3600)
         assertEquals("nobody answered yet", listOf("bernd", "max"), erika.vanishing.notYet(cid))
-        erika.vanishing.older(cid)!!.let { (line, words) -> assertEquals("Du hast verschwindende Nachrichten eingeschaltet: 1 Stunde.", line.getString("text")); assertTrue(words, words.startsWith("2 Personen haben")) }
+        erika.vanishing.older(cid)!!.let { (line, words) -> assertEquals("Du hast das automatische Löschen eingeschaltet: 1 Stunde.", line.getString("text")); assertTrue(words, words.startsWith("2 Personen haben")) }
         round(erika, max, bernd)
         for (a in people) assertEquals(3600L to emptyList<String>(), a.vanishing.after(cid) to a.vanishing.notYet(cid)).also { assertEquals(null, a.vanishing.older(cid)) }
-        assertEquals("Du hast verschwindende Nachrichten eingeschaltet: 1 Stunde.", lines(erika, cid).last())
-        assertEquals("erika hat verschwindende Nachrichten eingeschaltet: 1 Stunde.", lines(max, cid).last())
+        assertEquals("Du hast das automatische Löschen eingeschaltet: 1 Stunde.", lines(erika, cid).last())
+        assertEquals("erika hat das automatische Löschen eingeschaltet: 1 Stunde.", lines(max, cid).last())
         erika.send(cid, "geheim"); val mid = messages(erika, cid).last().getString("mid"); round(erika, max, bernd)
         max.send(cid, "Antwort", replyTo = mid); max.markRead(cid); round(erika, max, bernd)
         val now = now()
@@ -116,7 +116,7 @@ class VerschwindenTest : WithServer() {
         // a backup brings none of it back
         val again = back(saveOf(bernd)); assertEquals(listOf("vorher"), again.visibleChats().flatMap { texts(again, it) })
         erika.vanishing.set(cid, 0); erika.send(cid, "danach"); round(erika, max)
-        assertFalse(messages(max, cid).last().has("frist")); assertTrue("erika hat verschwindende Nachrichten ausgeschaltet." in lines(max, cid))
+        assertFalse(messages(max, cid).last().has("frist")); assertTrue("erika hat das automatische Löschen ausgeschaltet." in lines(max, cid))
     }
 
     @Test

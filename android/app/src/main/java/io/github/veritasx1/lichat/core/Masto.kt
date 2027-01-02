@@ -72,7 +72,7 @@ internal class MastoWire(val host: String, @Volatile var token: String? = null) 
     }
 
     fun no(answer: Answer): LiChatException = when (answer.status) {
-        401 -> mastoWrong("abgemeldet", "Dein Mastodon-Konto ist hier abgemeldet. Melde dich neu an.")
+        401 -> mastoWrong("abgemeldet", "Dein Mastodon-Account ist hier abgemeldet. Melde dich neu an.")
         404 -> mastoWrong("unbekannt", "Das gibt es dort nicht mehr.")
         429 -> mastoWrong("zu_oft", "Das waren gerade sehr viele Anfragen. Versuch es in ein paar Minuten noch einmal.").also { it.wait = answer.wait }
         in 500..599 -> mastoWrong("nicht_erreichbar", "Dein Mastodon-Server hat gerade eine Störung. Versuch es später noch einmal.")
@@ -125,7 +125,7 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
         private val LOGIN = "LICHATM3".toByteArray()
         const val BACK = "lichat://mastodon"
         private const val SCOPES = "read:statuses read:search read:notifications write:statuses write:conversations write:notifications write:blocks write:media"
-        const val WARNING = "Mastodon kennt kein Recht nur für private Nachrichten. LiChat darf deshalb alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, Bilder hochladen und Konten blockieren. Es nutzt das nur für private Nachrichten."
+        const val WARNING = "Bei Mastodon lässt sich der Zugriff nicht auf private Nachrichten beschränken. LiChat darf deshalb alle deine Beiträge und Mitteilungen lesen, in deinem Namen schreiben, Bilder hochladen und Accounts blockieren. Es nutzt das nur für private Nachrichten."
         const val ONLY_SENT = "Mastodon meldet nicht, ob eine Nachricht angekommen ist oder gelesen wurde. Deshalb steht hier nur „Gesendet“."
         const val NOT_PRIVATE = "Dein Server hat diese Nachricht nicht als private angenommen. LiChat hat sie gleich gelöscht, sie war aber möglicherweise öffentlich zu sehen."
         const val NO_MEDIA = "LiChat darf bei deinem Anbieter noch keine Bilder hochladen. Melde dich in den Einstellungen unter „Andere Netze und Funk“ von Mastodon ab und wieder an."
@@ -234,7 +234,7 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
                 if (!again) {
                     File(at, "anmeldung.bin").delete()
                     home.deleteRecursively()
-                    if (!at.renameTo(home)) throw LiChatException("Mastodon-Konto nicht gespeichert")
+                    if (!at.renameTo(home)) throw LiChatException("Mastodon-Account nicht gespeichert")
                 } else waiting(folder).deleteRecursively()
                 return Masto(home, vault.load(home)!!)
             } catch (e: Exception) {                    // nobody would ever use this key again
@@ -267,7 +267,7 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
 
     /** Asks, and notices when my key is not valid any more – once more with verify_credentials before believing it. */
     private fun call(method: String, path: String, body: JSONObject? = null, key: String? = null, raw: Pair<String, ByteArray>? = null): MastoWire.Answer {
-        if (signedOut) throw mastoWrong("abgemeldet", "Dein Mastodon-Konto ist hier abgemeldet. Melde dich neu an.")
+        if (signedOut) throw mastoWrong("abgemeldet", "Dein Mastodon-Account ist hier abgemeldet. Melde dich neu an.")
         val answer = wire.ask(method, path, body, key = key, raw = raw)
         if (answer.status == 401) {
             if (wire.ask("GET", "/api/v1/accounts/verify_credentials").status == 401) { synchronized(lock) { info.put("abgemeldet", true); saveInfo() }; onChange() }
@@ -613,7 +613,7 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
     // ------------------------------------------------------------------------------------------------ sending
 
     fun whyNot(cid: String): String? = when {
-        signedOut -> "Dein Mastodon-Konto ist hier abgemeldet. Melde dich neu an."
+        signedOut -> "Dein Mastodon-Account ist hier abgemeldet. Melde dich neu an."
         chat(cid).has("anfrage") -> "Nimm zuerst die Anfrage an."
         people(cid).any { it.address in blocked } -> "Du hast diese Person blockiert."
         kept.optBoolean("nicht_privat") -> "Dein Server hat zuletzt eine Nachricht nicht als private angenommen. Deshalb sendet LiChat hier nichts mehr."
@@ -737,7 +737,7 @@ class Masto private constructor(val folder: File, private val key: ByteArray) {
         "recht_fehlt" -> NO_MEDIA
         "bild_weg" -> "Das Bild gibt es nicht mehr."
         "zu_alt" -> "LiChat weiß nicht, ob diese Nachricht angekommen ist. Sieh nach, bevor du sie noch einmal sendest."
-        "abgemeldet" -> "Dein Mastodon-Konto ist hier abgemeldet. Melde dich neu an."
+        "abgemeldet" -> "Dein Mastodon-Account ist hier abgemeldet. Melde dich neu an."
         else -> "Dein Mastodon-Server hat die Nachricht abgelehnt."
     }
 

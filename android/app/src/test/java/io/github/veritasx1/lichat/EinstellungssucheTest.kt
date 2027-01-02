@@ -11,7 +11,7 @@ class EinstellungssucheTest {
     @Test
     fun whatPeopleCallIt() {
         for ((query, key) in listOf("Backup" to "sicherung", "gerät" to "geraete", "geraet" to "geraete", "Dunkelmodus" to "darstellung", "Fingerabdruck" to "sperre", "mast" to "mastodon",
-            "Konto löschen" to "konto", "  bluetooth " to "ohnenetz", "Töne" to "toene", "gelesen" to "nachrichten", "HD" to "fotos", "Open Source" to "lizenzen")) assertEquals(query, key, first(query))
+            "Account löschen" to "konto", "  bluetooth " to "ohnenetz", "Töne" to "toene", "gelesen" to "nachrichten", "HD" to "fotos", "Open Source" to "lizenzen")) assertEquals(query, key, first(query))
         for (none in listOf("", "  ", "…", "xyz", "backup xyz")) assertEquals(none, null, first(none))
     }
 

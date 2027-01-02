@@ -9,6 +9,8 @@ import java.io.File
 open class LiChatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Card 644ee980: without a name of our own Android sends the phone's model and version with every request.
+        System.setProperty("http.agent", "LiChat")
         if (io.github.veritasx1.lichat.core.accountGone(Hub.folder(this))) getSystemService(android.app.ActivityManager::class.java).clearApplicationUserData()          // 0dfe02d9
         sweepPlain(this)
         runCatching { AnrufDienst.quiet(this) }

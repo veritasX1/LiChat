@@ -48,7 +48,7 @@ class MastoUiTest {
     private fun browser(): Uri { try { compose.waitUntil(15_000) { compose.waitForIdle(); Shadows.shadowOf(app).peekNextStartedActivity() != null } } catch (e: Throwable) { shot("KEIN-BROWSER"); throw AssertionError("kein Browser: " + p.run("out = str(p.asked)") + " " + Masto.pending(app.filesDir, KeyVault.Plain)?.url, e) }; return Shadows.shadowOf(app).nextStartedActivity.data!! }
     private fun back(asked: Uri, answer: String = "code=gut") { p.run("p.challenge = '${asked.getQueryParameter("code_challenge")}'")
         incoming.value = Intent(Intent.ACTION_VIEW, Uri.parse("lichat://mastodon?$answer&state=${asked.getQueryParameter("state")}")) }
-    private fun signIn() { tap("Ich habe ein Mastodon-Konto"); until("Dein Mastodon-Konto"); compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); tap("Im Browser anmelden"); back(browser()); until("Noch keine Gespräche") }
+    private fun signIn() { tap("Ich habe einen Mastodon-Account"); until("Dein Mastodon-Account"); compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); tap("Im Browser anmelden"); back(browser()); until("Noch keine Gespräche") }
     private fun looks() { compose.runOnIdle { Hub.masto!!.let { m -> Thread { m.fetch() }.apply { start(); join() } } } }
 
     @Test
@@ -57,8 +57,8 @@ class MastoUiTest {
         show(); until("Willkommen bei LiChat"); shot("1-start")
         tap("Eigenen Server einrichten"); until("Dein eigener Server"); shot("2-server")
         compose.onNodeWithContentDescription("Zurück").performClick(); until("Willkommen bei LiChat")
-        tap("Ich habe eine Einladung"); until("Bei LiChat anmelden"); compose.onNodeWithText("Zurück").performScrollTo(); tap("Zurück")
-        tap("Ich habe ein Mastodon-Konto"); until("Dein Mastodon-Konto")
+        tap("Ich habe eine Einladung"); until("Neuer Account"); compose.onNodeWithText("Zurück").performScrollTo(); tap("Zurück")
+        tap("Ich habe einen Mastodon-Account"); until("Dein Mastodon-Account")
         compose.onNodeWithText(Masto.WARNING).assertExists(); assertFalse("nichts geht hinaus, bevor man es will", p.asked("GET /api/v2/instance"))
         compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); shot("3-anmelden")
         tap("Im Browser anmelden")
@@ -85,7 +85,7 @@ class MastoUiTest {
         compose.onNodeWithContentDescription("Fediverse-Nachricht, unverschlüsselt").performTextReplacement("Ja, sehr gern!"); compose.onNodeWithContentDescription("Senden").performClick()
         until("Ja, sehr gern!"); until("Bearbeitet"); shot("10-bearbeitet")
         compose.onNodeWithText("Max Mustermann").performClick(); until("nicht mehr blockieren".drop(11)); shot("11-details")
-        tap("max@b.example blockieren"); until("Das gilt in deinem ganzen Mastodon-Konto"); shot("12-blockieren"); tap("Abbrechen")
+        tap("max@b.example blockieren"); until("Das gilt in deinem ganzen Mastodon-Account"); shot("12-blockieren"); tap("Abbrechen")
     }
 
     private fun picture(wide: Int, high: Int, color: Int) = java.io.ByteArrayOutputStream().also { o -> android.graphics.Bitmap.createBitmap(wide, high, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(color)
@@ -144,8 +144,8 @@ class MastoUiTest {
         p.run("p.ask('9', 'Darf ich dir schreiben?')")
         show(); until("Willkommen"); signIn(); looks(); until("1 Anfrage"); tap("1 Anfrage"); until("Aus dem"); shot("13-anfrage")
         tap("Annehmen"); until("Keine offenen Anfragen"); tap("Fertig"); until("Darf ich dir schreiben?")
-        tap("Einstellungen"); until("LiChat-Konto dazu anlegen"); shot("14-einstellungen")
-        tap("Vom Mastodon-Konto abmelden …"); until("LiChat gibt den Zugriff zurück"); shot("15-abmelden")
+        tap("Einstellungen"); until("LiChat-Account dazu anlegen"); shot("14-einstellungen")
+        tap("Vom Mastodon-Account abmelden …"); until("LiChat kann dann nicht mehr"); shot("15-abmelden")
         p.stop(); tap("Abmelden"); until("Nur hier abmelden"); shot("16-ohne-netz"); tap("Nur hier abmelden"); until("Willkommen bei LiChat")
         assertNull(Hub.masto); assertTrue(Masto.all(app.filesDir, KeyVault.Plain).isEmpty())
     }
@@ -157,22 +157,22 @@ class MastoUiTest {
         val (cid, m) = run { val url = Masto.begin(app.filesDir, "@erika@m.example", KeyVault.Plain).url.let(Uri::parse); p.run("p.challenge = '${url.getQueryParameter("code_challenge")}'")
             val m = Masto.finish(app.filesDir, "lichat://mastodon?code=gut&state=${url.getQueryParameter("state")}", KeyVault.Plain); m.start(listOf(m.search("@max@b.example"))) to m }
         compose.runOnIdle { Hub.masto = m }; compose.waitForIdle()
-        for ((card, title) in listOf("abmelden" to "Vom Mastodon-Konto abmelden?", "loeschen:$cid" to "Gespräch löschen?", "blockieren:max@b.example" to "max@b.example blockieren?")) {
+        for ((card, title) in listOf("abmelden" to "Vom Mastodon-Account abmelden?", "loeschen:$cid" to "Gespräch löschen?", "blockieren:max@b.example" to "max@b.example blockieren?")) {
             compose.runOnIdle { flow.card = card }; until(title); tap("Abbrechen"); gone(title)
         }
     }
 
     @Test
     fun somebodyElseInTheBrowser() {
-        show(); until("Willkommen"); tap("Ich habe ein Mastodon-Konto"); compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("paul@m.example"); tap("Im Browser anmelden"); back(browser())
+        show(); until("Willkommen"); tap("Ich habe einen Mastodon-Account"); compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("paul@m.example"); tap("Im Browser anmelden"); back(browser())
         until("Bist du das?"); shot("17-wer"); assertNull("noch nicht benutzt", Hub.masto)
-        tap("Abbrechen"); compose.waitUntil(15_000) { compose.waitForIdle(); p.run("out = p.valid") == false }; until("Dein Mastodon-Konto"); assertNull(Hub.masto)
+        tap("Abbrechen"); compose.waitUntil(15_000) { compose.waitForIdle(); p.run("out = p.valid") == false }; until("Dein Mastodon-Account"); assertNull(Hub.masto)
     }
 
     @Test
     fun theAppWasClosedInBetween() {
         Masto.begin(app.filesDir, "@erika@m.example", KeyVault.Plain)
-        show(); until("Dein Mastodon-Konto"); until("Die Anmeldung ist noch nicht fertig."); compose.onNodeWithText("@erika@m.example").assertExists()
+        show(); until("Dein Mastodon-Account"); until("Die Anmeldung ist noch nicht fertig."); compose.onNodeWithText("@erika@m.example").assertExists()
         compose.onNodeWithContentDescription("Zurück").performClick(); until("Willkommen bei LiChat")
         compose.waitUntil(15_000) { compose.waitForIdle(); Masto.pending(app.filesDir, KeyVault.Plain) == null }
     }
@@ -187,9 +187,9 @@ class MastoUiTest {
             val cid = moritz.start(listOf("erika")); moritz.send(cid, "Bis morgen im Garten!"); erika.fetch()
             Hub.account = erika
             p.write("22", "1", "Hallo Erika, kommst du am Samstag?", "t1"); p.run("p.ask('9', 'Darf ich dir schreiben?')")
-            show(); until("Bis morgen im Garten!"); tap("Einstellungen"); compose.onNodeWithText(io.github.veritasx1.lichat.ui.OTHER_WAYS).performScrollTo(); tap(io.github.veritasx1.lichat.ui.OTHER_WAYS); compose.onNodeWithText("Mit Mastodon-Konto anmelden …").performScrollTo(); shot("20-anbieten")
-            tap("Mit Mastodon-Konto anmelden …"); until("Dein Mastodon-Konto"); compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); tap("Im Browser anmelden"); back(browser())
-            until("Vom Mastodon-Konto abmelden"); compose.onNodeWithText("Vom Mastodon-Konto abmelden …").performScrollTo(); shot("21-einstellungen"); tap("Zurück"); tap("Fertig"); looks(); until("kommst du am Samstag"); until("Bis morgen im Garten!"); shot("22-beide")
+            show(); until("Bis morgen im Garten!"); tap("Einstellungen"); compose.onNodeWithText(io.github.veritasx1.lichat.ui.OTHER_WAYS).performScrollTo(); tap(io.github.veritasx1.lichat.ui.OTHER_WAYS); compose.onNodeWithText("Mit Mastodon-Account anmelden …").performScrollTo(); shot("20-anbieten")
+            tap("Mit Mastodon-Account anmelden …"); until("Dein Mastodon-Account"); compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); tap("Im Browser anmelden"); back(browser())
+            until("Vom Mastodon-Account abmelden"); compose.onNodeWithText("Vom Mastodon-Account abmelden …").performScrollTo(); shot("21-einstellungen"); tap("Zurück"); tap("Fertig"); looks(); until("kommst du am Samstag"); until("Bis morgen im Garten!"); shot("22-beide")
             tap("Max Mustermann"); until("max@b.example"); compose.onNodeWithContentDescription("Fediverse-Nachricht, unverschlüsselt").performTextInput("Ja, gern!"); compose.onNodeWithContentDescription("Senden").performClick(); until("Ja, gern!")
             compose.waitUntil(15_000) { compose.waitForIdle(); p.size() == 3 }; shot("23-gespraech"); compose.onNodeWithContentDescription("Zurück").performClick(); until("Bis morgen im Garten!")
             tap("1 Anfrage"); until("lena@c.example"); tap("Annehmen"); until("Keine offenen Anfragen"); tap("Fertig")
@@ -206,7 +206,7 @@ class MastoUiTest {
     @Config(qualifiers = "w320dp-h480dp-xhdpi", fontScale = 1.5f)
     fun largeLetters() {
         p.write("22", "1", "Hallo Erika, kommst du am Samstag?", "t1")
-        show(); until("Willkommen"); shot("gross-1-start"); compose.onNodeWithText("Ich habe ein Mastodon-Konto").performScrollTo(); tap("Ich habe ein Mastodon-Konto"); shot("gross-2-anmelden")
+        show(); until("Willkommen"); shot("gross-1-start"); compose.onNodeWithText("Ich habe einen Mastodon-Account").performScrollTo(); tap("Ich habe einen Mastodon-Account"); shot("gross-2-anmelden")
         compose.onNodeWithContentDescription("Mastodon-Adresse").performTextInput("@erika@m.example"); compose.onNodeWithText("Im Browser anmelden").performScrollTo(); tap("Im Browser anmelden"); back(browser())
         until("Noch keine Gespräche"); looks(); until("Max Mustermann"); shot("gross-3-liste"); tap("Max Mustermann"); until("max@b.example"); shot("gross-4-gespraech")
     }

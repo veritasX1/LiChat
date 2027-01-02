@@ -101,7 +101,7 @@ for line in sys.stdin:
 
     protected fun link(account: Account, name: String): Account {
         val new = NewLink(url)
-        val waiting = Thread { new.agree(10, 50) }.apply { start() }
+        val waiting = Thread { new.agree(10, 50); new.confirmNumber() }.apply { start() }
         val request = account.requestLink(new.code, 10, 50)
         waiting.join()
         var done: Account? = null
@@ -121,8 +121,10 @@ for line in sys.stdin:
     protected fun round(vararg people: Account, times: Int = 3): Map<Account, List<News>> =
         (1..times).flatMap { people.map { p -> p to p.fetch() } }.groupBy({ it.first }, { it.second }).mapValues { it.value.flatten() }
     protected fun saveOf(a: Account, name: String = "s") = PlainBackup(File(root, "$name.lichatsicherung")).also { a.backups.write(it, code.key, code.salt) }
-    protected fun back(source: BackupFile, name: String = "neu", typed: String = shownCode(code.code)): Account =
-        File(root, name).let { folder -> Backups.comeBack(folder, source, typed) { KeyVault.Plain.create(folder) } }
+    /** [answer]: the person says at once that the other devices are theirs. */
+    protected fun back(source: BackupFile, name: String = "neu", typed: String = shownCode(code.code), alone: Boolean = false, answer: Boolean = true): Account =
+        File(root, name).let { folder -> Backups.comeBack(folder, source, typed, alone = alone) { KeyVault.Plain.create(folder) } }
+            .also { new -> if (answer) new.backups.returned()?.let { (_, all) -> new.backups.confirmDevices(all) } }
     protected fun messages(a: Account, cid: String) = a.chat(cid).getJSONArray("messages").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }
     protected fun lines(a: Account, cid: String) = messages(a, cid).filter { it.optBoolean("system") }.map { it.optString("text") }
     protected fun texts(a: Account, cid: String) = messages(a, cid).filter { !it.optBoolean("system") }.map { it.optString("text") }

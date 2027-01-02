@@ -40,7 +40,7 @@ class ChatThere(Base):
         for typed in (["bernd"], ["bernd", "bernd"], ["bernd", "erika"]):
             self.assertEqual(self.erika.chat_with_all(typed), cid, typed)
         both = self.erika.chat_with_all(["bernd", "carla"])
-        self.assertEqual(sorted(self.erika.chats[both]["roster"]), ["erika", "bernd", "carla"])
+        self.assertEqual(sorted(self.erika.chats[both]["roster"]), sorted(["erika", "bernd", "carla"]))
         self.assertEqual(self.erika.chat_with_all(["erika"]), NOTES, "Notiz an mich (807d3617)")
 
     def test_a_group_of_two_is_no_conversation_alone(self):

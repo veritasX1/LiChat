@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 
 /** Gone. [said]: what LiChat could not do and the person can. */
 @Composable
-internal fun AccountDeletedCard(said: String, onDone: () -> Unit) = TonCard("Dein Konto ist gelöscht", onDone) {
+internal fun AccountDeletedCard(said: String, onDone: () -> Unit) = TonCard("Dein Account ist gelöscht", onDone) {
     BasicText(said, style = style(15f, 400, palette().label), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
     Choices(Modifier.padding(top = 8.dp)) { TextButton("LiChat beenden", palette().accent, 600, onClick = onDone) }
 }
@@ -28,7 +28,7 @@ internal fun AccountDeletedCard(said: String, onDone: () -> Unit) = TonCard("Dei
 /** The account for good (0dfe02d9): what goes, what stays, and the own user name typed once more. */
 @Composable
 internal fun DeleteAccountCard(username: String, operator: Boolean, mastodon: Boolean, busy: Boolean, problem: String?, onClose: () -> Unit, onYes: () -> Unit) =
-    TonCard("Konto endgültig löschen?", { if (!busy) onClose() }) {
+    TonCard("Account endgültig löschen?", { if (!busy) onClose() }) {
         val colors = palette()
         // with the keyboard, too, the two buttons stay in view
         val keyboard = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
@@ -36,11 +36,11 @@ internal fun DeleteAccountCard(username: String, operator: Boolean, mastodon: Bo
         var typed by remember { mutableStateOf("") }
         Column(Modifier.heightIn(max = room).verticalScroll(rememberScrollState())) {
             @Composable fun line(text: String) = BasicText(text, style = style(15f, 400, colors.label), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-            line("Du verlässt alle Gespräche. Der Server löscht dein Konto mit allem, was dazugehört, und LiChat löscht alles auf diesem Gerät.")
-            line("Bei anderen bleibt, was du ihnen geschickt hast. Auf deinen weiteren Geräten bleibt der Verlauf, bis du LiChat dort entfernst. Eine Sicherung bleibt in ihrem Ordner, dein Konto bringt sie nicht zurück.")
+            line("Du verlässt alle Gespräche. Der Server löscht deinen Account mit allem, was dazugehört, und LiChat löscht alles auf diesem Gerät.")
+            line("Bei anderen bleibt, was du ihnen geschickt hast. Auf deinen weiteren Geräten bleibt der Verlauf, bis du LiChat dort entfernst. Eine Sicherung bleibt in ihrem Ordner, deinen Account bringt sie nicht zurück.")
             line("Deinen Benutzernamen bekommt niemand mehr, auch du nicht.")
-            if (mastodon) line("Dein Mastodon-Konto wird hier abgemeldet. Bei deinem Anbieter bleibt es bestehen.")
-            if (operator) line("Du betreibst diesen Server. Ohne dein Konto verwaltet ihn in LiChat nur noch, wer sonst Betreiber ist.")
+            if (mastodon) line("Dein Mastodon-Account wird hier abgemeldet. Bei deinem Anbieter bleibt er bestehen.")
+            if (operator) line("Du betreibst diesen Server. Ist dein Account weg, können ihn in LiChat nur noch die anderen Betreiber verwalten.")
             BasicText("Gib zur Bestätigung deinen Benutzernamen ein: $username", style = style(15f, 600, colors.label), modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
             BasicTextField(typed, { typed = it.take(40) }, singleLine = true, enabled = !busy, textStyle = style(17f, 400, colors.label), cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),

@@ -120,7 +120,7 @@ def main():
     next(w for w in walk(window.bubble_of[mid]) if isinstance(w, Gtk.Button)).emit("clicked")
     until(lambda: getattr(window, "viewer", None) is not None)
     viewer = window.viewer
-    assert not launched and len(shown) == 3 and [m["mid"] for m in viewer.photos] == shown, "Einmal- und Geheimbild gehören nicht dazu"
+    assert not launched and len(shown) == 3 and [m["mid"] for m in viewer.photos] == shown, "Einmal- und Verdecktes Foto gehören nicht dazu"
     until(lambda: not viewer.wait.get_visible())
     assert viewer.picture.paintable.get_width() == 1200
     shot(viewer, "f1-betrachter.png")

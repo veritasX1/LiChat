@@ -21,7 +21,7 @@ ASK_S = 24 * 3600      # how often my server is asked for its address
 AT_ONCE = 5            # conversations changed over after one fetch, then a pause: the server counts what a device sends
 PAUSE_S = 60
 LATER_S = 3600         # a conversation where it did not work
-OLDER = "{name} benutzt noch ein älteres LiChat und kann erst nach einem Update in dieses Gespräch."
+OLDER = "{name} hat noch eine ältere Version von LiChat und kann erst nach einem Update in dieses Gespräch."
 MOVED = "Dein LiChat-Server nennt jetzt die Adresse {new}. Dein Name bleibt {name}."
 ELSEWHERE = "„{name}“ ist auf einem anderen LiChat-Server. Dorthin kann LiChat noch nicht schreiben."
 

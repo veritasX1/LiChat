@@ -78,7 +78,7 @@ def main():
     assert "Fediverse …" in [v.get_string() for v in named if v]
     win.lookup_action("fediverse").activate(None)
     settle(0.7)
-    assert "nicht Ende-zu-Ende verschlüsselt" in win.fedi_dialog.get_body() and "öffentlich" in win.fedi_dialog.get_body()
+    assert "nicht Ende-zu-Ende-verschlüsselt" in win.fedi_dialog.get_body() and "öffentlich" in win.fedi_dialog.get_body()
     assert win.fedi_dialog.fedi_name.get_text() == "Erika Mustermann"
     picture(win, "f1-einschalten.png")
     assert not bridge.name, "nothing before the tap"
@@ -245,7 +245,7 @@ def main():
     assert until(lambda: me.chats[cid].get("weg"))
     win.open_chat(cid)
     settle(0.5)
-    assert not win.input_line.get_visible() and any("anderes Konto" in t for t in labels(win.bubbles))
+    assert not win.input_line.get_visible() and any("ein anderer Account" in t for t in labels(win.bubbles))
     win.notify({"chat": cid, "from": "fedi:max@b.example", "text": "Hallo"})
     win.ask_fedi_off()
     settle(0.5)

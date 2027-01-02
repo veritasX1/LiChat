@@ -95,7 +95,7 @@ def main():
     shot("glink-3-anfragen.png")
     said = texts(win.requests_dialog)
     assert "Lena Mustermann" in said and "lena.mustermann" in said and said.count("möchte in die Gruppe „Kegeln“") == 2, said
-    button(win.requests_dialog, "Aufnehmen").emit("clicked")
+    button(win.requests_dialog, "Zustimmen").emit("clicked")
     assert until(lambda: len(me.members(cid)) == 3 and len(me.joins()) == 1)
     assert until(lambda: any(isinstance(w, Gtk.Button) and w.get_label() == "Löschen" and w.is_sensitive() for w in walk(win.requests_dialog)))
     button(win.requests_dialog, "Löschen").emit("clicked")
@@ -141,7 +141,7 @@ def main():
     win.group_dialog.emit("response", "ja")
     win.group_dialog.force_close()
     assert closed() and until(lambda: win.joining_button.get_visible())
-    assert win.joining_button.get_label() == "Wartet auf Aufnahme: Grillabend"
+    assert win.joining_button.get_label() == "Wartet auf Zustimmung: Grillabend"
     assert until(lambda: button(win.bubbles, "Bitte gesendet") is not None), "die Karte im Gespräch weiß es auch"
     settle(0.4)
     win.joining_button.emit("clicked")

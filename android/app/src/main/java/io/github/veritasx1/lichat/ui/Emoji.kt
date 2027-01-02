@@ -95,7 +95,7 @@ val EMOJI_CATEGORIES = listOf(
         "🍰", "kuchen", "🎂", "geburtstagskuchen", "🧁", "cupcake", "🍪", "keks", "🍫", "schokolade", "🍦", "eis", "🍩", "donut",
         "☕", "kaffee", "🍵", "tee", "🍺", "bier", "🍻", "prost", "🍷", "wein", "🥂", "anstoßen sekt", "🍸", "cocktail", "🧃", "saft",
     )),
-    EmojiCategory("Aktivität", "⚽", list(
+    EmojiCategory("Freizeit", "⚽", list(
         "⚽", "fußball", "🏀", "basketball", "🏈", "football", "⚾", "baseball", "🎾", "tennis", "🏐", "volleyball", "🏓", "tischtennis",
         "🏸", "badminton", "⛳", "golf", "🚴", "radfahren", "🏃", "laufen joggen", "🏊", "schwimmen", "⛷️", "ski", "🏂", "snowboard",
         "🧘", "yoga", "🏆", "pokal sieg", "🥇", "gold erster", "🎉", "party konfetti", "🎊", "konfetti", "🎈", "luftballon",
@@ -110,7 +110,7 @@ val EMOJI_CATEGORIES = listOf(
         "🗼", "turm", "🗽", "freiheitsstatue", "🏖️", "strand urlaub", "🏝️", "insel", "⛰️", "berg", "🏕️", "zelten camping",
         "🌍", "erde welt", "🗺️", "karte", "📍", "ort", "⏰", "wecker", "⌛", "zeit sanduhr",
     )),
-    EmojiCategory("Objekte", "💡", list(
+    EmojiCategory("Gegenstände", "💡", list(
         "📱", "handy", "💻", "laptop", "⌨️", "tastatur", "🖥️", "bildschirm", "📷", "kamera", "📞", "telefon", "📺", "fernseher",
         "💡", "idee glühbirne", "🔦", "taschenlampe", "🕯️", "kerze", "💰", "geld", "💳", "karte", "✉️", "brief", "📦", "paket",
         "📝", "notiz", "📅", "kalender", "📌", "pin", "📎", "büroklammer", "✂️", "schere", "🔒", "schloss sicher", "🔑", "schlüssel",

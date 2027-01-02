@@ -210,7 +210,7 @@ class Wiped(Base):
             left = konto.wipe(folder, Ring(broken=True))
         self.assertIn("der Schlüssel im Schlüsselbund", left)
         self.assertIn(str(folder / "anhaenge"), left)
-        self.assertFalse((folder / "account.json").exists(), "kein Konto mehr, das sich nicht öffnet")
+        self.assertFalse((folder / "account.json").exists(), "kein Account mehr, das sich nicht öffnet")
 
 
 if __name__ == "__main__":

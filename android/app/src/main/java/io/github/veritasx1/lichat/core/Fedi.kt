@@ -41,8 +41,8 @@ internal val FEDI_OWN = setOf("fedi_an", "fedi_gesendet", "fedi_gespraech", "fed
 internal val FEDI_HERE = listOf("fedi", "fedi_server", "fedi_schluessel", "fedi_offen", "fedi_frueh_stand", "fedi_frueh_geaendert")
 
 const val ONLY_LICHAT = "Das gibt es nur in LiChat, nicht im Fediverse."
-const val OTHER_ACCOUNT = "Hinter dieser Adresse steht jetzt ein anderes Konto."
-const val ACCOUNT_GONE = "Dieses Konto gibt es nicht mehr."
+const val OTHER_ACCOUNT = "Hinter dieser Adresse steht jetzt ein anderer Account."
+const val ACCOUNT_GONE = "Diesen Account gibt es nicht mehr."
 private val REASONS = mapOf(
     "bruecke_aus" to "Dein Server ist nicht mit dem Fediverse verbunden.",
     "nicht_an" to "Das Fediverse ist bei dir ausgeschaltet.",
@@ -307,9 +307,7 @@ class Fediverse internal constructor(private val a: Account) {
             if (!canWrite(cid)) throw LiChatException(if (chat.optBoolean("weg")) OTHER_ACCOUNT else if (chat.optBoolean("anfrage")) "Nimm zuerst die Anfrage an."
                 else if (ready) fediWhy("selbst_gesperrt") else fediWhy("nicht_an"))
             val message = JSONObject().put("mid", a.newMid()).put("from", a.username).put("at", nowS()).put("text", clean).put("netz", FEDI_NET).put("status", "wartet")
-            chat.getJSONArray("messages").put(message)
-            a.draftSent(cid, clean, begun, null)
-            a.save()
+            a.keepNew(cid, message) { a.draftSent(cid, clean, begun, null) }
             message.getString("mid")
         }
         changed()
@@ -383,6 +381,7 @@ class Fediverse internal constructor(private val a: Account) {
                 message.put("mid", new).put("at", nowS()).remove("fedi_gesagt")
                 a.toEnd(cid, message)
             }
+            message.remove(MISSED)
             message.put("status", "wartet").remove("warten_bis")
             a.save()
             message.getString("mid")
@@ -393,7 +392,7 @@ class Fediverse internal constructor(private val a: Account) {
 
     internal fun failed(now: Long) = synchronized(a.lock) {
         chats().filter { canWrite(it.first) }.flatMap { (cid, chat) -> messages(chat).filter { m ->
-            m.optString("status") == "fehler" && !m.has("gescheitert") && a.mayLeave(cid, m) && m.optLong("warten_bis") <= now && now - m.optLong("at") <= RESEND_S
+            m.optString("status") == "fehler" && !m.has("gescheitert") && !m.has(MISSED) && a.mayLeave(cid, m) && m.optLong("warten_bis") <= now && now - m.optLong("at") <= RESEND_S
         }.map { cid to it } }.sortedBy { it.second.optLong("at") }
     }
 

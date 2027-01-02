@@ -10,6 +10,8 @@ from pathlib import Path
 
 from gi.repository import GLib
 
+from . import fehlt
+
 PORT = 4403
 ALIVE_S = 240            # the radio drops who has been silent for a quarter of an hour
 NO_REGION = "Im Funkgerät ist noch keine Region eingestellt, so darf es nicht senden."
@@ -80,8 +82,8 @@ class Line:
 class Mesh:
     """The carrier for funk.Talk. tell(text): what the radio says about a packet of mine."""
     way, tries, finds = "mesh", 3, False
-    searching, ready = "Verbindet mit dem Funkgerät …", "Bereit. Auf der anderen Seite braucht es auch ein Meshtastic-Gerät."
-    rest = "Zehn Minuten Ruhe – das Funkgerät ist wieder frei."
+    searching, ready = "Verbindet mit dem Funkgerät …", "Bereit. Auf der anderen Seite braucht es auch ein Funkgerät mit Meshtastic."
+    rest = "Zehn Minuten war es still. Das Funkgerät ist wieder frei."
 
     def __init__(self, where, tell, line=Line):
         self.where, self.tell, self.make = where, tell, line
@@ -146,7 +148,7 @@ class Mesh:
                         alive = time.monotonic()
                         line.write(radio.lebt())
             except PermissionError:
-                here(ended, "Dieses Konto darf den USB-Anschluss nicht benutzen (Gruppe „dialout“)")
+                here(ended, fehlt.RADIO)
             except (OSError, ValueError):
                 here(ended, "Das Funkgerät ist nicht erreichbar" if self.line is not line or line is None else "Die Verbindung zum Funkgerät ist weg")
             finally:

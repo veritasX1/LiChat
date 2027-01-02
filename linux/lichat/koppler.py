@@ -81,7 +81,7 @@ class Talk:
         """Something happens – a part came in, somebody types: the two quiet minutes begin again."""
         if self.core is not None:
             self._after("ruhe", int(REST_S * 1000), lambda: self.rest() if self.busy else self._ended(
-                "Zwei Minuten Ruhe – die Akustikkopplung ist wieder aus."))
+                "Zwei Minuten war es still. Das Mikrofon ist wieder aus."))
 
     def _after(self, name, ms, what):
         self._cancel(name)

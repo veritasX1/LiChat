@@ -2,8 +2,9 @@
 """LiChat ohne Oberfläche – fürs Team und zum Ausprobieren gegen den eigenen Server.
 
     lichat-cli [--profil NAME] register <server> <einladung> <benutzername>
-    lichat-cli [--profil NAME] koppeln <server> [name]          # dieses Gerät zu einem vorhandenen Konto (zeigt einen Code)
+    lichat-cli [--profil NAME] koppeln <server> [name]          # dieses Gerät zu einem vorhandenen Account (zeigt einen Code)
     lichat-cli [--profil NAME] geraete | geraet-hinzufuegen <code> | geraet-entfernen <gerät>   # meine Geräte
+    lichat-cli [--profil NAME] geraete-bestaetigen          # nach dem Zurückholen aus einer Sicherung: welche der anderen Geräte meine sind
     lichat-cli [--profil NAME] ich                          # Benutzer, Gerät, Server
     lichat-cli [--profil NAME] neu [--titel T] <person …>   # Gespräch beginnen (auch Gruppe)
     lichat-cli [--profil NAME] senden [--sofort] <gespräch> <text …>   # tippt so lange wie ein Mensch (mit „…“)
@@ -21,7 +22,7 @@
     lichat-cli [--profil NAME] neu-aufnehmen <gespräch> <person> [gerät …]   # kommt bei ihr/ihm nur „konnte nicht entschlüsselt werden“ an
     lichat-cli [--profil NAME] umbenennen <gespräch> <name …>   # Gruppenname (nur Ende-zu-Ende)
     lichat-cli [--profil NAME] verlassen <gespräch>
-    lichat-cli [--profil NAME] datei <gespräch> <pfad> [--einmal] [--geheim] [--text T]   # Datei/Foto/Video schicken (ohne Metadaten); Fotos auch als Einmal-Bild / verpixelt; --text: Bildunterschrift
+    lichat-cli [--profil NAME] datei <gespräch> <pfad> [--einmal] [--geheim] [--text T]   # Datei/Foto/Video schicken (ohne Metadaten); Fotos auch nur einmal anzusehen / verdeckt; --text: Bildunterschrift
     lichat-cli [--profil NAME] anhang <gespräch> <nr> <ziel> # Anhang Nr. (aus „verlauf“) entschlüsselt speichern
     lichat-cli [--profil NAME] name <vorname> [nachname …]  # Anzeigename (Groß/klein, Leerzeichen; nur Ende-zu-Ende)
     lichat-cli [--profil NAME] kontakt                       # mein Kontakt als Link + QR (zum Scannen am Handy)
@@ -92,12 +93,12 @@ def tell(account, news):
             edited = next((m for m in account.chats[item["chat"]]["messages"] if m.get("mid") == item["edited"]), {})
             print(f"[{chat}] {by(account, item['from'])} hat bearbeitet: {edited.get('text', '')}")
         elif item.get("unsent"):
-            print(f"[{chat}] {by(account, item['from'])} hat eine Nachricht widerrufen")
+            print(f"[{chat}] {by(account, item['from'])} hat eine Nachricht zurückgezogen")
         elif item.get("problem"):
             print(f"[{chat}] ⚠ {item['problem']}")
         elif "opened" in item:
             # fe9f2029 (Michelle 84a2318e: this crashed „abholen“ – the event has no sender of its own)
-            print(f"[{chat}] Einmal-Bild geöffnet")
+            print(f"[{chat}] Foto, das nur einmal zu sehen ist, geöffnet")
         elif item.get("fedi_anfrage"):
             print(f"[{chat}] Anfrage aus dem Fediverse von {account.title(item['chat'])} – lichat-cli annehmen|ablehnen {chat}")
         elif item.get("text") is None:
@@ -155,13 +156,25 @@ def run(argv, opened):
             print("".join("█" if (qr.get_module(x, y) and qr.get_module(x, y + 1)) else "▀" if qr.get_module(x, y) else "▄" if qr.get_module(x, y + 1) else " "
                           for x in range(-1, size + 1)), flush=True)
         number = link.agree()
-        print(f"Prüfzahl: {number}   Zeigt dein anderes Gerät (Konto {link.username}) dieselbe Zahl, dort „Verbinden“ wählen.", flush=True)
+        # the number is confirmed on both devices – so a person
+        # always types „ja“, there is no switch to skip it. No input (EOF) counts as „no“.
+        print(f"Prüfzahl: {number}   Steht diese Zahl auch auf deinem anderen Gerät (Account {link.username})?", flush=True)
+        try:
+            answer = input("Zahl auf beiden Geräten gleich? Zum Verbinden „ja“ eingeben: ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("ja", "j"):
+            print("Abgebrochen – die Geräte sind nicht verbunden.", flush=True)
+            return 1
+        link.confirm_number()
         account = Account.link_finish(folder, link, " ".join(args[1:]) or "Konsole")
         print(f"Gekoppelt als {account.username} (Gerät {account.device_id}) – der Verlauf kommt gleich nach.")
         return 0
 
     account = Account(folder)
     opened.append(account)
+    if account.returned() and command != "geraete-bestaetigen":
+        print("Bis du deine anderen Geräte durchgesehen hast, geht nichts hinaus: lichat-cli geraete-bestaetigen", file=sys.stderr)
     if command == "ich":
         print(f"{account.full_name(account.username)} · Gerät {account.device_id} · {account.info['server']} · Profil {profile}")
     elif command == "neu":
@@ -288,6 +301,26 @@ def run(argv, opened):
         for d in account.my_devices():
             since = time.strftime("%d.%m.%Y %H:%M", time.localtime(d["since"])) if d["since"] else "?"
             print(f"{d['device']}  seit {since}{'  ← dieses Gerät' + (' (' + d['name'] + ')' if d['name'] else '') if d['this'] else ''}")
+    elif command == "geraete-bestaetigen":
+        asked, devices = account.returned(), account.return_devices()
+        if not asked:
+            print("Es gibt nichts zu bestätigen")
+            return 0
+        for number, d in enumerate(devices, 1):
+            since = f"laut Server angemeldet seit {time.strftime('%d.%m.%Y %H:%M', time.localtime(d['since']))}" if d["since"] else "laut Server nicht mehr angemeldet"
+            came = "Gerade dazugekommenes Gerät" if d["new"] else "anderes Gerät" if not asked["am"] else "aus der Sicherung" if d["saved"] else "nach der Sicherung dazugekommen"
+            print(f"{number}  {came}, {since}{'' if d['mine'] or d['new'] else ', beim letzten Mal abgewählt'}")
+        # Like the number when linking: a person always types it, there is no switch, and no input means nothing is changed.
+        print("Sind das alles deine Geräte? Dann „ja“ eingeben. Sonst die Nummern, die abgemeldet werden sollen (im Zweifel abmelden): ", end="", flush=True)
+        said = sys.stdin.readline().strip().lower().replace(",", " ").split()
+        if said != ["ja"] and not (said and all(n.isdecimal() and 1 <= int(n) <= len(devices) for n in said)):
+            raise LiChatError("Nichts geändert")
+        off = set() if said == ["ja"] else {int(n) for n in said}
+        account.confirm_devices([d["key"] for number, d in enumerate(devices, 1) if number not in off])
+        if account.returned():
+            print("Inzwischen ist ein Gerät dazugekommen. Sieh sie bitte noch einmal durch: lichat-cli geraete-bestaetigen")
+            return 1
+        print("Bestätigt" + (f", {len(off)} abgemeldet" if off else ""))
     elif command == "geraet-hinzufuegen":
         if not args:
             raise LiChatError("geraet-hinzufuegen <code vom neuen Gerät>")
@@ -367,7 +400,7 @@ def run(argv, opened):
         if not 1 <= number <= len(attachments):
             raise LiChatError(f"Es gibt {len(attachments)} Anhänge (Nr. 1–{len(attachments)})")
         if attachments[number - 1].get("einmal"):
-            raise LiChatError("Einmal-Bilder lassen sich nur auf dem Handy ansehen – nie als Datei")
+            raise LiChatError("Dieses Foto lässt sich nur einmal ansehen, und nur auf dem Handy. Als Datei gibt es das nicht")
         target = Path(args[2])
         if target.is_dir():
             target = target / attachments[number - 1]["name"]

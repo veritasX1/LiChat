@@ -16,8 +16,8 @@ from .account import LiChatError, b64, unb64
 ABLE = 1                       # what this version's key packages say: 1 = it knows roles
 AT_ONCE, PAUSE_S, LATER_S = 5, 60, 3600
 ONLY_ADMINS = "Das dürfen in dieser Gruppe nur die Verwalter"
-OLDER_ONES = "{names} benutzt noch ein älteres LiChat. Verwalter gibt es hier erst nach dem Update."
-OLDER_MANY = "{names} benutzen noch ein älteres LiChat. Verwalter gibt es hier erst nach dem Update."
+OLDER_ONES = "{names} hat noch eine ältere Version von LiChat. Verwalter gibt es hier erst nach dem Update."
+OLDER_MANY = "{names} haben noch eine ältere Version von LiChat. Verwalter gibt es hier erst nach dem Update."
 
 
 def and_(names):
@@ -72,7 +72,7 @@ class Roles:
             if after == before:
                 return None
             if not after["verwalter"]:
-                raise LiChatError("Eine Gruppe mit Verwaltern braucht mindestens einen. Ernenne zuerst jemand anderen")
+                raise LiChatError("Eine Gruppe mit Verwaltern braucht mindestens einen. Mach zuerst jemand anderen zum Verwalter")
             return self._role_plan(cid, before, after)
         self._change(cid, plan)
 
@@ -102,15 +102,15 @@ class Roles:
         if after == before:
             return []
         if after is None:
-            return [f"{has} die Verwaltung aufgehoben. Hier dürfen wieder alle alles ändern."]
+            return [f"{has} die Verwalter abgeschafft. Hier dürfen wieder alle alles ändern."]
         lines, was = [], before or {"verwalter": [], "hinzufuegen": True, "benennen": True}
-        to = lambda n: "dir" if n == self.username else self.display(n)
+        changed = "das hast du geändert" if me else f"das hat {who} geändert"
         for name in sorted(set(after["verwalter"]) - set(was["verwalter"]), key=lambda n: (n != by, n)):
             lines.append((("Du verwaltest" if me else f"{who} verwaltet") + " diese Gruppe jetzt.") if name == by
-                         else f"{has} {to(name)} die Verwaltung der Gruppe gegeben.")
+                         else f"{has} {'dich' if name == self.username else self.display(name)} zum Verwalter gemacht.")
         for name in sorted((set(was["verwalter"]) - set(after["verwalter"])) & here):
             lines.append((("Du verwaltest" if me else f"{who} verwaltet") + " diese Gruppe nicht mehr.") if name == by
-                         else f"{has} {to(name)} die Verwaltung der Gruppe genommen.")
+                         else f"{'Du bist' if name == self.username else f'{self.display(name)} ist'} nicht mehr Verwalter, {changed}.")
         for what, text in (("hinzufuegen", "Personen hinzufügen"), ("benennen", "Name und Bild der Gruppe ändern")):
             if after[what] != was[what]:
                 lines.append(f"{text} dürfen jetzt {'alle' if after[what] else 'nur noch die Verwalter'}.")

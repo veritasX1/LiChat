@@ -30,13 +30,13 @@ ONE_DAY = 24 * 3600
 GIVE_UP_S = 30 * ONE_DAY        # the server keeps it no longer
 ADDRESS = re.compile(r"[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+(:[0-9]{1,5})?")
 KEY = re.compile(r"[0-9a-f]{64}")
-NOT_READY = "{name} braucht erst ein neueres LiChat und muss es einmal öffnen. Danach geht es in einer Gruppe mit Personen auf anderen Servern."
+NOT_READY = "{name} muss LiChat erst aktualisieren und einmal öffnen. Danach geht es in einer Gruppe mit Personen auf anderen Servern."
 NOT_THERE = "{name} bekommt deine Nachrichten hier gerade nicht. Der Server {address} nimmt sie nicht an."
 KEY_COMES = "Der Schlüssel von {name} ist noch unterwegs. Versuch es gleich noch einmal."
 NOT_CHECKED = "Die Geräte von {name} lassen sich gerade nicht prüfen, der Server {address} antwortet nicht. Du kannst hier schreiben, sobald er wieder da ist."
 # Not all of their devices: one forgotten in a drawer would close the group for good – whoever it belongs to can take it out.
-ONE_NOT_READY = "Ein Gerät von {name} hat noch kein neueres LiChat. {name} kann LiChat dort einmal öffnen oder das Gerät unter Einstellungen › Geräte herausnehmen."
-MINE_NOT_READY = "Ein anderes Gerät von dir hat noch kein neueres LiChat. Öffne LiChat dort einmal, oder nimm es unter Einstellungen › Geräte heraus."
+ONE_NOT_READY = "Ein Gerät von {name} hat noch eine ältere Version von LiChat. {name} kann LiChat dort aktualisieren und öffnen oder das Gerät unter Einstellungen › Geräte herausnehmen."
+MINE_NOT_READY = "Ein anderes Gerät von dir hat noch eine ältere Version von LiChat. Aktualisiere LiChat dort und öffne es einmal, oder nimm es unter Einstellungen › Geräte heraus."
 # Packets that wait here: no delivery key yet, or no room in the mailbox. What does not fit is never dropped in silence (ba381c32): a message
 # is „Nicht gesendet“ and goes out later, anything else is said in the chat (it may use twice as much), a change of keys always fits.
 # For tests: LICHAT_WARTESCHLANGE="5" (packets) or "5,20000" (packets, bytes).
@@ -54,9 +54,9 @@ MOST_BEHIND, RENEW_AT_ONCE = 2, 20
 FULL_BOX = "Das Postfach von {name} ist voll. Die Nachricht geht hinaus, sobald dort wieder Platz ist."
 GONE = "{name} ist nicht mehr in diesem Gespräch. Die Nachricht ist dort nicht angekommen."
 FULL_NOTE = "Das Postfach von {name} ist voll. Was du hier änderst, kommt dort gerade nicht an."
-NEED_CODE = "Um „{name}“ zu schreiben, brauchst du den Kontakt-Code dieser Person. Lass ihn dir zeigen oder schicken."
-OLD_CODE = "Der Kontakt-Code von „{name}“ gilt nicht mehr. Lass dir einen neuen geben."
-REFUSED = "„{name}“ nimmt gerade keine Nachrichten von dir an. Lass dir den Kontakt-Code noch einmal geben."
+NEED_CODE = "Um „{name}“ zu schreiben, brauchst du den Kontakt dieser Person. Lass ihn dir zeigen oder schicken, er steht dort unter „Mein Kontakt“."
+OLD_CODE = "Der Kontakt von „{name}“ gilt nicht mehr. Lass dir „Mein Kontakt“ noch einmal zeigen oder schicken."
+REFUSED = "„{name}“ nimmt gerade keine Nachrichten von dir an. Lass dir „Mein Kontakt“ noch einmal zeigen oder schicken."
 
 
 STATE = ("roster", "profile", "name", "verlassen")         # written again from how it is now, there is nothing to note
@@ -347,6 +347,10 @@ class Elsewhere:
         trying; {"abgelehnt": [device]}: their server does not take it from me; {"aufgehoben": [device]}: no room there right now, it
         waits here; {"kein_platz": [device]}: not here either, they do not get it. [status]: whose key it is – taken back if that goes.
         [kind]: "nachricht" – the caller marks it; "leise" – worth no word (a receipt, „tippt“); "muss" – always kept, as a change of keys is."""
+        if self.profiles.get("rueckkehr_offen"):
+            # nothing reaches a contact while coming back – not even a packet already sealed and waiting (e.g. over mesh).
+            # Blocked outright like _encrypted, not lifted: come_back's own outward steps write the list and sign devices off, they do not _post here.
+            raise LiChatError(self.RETURN_LOCKED)
         made = self._made.pop(blob, None)
         waits = self._send_kept()   # what waited goes first
         if made and self._renewals.get(made[0], 0) != made[2]:         # and was written after it: the core reads only five packets back

@@ -98,7 +98,7 @@ class RealServer(unittest.TestCase):
         self.comes({"id": MAX + "#weg", "type": "Delete", "actor": MAX, "to": self.actor, "object": MAX + "/statuses/3"})
         code, said = self.cli("abholen")
         self.assertEqual(code, 0, said)
-        for part in ("max@b.test: Zweite\n", "max@b.test: Vorsicht", "max@b.test hat bearbeitet: Zweite, neu", "max@b.test hat eine Nachricht widerrufen"):
+        for part in ("max@b.test: Zweite\n", "max@b.test: Vorsicht", "max@b.test hat bearbeitet: Zweite, neu", "max@b.test hat eine Nachricht zurückgezogen"):
             self.assertIn(part, said)
         code, said = self.cli("senden", "@Max@b.test", "Hallo", "Max")
         self.assertEqual((code, said.split(" · ")[0]), (0, "an deinen Server übergeben (Fediverse, unverschlüsselt)"), said)

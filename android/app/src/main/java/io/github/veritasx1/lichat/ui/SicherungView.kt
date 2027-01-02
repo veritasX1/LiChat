@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.veritasx1.lichat.core.Account
+import io.github.veritasx1.lichat.day
 import li.material.liAbdunkeln
 import li.material.liDialogFlaeche
 
@@ -69,7 +70,7 @@ private fun Going(label: String, progress: Float) {
 
 /** 30 digits, shown in groups of five as they are typed. */
 @Composable
-fun CodeField(code: String, onCode: (String) -> Unit, label: String = "Code aus 30 Ziffern", most: Int = 30, modifier: Modifier = Modifier) {
+fun CodeField(code: String, onCode: (String) -> Unit, label: String = "Sicherungscode, 30 Ziffern", most: Int = 30, modifier: Modifier = Modifier) {
     val colors = palette()
     BasicTextField(code, { typed -> onCode(typed.filter { it in '0'..'9' }.take(most)) }, textStyle = style(17f, 400, colors.label).copy(fontFeatureSettings = "tnum"), cursorBrush = SolidColor(colors.accent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrectEnabled = false), visualTransformation = { text ->
@@ -124,11 +125,11 @@ fun BackupScreen(state: BackupState, onBack: () -> Unit, onCode: () -> Unit, onF
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             (state.problem ?: state.done)?.let { BasicText(it, style = style(15f, 400, if (state.problem != null) colors.red else colors.label).copy(textAlign = TextAlign.Center),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
-            if (!state.on) Section(null, footer = "Eine verschlüsselte Datei in einem Ordner deiner Wahl. Damit und mit einem Code aus 30 Ziffern kommst du nach einem verlorenen Handy wieder in dein Konto, " +
+            if (!state.on) Section(null, footer = "Eine verschlüsselte Datei in einem Ordner deiner Wahl. Damit und mit einem Sicherungscode aus 30 Ziffern kommst du nach einem verlorenen Handy wieder in deinen Account, " +
                 "mit Verlauf, Bildern und Dateien. Über den Server geht davon nichts.") {
                 Act("Sicherung einrichten …", enabled = !busy, onClick = onCode)
             } else {
-                Section(null, footer = "Einmal am Tag im WLAN. Die letzten zwei Sicherungen bleiben, ältere löscht LiChat. Nach einem neuen Code oder in einem anderen Ordner bleiben die früheren liegen. In einem Cloud-Ordner sieht der Anbieter Name, Größe und Uhrzeit der Datei.") {
+                Section(null, footer = "Einmal am Tag im WLAN. Die letzten zwei Sicherungen bleiben, ältere löscht LiChat. Nach einem neuen Sicherungscode oder in einem anderen Ordner bleiben die früheren liegen. In einem Cloud-Ordner sieht der Anbieter Name, Größe und Uhrzeit der Datei.") {
                     Value("Letzte Sicherung", state.last ?: "Noch keine", state.late)
                     if (state.size != null) { Divider(); Value("Größe", state.size) }
                     Divider()
@@ -142,21 +143,21 @@ fun BackupScreen(state: BackupState, onBack: () -> Unit, onCode: () -> Unit, onF
                     SwitchRow("Bilder und Dateien mitsichern", state.attachments, onAttachments)
                 }
                 Spacer(Modifier.height(20.dp))
-                Section(null, footer = if (ending) "LiChat legt dann keine neuen Dateien mehr an. Die vorhandenen bleiben im Ordner." else "Frühere Sicherungen brauchen weiter den Code, mit dem sie gemacht wurden.") {
+                Section(null, footer = if (ending) "LiChat legt dann keine neuen Dateien mehr an. Die vorhandenen bleiben im Ordner." else "Frühere Sicherungen brauchen weiter den Sicherungscode, mit dem sie gemacht wurden.") {
                     Act("Anderen Ordner wählen …", enabled = !busy, onClick = onFolder)
                     Divider()
-                    Act("Neuen Code erzeugen …", enabled = !busy, onClick = onCode)
+                    Act("Neuen Sicherungscode erzeugen …", enabled = !busy, onClick = onCode)
                     Divider()
                     Act(if (ending) "Wirklich ausschalten?" else "Ausschalten", colors.red, !busy) { if (ending) { ending = false; onOff() } else ending = true }
                 }
-                BasicText("Wer die Datei und den Code hat, hat dein Konto. Bewahre beides getrennt auf.", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 12.dp))
+                BasicText("Wer die Datei und den Sicherungscode hat, hat deinen Account. Bewahre beides getrennt auf.", style = style(13f, 400, colors.secondary), modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 12.dp))
             }
-            Section("VERLAUF EINSPIELEN", footer = "Holt die Nachrichten aus einer Sicherung dieses Kontos dazu. Was schon da ist, kommt nicht doppelt.") {
-                if (state.adding) Going("Wird eingespielt …", state.progress) else {
+            Section("VERLAUF WIEDERHERSTELLEN", footer = "Holt die Nachrichten aus einer Sicherung dieses Accounts dazu. Was schon da ist, kommt nicht doppelt.") {
+                if (state.adding) Going("Wird wiederhergestellt …", state.progress) else {
                     Act(state.file ?: "Datei wählen …", enabled = !busy, onClick = onFile)
                     if (state.file != null) {
                         Divider(); CodeField(typed, { typed = it })
-                        Divider(); Act("Einspielen", enabled = !busy && typed.length == 30) { onAdd(typed) }
+                        Divider(); Act("Wiederherstellen", enabled = !busy && typed.length == 30) { onAdd(typed) }
                     }
                 }
             }
@@ -172,12 +173,12 @@ internal fun NewCode(code: String, asked: Int, onBack: () -> Unit, onFolder: () 
     var typed by remember(code) { mutableStateOf("") }
     val wanted = code.chunked(5)[asked] + code.takeLast(5); val right = typed == wanted
     Column(Modifier.fillMaxSize().background(colors.grouped).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
-        Title("Dein Code", "Sicherung", onBack)
+        Title("Sicherungscode", "Sicherung", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText("Schreib diese 30 Ziffern auf Papier und bewahre sie nicht bei der Sicherung auf. LiChat zeigt sie nur jetzt. Ohne sie ist die Datei wertlos, niemand kann sie dir wiedergeben.",
                 style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp))
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.cell).padding(vertical = 18.dp)
-                .clearAndSetSemantics { contentDescription = "Code: " + code.chunked(5).joinToString(", ") { it.toList().joinToString(" ") } }, horizontalAlignment = Alignment.CenterHorizontally) {
+                .clearAndSetSemantics { contentDescription = "Sicherungscode: " + code.chunked(5).joinToString(", ") { it.toList().joinToString(" ") } }, horizontalAlignment = Alignment.CenterHorizontally) {
                 for (row in code.chunked(5).chunked(2)) Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     for (group in row) BasicText(group, style = style(26f, 600, colors.label).copy(fontFeatureSettings = "tnum"))
                 }
@@ -195,10 +196,10 @@ internal fun NewCode(code: String, asked: Int, onBack: () -> Unit, onFolder: () 
 fun RestoreScreen(file: String?, busy: Boolean, progress: Float, problem: String?, onBack: () -> Unit, onFile: () -> Unit, onRestore: (String) -> Unit) = BeginPage("Aus einer Sicherung", onBack.takeIf { !busy }) {
     val colors = palette()
     var typed by remember { mutableStateOf("") }
-    BasicText("Du bekommst dein Konto mit dem Verlauf zurück. Danach nehmen dich deine Gesprächspartner wieder auf, sobald sie online sind. Bis dahin kannst du alles lesen, aber noch nicht schreiben.",
+    BasicText("Du bekommst deinen Account mit dem Verlauf zurück. Lesen kannst du sofort alles. Schreiben kannst du in einem Gespräch, sobald dort jemand online war.",
         style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp).padding(top = 6.dp, bottom = 18.dp))
     Section(null) {
-        if (busy) Going("Dein Konto kommt zurück …", progress) else {
+        if (busy) Going("Dein Account kommt zurück …", progress) else {
             Act(file ?: "Datei wählen …", onClick = onFile)
             if (file != null) { Divider(); CodeField(typed, { typed = it }) }
         }
@@ -211,14 +212,15 @@ fun RestoreScreen(file: String?, busy: Boolean, progress: Float, problem: String
 
 /** In place of the input: nobody has taken me in here again yet. */
 @Composable
-fun Waits(account: Account, cid: String, text: String, onAnew: () -> Unit) {
+fun Waits(account: Account, cid: String, text: String, onDevices: () -> Unit = {}, onAnew: () -> Unit) {
     val colors = palette()
     var sure by remember(cid) { mutableStateOf(false) }
     val anew = remember(cid, text) { account.backups.canBeginAnew(cid) }
     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 24.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         BasicText(if (sure) "Das hilft, wenn dort ebenfalls niemand mehr im Gespräch ist, zum Beispiel weil LiChat neu eingerichtet wurde. Der Verlauf zieht mit um." else text,
             style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        if (anew) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (text == io.github.veritasx1.lichat.core.CONFIRM_FIRST) TextButton("Geräte ansehen", colors.accent, 600, onClick = onDevices)
+        else if (anew) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (sure) TextButton("Abbrechen", colors.accent) { sure = false }
             TextButton(if (sure) "Beginnen" else "Neues Gespräch beginnen …", colors.accent, if (sure) 600 else 400) { if (sure) { sure = false; onAnew() } else sure = true }
         }
@@ -243,14 +245,75 @@ fun MissingDevicesCard(count: Int, onRemove: () -> Unit, onKeep: () -> Unit) {
     }
 }
 
+/** Back out of a backup: which of my other devices are really mine – a page of its own before anything else. Until then nothing goes out.
+ *  Devices have no names outside, so the day they were signed in stands for them. [devices] null: still asking the server. */
+@Composable
+fun MyDevicesPage(at: Long, devices: List<io.github.veritasx1.lichat.core.Backups.ReturnDevice>?, problem: String?, busy: Boolean, onLater: () -> Unit, onMine: (List<String>) -> Unit) {
+    BackHandler(onBack = onLater)
+    BeginPage("Sind das deine Geräte?", null) {
+        val colors = palette()
+        var off by remember(devices) { mutableStateOf(devices.orEmpty().filter { it.off }.map { it.key }.toSet()) }
+        BasicText(if (devices.orEmpty().any { it.fresh }) "Inzwischen ist ein Gerät dazugekommen. Behalte es nur, wenn du es gerade selbst verbunden hast." else "Auf diesen Geräten erscheinen gleich auch deine neuen Nachrichten. Was du nicht mehr hast oder nicht kennst, meldest du ab.",
+            style = style(15f, 400, colors.secondary).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp).padding(top = 6.dp, bottom = 18.dp))
+        Section(null, "Im Zweifel abmelden. Du kannst das Gerät später wieder verbinden.") {
+            if (devices == null && problem == null) BasicText("Wird geladen …", style = style(17f, 400, colors.secondary), modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            devices?.forEachIndexed { i, one ->
+                val out = one.key in off
+                if (i > 0) Divider()
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        BasicText(if (one.fresh) "Gerade dazugekommenes Gerät" else if (at == 0L) "Anderes Gerät" else if (one.saved) "Gerät aus der Sicherung, ${day(at)}" else "Gerät, nach der Sicherung dazugekommen", style = style(17f, 400, if (out) colors.secondary else colors.label))
+                        BasicText(if (out) "Wird abgemeldet" else if (one.since > 0) "Laut Server angemeldet seit ${day(one.since)}" else "Laut Server nicht mehr angemeldet", style = style(13f, 400, colors.secondary))
+                    }
+                    TextButton(if (out) "Behalten" else "Abmelden", if (out) colors.accent else colors.red, enabled = !busy) { off = if (out) off - one.key else off + one.key }
+                }
+            }
+        }
+        if (problem != null) BasicText(problem, style = style(15f, 400, colors.red).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 32.dp, vertical = 14.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        Spacer(Modifier.height(12.dp))
+        BigButton(if (devices != null && off.size == devices.size) "Weiter" else "Das sind meine Geräte", enabled = devices != null && !busy) { onMine(devices.orEmpty().map { it.key } - off) }
+        TextButton("Später", colors.accent, enabled = !busy, onClick = onLater)
+    }
+}
+
+/** The server's list of my devices does not go with the backup: nothing has been changed yet. */
+@Composable
+fun ListsDifferCard(text: String, onLink: (() -> Unit)?, onAlone: (() -> Unit)?, onCancel: () -> Unit) {
+    val colors = palette()
+    var sure by remember { mutableStateOf(false) }
+    BackHandler { if (sure) sure = false else onCancel() }
+    Box(Modifier.fillMaxSize().dimmedAndShut(), contentAlignment = Alignment.Center) {
+        Column(Modifier.liDialogFlaeche().padding(28.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(if (sure) "Alle anderen Geräte abmelden?" else "Deine Sicherung und der Server passen nicht zusammen.", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp).semantics { heading() })
+            BasicText(if (sure) "Deine Kontakte sehen, dass sich deine Geräte geändert haben." else text + if (onAlone == null) "\n\nHast du kein anderes Gerät mehr, wende dich an den Betreiber eures Servers." else "",
+                style = style(13f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            @Composable fun way(label: String, note: String, color: Color, act: () -> Unit) {
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
+                Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = act).padding(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    BasicText(label, style = style(17f, 400, color).copy(textAlign = TextAlign.Center))
+                    if (note.isNotEmpty()) BasicText(note, style = style(13f, 400, colors.secondary).copy(textAlign = TextAlign.Center))
+                }
+            }
+            if (sure) {
+                way("Abbrechen", "", colors.accent) { sure = false }
+                way("Abmelden", "", colors.red, onAlone ?: onCancel)
+            } else {
+                if (onLink != null) way("Mit einem anderen Gerät verbinden", "Du hast LiChat noch auf einem zweiten Gerät. Den Verlauf holst du danach aus der Sicherung.", colors.accent, onLink)
+                if (onAlone != null) way("Nur dieses Gerät verwenden", "Alle anderen Geräte werden abgemeldet. Du kannst sie später neu verbinden.", colors.red) { sure = true }
+                way("Abbrechen", "Es bleibt alles, wie es ist.", colors.accent, onCancel)
+            }
+        }
+    }
+}
+
 /** Another device of mine came back out of a backup. */
 @Composable
 fun CameBackCard(at: String, onRemove: () -> Unit, onMe: () -> Unit) {
     val colors = palette()
     Box(Modifier.fillMaxSize().dimmedAndShut(), contentAlignment = Alignment.Center) {
         Column(Modifier.liDialogFlaeche().padding(36.dp).clip(RoundedCornerShape(14.dp)).background(colors.cell), horizontalAlignment = Alignment.CenterHorizontally) {
-            BasicText("Dein Konto wurde aus einer Sicherung wiederhergestellt", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp))
-            BasicText("Das war $at auf einem anderen Gerät. Warst du es nicht, hat jemand deine Sicherung und den Code. Entferne das Gerät dann und erzeuge einen neuen Code.",
+            BasicText("Dein Account wurde aus einer Sicherung wiederhergestellt", style = style(17f, 600, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 18.dp, start = 16.dp, end = 16.dp))
+            BasicText("Das war $at auf einem anderen Gerät. Warst du es nicht, hat jemand deine Sicherung und den Sicherungscode. Melde das Gerät dann ab und erzeuge einen neuen Sicherungscode.",
                 style = style(13f, 400, colors.label).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             for ((label, color, act) in listOf(Triple("Das war ich", colors.accent, onMe), Triple("Gerät entfernen", colors.red, onRemove))) {
                 Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))

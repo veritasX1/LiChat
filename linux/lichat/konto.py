@@ -13,9 +13,9 @@ from .sicherung import ENDING
 WAY = "/v1/konto/loeschen"
 BEGUN = "konto.geloescht"         # empty; here until everything else is gone
 TOO_OLD = "Dein Server kann das noch nicht. Bitte den Betreiber um das neueste Update."
-STILL_THERE = "Keine Verbindung zum Server. Dein Konto besteht noch. Versuch es später noch einmal."
-PARTLY = "Keine Verbindung zum Server. Dein Konto besteht noch, aber Gespräche hat LiChat schon verlassen. Versuch es später noch einmal."
-UNCLEAR = "Die Verbindung ist abgebrochen. Deine Gespräche hat LiChat schon verlassen, und dein Konto ist vielleicht schon gelöscht. Versuch es noch einmal."
+STILL_THERE = "Keine Verbindung zum Server. Dein Account besteht noch. Versuch es später noch einmal."
+PARTLY = "Keine Verbindung zum Server. Dein Account besteht noch, aber Gespräche hat LiChat schon verlassen. Versuch es später noch einmal."
+UNCLEAR = "Die Verbindung ist abgebrochen. Deine Gespräche hat LiChat schon verlassen, und dein Account ist vielleicht schon gelöscht. Versuch es noch einmal."
 # What LiChat writes into the account's folder. Where the folder is one somebody named (LICHAT_ORDNER), nothing else in it is touched.
 OWN_FILES = {"account.json", ".sperre", "state.bin", "token.bin", "chats.bin", "profile.bin", "key", "stand.fertig", "einstellungen.json", "wartender-link.txt",
              "anhaenge", "ausgang", "entwuerfe", "sticker", "status", "mastodon"}
